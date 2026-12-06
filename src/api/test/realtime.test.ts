@@ -1,5 +1,5 @@
+import { assert, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { WorkspaceHub } from '#api/realtime/workspace-hub.ts'
 import type { SocketAttachment } from '#api/realtime/workspace-hub.ts'
@@ -10,7 +10,7 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { CORE_ACTOR_HEADER } from '#core/contract.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import type { ApiEnv, RealtimeEvent } from '#types'
 
 import { env } from './fixture-api.ts'
@@ -439,7 +439,7 @@ describe('socket membership and credential revocation', () => {
       }),
       workspaceHub: namespace as unknown as DurableObjectNamespace,
     }
-    const created = await runTestCrypto(
+    const created = await runTestEffect(
       createIssue(ctx, { projectId: scenario.projectId, title: 'Realtime test issue' }),
     )
     expect(isNonEmptyText(created.id)).toBe(true)

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, assert, describe, expect, test } from 'vite-plus/test'
+import { afterAll, afterEach, assert, describe, expect, test } from '@effect/vitest'
 
 import { makeWikiFixture, postForm, responseBody } from './wiki-test-fixture.ts'
 

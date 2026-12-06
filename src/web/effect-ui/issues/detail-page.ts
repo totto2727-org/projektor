@@ -3,7 +3,6 @@ import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
-import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import {
   AttachmentsSchema,
@@ -128,9 +127,7 @@ const IssueCommands = Html.component({
       .attrs({ method: 'post', action: UPDATE_ASSIGNEE_PATH })
       .children(identity, assigneeLabel, assigneeSubmit)
 
-    const commentInput = html.textarea
-      .class(issueControl)
-      .attrs({ name: 'body', rows: '5', maxlength: `${MAX_ISSUE_COMMENT_LENGTH}`, required: '' })
+    const commentInput = html.textarea.class(issueControl).attrs({ name: 'body', rows: '5', required: '' })
     const commentLabel = html.label.class('grid gap-1').children('New comment', commentInput)
     const commentSubmit = Button(html, { props: { type: 'submit' } })
       .class(`${issueSubmit} justify-self-start`)

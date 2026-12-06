@@ -1,11 +1,10 @@
+import { assert, afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Array, Iterable, Predicate } from 'effect'
 import type { Effect } from 'effect'
-import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { bulkConvertToIssue, convertFeedbackToIssue } from '#commands/feedback.ts'
 import { createIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -217,12 +216,12 @@ describe('feedback conversion transaction', () => {
   test('preserves ordinary issue creation and sequential number allocation', async () => {
     const testFixture = fixture()
     await expect(
-      runTestCrypto(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal' })),
+      runTestEffect(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal' })),
     ).resolves.toMatchObject({
       number: 1,
     })
     await expect(
-      runTestCrypto(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal two' })),
+      runTestEffect(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal two' })),
     ).resolves.toMatchObject({
       number: 2,
     })

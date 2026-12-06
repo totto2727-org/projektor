@@ -1,5 +1,5 @@
+import { afterEach, assert, describe, expect, test } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
 import {
   HTTP_BAD_REQUEST,
@@ -9,6 +9,7 @@ import {
   HTTP_NOT_FOUND,
   HTTP_OK,
 } from '#contracts/http-status.ts'
+import { STRUCTURED_BODY_BUDGET } from '#contracts/structured-body-budget.ts'
 
 import { HTTP_SEE_OTHER } from './contract.ts'
 import { ORIGIN, SCOPE, UNTRUSTED_BODY, closeFixtures, fixture } from './test-fixture.ts'
@@ -146,11 +147,11 @@ describe('feedback native form commands', () => {
 
   test('rejects oversized form bodies before applying a valid feedback ID', async () => {
     const { request, sqlite } = fixture()
-    const largeFieldBytes = 4096
+    const extra = 'x'.repeat(Number(STRUCTURED_BODY_BUDGET))
     const result = await request(REVIEW, {
       method: 'POST',
       headers: { Origin: ORIGIN },
-      body: new URLSearchParams({ feedbackId: 'fresh', extra: 'x'.repeat(largeFieldBytes) }),
+      body: new URLSearchParams({ feedbackId: 'fresh', extra }),
     })
     expect(result.status).toBe(HTTP_BAD_REQUEST)
     expect(sqlite.prepare("SELECT status FROM feedback WHERE id='fresh'").get()).toMatchObject({ status: 'new' })

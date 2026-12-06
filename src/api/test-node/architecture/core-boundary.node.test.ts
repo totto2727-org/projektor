@@ -1,8 +1,8 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Array, Effect, FileSystem, String, Option, Predicate, Iterable } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
-import { assert, describe, expect, test } from 'vite-plus/test'
 import { z } from 'zod'
 
 import { paths, readSourceText, runSourceEffect, sourceTree } from './source-files.ts'

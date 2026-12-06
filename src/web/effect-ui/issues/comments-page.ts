@@ -3,7 +3,6 @@ import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
-import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
 import { CommentsSchema } from '#contracts/web-schemas/issues.ts'
 
 import {
@@ -30,10 +29,7 @@ const CommentEditForm = Html.component({
     const identity = Object.entries({ workspaceSlug, projectId, issueId, commentId }).map(([name, value]) =>
       html.input.key(name).attrs({ type: 'hidden', name, value }),
     )
-    const input = html.textarea
-      .class(issueControl)
-      .attrs({ name: 'body', rows: '4', maxlength: `${MAX_ISSUE_COMMENT_LENGTH}`, required: '' })
-      .value(body)
+    const input = html.textarea.class(issueControl).attrs({ name: 'body', rows: '4', required: '' }).value(body)
     return html.form
       .class('grid gap-2')
       .attrs({ method: 'post', action: EDIT_COMMENT_PATH, 'aria-label': 'Edit comment' })

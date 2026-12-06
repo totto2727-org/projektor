@@ -1,5 +1,5 @@
+import { afterEach } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { afterEach } from 'vite-plus/test'
 
 import { createTestDatabase } from './database.ts'
 

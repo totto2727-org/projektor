@@ -1,4 +1,4 @@
-import { ByteSize, Effect, Layer, Predicate } from 'effect'
+import { Effect, Layer, Predicate } from 'effect'
 import type { Schema } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
@@ -21,14 +21,11 @@ import type { ReviewIdentity } from './review-contract.ts'
 
 type ReviewTarget = typeof ReviewIdentity.Type
 type ReviewRequest = RequestServices | HttpServerRequest.HttpServerRequest
-const MAX_REVIEW_FORM_KIB = 128
-const formSize = ByteSize.kibibytes(MAX_REVIEW_FORM_KIB)
 
 const decode = <A, I extends Readonly<Record<string, string | undefined>>>(
   schema: Schema.Codec<A, I>,
 ): Effect.Effect<A, PageFailure, HttpServerRequest.HttpServerRequest> =>
   HttpServerRequest.schemaBodyUrlParams(schema).pipe(
-    Effect.provideService(HttpServerRequest.MaxBodySize, formSize),
     Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Check the review form and submit it again.')),
   )
 

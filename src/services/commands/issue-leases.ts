@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq, gt, isNull } from 'drizzle-orm'
 import { Effect, String, Predicate } from 'effect'
 import { SecureRandom } from 'effect/crypto'
@@ -16,9 +15,7 @@ import { ConflictError, NotFoundError, ValidationError, validationIssues } from 
 import { broadcastWorkspaceEvent } from './realtime.ts'
 import type { ServiceCtx } from './types.ts'
 
-const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
+const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
 /*
  * PROJ-253: per-project agent WIP cap, used when a project doesn't set its own
@@ -233,7 +230,7 @@ const recordWipDenial = Effect.fn('recordWipDenial')(function* (
 export const claimIssue = Effect.fn('claimIssue')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<IssueLease, unknown> {
+): Effect.fn.Return<IssueLease, unknown, SecureRandom.SecureRandom> {
   const result = ClaimIssueSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(flattenError(result.error)))

@@ -1,6 +1,6 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Effect } from 'effect'
 import { HttpServerResponse } from 'effect/http'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
 import { runTestEffect } from '#tests/run-effect.ts'

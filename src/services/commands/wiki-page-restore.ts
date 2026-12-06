@@ -281,7 +281,7 @@ const MISSING_DELETION_TIMESTAMP = 0
  */
 export const listWikiTrash = Effect.fn('listWikiTrash')(function* (
   ctx: ServiceCtx,
-  input: unknown,
+  input?: unknown,
 ): Effect.fn.Return<WikiTrashItem[], unknown> {
   const parsed = ListWikiTrashInputSchema.safeParse(input)
   if (!parsed.success) {

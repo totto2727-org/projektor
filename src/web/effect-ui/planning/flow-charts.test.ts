@@ -1,9 +1,9 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Context, DateTime, Effect, Layer, Predicate, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { Html, HtmlServer } from 'effect/ui/html'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
 import { Locator, TestHost } from 'effect/ui/testing'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_OK } from '#contracts/http-status.ts'
 import { formatUtcDatePrefix } from '#contracts/time.ts'
@@ -52,7 +52,7 @@ const Charts = Html.component({
   update: ({ model }) => model,
   view: (html) => metricsFlowCharts(html, html.props),
 })
-const withCharts = async (props: Partial<Metrics>, check: (root: Locator.Node) => void): Promise<void> => {
+const withCharts = async (props: Partial<Metrics> | undefined, check: (root: Locator.Node) => void): Promise<void> => {
   const program = HtmlPlay.make(Charts, { ...empty, ...props }).pipe(
     Effect.tap(({ root }) =>
       Effect.sync(() => {
@@ -61,6 +61,7 @@ const withCharts = async (props: Partial<Metrics>, check: (root: Locator.Node) =
     ),
     Effect.asVoid,
     Effect.scoped,
+    // oxlint-disable-next-line rules/no-effect-provide -- Render the charts in the Effect UI test host without a browser Worker.
     Effect.provide(TestHost.layer()),
   )
   return runTestEffect(program)
@@ -168,7 +169,7 @@ describe('native SVG flow charts', () => {
     const { html } = await runTestEffect(HtmlServer.renderToHtml(Charts, props, staticSsr))
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
     expect(html).not.toContain(label)
-    await withCharts({}, (page) => {
+    await withCharts(undefined, (page) => {
       expect(Locator.textOf(chart(page, 'bug-share'))).toContain('No completed issues yet')
     })
   })

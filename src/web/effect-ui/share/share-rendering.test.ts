@@ -1,6 +1,6 @@
+import { afterAll, afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Effect } from 'effect'
 import { decodeCoreReply } from 'projektor/core-client'
-import { afterAll, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ApiSharedIssue } from '#contracts/api-public.ts'
 import { defaultBrand } from '#contracts/deployment-brand.ts'

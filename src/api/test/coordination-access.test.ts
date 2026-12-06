@@ -1,19 +1,13 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Effect } from 'effect'
-import { SecureRandom } from 'effect/crypto'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedGroupGrant, seedIssue, seedProject, seedWorkspaceRoles } from './helpers.ts'
 import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { RecordItemsResponse, parseNativeMcpText, RpcTextResponse, readNativeJson } from './response-json.ts'
-
-const fixtureUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
 
 /*
  * PROJ-316: the fleet-coordination list surfaces (issue-leases, file-claims,

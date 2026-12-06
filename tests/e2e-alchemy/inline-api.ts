@@ -2,7 +2,6 @@ import * as Plugin from '@alchemy.run/cloudflare-runtime/core/Plugin'
 import * as PluginContext from '@alchemy.run/cloudflare-runtime/core/PluginContext'
 import type * as RuntimeServices from '@alchemy.run/cloudflare-runtime/core/RuntimeServices'
 import type * as WorkerdConfig from '@alchemy.run/cloudflare-runtime/core/workerd/Config'
-import { NodeFileSystem, NodePath } from '@effect/platform-node'
 import { Array, Data, Iterable, Predicate, Effect, FileSystem, Layer, MutableRef, Path, PlatformError } from 'effect'
 
 import { deployment } from '#worker-graph'
@@ -15,7 +14,6 @@ const InlineWorkerGraphError = Data.TaggedError('InlineWorkerGraphError')<Readon
 const loopbackNetwork = 'projektor-e2e-loopback-only'
 const MISSING_WORKER_MODULE_INDEX = -1
 const workerModuleText = new TextDecoder('utf-8', { ignoreBOM: true })
-const artifactFileServices = Layer.merge(NodeFileSystem.layer, NodePath.layer)
 
 /** Public runtime extension hosts both actual backend artifacts in the frontend workerd. */
 export class InlineApi extends Plugin.Service<
@@ -114,7 +112,6 @@ const loadArtifacts = Effect.fn('loadArtifacts')(function* (directory: string) {
 
 const makeInlineApi = Effect.fn('makeInlineApi')(function* (directory: string) {
   const [apiModules, coreModules, doDirectory] = yield* loadArtifacts(directory).pipe(
-    Effect.provide(artifactFileServices),
     Effect.mapError((error) => (PlatformError.isPlatformError(error) ? (error.cause ?? error) : error)),
   )
   const resolvedBindings = MutableRef.make<
@@ -127,6 +124,7 @@ const makeInlineApi = Effect.fn('makeInlineApi')(function* (directory: string) {
         // Resolve native storage hooks only for Core, in this runtime's plugin map.
         const core = yield* Effect.all(coreWorkerOptions.bindings)
         const api = yield* Effect.all(apiWorkerOptions.bindings).pipe(
+          // oxlint-disable-next-line rules/no-effect-provide -- Resolve API binding hooks in the API worker's plugin context, not Core's.
           Effect.provideService(PluginContext.PluginContext, {
             ...context,
             worker: {
@@ -191,6 +189,7 @@ const makeInlineApi = Effect.fn('makeInlineApi')(function* (directory: string) {
             name: 'projektor-e2e-api-fixture',
             address: '127.0.0.1:4392',
             service: { name: fixtureServices.api },
+            // oxlint-disable-next-line rules/no-empty-object -- Workerd socket configuration requires the HTTP union arm, whose default options are an empty object.
             http: {},
           },
         ],
@@ -199,5 +198,7 @@ const makeInlineApi = Effect.fn('makeInlineApi')(function* (directory: string) {
   })
 })
 
-export const makeInlineApiLayer = (directory: string): Layer.Layer<InlineApi, unknown> =>
+export const makeInlineApiLayer = (
+  directory: string,
+): Layer.Layer<InlineApi, unknown, FileSystem.FileSystem | Path.Path> =>
   Layer.effect(InlineApi, makeInlineApi(directory))

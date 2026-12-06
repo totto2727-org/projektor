@@ -1,17 +1,12 @@
-import { BrowserCrypto } from '@effect/platform-browser'
+import { describe, expect, test, assert } from '@effect/vitest'
 import { env as nativeApiEnv } from 'cloudflare:workers'
-import { Effect, Iterable, Predicate, Schema } from 'effect'
-import { SecureRandom } from 'effect/crypto'
+import { Iterable, Predicate, Schema } from 'effect'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
-import { describe, expect, test, assert } from 'vite-plus/test'
 
 import type { FixtureCore } from '#api/test/env.d.ts'
 import { env } from '#api/test/fixture-api.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
-
-const fixtureUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
 
 const core = nativeApiEnv.CORE
 
@@ -35,11 +30,16 @@ describe('actual native API and Core topology', () => {
     expect.hasAssertions()
     const session = await core.fixtureSession({ DEV_USER_EMAIL: '' })
     await runInOrder([core, session], async (binding): Promise<void> => {
-      const wire = await runTestEffect(makeCoreClient(binding).apiCheckRateLimit({}))
+      const wire = await runTestEffect(
+        makeCoreClient(binding).apiCheckRateLimit({ authorization: undefined, ip: undefined }),
+      )
       expect(wire).toSatisfy(Predicate.isString)
       expect(JSON.parse(wire)).toHaveProperty('_tag')
       const decoded = await runTestEffect(
-        decodeCoreReply(Schema.Unknown, makeCoreClient(binding).apiCheckRateLimit({})),
+        decodeCoreReply(
+          Schema.Unknown,
+          makeCoreClient(binding).apiCheckRateLimit({ authorization: undefined, ip: undefined }),
+        ),
       )
       expect(decoded).toHaveProperty('_tag', 'None')
     })

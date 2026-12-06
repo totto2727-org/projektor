@@ -1,5 +1,5 @@
+import { onTestFinished, describe, expect, test, vi } from '@effect/vitest'
 import { Effect } from 'effect'
-import { onTestFinished, describe, expect, test, vi } from 'vite-plus/test'
 
 import { DataQueryError } from '#services/errors.ts'
 import { findFeedbackSourceById, listFeedback, listFeedbackSources, readFeedbackSummary } from '#services/feedback.ts'

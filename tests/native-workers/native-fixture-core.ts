@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeWorkerBridge } from '@alchemy.run/cloudflare/Bridge'
 import { WorkerEnvironment, WorkerExecutionContext } from '@alchemy.run/cloudflare/Workers'
 import { WorkerEntrypoint } from 'cloudflare:workers'
-import { Data, Iterable, Predicate, Effect, Exit, Schema } from 'effect'
+import { Data, Predicate, Effect, Exit, Schema } from 'effect'
 
 import { isCoreEnvironment } from '#core/environment.ts'
 import type { CoreEnvironment, CoreEnvironmentSource } from '#core/environment.ts'
@@ -25,20 +25,20 @@ const configuration = function configuration(props: unknown): Record<string, str
   if (!Predicate.isObject(props)) {
     throw new NativeFixtureError({ message: 'Invalid native fixture configuration' })
   }
-  const result: Record<string, string | undefined> = {}
-  Iterable.forEach(Object.entries(props), ([key, value]) => {
-    if (!isFixtureSetting(value)) {
-      throw new NativeFixtureError({ message: `Invalid fixture configuration: ${key}` })
-    }
-    if (key === 'FIXTURE_LIMITER_MODE') {
-      return
-    }
-    if (['DB', 'KV', 'OAUTH_KV', 'R2', 'CORE', 'RATE_LIMITER', 'WORKSPACE_HUB', 'JWT_SECRET'].includes(key)) {
-      return
-    }
-    result[key] = value ?? undefined
-  })
-  return result
+  return Object.fromEntries(
+    Object.entries(props).flatMap(([key, value]) => {
+      if (!isFixtureSetting(value)) {
+        throw new NativeFixtureError({ message: `Invalid fixture configuration: ${key}` })
+      }
+      if (key === 'FIXTURE_LIMITER_MODE') {
+        return []
+      }
+      if (['DB', 'KV', 'OAUTH_KV', 'R2', 'CORE', 'RATE_LIMITER', 'WORKSPACE_HUB', 'JWT_SECRET'].includes(key)) {
+        return []
+      }
+      return [[key, value ?? undefined] as const]
+    }),
+  )
 }
 const fixtureRequestUrl = function fixtureRequestUrl(input: string | URL | Request): string {
   if (Predicate.isString(input)) {
@@ -108,7 +108,9 @@ const withFixtureRequest = function withFixtureRequest<A, E>(
         // oxlint-disable-next-line rules/no-effect-runtime-run -- Run the invocation under its native AsyncLocalStorage context and forward its cancellation signal.
         Effect.runPromiseExit(
           effect.pipe(
+            // oxlint-disable-next-line rules/no-effect-provide -- Forward the actual invocation bindings across the fixture's AsyncLocalStorage boundary.
             Effect.provideService(WorkerEnvironment, env),
+            // oxlint-disable-next-line rules/no-effect-provide -- Keep the invocation lifecycle available in the isolated native fixture fiber.
             Effect.provideService(WorkerExecutionContext, context),
           ),
           { signal },
@@ -312,6 +314,7 @@ const FixtureCoreLive = CoreIdentity.make(
   ),
 )
 const FixtureCore = makeWorkerBridge(WorkerEntrypoint, {
+  // oxlint-disable-next-line rules/no-effect-provide -- Boot the native test entrypoint with fixture-only storage controls.
   entrypoint: CoreIdentity.pipe(Effect.provide(FixtureCoreLive)),
   stack: { name: 'projektor-native', stage: 'test' },
 })

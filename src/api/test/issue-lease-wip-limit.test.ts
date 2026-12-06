@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { fetchAgentWipCap } from '#commands/issue-leases.ts'
 import { drizzle, schema } from '#db'

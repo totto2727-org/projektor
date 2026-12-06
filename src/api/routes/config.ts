@@ -34,5 +34,6 @@ const StatusHandlers = HttpApiBuilder.group(PublicApi, 'status', (handlers) =>
 )
 
 export const StatusRoutes = HttpApiBuilder.layer(PublicApi).pipe(
+  // oxlint-disable-next-line rules/no-effect-provide -- Register health and brand as public endpoints with their HTTP services.
   Layer.provide([StatusHandlers, HttpServer.layerServices]),
 )

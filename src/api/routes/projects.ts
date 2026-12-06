@@ -1,4 +1,6 @@
-import { jsonBody } from '#api/http/body.ts'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import { createProject, deleteProject, getProject, getProjectBySlug, updateProject } from '#api/services/projects.ts'
@@ -8,14 +10,13 @@ import { HTTP_CREATED } from '#contracts/http-status.ts'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
 
 export const projectsRoutes = [
-  workspaceRoute('POST', '/api/projects', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const body = await jsonBody(httpContext.request)
-      return jsonResponse(await createProject(ctx, body), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/projects', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(await createProject(ctx, payload), HTTP_CREATED)
+    },
   }),
   workspaceRoute('GET', '/api/projects/:id', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -30,14 +31,13 @@ export const projectsRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('PATCH', '/api/projects/:id', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const body = await jsonBody(httpContext.request)
-      return jsonResponse(await updateProject(ctx, pathParam(httpContext, 'id'), body))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/projects/:id', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(await updateProject(ctx, pathParam(httpContext, 'id'), payload))
+    },
   }),
   workspaceRoute('DELETE', '/api/projects/:id', async (httpContext) => {
     const ctx = serviceContext(httpContext)

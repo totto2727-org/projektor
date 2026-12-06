@@ -1,5 +1,5 @@
+import { expect, onTestFinished, describe, test, vi } from '@effect/vitest'
 import { Effect } from 'effect'
-import { expect, onTestFinished, describe, test, vi } from 'vite-plus/test'
 
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { getCodeHeatmap } from '#services/code-heatmap.ts'

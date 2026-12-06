@@ -1,5 +1,5 @@
+import { assert, describe, expect, test, vi } from '@effect/vitest'
 import { Data, Iterable, Predicate } from 'effect'
-import { assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import {
   HTTP_BAD_REQUEST,

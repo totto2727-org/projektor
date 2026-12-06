@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { afterEach, describe, expect, test } from '@effect/vitest'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
 import {

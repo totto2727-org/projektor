@@ -1,4 +1,4 @@
-import { describe, expect, onTestFinished, test } from 'vite-plus/test'
+import { describe, expect, onTestFinished, test } from '@effect/vitest'
 
 import { listCustomFieldDefs, updateCustomFieldDef } from '#commands/custom-fields.ts'
 import { getSprint, updateSprint } from '#commands/sprints.ts'
@@ -72,7 +72,7 @@ describe('planning updates and optional metadata', () => {
 
   test('resolves the default taxonomy but explicitly detaches to an unbacked status key', async () => {
     const ctx = fixture()
-    await expect(resolveStatus(ctx, {})).resolves.toStrictEqual({
+    await expect(resolveStatus(ctx, { legacyOnly: false })).resolves.toStrictEqual({
       id: 'status',
       key: 'todo',
       category: 'todo',

@@ -1,4 +1,4 @@
-import { NodeServices } from '@effect/platform-node'
+import { describe, expect, test } from '@effect/vitest'
 import { AlchemyContext, apply, AuthProviders, inMemoryState, Plan, Resource, Stack } from 'alchemy'
 import { provideFreshArtifactStore } from 'alchemy/Artifacts'
 import { evalStack } from 'alchemy/EvalStack'
@@ -6,9 +6,8 @@ import { layerNonInteractive } from 'alchemy/Interaction'
 import * as Output from 'alchemy/Output'
 import * as Provider from 'alchemy/Provider'
 import { Data, Effect, Layer } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
 const Database =
   Resource<
@@ -84,7 +83,7 @@ describe('covers Cloudflare storage dependency propagation', () => {
             yield* Effect.forEach(workers, (id) => Worker(id, { version: workerVersion(id, scenario, version), env }), {
               discard: true,
             })
-            return {}
+            return database
           }),
         )
         const planned = evalStack(
@@ -98,14 +97,21 @@ describe('covers Cloudflare storage dependency propagation', () => {
           { stage: 'fixture' },
         )
         const deployment = planned.pipe(
+          // oxlint-disable-next-line rules/no-effect-provide -- Select the fixed local Alchemy mode for this fixture plan and apply.
           Effect.provideService(AlchemyContext, { dotAlchemy: '.alchemy', dev: false, adopt: false }),
           provideFreshArtifactStore,
+          // oxlint-disable-next-line rules/no-effect-provide -- Keep both deployment steps inside the same isolated in-memory state.
           Effect.provide(state),
-          Effect.provideService(AuthProviders, {}),
+          // oxlint-disable-next-line rules/no-effect-provide -- The fixture providers must never load a real authentication provider.
+          Effect.provideService(
+            AuthProviders,
+            // oxlint-disable-next-line rules/no-empty-object -- Alchemy's apply path requires an AuthProviders registry even though this fixture registers no providers.
+            {},
+          ),
+          // oxlint-disable-next-line rules/no-effect-provide -- Simulate an explicitly noninteractive local deploy in the dependency engine test.
           Effect.provide(layerNonInteractive()),
-          Effect.provide(NodeServices.layer),
         )
-        return runTestEffect(deployment)
+        return runNodeTestEffect(deployment)
       }
 
       await deploy(1)

@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import type { Types } from 'effect'
 import { Effect, Schema, Predicate, Result, identity } from 'effect'
 
@@ -9,25 +8,30 @@ import { ApiDevelopmentBootstrap, ApiPrincipal } from '#contracts/api-auth.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { requireCoreCapability, resolveCorePrincipal, resolveCoreServiceCtx } from '#core/authorization.ts'
 import type { CoreActor, CorePrincipal } from '#core/authorization.ts'
 import type { CoreReply } from '#core/contract.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
+import type { BrowserAuthServices } from '#services/authentication.ts'
 
 import { bootstrapDevelopment } from './bootstrap.ts'
 
 interface IdentityHandlers<R> {
-  apiBootstrap: (provided: string | undefined, requestUrl: string) => CoreReply<R>
-  apiAuthenticate: (actor: CoreActor) => CoreReply<R>
-  apiResolveWorkspace: (actor: CoreActor, target: { kind: 'slug' | 'id'; value: string }) => CoreReply<R>
-  apiListWorkspaces: (actor: CoreActor) => CoreReply<R>
-  apiUserBootstrap: (actor: CoreActor) => CoreReply<R>
-  apiListProjects: (actor: CoreActor, includeArchived: boolean) => CoreReply<R>
-  apiCreateWorkspace: (actor: CoreActor, input: unknown) => CoreReply<R>
-  apiCreateUserToken: (actor: CoreActor, input: unknown) => CoreReply<R>
-  apiDeleteUserToken: (actor: CoreActor, id: string) => CoreReply<R>
+  apiBootstrap: (provided: string | undefined, requestUrl: string) => CoreReply<R | CorePlatformServices>
+  apiAuthenticate: (actor: CoreActor) => CoreReply<R | CorePlatformServices>
+  apiResolveWorkspace: (
+    actor: CoreActor,
+    target: { kind: 'slug' | 'id'; value: string },
+  ) => CoreReply<R | CorePlatformServices>
+  apiListWorkspaces: (actor: CoreActor) => CoreReply<R | CorePlatformServices>
+  apiUserBootstrap: (actor: CoreActor) => CoreReply<R | CorePlatformServices>
+  apiListProjects: (actor: CoreActor, includeArchived: boolean) => CoreReply<R | CorePlatformServices>
+  apiCreateWorkspace: (actor: CoreActor, input: unknown) => CoreReply<R | CorePlatformServices>
+  apiCreateUserToken: (actor: CoreActor, input: unknown) => CoreReply<R | CorePlatformServices>
+  apiDeleteUserToken: (actor: CoreActor, id: string) => CoreReply<R | CorePlatformServices>
 }
 
 const User = Schema.Struct(
@@ -53,7 +57,7 @@ const resolveUser = function resolveUser(
   actor: CoreActor,
   env: CoreEnvironment,
   capability: 'read' | 'write',
-): Effect.Effect<CorePrincipal, unknown> {
+): Effect.Effect<CorePrincipal, unknown, BrowserAuthServices> {
   return resolveCorePrincipal(actor, env).pipe(
     Effect.tap((principal) => {
       requireCoreCapability(principal, capability)
@@ -72,7 +76,7 @@ const resolveWorkspace = Effect.fn('resolveWorkspace')(function* (
   env: CoreEnvironment,
   actor: CoreActor,
   target: typeof WorkspaceTarget.Type,
-): Effect.fn.Return<typeof Workspace.Type, unknown> {
+): Effect.fn.Return<typeof Workspace.Type, unknown, BrowserAuthServices> {
   yield* resolveUser(actor, env, 'read')
   const input = Result.getOrThrow(decodeWorkspaceTarget(target))
   const row = yield* Effect.tryPromise({
@@ -92,19 +96,24 @@ const resolveWorkspace = Effect.fn('resolveWorkspace')(function* (
   return { ...row, role: ctx.role ?? 'viewer' }
 })
 
-const mintPersonalToken = Effect.fn('mintPersonalToken')(
-  function* (env: CoreEnvironment, actor: CoreActor, input: unknown) {
-    const principal = yield* resolveUser(actor, env, 'write')
-    requireInteractive(principal.auth)
-    return yield* createUserToken({ db: env.DB, userId: principal.user.id }, input)
-  },
-  Effect.provide([BrowserCrypto.layerSecureRandom, BrowserCrypto.layerDigest]),
-)
+const mintPersonalToken = Effect.fn('mintPersonalToken')(function* (
+  env: CoreEnvironment,
+  actor: CoreActor,
+  input: unknown,
+) {
+  const principal = yield* resolveUser(actor, env, 'write')
+  requireInteractive(principal.auth)
+  return yield* createUserToken({ db: env.DB, userId: principal.user.id }, input)
+})
 
 const loadUserBootstrap = Effect.fn('loadUserBootstrap')(function* (
   env: CoreEnvironment,
   actor: CoreActor,
-): Effect.fn.Return<{ user: typeof User.Type; workspaces: Awaited<ReturnType<typeof getUserWorkspaces>> }, unknown> {
+): Effect.fn.Return<
+  { user: typeof User.Type; workspaces: Awaited<ReturnType<typeof getUserWorkspaces>> },
+  unknown,
+  BrowserAuthServices
+> {
   const principal = yield* resolveUser(actor, env, 'read')
   const memberships = yield* Effect.tryPromise({
     try: async () => getUserWorkspaces({ db: env.DB, userId: principal.user.id }),
@@ -120,7 +129,7 @@ const revokePersonalToken = Effect.fn('revokePersonalToken')(function* (
   env: CoreEnvironment,
   actor: CoreActor,
   id: string,
-): Effect.fn.Return<Awaited<ReturnType<typeof deleteUserToken>>, unknown> {
+): Effect.fn.Return<Awaited<ReturnType<typeof deleteUserToken>>, unknown, BrowserAuthServices> {
   const principal = yield* resolveUser(actor, env, 'write')
   requireInteractive(principal.auth)
   return yield* Effect.tryPromise({
@@ -139,35 +148,37 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): Types.Simplify<IdentityHandlers<R>> {
   const attempt = function attempt<A>(
-    operation: (env: CoreEnvironment) => Effect.Effect<A, unknown>,
-  ): Effect.Effect<A, unknown, R> {
+    operation: (env: CoreEnvironment) => Effect.Effect<A, unknown, CorePlatformServices>,
+  ): Effect.Effect<A, unknown, R | CorePlatformServices> {
     return Effect.flatMap(envSource, operation).pipe(
       Effect.catchDefect(Effect.fail),
       Effect.mapError(publicDomainFailure),
     )
   }
   return {
-    apiBootstrap: (provided: string | undefined, requestUrl: string): CoreReply<R> =>
+    apiBootstrap: (provided: string | undefined, requestUrl: string): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiBootstrap',
         ApiDevelopmentBootstrap,
         Effect.flatMap(envSource, (env) =>
           bootstrapDevelopment(env, provided, requestUrl).pipe(
-            Effect.provide([BrowserCrypto.layerSecureRandom, BrowserCrypto.layerDigest]),
             Effect.catchDefect(Effect.fail),
             Effect.mapError(publicDomainFailure),
           ),
         ),
       ),
-    apiAuthenticate: (actor: CoreActor): CoreReply<R> =>
+    apiAuthenticate: (actor: CoreActor): CoreReply<R | CorePlatformServices> =>
       coreReply('apiAuthenticate', ApiPrincipal, attempt(resolveCorePrincipal.bind(undefined, actor))),
-    apiResolveWorkspace: (actor: CoreActor, target: { kind: 'slug' | 'id'; value: string }): CoreReply<R> =>
+    apiResolveWorkspace: (
+      actor: CoreActor,
+      target: { kind: 'slug' | 'id'; value: string },
+    ): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiResolveWorkspace',
         Workspace,
         attempt((env) => resolveWorkspace(env, actor, target)),
       ),
-    apiListWorkspaces: (actor: CoreActor): CoreReply<R> =>
+    apiListWorkspaces: (actor: CoreActor): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiListWorkspaces',
         ApiResults.apiListWorkspaces,
@@ -177,13 +188,13 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
           return yield* listWorkspaces(env.DB, principal)
         }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
       ),
-    apiUserBootstrap: (actor: CoreActor): CoreReply<R> =>
+    apiUserBootstrap: (actor: CoreActor): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiUserBootstrap',
         Schema.Struct({ user: User, workspaces: Workspaces }),
         attempt((env) => loadUserBootstrap(env, actor)),
       ),
-    apiListProjects: (actor: CoreActor, includeArchived: boolean): CoreReply<R> =>
+    apiListProjects: (actor: CoreActor, includeArchived: boolean): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiListProjects',
         ApiResults.apiListProjects,
@@ -196,7 +207,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
             : projects
         }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
       ),
-    apiCreateWorkspace: (actor: CoreActor, input: unknown): CoreReply<R> =>
+    apiCreateWorkspace: (actor: CoreActor, input: unknown): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiCreateWorkspace',
         ApiResults.apiCreateWorkspace,
@@ -207,10 +218,10 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
             throw coreFailure(HTTP_FORBIDDEN, 'Workspace-scoped credentials cannot create workspaces')
           }
           const create = initializeWorkspace(env.DB, principal.user.id, input)
-          return yield* create.pipe(Effect.provide(BrowserCrypto.layerSecureRandom))
+          return yield* create
         }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
       ),
-    apiCreateUserToken: (actor: CoreActor, input: unknown): CoreReply<R> =>
+    apiCreateUserToken: (actor: CoreActor, input: unknown): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiCreateUserToken',
         ApiResults.apiCreateUserToken,
@@ -219,7 +230,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
           Effect.mapError(publicDomainFailure),
         ),
       ),
-    apiDeleteUserToken: (actor: CoreActor, id: string): CoreReply<R> =>
+    apiDeleteUserToken: (actor: CoreActor, id: string): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiDeleteUserToken',
         ApiResults.apiDeleteUserToken,

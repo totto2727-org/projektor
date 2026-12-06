@@ -1,4 +1,4 @@
-import { assert } from 'vite-plus/test'
+import { assert } from '@effect/vitest'
 
 import { rateLimiterObjectName } from '#api/middleware/rate-limit.ts'
 import { currentEpochMilliseconds, currentEpochSeconds, MILLISECONDS_PER_SECOND } from '#contracts/time.ts'

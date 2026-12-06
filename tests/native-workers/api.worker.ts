@@ -1,4 +1,4 @@
-import { Data, Iterable, Predicate, Schema } from 'effect'
+import { Data, Predicate, Schema } from 'effect'
 
 import api, { scheduled } from '#api/worker.ts'
 import type { ApiEnv } from '#types'
@@ -29,14 +29,14 @@ const configuration = function configuration(value: string | undefined): Fixture
   if (!Predicate.isObject(parsed)) {
     throw new FixturePolicyError({ message: 'Invalid native API fixture policy' })
   }
-  const settings: Record<string, string | null> = {}
-  Iterable.forEach(Object.entries(parsed), ([key, item]) => {
-    if (!isFixtureSetting(item)) {
-      throw new FixturePolicyError({ message: `Invalid fixture policy: ${key}` })
-    }
-    settings[key] = item
-  })
-  return settings
+  return Object.fromEntries(
+    Object.entries(parsed).map(([key, item]) => {
+      if (!isFixtureSetting(item)) {
+        throw new FixturePolicyError({ message: `Invalid fixture policy: ${key}` })
+      }
+      return [key, item] as const
+    }),
+  )
 }
 
 /**

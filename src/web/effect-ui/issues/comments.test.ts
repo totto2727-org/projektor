@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'
@@ -82,7 +82,7 @@ describe('native issue comment authorization', () => {
       remove: page.includes(`action="${DELETE_COMMENT_PATH}"`),
     }).toStrictEqual({ edit: false, remove: false })
     const edit = await request(EDIT_COMMENT_PATH, directCommentPost({ body: 'Not my comment' }))
-    const remove = await request(DELETE_COMMENT_PATH, directCommentPost({}))
+    const remove = await request(DELETE_COMMENT_PATH, postFields(commentIdentity))
     const wrongIssue = await request(DELETE_COMMENT_PATH, directCommentPost({ commentId: 'comment-b' }))
     const foreign = await request(EDIT_COMMENT_PATH, {
       ...directCommentPost({ body: 'Wrong origin' }),

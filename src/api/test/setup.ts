@@ -1,5 +1,5 @@
+import { beforeAll, beforeEach } from '@effect/vitest'
 import { String } from 'effect'
-import { beforeAll, beforeEach } from 'vite-plus/test'
 
 import { configureCore, env } from './fixture-api.ts'
 import { MIGRATIONS } from './migrations.ts'

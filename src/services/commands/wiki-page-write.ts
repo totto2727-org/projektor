@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { sql } from 'drizzle-orm'
 import { Data, Effect, Predicate } from 'effect'
 import { SecureRandom } from 'effect/crypto'
@@ -15,9 +14,7 @@ import type { ServiceCtx } from './types.ts'
 import type { WikiFrontmatterMeta } from './wiki-frontmatter.ts'
 import { foldWikiTitle } from './wiki-links.ts'
 
-export const wikiWriteUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
+export const wikiWriteUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
 const STALE_WRITE_PATTERN = new RegExp(
   `${asciiCaseInsensitiveSource('malformed JSON')}|${asciiCaseInsensitiveSource('__projektor_stale_wiki_write__')}`,
@@ -251,7 +248,7 @@ export const buildWikiRevisionStatement = Effect.fn('buildWikiRevisionStatement'
     page: Pick<typeof schema.wikiPages.$inferSelect, 'id' | 'content' | 'title'>
     readSummary: () => string | undefined
   }>,
-): Effect.fn.Return<D1PreparedStatement, unknown> {
+): Effect.fn.Return<D1PreparedStatement, unknown, SecureRandom.SecureRandom> {
   const insertRevision = orm.insert(schema.wikiRevisions)
   const revisionValues = fieldsInOrder([
     ['id', yield* wikiWriteUuid],

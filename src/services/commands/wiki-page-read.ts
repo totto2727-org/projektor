@@ -69,7 +69,7 @@ export const wikiReadVisibility = function wikiReadVisibility(ctx: ServiceCtx): 
 
 export const listWikiPages = Effect.fn('listWikiPages')(function* (
   ctx: ServiceCtx,
-  input: unknown,
+  input?: unknown,
 ): Effect.fn.Return<WikiPageListItem[], unknown> {
   const parsed = ListPagesInputSchema.safeParse(input)
   if (!parsed.success) {
@@ -186,7 +186,7 @@ export const getWikiBacklinks = async function getWikiBacklinks(
 
 export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
   ctx: ServiceCtx,
-  input: unknown,
+  input?: unknown,
 ): Effect.fn.Return<StaleWikiPageItem[], unknown> {
   const parsed = ListStaleWikiPagesInputSchema.safeParse(input)
   if (!parsed.success) {
@@ -219,13 +219,13 @@ export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
  */
 export const listWikiTemplates = Effect.fn('listWikiTemplates')(function* (
   ctx: ServiceCtx,
-  input: unknown,
+  input?: unknown,
 ): Effect.fn.Return<WikiTemplateItem[], unknown> {
   const parsed = ListWikiTemplatesInputSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
-  const { projectId } = parsed.data
+  const projectId = parsed.data?.projectId
 
   /*
    * PROJ-311: same as searchWiki/listStaleWikiPages — a project the caller can't

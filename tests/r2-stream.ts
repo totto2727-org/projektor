@@ -1,5 +1,5 @@
+import { assert, vi } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { assert, vi } from 'vite-plus/test'
 
 import { inMemoryR2 } from '@/server/test/resources.ts'
 

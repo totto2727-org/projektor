@@ -5,7 +5,10 @@ import { Effect, Layer } from 'effect'
 import { WorkerResources } from './alchemy.ts'
 import { DeploymentLayer } from './worker-environment.ts'
 
-export const workers = WorkerResources.pipe(Effect.provide(DeploymentLayer))
+export const workers = WorkerResources.pipe(
+  // oxlint-disable-next-line rules/no-effect-provide -- Select the deployment environment once for the Alchemy stack.
+  Effect.provide(DeploymentLayer),
+)
 
 /*
  * Development stays entirely local. Production state survives ephemeral CI runners

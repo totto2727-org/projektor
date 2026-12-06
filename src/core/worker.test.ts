@@ -1,6 +1,6 @@
 import type { WorkerEnvironment } from '@alchemy.run/cloudflare/Workers'
+import { describe, expectTypeOf, test } from '@effect/vitest'
 import type { Effect } from 'effect'
-import { describe, expectTypeOf, test } from 'vite-plus/test'
 
 import type { CoreActor } from './authorization.ts'
 import type { makeCoreHandlers } from './worker.ts'

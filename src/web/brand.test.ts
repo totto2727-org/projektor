@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { ValidationError } from '#commands/errors.ts'
 import { updateWorkspaceBrand } from '#commands/workspace-brand.ts'
@@ -52,7 +52,7 @@ describe('deployment and workspace brand styles', () => {
   afterEach(closeBrandDatabases)
 
   test('normalizes deployment bindings and derives a Unicode mark', () => {
-    expect(deploymentBrand({})).toStrictEqual(defaultBrand)
+    expect(deploymentBrand()).toStrictEqual(defaultBrand)
     expect(
       deploymentBrand({
         BRAND_NAME: '  🐳 Team  ',

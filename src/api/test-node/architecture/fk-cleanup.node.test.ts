@@ -11,8 +11,8 @@
  * Runs in node (reads source off disk) — hence the .node.test.ts suffix.
  */
 
+import { describe, expect, test } from '@effect/vitest'
 import { Effect, FileSystem, Iterable, Predicate, String } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 

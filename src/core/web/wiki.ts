@@ -1,5 +1,6 @@
 import { String, Predicate, Effect } from 'effect'
 
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 import { coreReply } from '#core/contract.ts'
 import type { CoreReply } from '#core/contract.ts'
@@ -17,7 +18,10 @@ interface WikiSeedInput {
 }
 
 interface WikiHandlers<R> {
-  webWikiSeed: (request: WebRequest, input: WikiSeedInput) => CoreReply<R, typeof WikiSeedDataSchema>
+  webWikiSeed: (
+    request: WebRequest,
+    input: WikiSeedInput,
+  ) => CoreReply<R | CorePlatformServices, typeof WikiSeedDataSchema>
 }
 
 export const makeWikiHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>): WikiHandlers<R> => ({

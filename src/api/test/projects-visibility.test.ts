@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Effect } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { updateIssue } from '#commands/issues.ts'
 /*
@@ -13,7 +13,6 @@ import { listProjects, listProjectsAcrossWorkspaces } from '#commands/projects.t
 import { PUBLIC_VIEWERS_GROUP_NAME, provisionPublicViewer } from '#commands/provisioning.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import type { Env } from '#types'
 
@@ -84,13 +83,13 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
       ...viewerCtx(ws.id, pub.id),
       auth: { kind: 'human', method: 'public' },
     }
-    await expect(runTestCrypto(updateIssue(ctx, issue.id, { title: 'defaced' }))).rejects.toThrow(
+    await expect(runTestEffect(updateIssue(ctx, issue.id, { title: 'defaced' }))).rejects.toThrow(
       /Insufficient permissions/u,
     )
     // A signed-in viewer with a member grant can still write (PROJ-311's documented model).
     const grantedViewer = viewerCtx(ws.id, pub.id)
     await expect(
-      runTestCrypto(
+      runTestEffect(
         updateIssue({ ...grantedViewer, auth: { kind: 'human', method: 'access' } }, issue.id, {
           title: 'edited by a granted viewer',
         }),

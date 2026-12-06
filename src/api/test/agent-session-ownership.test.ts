@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 import { z } from 'zod'
 
 import { env } from './fixture-api.ts'
@@ -147,11 +147,9 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
 
   test('allows foreign-credential administrative lease cleanup', async () => {
     const testFixture = await ownershipFixture(role)
-    const response = await testFixture.send(
-      `/api/issues/${testFixture.issueId}/release`,
-      {},
-      { token: testFixture.foreignToken },
-    )
+    const response = await testFixture.send(`/api/issues/${testFixture.issueId}/release`, undefined, {
+      token: testFixture.foreignToken,
+    })
     expect(response.status).toBe(200)
     const result = await coordinationState(testFixture)
     expect(result.lease).toHaveProperty('released_at', expect.any(Number))
@@ -172,11 +170,9 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
 
   test('allows foreign-credential administrative session cleanup', async () => {
     const testFixture = await ownershipFixture(role)
-    const response = await testFixture.send(
-      `/api/agents/${testFixture.sessionId}/end`,
-      {},
-      { token: testFixture.foreignToken },
-    )
+    const response = await testFixture.send(`/api/agents/${testFixture.sessionId}/end`, undefined, {
+      token: testFixture.foreignToken,
+    })
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toMatchObject({ id: testFixture.sessionId, status: 'ended' })
     const state = await coordinationState(testFixture)

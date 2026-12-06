@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { Cause, Effect, Option, identity } from 'effect'
 
 import { visibleProjectIds } from '#commands/access.ts'
@@ -13,6 +12,7 @@ import {
 } from '#contracts/api-public.ts'
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { requireCoreCapability, resolveCorePrincipal, resolveCoreServiceCtx } from '#core/authorization.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import type { CoreReply } from '#core/contract.ts'
@@ -21,10 +21,10 @@ import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 
 interface ApiPublicHandlers<R> {
-  apiConsentWorkspace: (actor: CoreActor, workspaceId: string) => CoreReply<R>
-  apiSubmitFeedback: (token: string, body: unknown, origin?: string) => CoreReply<R>
-  apiGetSharedIssue: (token: string) => CoreReply<R>
-  apiRealtimeSnapshot: (actor: CoreActor, workspaceId: string) => CoreReply<R>
+  apiConsentWorkspace: (actor: CoreActor, workspaceId: string) => CoreReply<R | CorePlatformServices>
+  apiSubmitFeedback: (token: string, body: unknown, origin?: string) => CoreReply<R | CorePlatformServices>
+  apiGetSharedIssue: (token: string) => CoreReply<R | CorePlatformServices>
+  apiRealtimeSnapshot: (actor: CoreActor, workspaceId: string) => CoreReply<R | CorePlatformServices>
 }
 
 /**
@@ -37,15 +37,15 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): ApiPublicHandlers<R> {
   const attempt = function attempt<A>(
-    operation: (env: CoreEnvironment) => Effect.Effect<A, unknown>,
-  ): Effect.Effect<A, unknown, R> {
+    operation: (env: CoreEnvironment) => Effect.Effect<A, unknown, CorePlatformServices>,
+  ): Effect.Effect<A, unknown, R | CorePlatformServices> {
     return Effect.flatMap(envSource, operation).pipe(
       Effect.catchDefect(Effect.fail),
       Effect.mapError(publicDomainFailure),
     )
   }
   return {
-    apiConsentWorkspace: (actor: CoreActor, workspaceId: string): CoreReply<R> =>
+    apiConsentWorkspace: (actor: CoreActor, workspaceId: string): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiConsentWorkspace',
         ApiConsentWorkspace,
@@ -65,24 +65,23 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
           }),
         ),
       ),
-    apiSubmitFeedback: (token: string, body: unknown, origin?: string): CoreReply<R> =>
+    apiSubmitFeedback: (token: string, body: unknown, origin?: string): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiSubmitFeedback',
         ApiSubmittedFeedback,
         Effect.flatMap(envSource, (env) =>
           submitFeedback(env.DB, { token, body, origin }).pipe(
-            Effect.provide(BrowserCrypto.layerSecureRandom),
             Effect.catchCause((cause) => Effect.fail(publicDomainFailure(Cause.squash(cause)))),
           ),
         ),
       ),
-    apiGetSharedIssue: (token: string): CoreReply<R> =>
+    apiGetSharedIssue: (token: string): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiGetSharedIssue',
         ApiSharedIssue,
         attempt((env) => Effect.tryPromise({ try: async () => getSharedIssue(env.DB, token), catch: identity })),
       ),
-    apiRealtimeSnapshot: (actor: CoreActor, workspaceId: string): CoreReply<R> =>
+    apiRealtimeSnapshot: (actor: CoreActor, workspaceId: string): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiRealtimeSnapshot',
         ApiRealtimeSnapshot,

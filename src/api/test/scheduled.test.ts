@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { MutableRef, Predicate, String } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import {

@@ -1,10 +1,10 @@
+import { describe, expect, test } from '@effect/vitest'
 /*
  * PROJ-887 — MCP tool annotations (readOnlyHint / destructiveHint / idempotentHint /
  * openWorldHint) on every core tool, and their presence on the `tools/list` wire
  * response.
  */
 import { Predicate } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { DESTRUCTIVE_TOOLS } from '#api/mcp/annotations.ts'
 import { coreMCPTools } from '#api/mcp/core-tools.ts'

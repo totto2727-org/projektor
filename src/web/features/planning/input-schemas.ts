@@ -1,5 +1,6 @@
 import { Schema, String } from 'effect'
 
+import { SprintGoalText, SprintNameText } from '#contracts/free-text.ts'
 import {
   canonicalUtcDayMilliseconds,
   MILLISECONDS_PER_DAY,
@@ -9,8 +10,6 @@ import {
 } from '#contracts/time.ts'
 import { MAX_HEATMAP_PREFIX_LENGTH, MAX_METRICS_DAYS } from '#contracts/web-limits.ts'
 
-const MAX_SPRINT_NAME_LENGTH = 100
-const MAX_SPRINT_GOAL_LENGTH = 280
 const MIN_MOVE_ISSUE_COUNT = 1
 const MAX_MOVE_ISSUE_COUNT = 500
 
@@ -31,56 +30,11 @@ const date = Schema.String.check(
 )
 const optionalDate = Schema.Union([Schema.Literal(''), date])
 export const SprintDraftFields = {
-  name: required('Name', MAX_SPRINT_NAME_LENGTH),
-  goal: Schema.String.check(Schema.isMaxLength(MAX_SPRINT_GOAL_LENGTH)),
+  name: SprintNameText,
+  goal: SprintGoalText,
   start: optionalDate,
   end: optionalDate,
 }
-export const SprintFormSchema = Schema.Struct({
-  ...PlanningScopeFields,
-  ...SprintDraftFields,
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      !value.start ||
-      !value.end ||
-      value.start <= value.end || { path: ['end'], issue: 'End date must not precede start date.' },
-  ),
-)
-export type SprintFormValues = typeof SprintFormSchema.Type
-const OffsetSchema = Schema.Int.check(Schema.isBetween({ minimum: -840, maximum: 840 }))
-export const CreateSprintInputSchema = Schema.Struct({
-  ...PlanningScopeFields,
-  ...SprintDraftFields,
-  startOffset: OffsetSchema,
-  endOffset: OffsetSchema,
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      !value.start ||
-      !value.end ||
-      value.start <= value.end || { path: ['end'], issue: 'End date must not precede start date.' },
-  ),
-)
-export const EditSprintInputSchema = Schema.Struct({
-  ...CreateSprintInputSchema.fields,
-  sprintId: required('Sprint'),
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      !value.start ||
-      !value.end ||
-      value.start <= value.end || { path: ['end'], issue: 'End date must not precede start date.' },
-  ),
-)
-export const SprintIdentitySchema = Schema.Struct({
-  ...PlanningScopeFields,
-  sprintId: required('Sprint'),
-})
-export const SprintStatusInputSchema = Schema.Struct({
-  ...SprintIdentitySchema.fields,
-  status: Schema.Literals(['planned', 'active', 'completed']),
-})
 export const MoveSprintIssuesSchema = Schema.Struct({
   ...PlanningScopeFields,
   sprintId: required('Source sprint'),

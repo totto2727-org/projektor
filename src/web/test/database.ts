@@ -40,7 +40,7 @@ export const createTestDatabase = function createTestDatabase(): {
       all: promiseOperation((): SqliteResult<SqliteRow> => ({
         success: true,
         results: sqlite.prepare(query).all(...values),
-        meta: {},
+        meta: { changes: 0 },
       })),
       raw: promiseOperation(() => {
         const statement = sqlite.prepare(query)

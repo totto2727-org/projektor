@@ -1,12 +1,14 @@
+import { WorkerEnvironment } from '@alchemy.run/cloudflare/Workers'
 import { Data, DateTime, Iterable, Option, Predicate, Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { handleApiBinaryRequest } from '#core/api/files.ts'
 import { makeApiRateLimitHandlers } from '#core/api/rate-limit.ts'
+import type { CoreShape } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { handleCoreFileRequest } from '#core/files.ts'
-import { makeWebCoreHandlers } from '#core/web/operations.ts'
 import type { WebCoreRpcShape } from '#core/web/operations.ts'
+import { makeCoreHandlersWithEnvironment } from '#core/worker.ts'
 import { parseStoredJson } from '#tests/kv-json.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import type { Env } from '@/request.ts'
@@ -40,6 +42,7 @@ const makeR2Object = function makeR2Object(
     etag: 'test',
     httpEtag: '"test"',
     uploaded: DateTime.toDateUtc(TEST_EPOCH),
+    // oxlint-disable-next-line rules/no-empty-object -- The R2Checksums host contract returns an object when no checksum was computed.
     checksums: { toJSON: () => ({}) },
     ...(Predicate.isNotNullish(value.httpMetadata) ? { httpMetadata: value.httpMetadata } : undefined),
     storageClass: 'Standard',
@@ -170,12 +173,14 @@ export const createTestResources = function createTestResources(): {
 
 // Read the complete fixture after initialization because it owns the Core binding.
 const makeTestCore = function makeTestCore(readEnvironment: () => TestEnvironment): TestEnvironment['CORE'] {
+  const makeHandlers = makeCoreHandlersWithEnvironment(Effect.sync(readEnvironment))
   const bindWebMethod = function bindWebMethod<Args extends unknown[]>(
-    select: (handlers: WebCoreRpcShape) => (...args: Args) => Effect.Effect<string>,
+    select: (handlers: CoreShape) => (...args: Args) => Effect.Effect<string, never, WorkerEnvironment>,
   ): (...args: Args) => Promise<string> {
     return async (...args: Args) => {
-      const handlers = makeWebCoreHandlers(Effect.succeed(readEnvironment()))
-      return runTestEffect(select(handlers)(...args))
+      const invocation = Effect.flatMap(makeHandlers, (handlers) => select(handlers)(...args))
+      // oxlint-disable-next-line rules/no-effect-provide -- Resolve each in-process Core RPC with the fixture's current Worker bindings.
+      return runTestEffect(Effect.provideService(invocation, WorkerEnvironment, readEnvironment()))
     }
   }
 

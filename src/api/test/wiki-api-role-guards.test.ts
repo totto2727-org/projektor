@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vite-plus/test'
+import { describe, test, expect } from '@effect/vitest'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { HTTP_CREATED, HTTP_FORBIDDEN, HTTP_OK } from '#contracts/http-status.ts'

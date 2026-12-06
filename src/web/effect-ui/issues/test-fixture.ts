@@ -1,7 +1,7 @@
+import { assert, onTestFinished } from '@effect/vitest'
 import { Context, Layer } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
-import { assert, onTestFinished } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
 import { attachmentRoutes } from '@/effect-ui/attachments/routes.ts'

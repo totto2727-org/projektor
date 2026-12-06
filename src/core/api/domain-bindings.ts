@@ -1,20 +1,21 @@
 import { Effect, Struct, identity } from 'effect'
-import { SecureRandom } from 'effect/crypto'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { requireCoreCapability, resolveCorePrincipal, resolveCoreServiceCtx } from '#core/authorization.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreReply } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
+import type { BrowserAuthServices } from '#services/authentication.ts'
 
 type ApiOperation = keyof typeof ApiResults
 type Capability = 'read' | 'write'
 type WorkspaceArguments<Args extends unknown[]> = [actor: CoreActor, workspaceId: string, ...args: Args]
-type Operation<Args extends unknown[], R> = (...args: Args) => CoreReply<R>
+type Operation<Args extends unknown[], R> = (...args: Args) => CoreReply<R | CorePlatformServices>
 
 interface DomainRegistration<Args extends unknown[]> {
   bind: <R>(envSource: Effect.Effect<CoreEnvironment, never, R>) => Operation<Args, R>
@@ -53,13 +54,13 @@ interface WorkspaceInvocation {
 const resolveWorkspace = (
   env: CoreEnvironment,
   { actor, workspaceId, capability }: WorkspaceInvocation,
-): Effect.Effect<ServiceCtx, unknown> =>
+): Effect.Effect<ServiceCtx, unknown, BrowserAuthServices> =>
   resolveCoreServiceCtx(actor, { workspaceId, requiredCapability: capability }, env)
 
 export const effectOperation = function effectOperation<Name extends ApiOperation, Args extends unknown[], A>(
   name: Name,
   capability: Capability,
-  command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown>,
+  command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown, CorePlatformServices>,
 ): RegistrationEntry<Name, WorkspaceArguments<Args>> {
   return [
     name,
@@ -93,16 +94,6 @@ export const operation = function operation<Name extends ApiOperation, Args exte
   )
 }
 
-export const cryptoOperation = function cryptoOperation<Name extends ApiOperation, Args extends unknown[], A>(
-  name: Name,
-  capability: Capability,
-  command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown, SecureRandom.SecureRandom>,
-): RegistrationEntry<Name, WorkspaceArguments<Args>> {
-  return effectOperation(name, capability, (ctx, ...args: Args) =>
-    command(ctx, ...args).pipe(Effect.provide(SecureRandom.layerWebCrypto)),
-  )
-}
-
 type PersonalOperations = 'apiListConnectorGrants' | 'apiRevokeConnectorGrant' | 'apiCreateToken' | 'apiRevokeToken'
 
 export const personalCredential = function personalCredential<
@@ -112,7 +103,11 @@ export const personalCredential = function personalCredential<
 >(
   name: Name,
   capability: Capability,
-  command: (env: CoreEnvironment, ctx: ServiceCtx, ...args: Args) => Promise<A> | Effect.Effect<A, unknown>,
+  command: (
+    env: CoreEnvironment,
+    ctx: ServiceCtx,
+    ...args: Args
+  ) => Promise<A> | Effect.Effect<A, unknown, CorePlatformServices>,
 ): RegistrationEntry<Name, WorkspaceArguments<Args>> {
   return [
     name,

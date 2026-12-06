@@ -1,5 +1,5 @@
 import { Array, ByteSize, Effect, Predicate, Schema } from 'effect'
-import { HttpIncomingMessage, HttpRouter, HttpServerError, HttpServerResponse } from 'effect/http'
+import { HttpRouter, HttpServerError, HttpServerResponse } from 'effect/http'
 import type { HttpServerRequest } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 
@@ -12,6 +12,7 @@ import {
   HTTP_PAYLOAD_TOO_LARGE,
   HTTP_UNSUPPORTED_MEDIA_TYPE,
 } from '#contracts/http-status.ts'
+import { withHttpBodyBudget } from '#contracts/structured-body-budget.ts'
 import type { WorkspaceMembership } from '#core/web/scope.ts'
 import { uploadToCore } from '@/attachment-upload-transfer.ts'
 import {
@@ -46,7 +47,7 @@ interface Retry {
   target: UploadTarget
 }
 
-const cap = ByteSize.bytes(MAX_SERVER_FUNCTION_UPLOAD_BYTES)
+const limitAttachmentRequest = withHttpBodyBudget(ByteSize.bytes(MAX_SERVER_FUNCTION_UPLOAD_BYTES))
 const headers = { 'cache-control': 'private, no-store', vary: 'Accept', 'referrer-policy': 'same-origin' }
 const encodeSuccess = HttpServerResponse.schemaJson(
   Schema.Struct({ ok: Schema.Literal(true), value: UploadedAttachmentSchema }),
@@ -77,7 +78,6 @@ const readMultipart = (request: HttpServerRequest.HttpServerRequest): Effect.Eff
       })
     }
     const body = yield* request.arrayBuffer.pipe(
-      Effect.provideService(HttpIncomingMessage.MaxBodySize, cap),
       Effect.mapError(({ reason }) =>
         reason instanceof HttpServerError.RequestParseError && reason.reason === 'BodyTooLarge'
           ? oversized()
@@ -223,4 +223,4 @@ const respond = (
  * @returns {ReturnType<typeof HttpRouter.add>} The route layer with per-request Web services.
  */
 export const attachmentRoutes = (): ReturnType<typeof HttpRouter.add<never, RequestServices>> =>
-  HttpRouter.add('POST', ATTACHMENT_UPLOAD_PATH, respond)
+  HttpRouter.add('POST', ATTACHMENT_UPLOAD_PATH, (request) => limitAttachmentRequest(respond(request)))

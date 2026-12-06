@@ -1,7 +1,7 @@
+import type { Mock } from '@effect/vitest'
+import { vi } from '@effect/vitest'
 import type { Types } from 'effect'
 import { Effect, Predicate } from 'effect'
-import type { Mock } from 'vite-plus/test'
-import { vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
@@ -159,6 +159,7 @@ export const issueDataFixture = function issueDataFixture(): Types.Simplify<Issu
       Effect.gen(function* () {
         const native = yield* services()
         yield* native.scope()
+        // oxlint-disable-next-line rules/no-effect-provide -- Bind the request services resolved from the fixture's browser request.
         return yield* operation.pipe(Effect.provideService(RequestServices, native))
       }),
     )

@@ -1,6 +1,6 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
+import { describe, expect, test } from '@effect/vitest'
 import { Data, Iterable, Predicate } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { providerOptions } from '#contracts/oauth-provider.ts'

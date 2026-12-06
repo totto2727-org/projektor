@@ -1,4 +1,6 @@
-import { jsonBody, jsonBodyFields } from '#api/http/body.ts'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { firstQueryValues, workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
@@ -23,13 +25,12 @@ export const sprintsRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/sprints', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await createSprint(ctx, await jsonBody(httpContext.request)), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/sprints', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await createSprint(ctx, payload), HTTP_CREATED)
+    },
   }),
   workspaceRoute('GET', '/api/sprints/:id', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -39,13 +40,12 @@ export const sprintsRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('PATCH', '/api/sprints/:id', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await updateSprint(ctx, pathParam(httpContext, 'id'), await jsonBody(httpContext.request)))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/sprints/:id', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await updateSprint(ctx, pathParam(httpContext, 'id'), payload))
+    },
   }),
   workspaceRoute('POST', '/api/sprints/:id/complete', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -63,13 +63,12 @@ export const sprintsRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/sprints/:id/move-issues', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const body = await jsonBodyFields(httpContext.request)
-    try {
-      return jsonResponse(await moveIssuesToSprint(ctx, { ...body, sprintId: pathParam(httpContext, 'id') }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/sprints/:id/move-issues', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(await moveIssuesToSprint(ctx, { ...payload, sprintId: pathParam(httpContext, 'id') }))
+    },
   }),
 ]

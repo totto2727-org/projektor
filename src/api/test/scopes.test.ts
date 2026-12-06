@@ -1,5 +1,5 @@
+import { assert, afterEach, beforeEach, describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { assert, afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import {
   capabilityForMcpTool,

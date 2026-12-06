@@ -1,6 +1,6 @@
+import { assert, afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Effect } from 'effect'
 import { HttpEffect, HttpServerResponse } from 'effect/http'
-import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ApiIdentity, ApiRequest } from '#api/http/request.ts'
 import { authMiddleware } from '#api/middleware/auth.ts'
@@ -63,6 +63,7 @@ const whoami = async function whoami(headers?: Record<string, string>): Promise<
   const handler = ApiIdentity.pipe(
     Effect.map(({ principal }) => HttpServerResponse.jsonUnsafe(principal.auth)),
     authMiddleware,
+    // oxlint-disable-next-line rules/no-effect-provide -- Give the MCP authorization middleware the fixture's native request and bindings.
     Effect.provideService(ApiRequest, { request, env, executionCtx }),
   )
   const res = await HttpEffect.toWebHandler(handler)(request)

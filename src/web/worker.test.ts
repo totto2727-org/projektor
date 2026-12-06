@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 

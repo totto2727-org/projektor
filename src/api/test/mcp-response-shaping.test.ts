@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { authHeaders, seedIssue, seedProjectFixture } from './helpers.ts'
 import { callIssueFixtureMcpTool } from './issues/scenario-fixture.ts'

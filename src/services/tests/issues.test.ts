@@ -1,6 +1,6 @@
+import { assert, onTestFinished, describe, expect, test, vi } from '@effect/vitest'
 import { eq } from 'drizzle-orm'
 import { Iterable, Effect } from 'effect'
-import { onTestFinished, describe, expect, test, vi } from 'vite-plus/test'
 
 import { NotFoundError, ValidationError } from '#commands/errors.ts'
 import { listIssues as listAuthorizedIssues, updateIssue } from '#commands/issues.ts'
@@ -18,7 +18,6 @@ import { searchIssues } from '#services/issue-search.ts'
 import * as issues from '#services/issues.ts'
 import { listTaskStatuses } from '#services/task-statuses.ts'
 import { listTaskTypes } from '#services/task-types.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -98,11 +97,19 @@ describe('issue and related pure data queries', () => {
     const { db } = await seedDatabase()
     const visibility = eq(schema.issues.projectId, 'pa')
     const page = await runTestEffect(issues.listIssues(db, 'wa', { limit: 1, includeRollups: true, visibility }))
+    const [issue] = page.items
     expect(page.total).toBe(2)
-    expect(page.items[0].id).toBe('i2')
-    expect(page.items[0]).not.toHaveProperty('body')
-    expect(page.items[0]).not.toHaveProperty('assignee_name')
-    expect(page.items[0].rollup).toStrictEqual({ byStatus: {}, done: 0, remaining: 0, total: 0 })
+    expect(issue.id).toBe('i2')
+    expect(issue).not.toHaveProperty('body')
+    expect(issue).not.toHaveProperty('assignee_name')
+    const { rollup } = issue
+    assert.isDefined(rollup)
+    expect({ ...rollup, byStatus: Object.keys(rollup.byStatus) }).toStrictEqual({
+      byStatus: [],
+      done: 0,
+      remaining: 0,
+      total: 0,
+    })
   })
 
   test('projects body and custom fields on the next page and skips its total', async () => {
@@ -165,9 +172,9 @@ describe('issue absence across the Core boundary', () => {
     const { db, sqlite } = await seedDatabase()
     const ctx = issueContext(db)
     const nullParent: unknown = JSON.parse('{"parentId":null}')
-    await expect(runTestCrypto(updateIssue(ctx, 'i2', nullParent))).rejects.toBeInstanceOf(ValidationError)
-    await expect(runTestCrypto(updateIssue(ctx, 'i2', { parentId: undefined }))).rejects.toBeInstanceOf(ValidationError)
-    await expect(runTestCrypto(updateIssue(ctx, 'i2', { parentId: 'i1', clear: ['parentId'] }))).rejects.toBeInstanceOf(
+    await expect(runTestEffect(updateIssue(ctx, 'i2', nullParent))).rejects.toBeInstanceOf(ValidationError)
+    await expect(runTestEffect(updateIssue(ctx, 'i2', { parentId: undefined }))).rejects.toBeInstanceOf(ValidationError)
+    await expect(runTestEffect(updateIssue(ctx, 'i2', { parentId: 'i1', clear: ['parentId'] }))).rejects.toBeInstanceOf(
       ValidationError,
     )
     const stored = sqlite
@@ -181,19 +188,19 @@ describe('issue absence across the Core boundary', () => {
   test('rejects an explicit clear without project visibility', async () => {
     const { db } = await seedDatabase()
     const ctx: ServiceCtx = { ...issueContext(db), role: 'viewer' }
-    await expect(runTestCrypto(updateIssue(ctx, 'i2', { clear: ['parentId'] }))).rejects.toBeInstanceOf(NotFoundError)
+    await expect(runTestEffect(updateIssue(ctx, 'i2', { clear: ['parentId'] }))).rejects.toBeInstanceOf(NotFoundError)
     await expect(runTestEffect(issues.getIssue(db, 'wa', { id: 'i2' }))).resolves.toHaveProperty('parent_id', 'i1')
   })
 
   test('requires an explicit clear to remove a parent, then audits the clear', async () => {
     const { db, sqlite } = await seedDatabase()
     const ctx = issueContext(db)
-    await runTestCrypto(updateIssue(ctx, 'i2', { title: 'Rename only' }))
+    await runTestEffect(updateIssue(ctx, 'i2', { title: 'Rename only' }))
     await expect(runTestEffect(issues.getIssue(db, 'wa', { id: 'i2' }))).resolves.toMatchObject({
       parent_id: 'i1',
       title: 'Rename only',
     })
-    await runTestCrypto(updateIssue(ctx, 'i2', { clear: ['parentId'] }))
+    await runTestEffect(updateIssue(ctx, 'i2', { clear: ['parentId'] }))
     await expect(runTestEffect(issues.getIssue(db, 'wa', { id: 'i2' }))).resolves.not.toHaveProperty('parent_id')
     const stored = sqlite
       .prepare(`SELECT parent_id IS NULL AS parent_cleared,
@@ -211,12 +218,12 @@ describe('issue absence across the Core boundary', () => {
         VALUES (?,'wa','todo','Todo','todo',0,1,0)`)
       .run(statusId)
     const ctx = issueContext(db)
-    await runTestCrypto(updateIssue(ctx, 'i1', { status: 'todo' }))
+    await runTestEffect(updateIssue(ctx, 'i1', { status: 'todo' }))
     await expect(runTestEffect(issues.getIssue(db, 'wa', { id: 'i1' }))).resolves.toMatchObject({
       status: 'todo',
       status_id: statusId,
     })
-    await runTestCrypto(updateIssue(ctx, 'i1', { status: 'todo', clear: ['statusId'] }))
+    await runTestEffect(updateIssue(ctx, 'i1', { status: 'todo', clear: ['statusId'] }))
     const updated = await runTestEffect(issues.getIssue(db, 'wa', { id: 'i1' }))
     expect(updated).toHaveProperty('status', 'todo')
     expect(updated).not.toHaveProperty('status_id')
@@ -228,7 +235,7 @@ describe('issue patches without field changes', () => {
   test('accepts a report without a transition but does not write any issue or activity rows', async () => {
     const { db } = await seedDatabase()
     const batch = vi.spyOn(db, 'batch')
-    const result = await runTestCrypto(
+    const result = await runTestEffect(
       updateIssue(issueContext(db), 'i1', {
         completionReport: { summary: 'Not entering review', verification: 'Tests passed' },
       }),
@@ -249,7 +256,7 @@ describe('issue patches without field changes', () => {
       ...issueContext(db),
       auth: { kind: 'human', method: 'access', credentialId: 'credential' },
     }
-    await runTestCrypto(updateIssue(ctx, 'i1', { agentSessionId }))
+    await runTestEffect(updateIssue(ctx, 'i1', { agentSessionId }))
     const row = sqlite
       .prepare(`SELECT last_heartbeat_at, (SELECT updated_at FROM issues WHERE id = 'i1') AS issue_updated,
       (SELECT COUNT(*) FROM activity) AS activity_count FROM agent_sessions WHERE id = ?`)
@@ -327,7 +334,8 @@ describe('issue filters, references and associations', () => {
       },
     ])
     await expect(runTestEffect(listLinksForIssue({ db, workspaceId: 'wb' }, 'i2'))).resolves.toStrictEqual([])
-    await expect(runTestEffect(batchLoadCustomFields(db, 'wa', ['other']))).resolves.toStrictEqual({})
+    const foreignFields = await runTestEffect(batchLoadCustomFields(db, 'wa', ['other']))
+    expect(Object.keys(foreignFields)).toStrictEqual([])
   })
 })
 

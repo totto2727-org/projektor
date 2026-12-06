@@ -1,4 +1,6 @@
-import { jsonBody } from '#api/http/body.ts'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { firstQueryValues, workspaceRoute, jsonResponse } from '#api/http/route.ts'
 import { listMessages, postMessage } from '#api/services/agent-messages.ts'
@@ -15,12 +17,11 @@ export const agentMessagesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/agent-messages', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await postMessage(ctx, await jsonBody(httpContext.request)), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/agent-messages', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await postMessage(ctx, payload), HTTP_CREATED)
+    },
   }),
 ]

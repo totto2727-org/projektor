@@ -1,16 +1,10 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Effect } from 'effect'
-import { SecureRandom } from 'effect/crypto'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { env } from '#api/test/fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture, seedTaskStatus } from '#api/test/helpers.ts'
 import { fetchNativeApi } from '#api/test/native-fetch.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
-
-const fixtureUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
 
 interface StatusFixture {
   status: Awaited<ReturnType<typeof seedTaskStatus>>

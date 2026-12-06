@@ -1,9 +1,8 @@
-import { Array, ByteSize, DateTime, Effect, Predicate, Schema } from 'effect'
+import { Array, DateTime, Effect, Predicate, Schema } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 import { HTTP_BAD_GATEWAY, HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { SPRINT_CLEAR_FIELDS } from '#contracts/inputs/sprints.ts'
-import { MAX_ISSUE_BODY_LENGTH } from '#contracts/issue-limits.ts'
 import { formatUtcDatePrefix, MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
 import type { SprintSchema } from '#contracts/web-schemas/planning.ts'
 import { CommandIdSchema, CommandOkSchema, CreatedIssueSchema } from '#core/web/command-contract.ts'
@@ -50,16 +49,12 @@ const formRequest = Effect.gen(function* () {
   }
 })
 
-const MAX_URL_ENCODING_PER_CHARACTER = 12
-const FORM_OVERHEAD_BYTES = 10_000
 const UTC_OFFSET_MINUTES = 0
-const maxFormBytes = ByteSize.bytes(MAX_ISSUE_BODY_LENGTH * MAX_URL_ENCODING_PER_CHARACTER + FORM_OVERHEAD_BYTES)
 type FormServices = RequestServices | HttpServerRequest.HttpServerRequest
 const form = <A>(
   decode: Effect.Effect<A, unknown, HttpServerRequest.HttpServerRequest>,
 ): Effect.Effect<A, PageFailure, FormServices> => {
   const checkedDecode = decode.pipe(
-    Effect.provideService(HttpServerRequest.MaxBodySize, maxFormBytes),
     Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Check the required planning form values and dates.')),
   )
   return Effect.andThen(formRequest, checkedDecode)
@@ -89,8 +84,8 @@ const create = Effect.gen(function* () {
       CommandIdSchema,
       core.webCreateSprint(proof, {
         projectId: target.projectId,
-        name: input.name.trim(),
-        goal: input.goal.trim() || undefined,
+        name: input.name,
+        goal: input.goal || undefined,
         startDate: calendarTimestamp(input.start, UTC_OFFSET_MINUTES),
         endDate: calendarTimestamp(input.end, UTC_OFFSET_MINUTES),
       }),
@@ -127,14 +122,14 @@ const edit = Effect.gen(function* () {
   const input = yield* form(HttpServerRequest.schemaBodyUrlParams(EditSprint))
   const { context, target, sprint } = yield* targetSprint(input)
   const values = {
-    goal: input.goal.trim() || undefined,
+    goal: input.goal || undefined,
     startDate: editDate(input.start, sprint.startDate),
     endDate: editDate(input.end, sprint.endDate),
   }
   const clear = SPRINT_CLEAR_FIELDS.filter((field) => Predicate.isNullish(values[field]))
   const patch = {
     ...values,
-    name: input.name.trim(),
+    name: input.name,
     clear: Array.isArrayNonEmpty(clear) ? clear : undefined,
   }
   yield* runBrowserCommand(context, ({ core, proof }) =>

@@ -1,5 +1,5 @@
+import { beforeAll, describe, expect, test, assert } from '@effect/vitest'
 import { Schema, Array, Effect, Predicate } from 'effect'
-import { beforeAll, describe, expect, test, assert } from 'vite-plus/test'
 
 import { validateToolArgs } from '#api/mcp/validate-args.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -37,6 +37,7 @@ const validValue = function validValue(schema: ArgumentSchema): unknown {
       return []
     }
     case 'object': {
+      // oxlint-disable-next-line rules/no-empty-object -- Generate a JSON object with no properties for tools whose object arguments are valid without fields.
       return {}
     }
     default: {
@@ -209,6 +210,7 @@ describe('validateToolArgs against the registered input schema', () => {
     }
     // oxlint-disable-next-line unicorn/no-null -- A required nullable key is present, unlike an omitted key.
     expect(validateToolArgs(requiredNullable, { value: null })).toStrictEqual([])
+    // oxlint-disable-next-line rules/no-empty-object -- The exact missing-key case distinguishes omission from the explicit null assertion above.
     expect(validateToolArgs(requiredNullable, {})).toStrictEqual([{ path: 'value', message: 'is required' }])
   })
 
@@ -223,7 +225,7 @@ describe('covers MCP endpoint', () => {
   test('returns JSON-RPC error for unknown method', async () => {
     const { headers, workspaceId } = await seedTestData()
     const res = await readNativeJson(
-      await mcpFetch({ workspaceId, headers }, { method: 'not/a/method', params: {} }),
+      await mcpFetch({ workspaceId, headers }, { method: 'not/a/method' }),
       protocolError,
     )
     expect(res.error.code).toBe(-32_601)
@@ -233,7 +235,7 @@ describe('covers MCP endpoint', () => {
     const { headers, workspaceId } = await seedTestData()
     const response = await mcpFetch(
       { workspaceId, headers },
-      { method: 'tools/call', params: { arguments: {}, name: 'does_not_exist' } },
+      { method: 'tools/call', params: { name: 'does_not_exist' } },
     )
     const res = await readNativeJson(response, protocolError)
     expect(res.error.code).toBe(-32_602)

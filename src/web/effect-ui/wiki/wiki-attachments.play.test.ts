@@ -1,7 +1,7 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
 import { TestHost } from 'effect/ui/testing'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { Page } from '#contracts/web-schemas/wiki.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -33,6 +33,7 @@ const rendersReadOnlyAttachments = Effect.fn('test.wiki.rendersReadOnlyAttachmen
 describe('wiki attachment picker', () => {
   test('a viewer can download without being offered upload or removal', async () => {
     const host = TestHost.layer()
+    // oxlint-disable-next-line rules/no-effect-provide -- Mount the attachment picker in the Effect UI test host for this viewer.
     const program = rendersReadOnlyAttachments().pipe(Effect.scoped, Effect.provide(host))
     await expect(runTestEffect(program)).resolves.toBeUndefined()
   })

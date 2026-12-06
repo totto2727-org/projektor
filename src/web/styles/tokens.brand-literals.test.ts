@@ -1,16 +1,14 @@
-import { NodeFileSystem, NodePath } from '@effect/platform-node'
-import { Effect, FileSystem, Layer, Path } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
 
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
 const readTokens = Effect.gen(function* () {
   const paths = yield* Path.Path
   const files = yield* FileSystem.FileSystem
   return yield* files.readFileString(paths.join(import.meta.dirname, 'tokens.css'))
 })
-const tokenFileServices = Layer.merge(NodeFileSystem.layer, NodePath.layer)
-const tokensCss = await runTestEffect(readTokens.pipe(Effect.provide(tokenFileServices)))
+const tokensCss = await runNodeTestEffect(readTokens)
 
 const BRAND_DERIVED_PROPERTIES = [
   'priority-medium-text',

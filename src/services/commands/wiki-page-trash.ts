@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { Effect, Array } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -54,7 +55,7 @@ const trashWikiSubtree = Effect.fn('trashWikiSubtree')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   { page, now, deleteDiffBase }: WikiTrashTarget,
-): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
+): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown, SecureRandom.SecureRandom> {
   /*
    * PROJ-496: moves the WHOLE subtree to trash as a single unit — every id here gets
    * the same deleted_at AND trash_batch_id stamp, so undeleting the root later doesn't
@@ -151,7 +152,7 @@ const trashSingleWikiPage = Effect.fn('trashSingleWikiPage')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   { page, now, deleteDiffBase }: WikiTrashTarget,
-): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
+): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown, SecureRandom.SecureRandom> {
   /*
    * PROJ-238: no FK constraint on parent_id, so a plain (non-cascade) trash would
    * otherwise leave children pointing at a parent that's no longer visible. Default
@@ -202,7 +203,7 @@ export const deleteWikiPage = Effect.fn('deleteWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   options?: unknown,
-): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
+): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown, SecureRandom.SecureRandom> {
   const idCheck = IdSchema.safeParse(idOrSlug)
   if (!idCheck.success) {
     const { formErrors } = flattenError(idCheck.error)

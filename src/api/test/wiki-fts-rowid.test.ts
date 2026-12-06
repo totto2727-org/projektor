@@ -4,7 +4,7 @@
  * page_id column across every tenant's pages.
  */
 
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { createWikiPage, updateWikiPage } from '#commands/wiki.ts'

@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import type { Types } from 'effect'
 import { Effect, Option, Predicate } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
@@ -27,10 +26,8 @@ const UUID_PREFIX_LENGTH = 8
 const INITIAL_TASK_POSITION = 0
 const ENDED_AGENT_HEARTBEAT_OFFSET_SECONDS = 1000
 
-const tokenDigest = (token: string): Effect.Effect<string> =>
-  Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(token))).pipe(
-    Effect.provide(BrowserCrypto.layerDigest),
-  )
+const tokenDigest = (token: string): Effect.Effect<string, never, Digest.Digest> =>
+  Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(token)))
 
 export const hashToken = async function hashToken(token: string): Promise<string> {
   return runTestEffect(tokenDigest(token))
@@ -113,7 +110,7 @@ export const seedToken = async function seedToken(
   userId: string,
   opts?: Readonly<SeedTokenOptions>,
 ): Promise<string> {
-  return runTestEffect(insertSeedToken(workspaceId, userId, opts).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)))
+  return runTestEffect(insertSeedToken(workspaceId, userId, opts))
 }
 
 /**
@@ -128,7 +125,7 @@ export const seedUserToken = async function seedUserToken(
   opts?: Readonly<SeedTokenOptions>,
 ): Promise<string> {
   // oxlint-disable-next-line unicorn/no-null -- User tokens have a SQL NULL workspace_id so they work across workspaces.
-  return runTestEffect(insertSeedToken(null, userId, opts).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)))
+  return runTestEffect(insertSeedToken(null, userId, opts))
 }
 
 export const seedProject = async function seedProject(
@@ -187,7 +184,7 @@ export const seedGroupGrant = async function seedGroupGrant(
           .run(),
       )
       return { groupId }
-    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
+    }),
   )
 }
 
@@ -259,7 +256,7 @@ export const seedTaskType = async function seedTaskType(
           .run(),
       )
       return { id, key, name: opts?.name ?? key }
-    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
+    }),
   )
 }
 
@@ -450,7 +447,7 @@ export const seedAgentLease = async function seedAgentLease(
           .run(),
       )
       return { agentSessionId, leaseId }
-    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
+    }),
   )
 }
 
@@ -478,7 +475,7 @@ export const seedFixture = async function seedFixture(
       yield* Effect.promise(async () => seedMember(workspace.id, user.id, opts?.role ?? 'member'))
       const token = yield* insertSeedToken(workspace.id, user.id, { rawToken: opts?.rawToken })
       return { workspace, user, token }
-    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
+    }),
   )
 }
 
@@ -576,7 +573,7 @@ export const seedWorkspaceRoles = async function seedWorkspaceRoles(): Promise<{
         member: yield* seedPrincipal('member'),
         viewer: yield* seedPrincipal('viewer'),
       }
-    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
+    }),
   )
 }
 

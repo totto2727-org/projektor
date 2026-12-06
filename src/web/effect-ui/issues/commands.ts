@@ -1,4 +1,4 @@
-import { ByteSize, Effect, Layer, Predicate, Schema } from 'effect'
+import { Effect, Layer, Predicate, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { HttpRouter } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
@@ -69,13 +69,10 @@ const formRequest = Effect.gen(function* () {
     yield* new ScopeError(HTTP_BAD_REQUEST, 'Submit the issue form from its page.')
   }
 })
-const MAX_ENCODED_FORM_KIB = 600
-const formSize = ByteSize.kibibytes(MAX_ENCODED_FORM_KIB)
 export const decodeIssueForm = <A, I extends Readonly<Record<string, string | undefined>>>(
   schema: Schema.Codec<A, I>,
 ): Effect.Effect<A, PageFailure, RequestServices | HttpServerRequest.HttpServerRequest> => {
   const read = HttpServerRequest.schemaBodyUrlParams(schema).pipe(
-    Effect.provideService(HttpServerRequest.MaxBodySize, formSize),
     Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Check the required issue form values and try again.')),
   )
   return Effect.andThen(formRequest, read)
@@ -286,5 +283,8 @@ export const issueCommandRoutes = (
       .handleRaw('attachUrl', () => Effect.matchEffect(attachUrl, outcome))
       .handleRaw('removeAttachment', () => Effect.matchEffect(removeAttachment, outcome)),
   )
-  return HttpApiBuilder.layer(issueWrites).pipe(Layer.provide([handlers, HttpServer.layerServices]))
+  return HttpApiBuilder.layer(issueWrites).pipe(
+    // oxlint-disable-next-line rules/no-effect-provide -- Register issue forms with their handlers, including the feature's draft recovery renderer.
+    Layer.provide([handlers, HttpServer.layerServices]),
+  )
 }

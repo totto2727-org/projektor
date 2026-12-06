@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { String, Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'

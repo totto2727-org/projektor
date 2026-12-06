@@ -1,5 +1,5 @@
+import { expect } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -55,7 +55,7 @@ export const releaseFiles = async function releaseFiles(
 }
 
 export const listFileClaims = async function listFileClaims(
-  params: Record<string, string>,
+  params: Record<string, string> | undefined,
   { slug, token }: FileClaimRestAuth,
 ): Promise<Response> {
   const qs = new URLSearchParams(params).toString()

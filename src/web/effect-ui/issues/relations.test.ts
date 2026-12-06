@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'

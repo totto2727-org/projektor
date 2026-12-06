@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema, Iterable } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedIssueFixture, seedProject, toolError } from './helpers.ts'
@@ -163,6 +163,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
 
   test('errors on a missing epicRef', async () => {
     const testFixture = await seedPlaybookFixture()
+    // oxlint-disable-next-line rules/no-empty-object -- A valid empty tool argument object exercises missing epicRef validation.
     const res = await compose(testFixture, {})
     expect(toolError(await res.json())?.code).toBe('validation')
   })
@@ -220,6 +221,7 @@ describe('handles POST /api/playbooks/:name/compose', () => {
       requestOptionsWithBody(
         'POST',
         { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
+        // oxlint-disable-next-line rules/no-empty-object -- The route requires a valid JSON object; an omitted epicRef must fail payload validation.
         JSON.stringify({}),
       ),
     )

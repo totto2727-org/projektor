@@ -1,4 +1,4 @@
-import { assert, describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from '@effect/vitest'
 
 import { githubPlugin } from '#plugins/github/plugin.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'

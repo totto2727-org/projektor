@@ -1,10 +1,10 @@
+import { afterAll, assert, describe, expect, test } from '@effect/vitest'
 import { Context, Effect } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
 import { Locator, TestHost } from 'effect/ui/testing'
 import { makeCoreClient } from 'projektor/core-client'
-import { afterAll, assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 import { SettingsGroupsSchema } from '#contracts/web-schemas/settings.ts'
@@ -78,6 +78,7 @@ const inspectPage = async (
     Effect.gen(function* () {
       const { root } = yield* HtmlPlay.make(component, { data, workspace: { name: 'Alpha', slug: 'alpha' } })
       inspect(root.container)
+      // oxlint-disable-next-line rules/no-effect-provide -- Mount the groups component in the Effect UI test host for DOM assertions.
     }).pipe(Effect.scoped, Effect.provide(host)),
   )
 }
@@ -90,10 +91,8 @@ const post = (fields: Record<string, string>, source = origin): RequestInit => (
 
 const formAt = (path: string): Locator.Locator => Locator.and(Locator.tag('form'), Locator.attr('action', path))
 
-const descriptionOf = (sqlite: SettingsFixture['sqlite'], id: string): unknown => {
-  const { description } = sqlite.prepare('SELECT description FROM user_groups WHERE id = ?').get(id) ?? {}
-  return description
-}
+const descriptionOf = (sqlite: SettingsFixture['sqlite'], id: string): unknown =>
+  sqlite.prepare('SELECT description FROM user_groups WHERE id = ?').get(id)?.description
 
 describe('native workspace group settings', () => {
   test('renders owner controls and shows only the selected workspace groups', async () => {

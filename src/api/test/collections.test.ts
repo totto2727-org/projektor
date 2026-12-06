@@ -1,14 +1,13 @@
-import { Context, Effect, Predicate } from 'effect'
+import { assert, describe, expect, test } from '@effect/vitest'
+import { Effect, Predicate } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { HttpApiClient } from 'effect/http-api'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { CollectionsApi } from '#api/routes/collections.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
-
-const runClient = Effect.runPromiseWith(Context.empty())
 
 const readCollections = Effect.fn('ProjektorTest.readCollections')(
   function* (token: string) {
@@ -17,18 +16,18 @@ const readCollections = Effect.fn('ProjektorTest.readCollections')(
       baseUrl: 'http://localhost',
       transformClient: HttpClient.mapRequest(authorize),
     })
-    const projects = yield* client.collections.projects({ query: {} })
+    const projects = yield* client.collections.projects({ query: { includeArchived: 'false' } })
     const workspaces = yield* client.collections.workspaces()
     return { projects, workspaces }
   },
-  Effect.provide(FetchHttpClient.layer),
+  // oxlint-disable-next-line rules/no-effect-provide -- Exercise the generated collection client against the native API test binding.
   Effect.provideService(FetchHttpClient.Fetch, fetchNativeApi),
 )
 
 describe('the collection HttpApi', () => {
   test('decodes the caller’s visible workspaces and projects using the HttpApi client', async () => {
     const { projectId, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    const { projects, workspaces } = await runClient(readCollections(token))
+    const { projects, workspaces } = await runTestEffect(readCollections(token))
     expect(projects.map(({ id }) => id)).toContain(projectId)
     expect(workspaces.map(({ id }) => id)).toContain(workspaceId)
   })

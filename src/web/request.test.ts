@@ -1,6 +1,6 @@
+import { afterEach, assert, describe, expect, test, vi } from '@effect/vitest'
 import { Iterable, Effect, Predicate } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
-import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -34,7 +34,7 @@ describe('request environment and route context', () => {
 
   test('requires a native Core fetch capability and valid browser-only configuration', () => {
     expect(isWebEnvironment({ CORE: { fetch: globalThis.fetch }, ENVIRONMENT: 'production' })).toBe(true)
-    expect(isWebEnvironment({ CORE: {}, ENVIRONMENT: 'production' })).toBe(false)
+    expect(isWebEnvironment({ CORE: { fetch: 'not a function' }, ENVIRONMENT: 'production' })).toBe(false)
     expect(isWebEnvironment({ CORE: { fetch: globalThis.fetch }, ENVIRONMENT: 'invalid' })).toBe(false)
     expect(isWebEnvironment({ CORE: { fetch: globalThis.fetch }, ENVIRONMENT: 'production', BRAND_NAME: 42 })).toBe(
       false,
@@ -52,6 +52,7 @@ describe('request environment and route context', () => {
     )
     const result = await runTestEffect(
       getRouteParams.pipe(
+        // oxlint-disable-next-line rules/no-effect-provide -- Supply decoded router parameters without running the application router.
         Effect.provideService(HttpRouter.RouteContext, {
           params,
           route,

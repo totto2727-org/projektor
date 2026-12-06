@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq, isNull } from 'drizzle-orm'
 import { Effect, String, Array, Iterable, Predicate } from 'effect'
 import { SecureRandom } from 'effect/crypto'
@@ -105,8 +104,8 @@ const buildConflictInsertStatements = Effect.fn('buildConflictInsertStatements')
     now: number
     forced: boolean
   },
-): Effect.fn.Return<D1PreparedStatement[], unknown> {
-  const cryptoService = yield* SecureRandom.SecureRandom.pipe(Effect.provide(BrowserCrypto.layerSecureRandom))
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
+  const cryptoService = yield* SecureRandom.SecureRandom
   const rows = yield* Effect.forEach(contended, ({ path, existing }) =>
     cryptoService.uuidV4().pipe(
       Effect.map((id) => ({
@@ -165,7 +164,7 @@ const rejectContendedClaims = Effect.fn('rejectContendedClaims')(function* (
     agentId: string | undefined
     now: number
   },
-): Effect.fn.Return<void, unknown> {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   if (force !== true && Array.isArrayNonEmpty(contended)) {
     /*
      * Record every contended path (rejection is all-or-nothing, but each simultaneously
@@ -203,7 +202,7 @@ const buildOverrides = Effect.fn('buildOverrides')(function* (
     agentId: string | undefined
     now: number
   },
-): Effect.fn.Return<DisplacedClaim[], unknown> {
+): Effect.fn.Return<DisplacedClaim[], unknown, SecureRandom.SecureRandom> {
   const overridden: DisplacedClaim[] = []
   if (force === true && Array.isArrayNonEmpty(contended)) {
     const displacedPaths = new Map<string, string[]>()
@@ -293,7 +292,7 @@ const createClaimRows = Effect.fn('createClaimRows')(function* (
   paths: Readonly<string[]>,
   { issueId, agentId, now }: { issueId: string; agentId: string | undefined; now: number },
 ) {
-  const cryptoService = yield* SecureRandom.SecureRandom.pipe(Effect.provide(BrowserCrypto.layerSecureRandom))
+  const cryptoService = yield* SecureRandom.SecureRandom
   return yield* Effect.forEach(paths, (path) =>
     cryptoService.uuidV4().pipe(
       Effect.map((id) => ({
@@ -311,7 +310,7 @@ const createClaimRows = Effect.fn('createClaimRows')(function* (
 export const claimFiles = Effect.fn('claimFiles')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<FileClaimResult, unknown> {
+): Effect.fn.Return<FileClaimResult, unknown, SecureRandom.SecureRandom> {
   const result = ClaimFilesSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(flattenError(result.error)))

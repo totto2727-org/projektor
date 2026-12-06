@@ -1,5 +1,5 @@
-import { ByteSize, Effect, Schema } from 'effect'
-import { HttpIncomingMessage, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Effect, Schema } from 'effect'
+import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -26,16 +26,12 @@ import { requireFormMutation } from './form.ts'
 import { HEADERS } from './response.ts'
 import type { FeedbackHandler } from './response.ts'
 
-const MAX_BATCH_FORM_KIB = 320
-const MAX_BATCH_FORM = ByteSize.kibibytes(MAX_BATCH_FORM_KIB)
 const Reviewed = Schema.Struct({ updated: Schema.Number })
 const BulkConverted = Schema.Struct({ ...Converted.fields, convertedCount: Schema.Number })
 const readReview = HttpServerRequest.schemaBodyUrlParams(BatchReviewForm).pipe(
-  Effect.provideService(HttpIncomingMessage.MaxBodySize, MAX_BATCH_FORM),
   Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Select one or more different feedback submissions.')),
 )
 const readConvert = HttpServerRequest.schemaBodyUrlParams(BatchConvertForm).pipe(
-  Effect.provideService(HttpIncomingMessage.MaxBodySize, MAX_BATCH_FORM),
   Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Select at least two different feedback submissions.')),
 )
 

@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema, Iterable } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { drizzle } from '#db'
 import { feedback } from '#db/schema/feedback.ts'

@@ -1,5 +1,5 @@
+import { describe, expect, test, vi } from '@effect/vitest'
 import { Effect, Iterable, Schema } from 'effect'
-import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { getFlowMetrics } from '#commands/flow-metrics.ts'
 /*

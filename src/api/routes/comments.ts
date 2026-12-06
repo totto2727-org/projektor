@@ -1,4 +1,6 @@
-import { jsonBodyFields } from '#api/http/body.ts'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import { addComment, deleteComment, listComments, updateComment } from '#api/services/comments.ts'
@@ -22,26 +24,24 @@ export const commentsRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/issues/:issueId/comments', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const issueId = pathParam(httpContext, 'issueId')
-    const raw = await jsonBodyFields(httpContext.request)
-    try {
-      return jsonResponse(await addComment(ctx, { issueId, ...raw }), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/issues/:issueId/comments', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      const issueId = pathParam(httpContext, 'issueId')
+
+      return jsonResponse(await addComment(ctx, { issueId, ...payload }), HTTP_CREATED)
+    },
   }),
-  workspaceRoute('PATCH', '/api/issues/:issueId/comments/:id', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const issueId = pathParam(httpContext, 'issueId')
-    const commentId = pathParam(httpContext, 'id')
-    const raw = await jsonBodyFields(httpContext.request)
-    try {
-      return jsonResponse(await updateComment(ctx, { issueId, commentId, ...raw }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/issues/:issueId/comments/:id', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      const issueId = pathParam(httpContext, 'issueId')
+      const commentId = pathParam(httpContext, 'id')
+
+      return jsonResponse(await updateComment(ctx, { issueId, commentId, ...payload }))
+    },
   }),
   workspaceRoute('DELETE', '/api/issues/:issueId/comments/:id', async (httpContext) => {
     const ctx = serviceContext(httpContext)

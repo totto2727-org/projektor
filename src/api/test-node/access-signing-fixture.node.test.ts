@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { generateAccessSigningKeys, signTestJwt } from '#api/test/access-signing-fixture.ts'
 import { currentEpochSeconds, SECONDS_PER_HOUR } from '#contracts/time.ts'

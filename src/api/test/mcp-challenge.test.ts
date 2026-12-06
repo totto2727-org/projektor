@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
@@ -182,7 +182,7 @@ describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error
 
   test('treats prompts/get the same way — it is gated by the same scope check', async () => {
     const { callAsReadToken } = await seedReadChallenge()
-    const res = await callAsReadToken('prompts/get', { name: 'epic-goal', arguments: {} })
+    const res = await callAsReadToken('prompts/get', { name: 'epic-goal' })
 
     expect(res.status).toBe(403)
     expect(parseChallenge(res.headers.get('WWW-Authenticate')).get('error')).toBe('insufficient_scope')

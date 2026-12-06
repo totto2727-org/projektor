@@ -1,5 +1,6 @@
-import { String, Iterable, Predicate, Effect } from 'effect'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { afterEach, describe, expect, test } from '@effect/vitest'
+import { String, Iterable, Predicate } from 'effect'
+import type { Effect } from 'effect'
 
 import type { ReviewFilter, ReviewStatus } from '#contracts/review-targets.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
@@ -7,7 +8,6 @@ import { issueDataFixture } from '@/features/issues/test/data-fixture.ts'
 import { scope, workspace } from '@/features/issues/test/fixtures.ts'
 
 import { readDataIssuePage, searchDataIssues } from './issue-data.ts'
-import { CoreReadServices } from './read-services.ts'
 
 const databases: ReturnType<typeof issueDataFixture>[] = []
 
@@ -61,13 +61,11 @@ const fixture = function fixture(): ReturnType<typeof issueDataFixture> & Review
   })
   attach('selected-other', 'in_review', 'workspace-b')
   attach('issue-a', 'in_review', 'workspace-b')
-  const run = async function run<A, E>(operation: Effect.Effect<A, E, CoreReadServices>): Promise<A> {
-    return runTestEffect(operation.pipe(Effect.provideService(CoreReadServices, { db: database.db })))
-  }
+  const context = { db: database.db, scope }
   const page = async (params: string): Promise<ReviewPage> =>
-    run(readDataIssuePage(scope, workspace.id, new URLSearchParams(params)))
+    runTestEffect(readDataIssuePage(context, workspace.id, new URLSearchParams(params)))
   const search = async (review?: ReviewFilter, projectId?: string): Promise<SearchResults> =>
-    run(searchDataIssues(scope, workspace.id, { query: 'Needle', projectId, review }))
+    runTestEffect(searchDataIssues(context, workspace.id, { query: 'Needle', projectId, review }))
   return { ...database, selected, page, search }
 }
 

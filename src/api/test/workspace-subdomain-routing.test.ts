@@ -1,7 +1,7 @@
+import { beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { Effect, Iterable, Function } from 'effect'
 import { HttpEffect, HttpServerResponse } from 'effect/http'
-import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ApiRequest } from '#api/http/request.ts'
 import { authMiddleware } from '#api/middleware/auth.ts'
@@ -124,6 +124,7 @@ describe('workspace subdomain routing diagnostics', () => {
       const handler = Effect.succeed(HttpServerResponse.jsonUnsafe({ unexpected: true })).pipe(
         workspaceMiddleware,
         authMiddleware,
+        // oxlint-disable-next-line rules/no-effect-provide -- Run the middleware against the fixture hostname, headers, and native handles.
         Effect.provideService(ApiRequest, { request, env, executionCtx }),
       )
       const handle = HttpEffect.toWebHandler(handler)

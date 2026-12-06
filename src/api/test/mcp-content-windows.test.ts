@@ -1,9 +1,9 @@
-import { String, Predicate } from 'effect'
 /*
  * PROJ-892: windowed reads — bodyChars previews on lists, get_wiki_page maxChars/cursor/
  * section/outline, and get_issue's long-body cursor.
  */
-import { assert, afterAll, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, afterAll, beforeAll, beforeEach, describe, expect, test } from '@effect/vitest'
+import { String, Predicate } from 'effect'
 import { z } from 'zod'
 
 import { outlineOf, sectionOf, windowText } from '#api/mcp/windowing.ts'
@@ -95,7 +95,7 @@ const call = async function call(
 }
 const tool = async function tool<S extends z.ZodType>(
   scenario: McpWindowFixture,
-  request: { name: string; args: Record<string, unknown> },
+  request: { name: string; args?: Record<string, unknown> },
   schema: S,
 ): Promise<z.output<S>> {
   const body = await call(scenario, request.name, request.args)
@@ -139,7 +139,7 @@ describe('covers PROJ-892: MCP tools', () => {
       recordResult,
     )
 
-    const none = await tool(scenario, { name: 'list_issues', args: {} }, z.object({ items: z.array(recordResult) }))
+    const none = await tool(scenario, { name: 'list_issues' }, z.object({ items: z.array(recordResult) }))
     expect(none.items.every((item) => !('body' in item))).toBe(true)
 
     const page = await tool(

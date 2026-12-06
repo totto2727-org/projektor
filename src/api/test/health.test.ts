@@ -1,7 +1,7 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Effect } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { HttpApiClient } from 'effect/http-api'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { PublicApi } from '#api/routes/config.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -29,7 +29,10 @@ describe('handles GET /health', () => {
       const health = yield* client.status.apiHealth()
       const brand = yield* client.status.brand()
       return { health, brand }
-    }).pipe(Effect.provide(FetchHttpClient.layer), Effect.provideService(FetchHttpClient.Fetch, fetchNativeApi))
+    }).pipe(
+      // oxlint-disable-next-line rules/no-effect-provide -- Route the generated HTTP client to the native API test binding.
+      Effect.provideService(FetchHttpClient.Fetch, fetchNativeApi),
+    )
     const { health, brand } = await runTestEffect(readStatus)
     expect(health).toStrictEqual({ ok: true })
     expect(brand.name).not.toBe('')

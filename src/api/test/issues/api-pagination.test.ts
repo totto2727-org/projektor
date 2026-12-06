@@ -1,5 +1,5 @@
+import { describe, expect, test, beforeAll, beforeEach } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, beforeAll, beforeEach } from 'vite-plus/test'
 
 import { collectCursorPages } from '#api/test/cursor-pages.ts'
 import { seedIssue, seedProject } from '#api/test/helpers.ts'

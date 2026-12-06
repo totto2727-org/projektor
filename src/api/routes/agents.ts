@@ -1,4 +1,6 @@
-import { jsonBody } from '#api/http/body.ts'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { firstQueryValues, workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
@@ -15,21 +17,19 @@ import { HTTP_CREATED } from '#contracts/http-status.ts'
 // PROJ-929: REST parity for the start_work/finish_work MCP tools.
 
 export const agentsRoutes = [
-  workspaceRoute('POST', '/api/agents/start-work', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await startWork(ctx, await jsonBody(httpContext.request)), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/agents/start-work', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await startWork(ctx, payload), HTTP_CREATED)
+    },
   }),
-  workspaceRoute('POST', '/api/agents/finish-work', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await finishWork(ctx, await jsonBody(httpContext.request)))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/agents/finish-work', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await finishWork(ctx, payload))
+    },
   }),
   workspaceRoute('GET', '/api/agents', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -40,13 +40,12 @@ export const agentsRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/agents', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await registerAgent(ctx, await jsonBody(httpContext.request)), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/agents', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await registerAgent(ctx, payload), HTTP_CREATED)
+    },
   }),
   workspaceRoute('POST', '/api/agents/:id/heartbeat', async (httpContext) => {
     const ctx = serviceContext(httpContext)

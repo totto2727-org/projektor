@@ -1,6 +1,7 @@
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 import { makeCoreClient } from 'projektor/core-client'
 
-import { jsonBody } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { authenticatedRoute, workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import { composePlaybook } from '#api/services/playbook-compose.ts'
@@ -17,18 +18,17 @@ export const playbooksRoutes = [
       return serviceErrToResponse(error)
     }
   }),
-  workspaceRoute('POST', '/api/playbooks/:name/compose', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
+  workspaceRoute('POST', '/api/playbooks/:name/compose', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
       return jsonResponse(
         await composePlaybook(ctx, {
           name: pathParam(httpContext, 'name'),
-          params: await jsonBody(httpContext.request),
+          params: payload,
         }),
       )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+    },
   }),
   authenticatedRoute('GET', '/api/playbooks/:name', async (httpContext) => {
     try {

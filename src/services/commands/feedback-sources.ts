@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { Predicate, Effect, Function, Result, String } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
@@ -91,50 +90,46 @@ const requireSource = async function requireSource(
   return row
 }
 
-export const createFeedbackSource = Effect.fn('createFeedbackSource')(
-  function* (
-    ctx: ServiceCtx,
-    input: unknown,
-  ): Effect.fn.Return<{ id: string; token: string }, unknown, SecureRandom.SecureRandom> {
-    const parsed = CreateFeedbackSourceSchema.safeParse(input)
-    if (!parsed.success) {
-      return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-    }
-    const { projectId, name, description, allowedOrigins } = parsed.data
+export const createFeedbackSource = Effect.fn('createFeedbackSource')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<{ id: string; token: string }, unknown, SecureRandom.SecureRandom> {
+  const parsed = CreateFeedbackSourceSchema.safeParse(input)
+  if (!parsed.success) {
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
+  }
+  const { projectId, name, description, allowedOrigins } = parsed.data
 
-    yield* Effect.tryPromise({ try: async () => requireProjectInWorkspace(ctx, projectId), catch: Function.identity })
-    if (!isWorkspaceAdmin(ctx.role)) {
-      return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
-    }
+  yield* Effect.tryPromise({ try: async () => requireProjectInWorkspace(ctx, projectId), catch: Function.identity })
+  if (!isWorkspaceAdmin(ctx.role)) {
+    return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
+  }
 
-    const token = yield* newRawToken
-    const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
-    const id = yield* commandUuid
-    const now = currentEpochSeconds()
+  const token = yield* newRawToken
+  const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
+  const id = yield* commandUuid
+  const now = currentEpochSeconds()
 
-    yield* Effect.promise(async () =>
-      drizzle(ctx.db)
-        .insert(feedbackSources)
-        .values({
-          id,
-          tokenHash,
-          workspaceId: ctx.workspaceId,
-          projectId,
-          name,
-          description,
-          isActive: ACTIVE_SOURCE_FLAG,
-          allowedOrigins: Predicate.isNotNullish(allowedOrigins) ? JSON.stringify(allowedOrigins) : undefined,
-          createdBy: ctx.userId,
-          createdAt: now,
-        })
-        .run(),
-    )
+  yield* Effect.promise(async () =>
+    drizzle(ctx.db)
+      .insert(feedbackSources)
+      .values({
+        id,
+        tokenHash,
+        workspaceId: ctx.workspaceId,
+        projectId,
+        name,
+        description,
+        isActive: ACTIVE_SOURCE_FLAG,
+        allowedOrigins: Predicate.isNotNullish(allowedOrigins) ? JSON.stringify(allowedOrigins) : undefined,
+        createdBy: ctx.userId,
+        createdAt: now,
+      })
+      .run(),
+  )
 
-    return { id, token }
-  },
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-  Effect.uninterruptible,
-)
+  return { id, token }
+}, Effect.uninterruptible)
 
 export const feedbackSourceView = (row: feedbackQueries.FeedbackSourceListRow): FeedbackSourceView => {
   const allowedOrigins = Result.getOrThrow(readFeedbackOrigins(row.allowed_origins))
@@ -253,33 +248,32 @@ export const updateFeedbackSource = async function updateFeedbackSource(
   return { ok: true }
 }
 
-export const rotateFeedbackSourceToken = Effect.fn('rotateFeedbackSourceToken')(
-  function* (ctx: ServiceCtx, input: unknown): Effect.fn.Return<{ token: string }, unknown, SecureRandom.SecureRandom> {
-    const parsed = RotateFeedbackSourceSchema.safeParse(input)
-    if (!parsed.success) {
-      return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-    }
-    const { sourceId, projectId } = parsed.data
+export const rotateFeedbackSourceToken = Effect.fn('rotateFeedbackSourceToken')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<{ token: string }, unknown, SecureRandom.SecureRandom> {
+  const parsed = RotateFeedbackSourceSchema.safeParse(input)
+  if (!parsed.success) {
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
+  }
+  const { sourceId, projectId } = parsed.data
 
-    yield* Effect.tryPromise({
-      try: async () => requireActiveSourceAdmin(ctx, sourceId, projectId),
-      catch: Function.identity,
-    })
+  yield* Effect.tryPromise({
+    try: async () => requireActiveSourceAdmin(ctx, sourceId, projectId),
+    catch: Function.identity,
+  })
 
-    const token = yield* newRawToken
-    const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
-    yield* Effect.promise(async () =>
-      ctx.db
-        .prepare('UPDATE feedback_sources SET token_hash = ? WHERE id = ? AND workspace_id = ?')
-        .bind(tokenHash, sourceId, ctx.workspaceId)
-        .run(),
-    )
+  const token = yield* newRawToken
+  const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
+  yield* Effect.promise(async () =>
+    ctx.db
+      .prepare('UPDATE feedback_sources SET token_hash = ? WHERE id = ? AND workspace_id = ?')
+      .bind(tokenHash, sourceId, ctx.workspaceId)
+      .run(),
+  )
 
-    return { token }
-  },
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-  Effect.uninterruptible,
-)
+  return { token }
+}, Effect.uninterruptible)
 
 export const revokeFeedbackSource = async function revokeFeedbackSource(
   ctx: ServiceCtx,

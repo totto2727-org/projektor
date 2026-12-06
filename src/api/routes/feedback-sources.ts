@@ -1,4 +1,6 @@
-import { jsonBodyFields } from '#api/http/body.ts'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
@@ -13,15 +15,14 @@ import { serviceContext } from '#api/services/types.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
 
 export const feedbackSourcesRoutes = [
-  workspaceRoute('POST', '/api/projects/:id/feedback-sources', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const projectId = pathParam(httpContext, 'id')
-    const raw = await jsonBodyFields(httpContext.request)
-    try {
-      return jsonResponse(await createFeedbackSource(ctx, { ...raw, projectId }), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/projects/:id/feedback-sources', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      const projectId = pathParam(httpContext, 'id')
+
+      return jsonResponse(await createFeedbackSource(ctx, { ...payload, projectId }), HTTP_CREATED)
+    },
   }),
   workspaceRoute('GET', '/api/projects/:id/feedback-sources', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -32,16 +33,15 @@ export const feedbackSourcesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('PATCH', '/api/projects/:id/feedback-sources/:sourceId', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const projectId = pathParam(httpContext, 'id')
-    const sourceId = pathParam(httpContext, 'sourceId')
-    const raw = await jsonBodyFields(httpContext.request)
-    try {
-      return jsonResponse(await updateFeedbackSource(ctx, { ...raw, projectId, sourceId }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/projects/:id/feedback-sources/:sourceId', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      const projectId = pathParam(httpContext, 'id')
+      const sourceId = pathParam(httpContext, 'sourceId')
+
+      return jsonResponse(await updateFeedbackSource(ctx, { ...payload, projectId, sourceId }))
+    },
   }),
   workspaceRoute('POST', '/api/projects/:id/feedback-sources/:sourceId/rotate', async (httpContext) => {
     const ctx = serviceContext(httpContext)

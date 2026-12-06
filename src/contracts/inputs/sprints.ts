@@ -1,10 +1,10 @@
 import { Predicate } from 'effect'
 import { z } from 'zod'
 
+import { MAX_SPRINT_GOAL_LENGTH, MAX_SPRINT_NAME_LENGTH } from '#contracts/sprint-limits.ts'
+
 import { objectInOrder } from './common.ts'
 
-const MAX_NAME_LENGTH = 255
-const MAX_GOAL_LENGTH = 2000
 const MAX_MOVE_ISSUES = 500
 
 export const SPRINT_CLEAR_FIELDS = ['goal', 'startDate', 'endDate'] as const
@@ -17,15 +17,15 @@ export const ListSprintsSchema = z.object({
 
 export const CreateSprintSchema = objectInOrder([
   ['projectId', z.uuid()],
-  ['name', z.string().nonempty().max(MAX_NAME_LENGTH)],
-  ['goal', z.string().max(MAX_GOAL_LENGTH).optional()],
+  ['name', z.string().nonempty().max(MAX_SPRINT_NAME_LENGTH)],
+  ['goal', z.string().max(MAX_SPRINT_GOAL_LENGTH).optional()],
   ['startDate', z.number().int().optional()],
   ['endDate', z.number().int().optional()],
 ])
 
 export const UpdateSprintSchema = objectInOrder([
-  ['name', z.string().nonempty().max(MAX_NAME_LENGTH).optional()],
-  ['goal', z.string().max(MAX_GOAL_LENGTH).optional()],
+  ['name', z.string().nonempty().max(MAX_SPRINT_NAME_LENGTH).optional()],
+  ['goal', z.string().max(MAX_SPRINT_GOAL_LENGTH).optional()],
   ['status', SprintStatusEnum.optional()],
   ['startDate', z.number().int().optional()],
   ['endDate', z.number().int().optional()],

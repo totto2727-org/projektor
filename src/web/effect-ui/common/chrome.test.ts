@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Effect } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
@@ -19,6 +19,7 @@ describe('application chrome at the server rendering boundary', () => {
         const env = testEnvironment(db, 'owner@example.test', { DEFAULT_WORKSPACE_SLUG: 'alpha' })
         const request = new Request('https://front.example/issues?workspace=alpha')
         const services = yield* makeRequestServices(request, env)
+        // oxlint-disable-next-line rules/no-effect-provide -- Use the request's fixture workspace to render canonical chrome.
         return yield* loadChrome.pipe(Effect.provideService(RequestServices, services))
       }),
     )
@@ -38,6 +39,7 @@ describe('application chrome at the server rendering boundary', () => {
         const { db } = featureDatabase()
         const env = testEnvironment(db, 'owner@example.test')
         const services = yield* makeRequestServices(new Request('https://front.example/share/token?view=full'), env)
+        // oxlint-disable-next-line rules/no-effect-provide -- Inject a scope that fails if public chrome attempts to resolve it.
         return yield* loadChrome.pipe(Effect.provideService(RequestServices, { ...services, scope: unexpectedScope }))
       }),
     )

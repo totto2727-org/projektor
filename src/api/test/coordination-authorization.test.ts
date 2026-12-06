@@ -1,7 +1,4 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Effect } from 'effect'
-import { SecureRandom } from 'effect/crypto'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { listMessages, postMessage } from '#commands/agent-messages.ts'
 import { registerAgent } from '#commands/agents.ts'
@@ -9,14 +6,11 @@ import { claimFiles, releaseFiles } from '#commands/file-claims.ts'
 import { claimIssue, releaseIssue } from '#commands/issue-leases.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedFixture, seedGroupGrant, seedIssue, seedProject } from './helpers.ts'
-
-const fixtureUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
 
 const expectHidden = async function expectHidden(result: Promise<unknown>): Promise<void> {
   await expect(result).rejects.toMatchObject({ kind: 'not_found' })

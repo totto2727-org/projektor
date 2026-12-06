@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { String, Predicate } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { wikiPagesRoutes } from '#api/routes/wiki-pages.ts'
 import { wikiRoutes } from '#api/routes/wiki.ts'

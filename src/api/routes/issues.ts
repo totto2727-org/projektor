@@ -1,8 +1,8 @@
-import { Predicate, String } from 'effect'
+import { Predicate, String, Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 
-import { jsonBody } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
-import { firstQueryValues, workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
+import { firstQueryValues, workspaceRoute, pathParam, jsonResponse, optionalJsonObject } from '#api/http/route.ts'
 import { claimIssue, listIssueLeases, releaseIssue } from '#api/services/issue-leases.ts'
 import {
   createIssue,
@@ -15,20 +15,8 @@ import {
   updateIssue,
 } from '#api/services/issues.ts'
 import { serviceContext } from '#api/services/types.ts'
-import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
 import { ISSUE_REF_PATTERN } from '#contracts/issue-ref.ts'
-
-const readLeaseAgentId = async function readLeaseAgentId(request: Request): Promise<unknown> {
-  if (Predicate.isNullish(request.body)) {
-    return undefined
-  }
-  const body = await jsonBody(request)
-  if (!Predicate.isObject(body) || Array.isArray(body)) {
-    throw new ValidationError(validationIssues(['Request body must be an object']))
-  }
-  return 'agentId' in body ? body.agentId : undefined
-}
 
 // PROJ-931: batch fetch for triage (MCP: get_issues). Registered before "/:id" so
 // "batch" is never captured as an issue id/ref.
@@ -153,21 +141,19 @@ export const issuesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/issues', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await createIssue(ctx, await jsonBody(httpContext.request)), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/issues', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await createIssue(ctx, payload), HTTP_CREATED)
+    },
   }),
-  workspaceRoute('PATCH', '/api/issues/:id', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await updateIssue(ctx, pathParam(httpContext, 'id'), await jsonBody(httpContext.request)))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/issues/:id', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await updateIssue(ctx, pathParam(httpContext, 'id'), payload))
+    },
   }),
   workspaceRoute('DELETE', '/api/issues/:id', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -177,23 +163,21 @@ export const issuesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/issues/:id/claim', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const agentId = await readLeaseAgentId(httpContext.request)
+  workspaceRoute('POST', '/api/issues/:id/claim', {
+    payload: optionalJsonObject,
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      const agentId = payload?.agentId
       return jsonResponse(await claimIssue(ctx, { issueId: pathParam(httpContext, 'id'), agentId }), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+    },
   }),
-  workspaceRoute('POST', '/api/issues/:id/release', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const agentId = await readLeaseAgentId(httpContext.request)
+  workspaceRoute('POST', '/api/issues/:id/release', {
+    payload: optionalJsonObject,
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      const agentId = payload?.agentId
       return jsonResponse(await releaseIssue(ctx, { issueId: pathParam(httpContext, 'id'), agentId }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+    },
   }),
   workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/:id/leases', async (httpContext) => {
     const ctx = serviceContext(httpContext)

@@ -1,6 +1,7 @@
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 import type { HttpServerResponse } from 'effect/http'
 
-import { jsonBody } from '#api/http/body.ts'
 import { coreFileRequest } from '#api/http/core-files.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
@@ -68,21 +69,19 @@ export const workspacesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('PATCH', '/api/workspaces/:slug', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await updateWorkspace(ctx, await jsonBody(httpContext.request)))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/workspaces/:slug', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await updateWorkspace(ctx, payload))
+    },
   }),
-  workspaceRoute('POST', '/api/workspaces/:slug/members', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await inviteMember(ctx, await jsonBody(httpContext.request)), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/workspaces/:slug/members', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await inviteMember(ctx, payload), HTTP_CREATED)
+    },
   }),
   workspaceRoute('DELETE', '/api/workspaces/:slug/members/:userId', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -92,27 +91,23 @@ export const workspacesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('PATCH', '/api/workspaces/:slug/members/:userId', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(
-        await updateMemberRole(ctx, pathParam(httpContext, 'userId'), await jsonBody(httpContext.request)),
-      )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/workspaces/:slug/members/:userId', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await updateMemberRole(ctx, pathParam(httpContext, 'userId'), payload))
+    },
   }),
-  workspaceRoute('POST', '/api/workspaces/:slug/tokens', async (httpContext) => {
-    const denied = requireInteractiveHuman(httpContext.identity.principal.auth, WORKSPACE_TOKEN_HUMAN_ONLY)
-    if (denied) {
-      return denied
-    }
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await createToken(ctx, await jsonBody(httpContext.request)), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/workspaces/:slug/tokens', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const denied = requireInteractiveHuman(httpContext.identity.principal.auth, WORKSPACE_TOKEN_HUMAN_ONLY)
+      if (denied) {
+        return denied
+      }
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await createToken(ctx, payload), HTTP_CREATED)
+    },
   }),
   workspaceRoute('GET', '/api/workspaces/:slug/tokens', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -181,14 +176,13 @@ export const workspacesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('PATCH', '/api/workspaces/:slug/brand', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const { workspace } = httpContext
-    try {
-      return jsonResponse(await updateWorkspaceBrand(ctx, workspace.slug, await jsonBody(httpContext.request)))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/workspaces/:slug/brand', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      const { workspace } = httpContext
+      return jsonResponse(await updateWorkspaceBrand(ctx, workspace.slug, payload))
+    },
   }),
   workspaceRoute('POST', '/api/workspaces/:slug/brand/logo', async (httpContext) =>
     coreFileRequest(httpContext, '/workspace-logo', httpContext.request),

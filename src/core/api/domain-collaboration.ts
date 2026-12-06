@@ -13,24 +13,24 @@ import * as leases from '#commands/issue-leases.ts'
 import * as links from '#commands/issue-links.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
-import { cryptoOperation, effectOperation, operation } from './domain-bindings.ts'
+import { effectOperation, operation } from './domain-bindings.ts'
 
 export const collaborationOperations = fieldsInOrder([
   effectOperation('apiRegisterAgent', 'write', agents.registerAgent),
   effectOperation('apiStartWork', 'write', agents.startWork),
   operation('apiHeartbeatAgent', 'write', agents.heartbeatAgent),
   operation('apiEndAgent', 'write', agents.endAgent),
-  cryptoOperation('apiFinishWork', 'write', agents.finishWork),
+  effectOperation('apiFinishWork', 'write', agents.finishWork),
   effectOperation('apiListActiveAgents', 'read', agents.listActiveAgents),
   effectOperation('apiPostMessage', 'write', messages.postMessage),
   operation('apiListMessages', 'read', messages.listMessages),
   effectOperation('apiGetCodeHeatmap', 'read', heatmap.getCodeHeatmap),
   effectOperation('apiListComments', 'read', comments.listComments),
-  cryptoOperation('apiAddComment', 'write', comments.addComment),
+  effectOperation('apiAddComment', 'write', comments.addComment),
   operation('apiUpdateComment', 'write', comments.updateComment),
   operation('apiDeleteComment', 'write', comments.deleteComment),
   effectOperation('apiListCustomFieldDefs', 'read', fields.listCustomFieldDefs),
-  cryptoOperation('apiCreateCustomFieldDef', 'write', fields.createCustomFieldDef),
+  effectOperation('apiCreateCustomFieldDef', 'write', fields.createCustomFieldDef),
   operation('apiUpdateCustomFieldDef', 'write', fields.updateCustomFieldDef),
   operation('apiDeleteCustomFieldDef', 'write', fields.deleteCustomFieldDef),
   effectOperation('apiListFeedback', 'read', feedback.listFeedback),
@@ -49,7 +49,7 @@ export const collaborationOperations = fieldsInOrder([
   operation('apiReleaseFiles', 'write', claims.releaseFiles),
   effectOperation('apiListFileClaims', 'read', claims.listFileClaims),
   effectOperation('apiListAttachments', 'read', files.listAttachments),
-  cryptoOperation('apiCreateLinkAttachment', 'write', files.createLinkAttachment),
+  effectOperation('apiCreateLinkAttachment', 'write', files.createLinkAttachment),
   effectOperation('apiGetAttachment', 'read', files.getAttachment),
   operation('apiDeleteAttachment', 'write', files.deleteAttachment),
   operation('apiSetAttachmentReviewStatus', 'write', files.setAttachmentReviewStatus),
@@ -57,7 +57,7 @@ export const collaborationOperations = fieldsInOrder([
   effectOperation('apiListGroups', 'read', groups.listGroups),
   effectOperation('apiGetGroup', 'read', groups.getGroup),
   effectOperation('apiListMemberGroups', 'read', groups.listMemberGroups),
-  cryptoOperation('apiCreateGroup', 'write', groups.createGroup),
+  effectOperation('apiCreateGroup', 'write', groups.createGroup),
   operation('apiUpdateGroup', 'write', groups.updateGroup),
   operation('apiDeleteGroup', 'write', groups.deleteGroup),
   operation('apiAddGroupMember', 'write', groups.addGroupMember),
@@ -67,7 +67,7 @@ export const collaborationOperations = fieldsInOrder([
   effectOperation('apiClaimIssue', 'write', leases.claimIssue),
   operation('apiReleaseIssue', 'write', leases.releaseIssue),
   effectOperation('apiListIssueLeases', 'read', leases.listIssueLeases),
-  cryptoOperation('apiCreateLink', 'write', links.createLink),
+  effectOperation('apiCreateLink', 'write', links.createLink),
   operation('apiDeleteLink', 'write', links.deleteLink),
   effectOperation('apiListLinksForIssue', 'read', links.listLinksForIssue),
 ])

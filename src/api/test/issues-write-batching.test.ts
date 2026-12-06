@@ -1,3 +1,4 @@
+import { afterEach, assert, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 /*
  * PROJ-870: issue create/update fold their independent writes (issue INSERT/UPDATE incl.
  * status_category, FTS delete+insert, custom-field upserts, activity, completion-report
@@ -14,13 +15,11 @@
  * with depth (a 4-ancestor parent cost 3 more round trips than a 1-ancestor one; now equal).
  */
 import { Function, Predicate } from 'effect'
-import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { createIssue, updateIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { ValidationError } from '#contracts/errors.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -34,8 +33,8 @@ import {
 } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 
-const create = Function.flow(createIssue, runTestCrypto)
-const update = Function.flow(updateIssue, runTestCrypto)
+const create = Function.flow(createIssue, runTestEffect)
+const update = Function.flow(updateIssue, runTestEffect)
 
 const trackD1RoundTrips = function trackD1RoundTrips(): { count: () => number } {
   const recordStatement = vi.fn<() => void>()

@@ -1,4 +1,6 @@
-import { jsonBody } from '#api/http/body.ts'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import { createTaskStatus, deleteTaskStatus, listTaskStatuses, updateTaskStatus } from '#api/services/task-statuses.ts'
@@ -14,23 +16,19 @@ export const taskStatusesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/task-statuses', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await createTaskStatus(ctx, await jsonBody(httpContext.request)), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/task-statuses', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await createTaskStatus(ctx, payload), HTTP_CREATED)
+    },
   }),
-  workspaceRoute('PATCH', '/api/task-statuses/:id', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(
-        await updateTaskStatus(ctx, pathParam(httpContext, 'id'), await jsonBody(httpContext.request)),
-      )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/task-statuses/:id', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await updateTaskStatus(ctx, pathParam(httpContext, 'id'), payload))
+    },
   }),
   workspaceRoute('DELETE', '/api/task-statuses/:id', async (httpContext) => {
     const ctx = serviceContext(httpContext)

@@ -3,7 +3,6 @@ import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
-import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_TITLE_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 import { EDIT_ISSUE_PATH, EditIssueForm } from './contract.ts'
@@ -35,15 +34,9 @@ export const IssueContentForm = Html.component({
     ]
     const status = isNonEmptyText(error) ? html.p.attrs({ id: errorId, role: 'alert' }).children(error) : undefined
     const nameLabel = html.label.attr('for', titleId).children('Title')
-    const title = html.input
-      .class(issueControl)
-      .attrs({ id: titleId, name: 'title', required: '', maxlength: `${MAX_ISSUE_TITLE_LENGTH}` })
-      .value(draft.title)
+    const title = html.input.class(issueControl).attrs({ id: titleId, name: 'title', required: '' }).value(draft.title)
     const descriptionLabel = html.label.attr('for', bodyId).children('Description (Markdown)')
-    const body = html.textarea
-      .class(issueControl)
-      .attrs({ id: bodyId, name: 'body', rows: '8', maxlength: `${MAX_ISSUE_BODY_LENGTH}` })
-      .value(draft.body)
+    const body = html.textarea.class(issueControl).attrs({ id: bodyId, name: 'body', rows: '8' }).value(draft.body)
     const submit = Button(html, { props: { type: 'submit' } })
       .class(issueSubmit)
       .children('Save changes')

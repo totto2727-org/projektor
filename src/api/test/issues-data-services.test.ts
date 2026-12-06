@@ -1,7 +1,7 @@
+import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
 import { eq } from 'drizzle-orm'
 import { Predicate } from 'effect'
 import type { Effect, Schema } from 'effect'
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { schema } from '#db'
@@ -55,10 +55,18 @@ const expectIssueResponse = function expectIssueResponse(
   expect(actual).toStrictEqual(expected)
 }
 const expectFirstPage = function expectFirstPage(page: Effect.Success<ReturnType<typeof queries.listIssues>>): void {
+  const [issue] = page.items
   expect(page.total).toBe(3)
-  expect(page.items[0]).not.toHaveProperty('body')
-  expect(page.items[0].assignee_name).toBe('Test User')
-  expect(page.items[0].rollup).toStrictEqual({ byStatus: {}, done: 0, remaining: 0, total: 0 })
+  expect(issue).not.toHaveProperty('body')
+  expect(issue.assignee_name).toBe('Test User')
+  const { rollup } = issue
+  assert.isDefined(rollup)
+  expect({ ...rollup, byStatus: Object.keys(rollup.byStatus) }).toStrictEqual({
+    byStatus: [],
+    done: 0,
+    remaining: 0,
+    total: 0,
+  })
 }
 describe('shared issue queries over the API D1 pool', () => {
   beforeEach<IssueQueryFixture>(setupIssueQuery)
@@ -207,9 +215,8 @@ describe('batched issue queries', () => {
     await expect(
       runTestEffect(queries.listLinksForIssue({ db: env.DB, workspaceId: other.workspaceId }, issue.id)),
     ).resolves.toStrictEqual([])
-    await expect(
-      runTestEffect(queries.batchLoadCustomFields(env.DB, other.workspaceId, [issue.id])),
-    ).resolves.toStrictEqual({})
+    const foreignFields = await runTestEffect(queries.batchLoadCustomFields(env.DB, other.workspaceId, [issue.id]))
+    expect(Object.keys(foreignFields)).toStrictEqual([])
     const rows = await runTestEffect(queries.listComments(env.DB, scenario.fixture.workspaceId, issue.id))
     const actual = await api(scenario, `issues/${issue.id}/comments`, ApiResults.apiListComments)
     expect(actual).toStrictEqual(rows)

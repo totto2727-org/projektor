@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable, Predicate, Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { hashWorkflowContent } from '#commands/workflow.ts'
 import { ApiResults } from '#contracts/api-results.ts'

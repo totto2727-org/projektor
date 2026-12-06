@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { Effect, Array, Predicate, Number } from 'effect'
 import { SecureRandom } from 'effect/crypto'
@@ -14,9 +13,7 @@ import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-ide
 import { ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
+const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
 const MESSAGE_CURSOR_SEPARATOR = ':'
 const CURSOR_TIMESTAMP_START = 0
@@ -56,12 +53,12 @@ export const buildPostMessageStatements = Effect.fn('buildPostMessageStatements'
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   messages: Readonly<Readonly<{ scope: string; agentId?: string; body: string }>[]>,
-): Effect.fn.Return<D1PreparedStatement[], unknown> {
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
   if (Array.isReadonlyArrayEmpty(messages)) {
     return []
   }
   const now = currentEpochMilliseconds()
-  const cryptoService = yield* SecureRandom.SecureRandom.pipe(Effect.provide(BrowserCrypto.layerSecureRandom))
+  const cryptoService = yield* SecureRandom.SecureRandom
   const rows = yield* Effect.forEach(messages, (message) =>
     cryptoService.uuidV4().pipe(
       Effect.map((id) => ({
@@ -99,7 +96,7 @@ interface MessagePage {
 export const postMessage = Effect.fn('postMessage')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<AgentMessage, unknown> {
+): Effect.fn.Return<AgentMessage, unknown, SecureRandom.SecureRandom> {
   const result = PostMessageSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(flattenError(result.error)))

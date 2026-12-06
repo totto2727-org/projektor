@@ -1,5 +1,5 @@
+import { describe, test, expect, assert } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, test, expect, assert } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'

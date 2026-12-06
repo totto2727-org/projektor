@@ -1,9 +1,9 @@
+import { afterAll, describe, expect, test } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlHydrate, HtmlServer } from 'effect/ui/html'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
 import { Locator, TestHost } from 'effect/ui/testing'
-import { afterAll, describe, expect, test } from 'vite-plus/test'
 
 import { defaultBrand } from '#contracts/deployment-brand.ts'
 import { HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
@@ -86,6 +86,7 @@ describe('public Help in Effect UI', () => {
         const destination = play.root.get(field('redirect_url'))
         expect(HtmlLocator.value(action)).toBe('login')
         expect(HtmlLocator.value(destination)).toBe(returnTo)
+        // oxlint-disable-next-line rules/no-effect-provide -- Mount the help form in the Effect UI test host for route and field assertions.
       }).pipe(Effect.scoped, Effect.provide(host)),
     )
   })

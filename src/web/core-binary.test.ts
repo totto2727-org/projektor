@@ -1,5 +1,5 @@
+import { describe, expect, it, test, vi } from '@effect/vitest'
 import { Data, Effect } from 'effect'
-import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { CORE_ACTOR_HEADER } from '#core/contract.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -18,27 +18,30 @@ class CoreFetchBinding extends Data.Class<{ send: Env['CORE']['fetch'] }> {
 const execute = function execute(request: Request, binding: Env['CORE']): Effect.Effect<Response, ApiError> {
   return Effect.gen(function* () {
     const services = yield* makeRequestServices(request, { CORE: binding, ENVIRONMENT: 'production' })
+    // oxlint-disable-next-line rules/no-effect-provide -- Use only the current test request and substitute Core fetch binding for the transfer.
     return yield* transferCoreBinary('/files/a?workspaceId=w').pipe(Effect.provideService(RequestServices, services))
   })
 }
 
 describe('web same-binding binary transport', () => {
-  test('preserves response streams and forwards only raw Access proof, never claimed identity headers', async () => {
-    const stream = new ReadableStream<Uint8Array>()
-    const fetch = vi.fn<(request: Request) => Promise<Response>>().mockResolvedValue(new Response(stream))
-    const incoming = new Request('https://front.test/api/files/a', {
-      headers: { cookie: 'other=value; CF_Authorization=verified.jwt', 'x-user-id': 'forged' },
-    })
-    const response = await runTestEffect(execute(incoming, new CoreFetchBinding({ send: fetch })))
-    expect(response.body).toBe(stream)
-    expect(fetch).toHaveBeenCalledOnce()
-    const [[forwarded]] = fetch.mock.calls
-    expect(forwarded.url).toBe('https://core.internal/files/a?workspaceId=w')
-    expect(forwarded.headers.get('x-user-id')).toBeNull()
-    expect(forwarded.headers.get(CORE_ACTOR_HEADER)).toBe(
-      JSON.stringify({ requestUrl: incoming.url, method: 'GET', accessJwt: 'verified.jwt' }),
-    )
-  })
+  it.effect('preserves response streams and forwards only raw Access proof, never claimed identity headers', () =>
+    Effect.gen(function* () {
+      const stream = new ReadableStream<Uint8Array>()
+      const fetch = vi.fn<(request: Request) => Promise<Response>>().mockResolvedValue(new Response(stream))
+      const incoming = new Request('https://front.test/api/files/a', {
+        headers: { cookie: 'other=value; CF_Authorization=verified.jwt', 'x-user-id': 'forged' },
+      })
+      const response = yield* execute(incoming, new CoreFetchBinding({ send: fetch }))
+      expect(response.body).toBe(stream)
+      expect(fetch).toHaveBeenCalledOnce()
+      const [[forwarded]] = fetch.mock.calls
+      expect(forwarded.url).toBe('https://core.internal/files/a?workspaceId=w')
+      expect(forwarded.headers.get('x-user-id')).toBeNull()
+      expect(forwarded.headers.get(CORE_ACTOR_HEADER)).toBe(
+        JSON.stringify({ requestUrl: incoming.url, method: 'GET', accessJwt: 'verified.jwt' }),
+      )
+    }),
+  )
 
   test('retains original request cancellation on the native binding request', async () => {
     const abort = new AbortController()
@@ -59,16 +62,18 @@ describe('web same-binding binary transport', () => {
     await transfer
   })
 
-  test('does not expose transport diagnostics or malformed failure response contents', async () => {
-    const incoming = new Request('https://front.test/api/files/a')
-    const fetch = vi.fn<(request: Request) => Promise<Response>>()
-    fetch.mockRejectedValueOnce(new DOMException('private driver diagnostic', 'NetworkError'))
-    const failure = await runTestEffect(execute(incoming, { fetch }).pipe(Effect.flip))
-    expect(failure.status).toBe(502)
-    expect(failure.message).not.toContain('private driver')
-    fetch.mockResolvedValueOnce(new Response('private SQL diagnostic', { status: 500 }))
-    const malformed = await runTestEffect(execute(incoming, { fetch }).pipe(Effect.flip))
-    expect(malformed.status).toBe(500)
-    expect(malformed.message).toBe('The operation could not be completed.')
-  })
+  it.effect('does not expose transport diagnostics or malformed failure response contents', () =>
+    Effect.gen(function* () {
+      const incoming = new Request('https://front.test/api/files/a')
+      const fetch = vi.fn<(request: Request) => Promise<Response>>()
+      fetch.mockRejectedValueOnce(new DOMException('private driver diagnostic', 'NetworkError'))
+      const failure = yield* execute(incoming, { fetch }).pipe(Effect.flip)
+      expect(failure.status).toBe(502)
+      expect(failure.message).not.toContain('private driver')
+      fetch.mockResolvedValueOnce(new Response('private SQL diagnostic', { status: 500 }))
+      const malformed = yield* execute(incoming, { fetch }).pipe(Effect.flip)
+      expect(malformed.status).toBe(500)
+      expect(malformed.message).toBe('The operation could not be completed.')
+    }),
+  )
 })

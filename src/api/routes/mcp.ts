@@ -7,8 +7,9 @@ import { McpInvocation } from '#api/mcp/invocation.ts'
 import { mcpServer, MCP_PATH } from '#api/mcp/server.ts'
 import { serviceContext } from '#api/services/types.ts'
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
+import { limitStructuredHttpBody } from '#contracts/structured-body-budget.ts'
 
-const transport = HttpRouter.toWebHandler(mcpServer, { disableLogger: true })
+const transport = HttpRouter.toWebHandler(mcpServer, { disableLogger: true, middleware: limitStructuredHttpBody })
 
 export const mcpRoute = workspaceRoute('*', MCP_PATH, async (input) => {
   const service = serviceContext(input)

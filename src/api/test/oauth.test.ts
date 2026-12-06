@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 
 import { runIndexedInOrder } from '#tests/run-effect.ts'
 

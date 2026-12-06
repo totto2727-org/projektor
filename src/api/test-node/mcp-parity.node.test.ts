@@ -16,8 +16,8 @@
  * `projects` block in root vite.config.ts.
  */
 
+import { beforeAll, describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { beforeAll, describe, expect, test } from 'vite-plus/test'
 
 import { TOOL_DOMAINS } from '#api/mcp/catalog.ts'
 import { coreMCPTools } from '#api/mcp/core-tools.ts'

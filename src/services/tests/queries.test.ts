@@ -1,6 +1,6 @@
+import { onTestFinished, describe, expect, test, vi } from '@effect/vitest'
 import { eq } from 'drizzle-orm'
 import { Effect, Function } from 'effect'
-import { onTestFinished, describe, expect, test, vi } from 'vite-plus/test'
 
 import { schema } from '#db'
 import type { MigratedDatabase } from '#db/test/helpers.ts'

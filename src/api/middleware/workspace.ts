@@ -112,7 +112,11 @@ export const workspaceMiddleware = <E, R>(
       Effect.matchEffect({
         onFailure: ({ status, message }) =>
           Effect.succeed(HttpServerResponse.jsonUnsafe({ error: message }, { status })),
-        onSuccess: (workspace) => handler.pipe(Effect.provideService(ApiWorkspaceContext, workspace)),
+        onSuccess: (workspace) =>
+          handler.pipe(
+            // oxlint-disable-next-line rules/no-effect-provide -- Expose the workspace selected and authorized by Core for this request only.
+            Effect.provideService(ApiWorkspaceContext, workspace),
+          ),
       }),
     )
   })

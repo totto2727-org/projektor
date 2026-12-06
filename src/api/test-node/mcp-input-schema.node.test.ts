@@ -1,6 +1,6 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Result, Schema } from 'effect'
 import { McpSchema } from 'effect/ai'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { coreMCPTools } from '#api/mcp/core-tools.ts'
 import { validateToolArgs } from '#api/mcp/validate-args.ts'

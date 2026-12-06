@@ -184,7 +184,7 @@ export const ListPagesInputSchema = objectInOrder([
    */
   ['includeTemplates', z.boolean().optional().default(false)],
   ['includeWorkspacePages', IncludeWorkspacePagesSchema],
-])
+]).default({ includeTemplates: false, includeWorkspacePages: false })
 
 export const WikiTreeInputSchema = objectInOrder([
   ['projectId', z.uuid().optional()],
@@ -280,7 +280,7 @@ export const ListStaleWikiPagesInputSchema = objectInOrder([
   ],
   ['offset', z.coerce.number().int().nonnegative().optional().default(DEFAULT_OFFSET)],
   ['includeWorkspacePages', IncludeWorkspacePagesSchema],
-])
+]).default({ limit: DEFAULT_MAINTENANCE_PAGE_SIZE, offset: DEFAULT_OFFSET, includeWorkspacePages: false })
 
 // Section-addressed writes always declare what they read, including an unrevised page.
 const PatchBaseFields = {
@@ -367,9 +367,7 @@ export type PatchWikiPageInput = z.infer<typeof PatchWikiPageInputSchema>
  * (same project-visibility rule as any other project-scoped page) — projectId narrows to
  * one project's templates rather than restricting the picker to workspace-only pages.
  */
-export const ListWikiTemplatesInputSchema = z.object({
-  projectId: z.uuid().optional(),
-})
+export const ListWikiTemplatesInputSchema = z.object({ projectId: z.uuid().optional() }).optional()
 
 // PROJ-493 (R11): watch a page, or its whole current+future subtree.
 export const WatchWikiPageInputSchema = z.object({ subtree: z.boolean().optional() }).optional()
@@ -473,4 +471,4 @@ export const ListWikiTrashInputSchema = objectInOrder([
       .default(DEFAULT_MAINTENANCE_PAGE_SIZE),
   ],
   ['offset', z.coerce.number().int().nonnegative().optional().default(DEFAULT_OFFSET)],
-])
+]).default({ limit: DEFAULT_MAINTENANCE_PAGE_SIZE, offset: DEFAULT_OFFSET })

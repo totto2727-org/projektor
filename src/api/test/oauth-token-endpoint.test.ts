@@ -1,5 +1,5 @@
+import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochMilliseconds } from '#contracts/time.ts'

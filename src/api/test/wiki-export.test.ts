@@ -1,6 +1,6 @@
+import { assert, beforeAll, beforeEach, describe, expect, test } from '@effect/vitest'
 import { Effect } from 'effect'
 import { unzipSync } from 'fflate'
-import { assert, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'

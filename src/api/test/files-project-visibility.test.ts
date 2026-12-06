@@ -1,5 +1,5 @@
+import { describe, test, expect, assert } from '@effect/vitest'
 import { String } from 'effect'
-import { describe, test, expect, assert } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'

@@ -1,7 +1,7 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
 import { Predicate, Effect } from 'effect'
 import { SecureRandom } from 'effect/crypto'
+import type { Digest } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -52,9 +52,7 @@ interface WorkspaceWithMembers extends WorkspaceIdentity {
   currentUserRole: ServiceCtx['role']
 }
 
-const workspaceUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
+const workspaceUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
 export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
   db: D1Database,
@@ -135,7 +133,7 @@ export const updateWorkspace = async function updateWorkspace(
 export const inviteMember = Effect.fn('inviteMember')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<{ ok: boolean }, unknown> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
@@ -262,7 +260,7 @@ interface CreatedWorkspaceToken {
 export const createToken = Effect.fn('createToken')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<CreatedWorkspaceToken, unknown> {
+): Effect.fn.Return<CreatedWorkspaceToken, unknown, Digest.Digest | SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
@@ -272,9 +270,7 @@ export const createToken = Effect.fn('createToken')(function* (
   }
   const { name, scopes, expiresInDays } = parsed.data
 
-  const { token, hash } = yield* issueWorkspaceToken().pipe(
-    Effect.provide([BrowserCrypto.layerSecureRandom, BrowserCrypto.layerDigest]),
-  )
+  const { token, hash } = yield* issueWorkspaceToken()
 
   const id = yield* workspaceUuid
   const now = currentEpochSeconds()

@@ -8,7 +8,7 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { coreFailure, coreFailureFromStatus } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { authenticateBrowser, BrowserAuthenticationError } from '#services/authentication.ts'
-import type { BrowserPrincipal } from '#services/authentication.ts'
+import type { BrowserAuthServices, BrowserPrincipal } from '#services/authentication.ts'
 
 import {
   decodeAuthSession,
@@ -76,7 +76,7 @@ interface BrowserIdentity {
 const readBrowserIdentity = function readBrowserIdentity(
   env: CoreEnvironment,
   request: Request<unknown, CfProperties>,
-): Effect.Effect<BrowserIdentity, unknown> {
+): Effect.Effect<BrowserIdentity, unknown, BrowserAuthServices> {
   return Effect.gen(function* () {
     if (request.headers.has('authorization')) {
       return yield* coreFailure(HTTP_FORBIDDEN, 'An interactive browser session is required.')
@@ -108,7 +108,7 @@ export const loadBrowserScope = function loadBrowserScope(
   env: CoreEnvironment,
   input: WebRequest,
   options?: ScopeOptions,
-): Effect.Effect<AuthenticatedRequestScope, unknown> {
+): Effect.Effect<AuthenticatedRequestScope, unknown, BrowserAuthServices> {
   return Effect.gen(function* () {
     const { request, selected } = yield* validateBrowserScopeRequest(input, options)
     const { principal, session } = yield* readBrowserIdentity(env, request)

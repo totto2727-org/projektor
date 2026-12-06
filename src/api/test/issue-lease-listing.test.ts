@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -95,7 +95,6 @@ describe('active lease listing', () => {
     const agent = await registerAgent(leaseFixture, 'releaser')
     await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
     const response = await fetchNativeApi(`http://localhost/api/issues/${issue.id}/release`, {
-      body: JSON.stringify({}),
       headers: authHeaders(token, slug),
       method: 'POST',
     })

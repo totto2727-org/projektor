@@ -1,5 +1,5 @@
+import { describe, expect, onTestFinished, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, onTestFinished, test } from 'vite-plus/test'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { getWorkspaceBrand, updateWorkspaceBrand } from '#commands/workspace-brand.ts'

@@ -1,15 +1,15 @@
 import { CloudflareEnvironment, Providers } from '@alchemy.run/cloudflare'
 import { Credentials } from '@distilled.cloud/cloudflare/Credentials'
-import { NodeServices } from '@effect/platform-node'
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Stack } from 'alchemy'
 import { AdoptPolicy } from 'alchemy/AdoptPolicy'
 import { dedupeBindings, diffBindings } from 'alchemy/Diff'
 import * as Output from 'alchemy/Output'
-import { Data, Iterable, Predicate, ConfigProvider, Effect, Function, Redacted, Array } from 'effect'
+import * as Provider from 'alchemy/Provider'
+import { Data, Iterable, Predicate, ConfigProvider, Context, Effect, Redacted, Array } from 'effect'
 import { HttpClient } from 'effect/http'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
 import { workers } from './alchemy.run'
 import { WorkerResources } from './alchemy.ts'
@@ -21,19 +21,22 @@ import CoreEntrypoint from './workers/core.ts'
 
 const DeploymentIsolationError = Data.TaggedError('DeploymentIsolationError')<Readonly<{ message: string }>>
 
-const configured = function configured<A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-  values: Record<string, string>,
-): Effect.Effect<A, E, Exclude<R, never>> {
-  return effect.pipe(Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown(values)))
-}
-
 const forbiddenCredentials = Effect.die(
   new DeploymentIsolationError({ message: 'Registration resolved Cloudflare credentials' }),
 )
 const offlineClient = HttpClient.make(() =>
   Effect.die(new DeploymentIsolationError({ message: 'Registration called a cloud API' })),
 )
+const unregisteredStack = (stage: string): Stack['Service'] => ({
+  name: 'projektor',
+  stage,
+  // oxlint-disable-next-line rules/no-empty-object -- Alchemy Stack requires its mutable resource registry before any registration.
+  resources: {},
+  // oxlint-disable-next-line rules/no-empty-object -- Alchemy Stack requires its mutable binding registry before any registration.
+  bindings: {},
+  // oxlint-disable-next-line rules/no-empty-object -- Alchemy Stack requires its mutable action registry before any registration.
+  actions: {},
+})
 const register = async function register(
   local: boolean,
   options?: {
@@ -43,40 +46,34 @@ const register = async function register(
     accountId?: string
   },
 ): Promise<Effect.Success<typeof WorkerResources> & { stack: Stack['Service'] }> {
-  const stack: Stack['Service'] = {
-    name: 'projektor',
-    stage: local ? 'dev' : 'production',
-    resources: {},
-    bindings: {},
-    actions: {},
-  }
+  const stack = unregisteredStack(local ? 'dev' : 'production')
   const environmentLayer = options?.environmentLayer
   const requiredConfig: Record<string, string> = { ALCHEMY_DEV: local ? 'true' : 'false' }
   if (options?.includeSecret ?? true) {
     requiredConfig.JWT_SECRET = 'test-existing-production-value'
   }
-  const registration = configured(environmentLayer ? WorkerResources.pipe(Effect.provide(environmentLayer)) : workers, {
-    ...requiredConfig,
-    ...options?.extraConfig,
-  })
+  const registration = environmentLayer
+    ? // oxlint-disable-next-line rules/no-effect-provide -- Exercise an explicit environment override instead of the default stack layer.
+      WorkerResources.pipe(Effect.provide(environmentLayer))
+    : workers
+  const config = ConfigProvider.fromUnknown({ ...requiredConfig, ...options?.extraConfig })
   const environment = Effect.succeed({
     type: 'apiToken' as const,
     apiToken: Redacted.make('unused-test-only-token'),
     accountId: options?.accountId ?? deployment.accountId,
     source: { type: 'env' as const },
   })
-  const resources = await runTestEffect(
-    registration.pipe(
-      Effect.provide(NodeServices.layer),
-      Effect.provideService(Credentials, forbiddenCredentials),
-      Effect.provideService(HttpClient.HttpClient, offlineClient),
-      Effect.provideService(Stack, stack),
-      Effect.provideService(AdoptPolicy, true),
-      Effect.provideService(CloudflareEnvironment, environment),
-      // Registration must not resolve providers, credentials or cloud APIs.
-      Effect.provideService(Providers, { kind: 'ProviderCollection', providers: {}, get: Function.constUndefined }),
-    ),
+  const providers = await runNodeTestEffect(Provider.collection([]))
+  const services = Context.make(ConfigProvider.ConfigProvider, config).pipe(
+    Context.add(Credentials, forbiddenCredentials),
+    Context.add(HttpClient.HttpClient, offlineClient),
+    Context.add(Stack, stack),
+    Context.add(AdoptPolicy, true),
+    Context.add(CloudflareEnvironment, environment),
+    Context.add(Providers, providers),
   )
+  // oxlint-disable-next-line rules/no-effect-provide -- Isolate stack registration from real providers, credentials, and network I/O.
+  const resources = await runNodeTestEffect(Effect.provideContext(registration, services))
   return { ...resources, stack }
 }
 
@@ -137,13 +134,7 @@ const captureRuntime = async function captureRuntime<E>(
   entrypoint: Effect.Effect<void, E, Providers>,
   local: boolean,
 ): Promise<{ stack: Stack['Service']; reads: string[]; coreEnv: unknown }> {
-  const stack: Stack['Service'] = {
-    name: 'projektor',
-    stage: 'testhost',
-    resources: {},
-    bindings: {},
-    actions: {},
-  }
+  const stack = unregisteredStack('testhost')
   const reads: string[] = []
   const provider = ConfigProvider.make((path) => {
     const key = path.join('.')
@@ -159,23 +150,21 @@ const captureRuntime = async function captureRuntime<E>(
   const forbiddenEnvironment = Effect.die(
     new DeploymentIsolationError({ message: 'Runtime resolved deployment profile' }),
   )
-  await runTestEffect(
-    entrypoint.pipe(
-      Effect.provide(NodeServices.layer),
-      Effect.provideService(Credentials, forbiddenCredentials),
-      Effect.provideService(HttpClient.HttpClient, offlineClient),
-      Effect.provideService(Stack, stack),
-      Effect.provideService(ConfigProvider.ConfigProvider, provider),
-      Effect.provideService(CloudflareEnvironment, forbiddenEnvironment),
-      Effect.provideService(Providers, {
-        kind: 'ProviderCollection',
-        providers: {},
-        get: () => {
-          throw new DeploymentIsolationError({ message: 'Runtime resolved lifecycle provider' })
-        },
-      }),
-    ),
+  const providers = await runNodeTestEffect(Provider.collection([]))
+  const services = Context.make(ConfigProvider.ConfigProvider, provider).pipe(
+    Context.add(Credentials, forbiddenCredentials),
+    Context.add(HttpClient.HttpClient, offlineClient),
+    Context.add(Stack, stack),
+    Context.add(CloudflareEnvironment, forbiddenEnvironment),
+    Context.add(Providers, {
+      ...providers,
+      get: () => {
+        throw new DeploymentIsolationError({ message: 'Runtime resolved lifecycle provider' })
+      },
+    }),
   )
+  // oxlint-disable-next-line rules/no-effect-provide -- Prove Worker runtime capture cannot access deployment settings or providers.
+  await runNodeTestEffect(Effect.provideContext(entrypoint, services))
   const coreEnv = workerEnvironment(stack.resources.Core)
   return { stack, reads, coreEnv }
 }
@@ -214,9 +203,9 @@ describe('private Core deployment topology', () => {
     const { stack, reads, coreEnv } = await captureRuntime(CoreEntrypoint.pipe(Effect.asVoid), local)
     expect({
       ids: Object.keys(stack.resources).toSorted(),
-      actions: stack.actions,
+      actions: Object.keys(stack.actions),
       inputs: new Set(reads),
-    }).toStrictEqual({ ids, actions: {}, inputs: new Set(['ALCHEMY_PHASE']) })
+    }).toStrictEqual({ ids, actions: [], inputs: new Set(['ALCHEMY_PHASE']) })
     expect(coreEnv).not.toHaveProperty('DB')
     expect(bindings(stack, 'Core').some((binding) => binding.type === 'd1')).toBe(false)
   })
@@ -274,7 +263,7 @@ describe('registered Worker storage registration', () => {
   test('uses native D1 migrations without custom Actions and directly gates every Worker update', async () => {
     expect.hasAssertions()
     const { stack } = await register(false)
-    expect(stack.actions).toStrictEqual({})
+    expect(Object.keys(stack.actions)).toStrictEqual([])
     expect(stack.resources.Database.Props).toStrictEqual({ migrations: './migrations', name: 'projektor' })
     Iterable.forEach(['Core', 'Api', 'Frontend'], (id) => {
       const environment = workerEnvironment(stack.resources[id]).ENVIRONMENT
@@ -286,7 +275,7 @@ describe('registered Worker storage registration', () => {
       expect(environment.expr.expr.src.LogicalId).toBe('Database')
     })
     const local = await register(true)
-    expect(local.stack.actions).toStrictEqual({})
+    expect(Object.keys(local.stack.actions)).toStrictEqual([])
   })
 
   test('grants business storage only to Core and shares only official OAuth protocol KV with API', async () => {

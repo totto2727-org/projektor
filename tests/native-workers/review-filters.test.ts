@@ -1,19 +1,14 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Effect, String, Predicate, Iterable } from 'effect'
-import { SecureRandom } from 'effect/crypto'
+import { beforeEach, describe, expect, test } from '@effect/vitest'
+import { String, Predicate, Iterable } from 'effect'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { configureCore, env } from '#api/test/fixture-api.ts'
 import type { ReviewFilter, ReviewStatus } from '#contracts/review-targets.ts'
 import { SearchResultsSchema } from '#contracts/web-schemas/issue-actions.ts'
 import { IssuePageSchema } from '#contracts/web-schemas/issues.ts'
 import type { WebRequest } from '#core/web/scope.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
-
-const fixtureUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
 
 interface ReviewQueries {
   page: (query: string, workspace?: string) => Promise<typeof IssuePageSchema.Type>

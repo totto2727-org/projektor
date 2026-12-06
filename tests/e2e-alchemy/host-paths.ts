@@ -1,7 +1,6 @@
-import { NodePath } from '@effect/platform-node'
-import { Effect, Path } from 'effect'
+import { Path } from 'effect'
 
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
-export const hostPaths = await runTestEffect(Effect.provide(Path.Path, NodePath.layer))
+export const hostPaths = await runNodeTestEffect(Path.Path)
 export const repositoryRoot = hostPaths.resolve(import.meta.dirname, '../..')

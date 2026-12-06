@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/http-api'
 
-import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_COMMENT_LENGTH, MAX_ISSUE_TITLE_LENGTH } from '#contracts/issue-limits.ts'
+import { freeTextWithin, IssueBodyText, TrimmedIssueCommentText, TrimmedIssueTitleText } from '#contracts/free-text.ts'
 
 export const ISSUES_PATH = '/issues'
 export const MY_ISSUES_PATH = '/my-issues'
@@ -30,24 +30,21 @@ const WorkflowReturn = {
   returnView: Schema.optional(WorkflowViewSchema),
   returnScope: Schema.optional(Schema.Literal('project')),
 }
-const NonBlank = Schema.Trim.pipe(Schema.decodeTo(Schema.NonEmptyString))
-const Description = Schema.String.check(Schema.isMaxLength(MAX_ISSUE_BODY_LENGTH))
-const Title = NonBlank.check(Schema.isMaxLength(MAX_ISSUE_TITLE_LENGTH))
-const AttachmentLabel = Schema.String.check(Schema.isMaxLength(MAX_URL_ATTACHMENT_LABEL_LENGTH))
+const AttachmentLabel = freeTextWithin(MAX_URL_ATTACHMENT_LABEL_LENGTH)
 
 export const CreateIssueForm = Schema.Struct({
   ...WorkspaceFields,
-  title: Title,
-  body: Schema.optional(Description),
+  title: TrimmedIssueTitleText,
+  body: Schema.optional(IssueBodyText),
 })
 export const EditIssueForm = Schema.Struct({ ...IssueFields, title: Schema.String, body: Schema.String })
-export const EditIssuePatch = Schema.Struct({ title: Title, body: Description })
+export const EditIssuePatch = Schema.Struct({ title: TrimmedIssueTitleText, body: IssueBodyText })
 export const UpdateStatusForm = Schema.Struct({ ...IssueFields, ...WorkflowReturn, statusId: Schema.NonEmptyString })
 export const UpdatePriorityForm = Schema.Struct({ ...IssueFields, ...WorkflowReturn, priority: IssuePriority })
 export const UpdateAssigneeForm = Schema.Struct({ ...IssueFields, assigneeId: Schema.String })
 export const AddCommentForm = Schema.Struct({
   ...IssueFields,
-  body: NonBlank.check(Schema.isMaxLength(MAX_ISSUE_COMMENT_LENGTH)),
+  body: TrimmedIssueCommentText,
 })
 export const CreateUrlAttachmentForm = Schema.Struct({
   ...IssueFields,

@@ -3,6 +3,7 @@ import { HttpServer, HttpServerResponse } from 'effect/http'
 import type { HttpRouter, HttpServerRequest } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
 
+import { TrimmedIssueCommentText } from '#contracts/free-text.ts'
 import { HTTP_BAD_GATEWAY, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import { CommandOkSchema } from '#core/web/command-contract.ts'
 import { coreResult } from '@/core.ts'
@@ -12,7 +13,7 @@ import { runBrowserCommand } from '@/server/browser-command.ts'
 import { ApiError, ScopeError } from '@/server/errors.ts'
 
 import { authorizedIssue, decodeIssueForm, issueHeaders } from './commands.ts'
-import { CommentBody, CommentDraft, CommentTarget, commentWrites, issueCommentsAnchor } from './comments-contract.ts'
+import { CommentDraft, CommentTarget, commentWrites, issueCommentsAnchor } from './comments-contract.ts'
 import { HTTP_SEE_OTHER } from './contract.ts'
 import { issueHref } from './data.ts'
 
@@ -28,7 +29,7 @@ type CommentWrite = Effect.Effect<
 
 const editForm = decodeIssueForm(CommentDraft)
 const deleteForm = decodeIssueForm(CommentTarget)
-const decodeBody = Schema.decodeEffect(CommentBody)
+const decodeBody = Schema.decodeEffect(TrimmedIssueCommentText)
 const respondToWrite = (
   back: string,
   report: ReportCommentFailure,
@@ -104,5 +105,8 @@ export const commentCommandRoutes = (
       .handleRaw('edit', () => respond(edit(report), report))
       .handleRaw('delete', () => respond(remove(report), report)),
   )
-  return HttpApiBuilder.layer(commentWrites).pipe(Layer.provide([handlers, HttpServer.layerServices]))
+  return HttpApiBuilder.layer(commentWrites).pipe(
+    // oxlint-disable-next-line rules/no-effect-provide -- Register comment form handlers with the feature's edit and delete error renderer.
+    Layer.provide([handlers, HttpServer.layerServices]),
+  )
 }

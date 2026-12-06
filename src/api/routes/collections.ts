@@ -82,5 +82,6 @@ const CollectionsHandlers = HttpApiBuilder.group(CollectionsApi, 'collections', 
 )
 
 export const CollectionRoutes = HttpApiBuilder.layer(CollectionsApi).pipe(
+  // oxlint-disable-next-line rules/no-effect-provide -- Register the authenticated workspace and project collections with their HTTP services.
   Layer.provide([CollectionsHandlers, HttpServer.layerServices]),
 )

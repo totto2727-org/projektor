@@ -1,5 +1,5 @@
+import { expect, assert } from '@effect/vitest'
 import { Schema, Iterable } from 'effect'
-import { expect, assert } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_CREATED, HTTP_OK } from '#contracts/http-status.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'

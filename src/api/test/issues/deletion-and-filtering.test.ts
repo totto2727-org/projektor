@@ -1,5 +1,5 @@
+import { describe, expect, test, beforeAll } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, beforeAll } from 'vite-plus/test'
 
 import { env } from '#api/test/fixture-api.ts'
 import {

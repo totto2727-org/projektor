@@ -126,5 +126,8 @@ export const relationCommandRoutes = (
       .handleRaw('create', () => respond(create(report), report))
       .handleRaw('remove', () => respond(remove(report), report)),
   )
-  return HttpApiBuilder.layer(relationWrites).pipe(Layer.provide([handlers, HttpServer.layerServices]))
+  return HttpApiBuilder.layer(relationWrites).pipe(
+    // oxlint-disable-next-line rules/no-effect-provide -- Register relation forms with their add and remove handlers and feature error renderer.
+    Layer.provide([handlers, HttpServer.layerServices]),
+  )
 }

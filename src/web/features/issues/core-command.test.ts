@@ -1,14 +1,12 @@
+import { afterEach, describe, expect, test } from '@effect/vitest'
 import { Iterable, Effect, Exit, Redacted, Schema } from 'effect'
-import { Signature } from 'effect/crypto'
 import { Jwk, Jwt } from 'effect/jose'
 import { decodeCoreReply } from 'projektor/core-client'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { CommandOkSchema } from '#core/web/command-contract.ts'
 import type { BrowserCommand } from '#core/web/command-contract.ts'
 import { makeWebCoreHandlers } from '#core/web/operations.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { browserRequest } from '@/core.ts'
 
@@ -56,7 +54,7 @@ const signedAccess = Effect.fn('signedAccess')(function* (email: string) {
   }
   const token = yield* Jwt.sign(AccessClaims, claims, key, { kid })
   return { token: Redacted.value(token), jwk: keys.publicKey }
-}, Effect.provide(Signature.layerWebCrypto))
+})
 
 describe('private browser command boundary', () => {
   afterEach(() => {
@@ -67,7 +65,7 @@ describe('private browser command boundary', () => {
 
   test('accepts a cryptographically verified Access identity without development fallback', async () => {
     const { env, proof, invoke } = fixture()
-    const signed = await runTestCrypto(signedAccess('user@example.test'))
+    const signed = await runTestEffect(signedAccess('user@example.test'))
     env.ENVIRONMENT = 'production'
     env.CF_ACCESS_TEAM_DOMAIN = 'team.example.test'
     env.CF_ACCESS_AUDIENCE = 'test-audience'
@@ -81,12 +79,12 @@ describe('private browser command boundary', () => {
 
   test.each([
     { kind: 'missing', environment: { ENVIRONMENT: 'production' }, headers: [] },
-    { kind: 'bearer', environment: {}, headers: [['Authorization', 'Bearer pk_test']] },
-    { kind: 'invalid-access', environment: {}, headers: [['Cf-Access-Jwt-Assertion', 'invalid-token']] },
+    { kind: 'bearer', headers: [['Authorization', 'Bearer pk_test']] },
+    { kind: 'invalid-access', headers: [['Cf-Access-Jwt-Assertion', 'invalid-token']] },
     { kind: 'public-viewer', environment: { DEV_USER_EMAIL: 'public-viewer@projektor.local' }, headers: [] },
   ] satisfies {
     kind: string
-    environment: Partial<ReturnType<typeof issueDataFixture>['env']>
+    environment?: Partial<ReturnType<typeof issueDataFixture>['env']>
     headers: [string, string][]
   }[])('rejects $kind browser provenance before a mutation', async ({ environment, headers }) => {
     const { env, proof, invoke, database } = fixture()

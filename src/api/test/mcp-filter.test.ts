@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable, Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { TOOL_COUNT, TOOL_DOMAIN_SLUGS } from '#api/mcp/catalog.ts'
 

@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { Effect, Array, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { UpdatePageSchema, wikiRevisionAt } from '#contracts/inputs/wiki.ts'
@@ -74,7 +75,7 @@ const buildWikiRedirectStatement = Effect.fn('buildWikiRedirectStatement')(funct
     now: number
     page: Pick<Awaited<ReturnType<typeof resolvePageByIdOrSlug>>, 'id' | 'slug'>
   }>,
-): Effect.fn.Return<D1PreparedStatement, unknown> {
+): Effect.fn.Return<D1PreparedStatement, unknown, SecureRandom.SecureRandom> {
   const insertRedirect = orm.insert(schema.wikiRedirects)
   const redirectValues = fieldsInOrder([
     ['id', yield* wikiWriteUuid],
@@ -122,7 +123,7 @@ const buildUpdateWikiPageStatements = Effect.fn('buildUpdateWikiPageStatements')
     slug?: string
     summary?: string
   }>,
-): Effect.fn.Return<D1PreparedStatement[], unknown> {
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
   const { title, content, parent, slug, summary } = fields
   const statements: D1PreparedStatement[] = []
 
@@ -289,7 +290,7 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
-): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
+): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
   const parsed = UpdatePageSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
@@ -398,7 +399,7 @@ const wikiVerificationReply = function wikiVerificationReply(
 export const verifyWikiPage = Effect.fn('verifyWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
-): Effect.fn.Return<WikiVerificationReply, unknown> {
+): Effect.fn.Return<WikiVerificationReply, unknown, SecureRandom.SecureRandom> {
   const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
   yield* Effect.promise(async () => requireWikiWrite(ctx, page.projectId))
 

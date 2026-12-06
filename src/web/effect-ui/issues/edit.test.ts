@@ -1,6 +1,6 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Effect, Predicate } from 'effect'
 import { HttpServerResponse } from 'effect/http'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_OK } from '#contracts/http-status.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -124,6 +124,7 @@ describe('native issue attachment list', () => {
     const services = await runTestEffect(makeRequestServices(fileRequest, env))
     const response = await runTestEffect(
       downloadFile(fileRequest).pipe(
+        // oxlint-disable-next-line rules/no-effect-provide -- Use fixture request services to check the UI-generated attachment link.
         Effect.provideService(RequestServices, services),
         Effect.map(HttpServerResponse.toWeb),
       ),

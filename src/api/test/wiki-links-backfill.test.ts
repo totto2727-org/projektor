@@ -1,4 +1,4 @@
-import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, describe, expect, test, vi } from '@effect/vitest'
 
 import { ApiResults } from '#contracts/api-results.ts'
 /*

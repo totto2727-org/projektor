@@ -1,8 +1,8 @@
+import { assert } from '@effect/vitest'
 import { Effect, FileSystem, Iterable, String, Predicate } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
-import { assert } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
@@ -216,13 +216,7 @@ interface OrderedFieldEntry {
 }
 
 const CORE_OPERATION_NAME_ARGUMENT = 0
-const coreDescriptorFactories = new Set([
-  'operation',
-  'effectOperation',
-  'cryptoOperation',
-  'personalCredential',
-  'globalRead',
-])
+const coreDescriptorFactories = new Set(['operation', 'effectOperation', 'personalCredential', 'globalRead'])
 
 const coreDescriptorEntry = function coreDescriptorEntry(
   module: SourceModule,

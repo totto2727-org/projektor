@@ -3,7 +3,6 @@ import type { View } from 'effect/ui'
 import { Html } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
-import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { REVIEW_STATUSES } from '#contracts/review-targets.ts'
 import { AttachmentSchema, AttachmentsSchema, IssueSchema } from '#contracts/web-schemas/issues.ts'
@@ -98,9 +97,7 @@ const ReviewNote = Html.component({
       html.input.attrs({ type: 'hidden', name: 'projectId', value: projectId }),
       html.input.attrs({ type: 'hidden', name: 'issueId', value: issueId }),
     ]
-    const input = html.textarea
-      .class(issueControl)
-      .attrs({ name: 'body', required: '', maxlength: String(MAX_ISSUE_COMMENT_LENGTH) })
+    const input = html.textarea.class(issueControl).attrs({ name: 'body', required: '' })
     const field = html.label.class('grid gap-1').children('Review note', input)
     const explanation = html.p.class('text-sm text-text-muted').children('The note appears in the issue comments.')
     const submit = Button(html, { props: { type: 'submit' } })

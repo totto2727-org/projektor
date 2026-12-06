@@ -15,7 +15,7 @@ const originalCore = core()
 const settings: {
   overrides?: Readonly<Record<string, string | null>>
   snapshot: Record<string, string | null>
-} = { snapshot: {} }
+} = { snapshot: { FIXTURE_LIMITER_MODE: nativeEnv.RATE_LIMITER ? 'native' : 'absent' } }
 
 const isOptionalSetting = Schema.is(Schema.UndefinedOr(Schema.String))
 
@@ -58,6 +58,7 @@ export const configureCore = async function configureCore(
  * dispatch, never retain an I/O capability created by an earlier test invocation.
  */
 const directCore = new Proxy(
+  // oxlint-disable-next-line rules/no-empty-object -- The test RPC Proxy starts with no own binding keys so that its get trap resolves methods per invocation.
   {},
   {
     get(_target, key): unknown {

@@ -1,5 +1,5 @@
+import { onTestFinished, describe, expect, test } from '@effect/vitest'
 import { Predicate, Effect, Option } from 'effect'
-import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { DataQueryError } from '#services/errors.ts'

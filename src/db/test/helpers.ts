@@ -1,12 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
-import { NodeFileSystem, NodePath } from '@effect/platform-node'
-import { Effect, FileSystem, Iterable, Layer, Path, String } from 'effect'
+import { Effect, FileSystem, Iterable, Path, String } from 'effect'
 import type { PlatformError } from 'effect'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
 const FTS5_PATTERN = new RegExp(`\\b${asciiCaseInsensitiveSource('fts5')}\\b`, 'u')
 const SEARCH_TABLE_PATTERN = new RegExp(
@@ -14,17 +13,10 @@ const SEARCH_TABLE_PATTERN = new RegExp(
   'u',
 )
 
-const migrationFileServices = Layer.merge(NodeFileSystem.layer, NodePath.layer)
-
 const runMigrationFileEffect = async function runMigrationFileEffect<A>(
   program: Effect.Effect<A, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path>,
 ): Promise<A> {
-  return runTestEffect(
-    program.pipe(
-      Effect.provide(migrationFileServices),
-      Effect.mapError((failure) => failure.cause ?? failure),
-    ),
-  )
+  return runNodeTestEffect(program.pipe(Effect.mapError((failure) => failure.cause ?? failure)))
 }
 
 const paths = await runMigrationFileEffect(Path.Path)

@@ -1,5 +1,5 @@
+import { expect } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect } from 'vite-plus/test'
 
 import { HTTP_CREATED } from '#contracts/http-status.ts'
 

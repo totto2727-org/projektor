@@ -1,6 +1,6 @@
-import { Cause, Data, String, Predicate, Effect, Function, Layer, Option, Schema, Result } from 'effect'
+import { Cause, Data, String, Predicate, Effect, Function, Option, Schema, Result } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { Jwk } from 'effect/jose'
 import { z } from 'zod'
 
@@ -115,7 +115,6 @@ const validJwtPayload = function validJwtPayload(
   return decoded && jwtClaimsValid(decoded, claims) ? decoded.payload : undefined
 }
 const isPublicJwk = Schema.is(Jwk.PublicJwk)
-const signatureLayer = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))
 
 export const verifyJwtPayload = Effect.fn('verifyJwtPayload')(function* (
   jwt: string,
@@ -144,7 +143,7 @@ export const verifyJwtPayload = Effect.fn('verifyJwtPayload')(function* (
       : Effect.succeed(false),
   )
   return Option.isSome(matchingKey) ? { email: payload.email } : undefined
-}, Effect.provide(signatureLayer))
+})
 type JwtHeader = z.infer<typeof JwtHeaderSchema>
 type JwtPayload = z.infer<typeof JwtPayloadSchema>
 // Access JWKS is public, independent of the API Worker transport or JWT_SECRET.
@@ -182,14 +181,12 @@ const readCachedAuthValue = async function readCachedAuthValue<T>(
 
 const fetchAndCacheCfAccessKeys = Effect.fn('fetchAndCacheCfAccessKeys')(function* (
   env: BrowserAuthEnvironment,
-): Effect.fn.Return<JsonWebKey[], BrowserAuthenticationError> {
+): Effect.fn.Return<JsonWebKey[], BrowserAuthenticationError, HttpClient.HttpClient> {
   const request = HttpClientRequest.get(`https://${env.CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`)
   const body = yield* HttpClient.execute(request).pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap(decodeJwksResponse),
     Effect.scoped,
-    Effect.provide(FetchHttpClient.layer),
-    Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
     Effect.mapError(
       () => new BrowserAuthenticationError(HTTP_SERVICE_UNAVAILABLE, 'Authentication temporarily unavailable'),
     ),
@@ -218,7 +215,7 @@ const fetchAndCacheCfAccessKeys = Effect.fn('fetchAndCacheCfAccessKeys')(functio
 const getCfAccessKeys = Effect.fn('getCfAccessKeys')(function* (
   env: BrowserAuthEnvironment,
   opts?: { forceRefresh?: boolean },
-): Effect.fn.Return<JsonWebKey[], BrowserAuthenticationError> {
+): Effect.fn.Return<JsonWebKey[], BrowserAuthenticationError, HttpClient.HttpClient> {
   if (
     opts?.forceRefresh === true &&
     currentEpochMilliseconds() - certsCache.lastForcedRefreshAt >= FORCE_REFRESH_COOLDOWN_MS
@@ -290,11 +287,13 @@ export const upsertUserByEmail = async function upsertUserByEmail(
   inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })
   return user
 }
+export type BrowserAuthServices = HttpClient.HttpClient | Signature.Signature | SecureRandom.SecureRandom
+
 const provisionBrowserPrincipal = Effect.fn('provisionBrowserPrincipal')(function* (
   env: BrowserAuthEnvironment,
   email: string,
   method: 'access' | 'dev',
-): Effect.fn.Return<BrowserPrincipal, unknown> {
+): Effect.fn.Return<BrowserPrincipal, unknown, SecureRandom.SecureRandom> {
   const user = yield* Effect.tryPromise({
     try: async () => upsertUserByEmail(email, env.DB, method === 'access' ? env.KV : undefined),
     catch: Function.identity,
@@ -306,7 +305,7 @@ const provisionBrowserPrincipal = Effect.fn('provisionBrowserPrincipal')(functio
 export const authenticateAccessJwt = Effect.fn('authenticateAccessJwt')(function* (
   jwt: string,
   env: BrowserAuthEnvironment,
-): Effect.fn.Return<BrowserPrincipal, unknown> {
+): Effect.fn.Return<BrowserPrincipal, unknown, BrowserAuthServices> {
   const parts = jwt.split('.')
   const claims = { audience: env.CF_ACCESS_AUDIENCE, issuer: `https://${env.CF_ACCESS_TEAM_DOMAIN}` }
   if (!validJwtPayload(parts, claims)) {
@@ -324,7 +323,7 @@ export const authenticateAccessJwt = Effect.fn('authenticateAccessJwt')(function
 })
 export const authenticateDevelopment = Effect.fn('authenticateDevelopment')(function* (
   env: BrowserAuthEnvironment,
-): Effect.fn.Return<BrowserPrincipal | undefined, unknown> {
+): Effect.fn.Return<BrowserPrincipal | undefined, unknown, SecureRandom.SecureRandom> {
   if (env.ENVIRONMENT !== 'development' || !isNonEmptyText(env.DEV_USER_EMAIL)) {
     return undefined
   }
@@ -352,7 +351,7 @@ export const parseCookie = function parseCookie(cookieHeader: string, name: stri
 export const authenticateBrowser = Effect.fn('authenticateBrowser')(function* (
   request: Request,
   env: BrowserAuthEnvironment,
-): Effect.fn.Return<BrowserPrincipal, unknown> {
+): Effect.fn.Return<BrowserPrincipal, unknown, BrowserAuthServices> {
   const jwt =
     request.headers.get('Cf-Access-Jwt-Assertion') ??
     parseCookie(request.headers.get('cookie') ?? '', 'CF_Authorization')

@@ -1,5 +1,5 @@
+import { describe, test, expect } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { describe, test, expect } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'

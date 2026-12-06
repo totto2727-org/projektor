@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
@@ -410,7 +409,7 @@ export const createIssueFromFeedback = function createIssueFromFeedback(
   ctx: ServiceCtx,
   input: Readonly<{ projectId: string; title: string; body: string; priority: 'medium' }>,
   feedbackIds: Readonly<string[]>,
-): Effect.Effect<CreatedIssue, unknown> {
+): Effect.Effect<CreatedIssue, unknown, SecureRandom.SecureRandom> {
   if (
     !feedbackIds.length ||
     feedbackIds.length > MAX_BULK_FEEDBACK_COUNT ||
@@ -419,7 +418,5 @@ export const createIssueFromFeedback = function createIssueFromFeedback(
     return Effect.fail(new ValidationError(validationIssues(['Invalid feedback selection'])))
   }
   const { projectId, title, body, priority } = input
-  return createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds).pipe(
-    Effect.provide(BrowserCrypto.layerSecureRandom),
-  )
+  return createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds)
 }

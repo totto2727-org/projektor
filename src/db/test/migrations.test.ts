@@ -1,35 +1,30 @@
 import { DatabaseSync } from 'node:sqlite'
 
-import { NodeFileSystem, NodePath } from '@effect/platform-node'
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Effect, FileSystem, Path, String, Iterable } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
 import { loadMigrations, migratedDb, readMigration } from './helpers.ts'
 
 const FTS5_PATTERN = new RegExp(`\\b${asciiCaseInsensitiveSource('fts5')}\\b`, 'u')
 const ISSUES_FTS_PATTERN = new RegExp(`\\b${asciiCaseInsensitiveSource('issues_fts')}\\b`, 'u')
 
-const paths = await runTestEffect(Effect.provide(Path.Path, NodePath.layer))
+const paths = await runNodeTestEffect(Path.Path)
 const MIGRATIONS_DIR = paths.join(import.meta.dirname, '../../../migrations')
 const migrationText = new TextDecoder('utf-8', { ignoreBOM: true })
 
 const archivedFiles = async (): Promise<string[]> => {
-  const entries = await runTestEffect(
-    Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readDirectory(MIGRATIONS_DIR)).pipe(
-      Effect.provide(NodeFileSystem.layer),
-    ),
+  const entries = await runNodeTestEffect(
+    Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readDirectory(MIGRATIONS_DIR)),
   )
   return entries.filter((file) => file.endsWith('.sql')).toSorted()
 }
 
 const archivedSql = async (file: string): Promise<string> => {
-  const bytes = await runTestEffect(
-    Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readFile(paths.join(MIGRATIONS_DIR, file))).pipe(
-      Effect.provide(NodeFileSystem.layer),
-    ),
+  const bytes = await runNodeTestEffect(
+    Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readFile(paths.join(MIGRATIONS_DIR, file))),
   )
   return migrationText.decode(bytes)
 }

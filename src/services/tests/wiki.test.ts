@@ -1,5 +1,5 @@
+import { onTestFinished, describe, expect, test } from '@effect/vitest'
 import { eq, isNull, or } from 'drizzle-orm'
-import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { listValidatedWikiChanges } from '#commands/wiki-changes.ts'
@@ -105,9 +105,9 @@ describe('wiki absence contracts', () => {
     expect(
       UpdatePageSchema.safeParse({ parent: { kind: 'root' }, baseRevision: { kind: 'no-revision' } }).success,
     ).toBe(true)
-    expect(UpdatePageSchema.safeParse({ content: 'unchecked', baseRevision: {} }).success).toBe(false)
+    expect(UpdatePageSchema.safeParse({ content: 'unchecked', baseRevision: { kind: 'unknown' } }).success).toBe(false)
     expect(UpdatePageSchema.safeParse({ content: 'bad', baseRevisionId: 'obsolete' }).success).toBe(false)
-    expect(UpdatePageSchema.safeParse({ content: 'bad', parent: {} }).success).toBe(false)
+    expect(UpdatePageSchema.safeParse({ content: 'bad', parent: { kind: 'page' } }).success).toBe(false)
   })
 
   test('requires a draft revision precondition for browser saves', () => {
@@ -276,11 +276,11 @@ describe('wiki API collection projections', () => {
     const { db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
     const rows = await runTestEffect(wiki.listWikiPages(db, 'wa'))
-    const pages = await runTestEffect(apiWiki.listWikiPages(ctx, {}))
+    const pages = await runTestEffect(apiWiki.listWikiPages(ctx))
     expect(pages.map(({ url, ...fields }) => [url, fields])).toStrictEqual(
       rows.map((row) => [`/wiki/${row.slug}`, row]),
     )
-    await expect(runTestEffect(apiWiki.listWikiTemplates(ctx, {}))).resolves.toStrictEqual([
+    await expect(runTestEffect(apiWiki.listWikiTemplates(ctx))).resolves.toStrictEqual([
       {
         id: 'template',
         project_id: undefined,
@@ -290,7 +290,7 @@ describe('wiki API collection projections', () => {
         url: '/wiki/template',
       },
     ])
-    await expect(runTestEffect(apiWiki.listWikiTrash(ctx, {}))).resolves.toStrictEqual([
+    await expect(runTestEffect(apiWiki.listWikiTrash(ctx))).resolves.toStrictEqual([
       {
         id: 'trash',
         slug: 'trash',
@@ -372,7 +372,7 @@ describe('wiki detail and revision commands', () => {
   test('leaves validation, project authorization and search freshness in the API', async () => {
     const { sqlite, db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'viewer' }
-    const visiblePages = await runTestEffect(apiWiki.listWikiPages(ctx, {}))
+    const visiblePages = await runTestEffect(apiWiki.listWikiPages(ctx))
     expect(visiblePages.map((page) => page.id)).toStrictEqual(['root'])
     await expect(runTestEffect(readWikiPage(ctx, 'child'))).rejects.toMatchObject({
       message: 'Wiki page not found',
@@ -386,7 +386,7 @@ describe('wiki detail and revision commands', () => {
     await expect(runTestEffect(apiWiki.searchWiki(ctx, { query: 'needle' }))).resolves.toStrictEqual([
       expect.objectContaining({ freshness: undefined, id: 'root', owners: ['u'], tags: ['ops'] }),
     ])
-    await expect(runTestEffect(apiWiki.listStaleWikiPages(ctx, {}))).resolves.toStrictEqual([])
+    await expect(runTestEffect(apiWiki.listStaleWikiPages(ctx))).resolves.toStrictEqual([])
   })
 
   test('keeps bounded unified diff behavior for unchanged content, contextual hunks and huge pages', () => {

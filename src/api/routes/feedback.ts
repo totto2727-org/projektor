@@ -1,12 +1,11 @@
-import { Effect, Option, Predicate, Result, String } from 'effect'
-import { HttpServerResponse } from 'effect/http'
+import { Effect, Option, Predicate, Result, Schema, String } from 'effect'
+import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 import type { CorePublicError } from 'projektor/core-client'
 
 import { readBearerToken } from '#api/auth/bearer.ts'
-import { jsonBody } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
-import { publicRoute, jsonResponse } from '#api/http/route.ts'
+import { publicRoute, jsonResponse, payloadError } from '#api/http/route.ts'
 import type { RequestInput } from '#api/http/route.ts'
 import { bumpRateCounterEffect } from '#api/middleware/rate-limit.ts'
 import { ApiSubmittedFeedback } from '#contracts/api-public.ts'
@@ -66,12 +65,6 @@ const checkFeedbackRateLimit = Effect.fn('projektor.api.feedback.rateLimit')(fun
     : Option.none()
 })
 
-const parseFeedbackBody = (request: Request): Effect.Effect<unknown> =>
-  Effect.tryPromise(async () => jsonBody(request)).pipe(
-    Effect.option,
-    Effect.map((body) => Option.getOrUndefined(body) ?? undefined),
-  )
-
 const submitFeedbackErrorResponse = function submitFeedbackErrorResponse(
   failure: CorePublicError,
 ): HttpServerResponse.HttpServerResponse {
@@ -118,7 +111,7 @@ export const feedbackPublicRoutes = [
         return rateLimited.value
       }
 
-      const rawBody = yield* parseFeedbackBody(httpContext.request)
+      const rawBody = yield* HttpServerRequest.schemaBodyJson(Schema.JsonObject).pipe(Effect.mapError(payloadError))
 
       return yield* decodeCoreReply(
         ApiSubmittedFeedback,

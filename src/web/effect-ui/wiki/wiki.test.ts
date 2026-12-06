@@ -1,5 +1,5 @@
+import { afterAll, afterEach, assert, describe, expect, test } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { afterAll, afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
 import { editPreconditions, makeWikiFixture, ORIGIN, postForm, responseBody, statusOf } from './wiki-test-fixture.ts'
 

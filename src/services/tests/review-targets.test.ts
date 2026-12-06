@@ -1,5 +1,5 @@
+import { onTestFinished, describe, expect, test, vi } from '@effect/vitest'
 import { Effect, Option, Predicate } from 'effect'
-import { onTestFinished, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ForbiddenError, NotFoundError, ValidationError } from '#commands/errors.ts'
 import { setAttachmentReviewStatus } from '#commands/files.ts'
@@ -8,7 +8,6 @@ import type { ServiceCtx } from '#commands/types.ts'
 import { findAttachment, listIssueReviewTargets } from '#services/files.ts'
 import type { AttachmentMetadata } from '#services/files.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
@@ -178,7 +177,7 @@ describe('issue lifecycle and review synchronization', () => {
     UPDATE attachments SET review_status='fixing' WHERE id='other';
   `)
     const attachmentCount = testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()
-    await runTestCrypto(updateIssue(testFixture.ctx, 'i', { status }))
+    await runTestEffect(updateIssue(testFixture.ctx, 'i', { status }))
     const selected = await Promise.all(['a', 'b'].map(async (id) => readAttachment(testFixture.db, id)))
     expect(selected.map(({ reviewStatus }) => reviewStatus)).toStrictEqual([expected, expected])
     await expect(readAttachment(testFixture.db, 'wiki')).resolves.not.toHaveProperty('reviewStatus')
@@ -188,7 +187,7 @@ describe('issue lifecycle and review synchronization', () => {
     ])
     expect(unrelated).toMatchObject([{ reviewStatus: 'fixing' }, { reviewStatus: 'fixing' }])
     expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toStrictEqual(attachmentCount)
-    await runTestCrypto(updateIssue(testFixture.ctx, 'i', { status: 'todo' }))
+    await runTestEffect(updateIssue(testFixture.ctx, 'i', { status: 'todo' }))
     const reopened = await readAttachment(testFixture.db, 'a')
     expect([Object.hasOwn(reopened, 'reviewStatus'), reopened.reviewStatus]).toStrictEqual([
       Predicate.isNotNullish(expected),
@@ -205,11 +204,11 @@ describe('issue lifecycle and review synchronization', () => {
       )
       .run(statusId)
     await testFixture.set('a', 'in_review')
-    await runTestCrypto(updateIssue(testFixture.ctx, 'i', { status: 'in_progress' }))
+    await runTestEffect(updateIssue(testFixture.ctx, 'i', { status: 'in_progress' }))
     await expect(readAttachment(testFixture.db, 'a')).resolves.toMatchObject({
       reviewStatus: 'in_review',
     })
-    await runTestCrypto(updateIssue(testFixture.ctx, 'i', { statusId }))
+    await runTestEffect(updateIssue(testFixture.ctx, 'i', { statusId }))
     await expect(readAttachment(testFixture.db, 'a')).resolves.toMatchObject({
       reviewStatus: 'done',
     })

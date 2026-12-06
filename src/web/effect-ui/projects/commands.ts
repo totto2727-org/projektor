@@ -86,5 +86,6 @@ const handlers = HttpApiBuilder.group(ProjectApi, 'projects', (projects) =>
 )
 
 export const ProjectCommands = HttpApiBuilder.layer(ProjectApi).pipe(
+  // oxlint-disable-next-line rules/no-effect-provide -- Register the project catalog's create, description, and archive forms with their handlers.
   Layer.provide([handlers, HttpServer.layerServices]),
 )

@@ -1,6 +1,6 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Data } from 'effect'
 import { HttpServerResponse } from 'effect/http'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { toMcpError } from '#api/mcp/error-adapter.ts'
@@ -141,6 +141,7 @@ describe('mcp/error-adapter: toMcpError', () => {
    * omit `data` (per the JSON-RPC 2.0 contract) rather than sending `data: {}`.
    */
   test('treats an empty NotFoundError.details object as no details', () => {
+    // oxlint-disable-next-line rules/no-empty-object -- An explicitly empty details record is the legacy NotFoundError shape under test.
     expect(toMcpError(new NotFoundError('Issue not found', {}), 'req-1')).toStrictEqual({
       code: -32_000,
       message: 'Issue not found',
@@ -204,6 +205,7 @@ describe('conflicts and internal MCP errors', () => {
    * omit `data` (per the JSON-RPC 2.0 contract) rather than sending `data: {}`.
    */
   test('treats an empty ConflictError.details object as no details', () => {
+    // oxlint-disable-next-line rules/no-empty-object -- An explicitly empty details record is the legacy ConflictError shape under test.
     expect(toMcpError(new ConflictError('Slug taken', {}), 'req-1')).toStrictEqual({
       code: -32_000,
       message: 'Slug taken',

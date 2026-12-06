@@ -1,5 +1,5 @@
-import { Array, ByteSize, Effect, Schema } from 'effect'
-import { HttpIncomingMessage, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Array, Effect, Schema } from 'effect'
+import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 
 import { HTTP_BAD_REQUEST, HTTP_CREATED } from '#contracts/http-status.ts'
@@ -17,19 +17,15 @@ import { HEADERS, render, renderOptions } from './response.ts'
 import type { Document, FeedbackHandler } from './response.ts'
 import { SourceToken } from './source-page.ts'
 
-const MAX_SOURCE_FORM_KIB = 300
-const MAX_MANAGE_FORM_KIB = 1
 const SourceOperation = Schema.Literals(['pause', 'resume', 'rotate', 'revoke'])
 const ManageForm = Schema.Struct({ operation: SourceOperation, confirmed: Schema.optionalKey(Schema.Literal('yes')) })
 const Rotated = Schema.Struct({ token: Schema.NonEmptyString })
 
 const createForm = HttpServerRequest.schemaBodyUrlParams(SourceFields).pipe(
-  Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kibibytes(MAX_SOURCE_FORM_KIB)),
   Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Enter a source name and valid source configuration.')),
 )
 
 const manageForm = HttpServerRequest.schemaBodyUrlParams(ManageForm).pipe(
-  Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kibibytes(MAX_MANAGE_FORM_KIB)),
   Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Select a valid operation from the source settings.')),
 )
 

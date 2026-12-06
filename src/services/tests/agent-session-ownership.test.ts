@@ -1,8 +1,6 @@
-import { BrowserCrypto } from '@effect/platform-browser'
+import { afterEach, describe, expect, test } from '@effect/vitest'
 import { Effect, Iterable } from 'effect'
 import type { Schema } from 'effect'
-import { SecureRandom } from 'effect/crypto'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { assertAgentSessionAccess } from '#commands/agent-identity.ts'
 import { listMessages, postMessage } from '#commands/agent-messages.ts'
@@ -14,7 +12,7 @@ import type { ServiceCtx } from '#commands/types.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { coreReply } from '#core/contract.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -30,9 +28,7 @@ const fixture = async function fixture(): Promise<
 > {
   const database = createTestDatabase()
   databases.push(database)
-  const issueId = await runTestEffect(
-    SecureRandom.SecureRandom.use((crypto) => crypto.uuidV4()).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
-  )
+  const issueId = await runTestEffect(fixtureUuid)
   database.sqlite.exec(`
     INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.test','User',1);
     INSERT INTO workspaces (id,name,slug,created_at) VALUES ('w','Workspace','workspace',1);
@@ -75,9 +71,9 @@ const verifyForeignCommands = async (other: ServiceCtx, sessionId: string, issue
   )
   await expectForbidden(releaseIssue(other, { issueId }))
   await expectForbidden(releaseFiles(other, { paths: ['src/a.ts'] }))
-  await expectForbidden(runTestCrypto(updateIssue(other, issueId, { agentSessionId: sessionId, title: 'Spoofed' })))
+  await expectForbidden(runTestEffect(updateIssue(other, issueId, { agentSessionId: sessionId, title: 'Spoofed' })))
   await expectForbidden(
-    runTestCrypto(
+    runTestEffect(
       finishWork(other, {
         completionReport: { summary: 'Spoofed', verification: 'Not performed' },
         issue: issueId,
@@ -130,10 +126,10 @@ describe('agent session ownership at shared command boundaries', () => {
       ),
     )
     await expectForbidden(
-      runTestCrypto(updateIssue(admin, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' })),
+      runTestEffect(updateIssue(admin, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' })),
     )
     await expectForbidden(
-      runTestCrypto(finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' })),
+      runTestEffect(finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' })),
     )
     await releaseIssue(admin, { issueId: testFixture.issueId })
     await expect(releaseFiles(admin, { paths: ['src/admin.ts'] })).resolves.toMatchObject({ count: 1 })
@@ -148,6 +144,7 @@ describe('agent session ownership at shared command boundaries', () => {
     testFixture.ctx.auth = { kind: 'agent', method: 'pat', credentialId: 'token-a' }
     const session = await runTestEffect(registerAgent(testFixture.ctx, { name: 'legacy' }))
     testFixture.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
+    // oxlint-disable-next-line rules/no-empty-object -- Heartbeat requires a JSON object while this case exercises omission of the agent id.
     await expect(heartbeatAgent(testFixture.ctx, {})).resolves.toMatchObject({ id: session.id })
     testFixture.sqlite
       .prepare("UPDATE agent_sessions SET credential_id = 'different-owner' WHERE id = ?")
@@ -216,6 +213,7 @@ describe('current grants and legacy session ownership', () => {
       testFixture.sqlite.prepare('SELECT credential_id,token_id FROM agent_sessions WHERE id = ?').get(session.id),
       // oxlint-disable-next-line unicorn/no-null -- A human-owned session stores its credential with a SQL NULL token ID.
     ).toMatchObject({ credential_id: 'user:u', token_id: null })
+    // oxlint-disable-next-line rules/no-empty-object -- Heartbeat requires a JSON object while this case exercises omission of the agent id.
     await expect(heartbeatAgent(testFixture.ctx, {})).resolves.toMatchObject({ id: session.id })
     testFixture.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
     await expectForbidden(heartbeatAgent(testFixture.ctx, { id: session.id }))
@@ -249,7 +247,7 @@ describe('coordination reply omission', () => {
     const sessionWire = await wireSuccess(ApiResults.apiRegisterAgent, live)
     expect(sessionWire).not.toMatch(/"(?:issueId|tokenId|endedAt)":/u)
 
-    const active = await runTestEffect(listActiveAgents(ctx, {}))
+    const active = await runTestEffect(listActiveAgents(ctx, { includeStale: false }))
     const activeWire = await wireSuccess(ApiResults.apiListActiveAgents, active)
     expect(activeWire).not.toContain('"issueRef":')
 

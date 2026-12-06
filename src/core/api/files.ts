@@ -1,21 +1,26 @@
 import { Effect, identity } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { exportWiki } from '#commands/wiki-export.ts'
 import { getWorkspaceLogoObject, uploadWorkspaceLogo } from '#commands/workspaces.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
-import { HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { resolveCoreServiceCtx } from '#core/authorization.ts'
 import { coreFailure, CorePublicError } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { fileWorkspaceId, logoResponse, readFileActor, readFileForm } from '#core/files.ts'
+import { fileWorkspaceId, limitLogoUpload, logoResponse, readFileActor, readFileForm } from '#core/files.ts'
+import type { BrowserAuthServices } from '#services/authentication.ts'
 
 const workspaceLogoResponse = Effect.fn('workspaceLogoResponse')(function* (
   ctx: ServiceCtx,
   request: Request,
-): Effect.fn.Return<Response, unknown> {
+): Effect.fn.Return<Response, unknown, SecureRandom.SecureRandom> {
   if (request.method === 'POST') {
+    if (ctx.role !== 'owner' && ctx.role !== 'admin') {
+      return yield* Effect.fail(coreFailure(HTTP_FORBIDDEN, 'Forbidden'))
+    }
     const { file } = yield* readFileForm(request)
     const uploaded = yield* uploadWorkspaceLogo(ctx, file)
     return Response.json(uploaded, { status: 201 })
@@ -53,12 +58,12 @@ const apiBinaryErrorResponse = function apiBinaryErrorResponse(error: unknown): 
  *
  * @param {Request} request The internal fetch request with its actor header and workspace selector.
  * @param {CoreEnvironment} env The private Core bindings for authorization and file storage.
- * @returns {Effect.Effect<Response | undefined>} The file response or public error. An unrelated path yields undefined.
+ * @returns {Effect.Effect<Response | undefined, never, BrowserAuthServices>} The file response or public error. An unrelated path yields undefined.
  */
 export const handleApiBinaryRequest = function handleApiBinaryRequest(
   request: Request,
   env: CoreEnvironment,
-): Effect.Effect<Response | undefined> {
+): Effect.Effect<Response | undefined, never, BrowserAuthServices> {
   const url = new URL(request.url)
   if (url.pathname !== '/workspace-logo' && url.pathname !== '/wiki-export') {
     return Effect.succeed(undefined)
@@ -90,6 +95,7 @@ export const handleApiBinaryRequest = function handleApiBinaryRequest(
         },
       })
     }
-    return yield* workspaceLogoResponse(ctx, request)
+    const logo = workspaceLogoResponse(ctx, request)
+    return yield* request.method === 'POST' ? limitLogoUpload(logo) : logo
   }).pipe(Effect.catchDefect(Effect.fail), Effect.match({ onSuccess: identity, onFailure: apiBinaryErrorResponse }))
 }

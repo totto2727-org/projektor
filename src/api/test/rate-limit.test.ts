@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { LIMITER_TIMEOUT_MS } from '#api/middleware/rate-limit.ts'
 import { parseRateLimitSetting } from '#contracts/request-rate-limit.ts'

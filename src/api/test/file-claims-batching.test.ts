@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Schema, Iterable, Predicate } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { claimFiles, releaseFiles } from '#commands/file-claims.ts'
 /*

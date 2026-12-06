@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Iterable, Result } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiError } from '#contracts/errors.ts'
 import { schema } from '#db'

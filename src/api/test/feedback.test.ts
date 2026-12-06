@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -92,7 +92,6 @@ describe('feedback sources REST — source creation and listings', () => {
   test.each([
     {
       configuration: 'omitted',
-      fields: {},
       description: Schema.optionalKey(Schema.String),
       allowedOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
     },

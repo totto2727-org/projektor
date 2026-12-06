@@ -1,5 +1,5 @@
+import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 /*
  * PROJ-894: stateless agent identity. register_agent records the credential that made the

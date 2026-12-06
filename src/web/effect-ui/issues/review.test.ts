@@ -1,4 +1,4 @@
-import { assert, describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from '@effect/vitest'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 

@@ -1,5 +1,5 @@
+import { describe, expect, test, beforeAll, beforeEach } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, beforeAll, beforeEach } from 'vite-plus/test'
 
 import { seedIssue, authHeaders, seedFixture, toolError } from '#api/test/helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from '#api/test/native-fetch.ts'
@@ -46,7 +46,7 @@ describe('covers MCP endpoint', () => {
       ),
     )
 
-    const res = await callMcpTool(workspaceId, { arguments: {}, name: 'list_wiki_pages' }, headers)
+    const res = await callMcpTool(workspaceId, { name: 'list_wiki_pages' }, headers)
     const pages = parseNativeMcpText(res.result.content[0].text, JsonListResponse)
     expect(pages).toHaveLength(2)
   })
@@ -146,7 +146,7 @@ describe('covers PROJ-891: MCP tools', () => {
 
   test<ResponseShapingTestContext>('wiki_tree returns {items}', async ({ fixture }) => {
     await tool(fixture, { arguments: { content: 'x', title: 'Root' }, name: 'create_wiki_page' }, Schema.Unknown)
-    const tree = await tool(fixture, { arguments: {}, name: 'wiki_tree' }, ItemsResponse)
+    const tree = await tool(fixture, { name: 'wiki_tree' }, ItemsResponse)
     expect(tree.items.length).toBeGreaterThan(0)
   })
 
@@ -207,7 +207,6 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
     const res = await rpc(testFixture.workspace.id, headers, {
       name: 'create_issue',
-      arguments: {},
     })
     const err = toolError(res)
     expect(err?.code).toBe('validation')

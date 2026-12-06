@@ -1,5 +1,5 @@
+import { assert, expect } from '@effect/vitest'
 import { String, Predicate } from 'effect'
-import { assert, expect } from 'vite-plus/test'
 
 import { HTTP_OK, HTTP_FOUND } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'

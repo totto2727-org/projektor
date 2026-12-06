@@ -1,4 +1,5 @@
 import { Effect, String, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { CreatePageSchema, SlugSchema } from '#contracts/inputs/wiki.ts'
@@ -77,7 +78,7 @@ const RANDOM_SLUG_SUFFIX_LENGTH = 8
  */
 const deriveSlugFromTitle = Effect.fn('deriveSlugFromTitle')(function* (
   title: string,
-): Effect.fn.Return<string, unknown> {
+): Effect.fn.Return<string, unknown, SecureRandom.SecureRandom> {
   const derivedSlug = SlugSchema.safeParse(slugify(title))
   if (!derivedSlug.success) {
     return `page-${(yield* wikiWriteUuid).slice(PREFIX_START_INDEX, RANDOM_SLUG_SUFFIX_LENGTH)}`
@@ -258,7 +259,7 @@ const insertWikiPage = async function insertWikiPage(
 export const createWikiPage = Effect.fn('createWikiPage')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<CreatedWikiPage, unknown> {
+): Effect.fn.Return<CreatedWikiPage, unknown, SecureRandom.SecureRandom> {
   const parsed = CreatePageSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))

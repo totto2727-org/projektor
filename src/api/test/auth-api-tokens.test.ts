@@ -1,5 +1,5 @@
+import { assert, afterEach, describe, expect, test } from '@effect/vitest'
 import { String, Predicate, Schema } from 'effect'
-import { assert, afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'

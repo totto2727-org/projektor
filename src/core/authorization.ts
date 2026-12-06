@@ -24,7 +24,7 @@ import {
   BrowserAuthenticationError,
   upsertUserByEmail,
 } from '#services/authentication.ts'
-import type { AuthUser } from '#services/authentication.ts'
+import type { AuthUser, BrowserAuthServices } from '#services/authentication.ts'
 import type { AuthInfo } from '#types'
 
 import { coreFailure, coreFailureFromStatus, newCoreOccurrenceId } from './contract.ts'
@@ -162,7 +162,7 @@ const authenticateVerifiedGrant = async function authenticateVerifiedGrant(
 const resolveUnauthenticatedPrincipal = Effect.fn('resolveUnauthenticatedPrincipal')(function* (
   env: CoreEnvironment,
   url: URL,
-): Effect.fn.Return<CorePrincipal, unknown> {
+): Effect.fn.Return<CorePrincipal, unknown, BrowserAuthServices> {
   // MCP must challenge unauthenticated connectors even when the UI dev bypass is on.
   if (!/^\/mcp\/[^/]+$/u.test(url.pathname)) {
     const principal = yield* authenticateDevelopment(env)
@@ -189,12 +189,12 @@ const resolveUnauthenticatedPrincipal = Effect.fn('resolveUnauthenticatedPrincip
  *
  * @param {CoreActor} input Request identity and credentials supplied by the calling adapter.
  * @param {CoreEnvironment} env Core authentication configuration and bindings.
- * @returns {Effect.Effect<CorePrincipal, unknown>} The authenticated user and their current credential restrictions.
+ * @returns {Effect.Effect<CorePrincipal, unknown, BrowserAuthServices>} The authenticated user and their current credential restrictions.
  */
 export const resolveCorePrincipal = function resolveCorePrincipal(
   input: CoreActor,
   env: CoreEnvironment,
-): Effect.Effect<CorePrincipal, unknown> {
+): Effect.Effect<CorePrincipal, unknown, BrowserAuthServices> {
   return Effect.gen(function* () {
     const request = Result.try(() => {
       const actor = Result.getOrThrow(decodeActor(input))
@@ -233,13 +233,13 @@ export const resolveCorePrincipal = function resolveCorePrincipal(
  * @param {CoreActor} actor Request identity and credentials for the operation.
  * @param {{ workspaceId: string; requiredCapability: Capability }} access Workspace and capability required by the operation.
  * @param {CoreEnvironment} env Core configuration and local service bindings.
- * @returns {Effect.Effect<ServiceCtx, unknown>} The service context for the authorized workspace and current principal.
+ * @returns {Effect.Effect<ServiceCtx, unknown, BrowserAuthServices>} The service context for the authorized workspace and current principal.
  */
 export const resolveCoreServiceCtx = function resolveCoreServiceCtx(
   actor: CoreActor,
   access: { workspaceId: string; requiredCapability: Capability },
   env: CoreEnvironment,
-): Effect.Effect<ServiceCtx, unknown> {
+): Effect.Effect<ServiceCtx, unknown, BrowserAuthServices> {
   return Effect.gen(function* () {
     const { workspaceId, requiredCapability } = access
     const principal = yield* resolveCorePrincipal(actor, env)

@@ -1,4 +1,4 @@
-import { assert, describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from '@effect/vitest'
 
 /*
  * PROJ-922: deleteIssue must explicitly remove/null every row that references the

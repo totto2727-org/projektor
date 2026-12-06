@@ -1,7 +1,7 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 import { decodeCoreReply } from 'projektor/core-client'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { runTestEffect } from '#tests/run-effect.ts'

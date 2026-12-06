@@ -1,7 +1,7 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Effect, Predicate } from 'effect'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
 import { TestHost } from 'effect/ui/testing'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import type { ReviewFilter } from '#contracts/review-targets.ts'
@@ -113,6 +113,7 @@ describe('native workspace review queue', () => {
       })
     })
     const host = TestHost.layer()
+    // oxlint-disable-next-line rules/no-effect-provide -- Exercise the review queue interaction inside this Effect UI test host.
     await runTestEffect(program.pipe(Effect.scoped, Effect.provide(host)))
   })
 

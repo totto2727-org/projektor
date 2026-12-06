@@ -1,5 +1,5 @@
+import { describe, beforeEach, test, expect } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, beforeEach, test, expect } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 

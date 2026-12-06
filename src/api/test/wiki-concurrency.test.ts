@@ -1,5 +1,5 @@
+import { afterEach, assert, describe, expect, test, vi } from '@effect/vitest'
 import { Predicate, Schema } from 'effect'
-import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ConflictError } from '#commands/errors.ts'
 import type { ServiceCtx } from '#commands/types.ts'

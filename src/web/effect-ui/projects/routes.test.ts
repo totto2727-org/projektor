@@ -1,9 +1,9 @@
+import { afterAll, describe, expect, test } from '@effect/vitest'
 import { Context, Effect, Layer, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
 import { Locator, TestHost } from 'effect/ui/testing'
-import { afterAll, describe, expect, test } from 'vite-plus/test'
 
 import { defaultBrand } from '#contracts/deployment-brand.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_OK } from '#contracts/http-status.ts'
@@ -193,6 +193,7 @@ describe('project catalog search', () => {
       expect(catalog.root.get(filter)).toBe(original)
     })
     const host = TestHost.layer()
+    // oxlint-disable-next-line rules/no-effect-provide -- Run the project catalog interaction in an isolated Effect UI test host.
     await runTestEffect(interaction.pipe(Effect.scoped, Effect.provide(host)))
   })
 })

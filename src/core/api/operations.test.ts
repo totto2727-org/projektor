@@ -1,9 +1,10 @@
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Iterable, Effect, Schema } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ApiUserBootstrap } from '#contracts/api-auth.ts'
 import { ApiConsentWorkspace, ApiRealtimeSnapshot } from '#contracts/api-public.ts'
 import { ApiResults } from '#contracts/api-results.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { decodeCoreReply } from '#core/client.ts'
@@ -57,7 +58,7 @@ const fixture = async function fixture(): Promise<
 }
 const reply = async function reply<S extends Schema.Top & Readonly<{ DecodingServices: never }>>(
   schema: S,
-  invocation: Effect.Effect<string>,
+  invocation: Effect.Effect<string, never, CorePlatformServices>,
 ): Promise<S['Type']> {
   return runTestEffect(decodeCoreReply(schema, invocation))
 }

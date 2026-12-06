@@ -6,6 +6,7 @@ import * as commands from '#commands/projects.ts'
 import { defaultFlowMetricsStartDate, flowMetricsUtcMidnight } from '#contracts/flow-metrics-range.ts'
 import { HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { LAST_SECOND_OF_DAY } from '#contracts/time.ts'
 import {
   CreatedProjectSchema,
@@ -34,10 +35,21 @@ import type { RequestScope, WebRequest } from './scope.ts'
 const RECENT_PROJECT_ITEM_LIMIT = 5
 
 interface ProjectHandlers<R> {
-  webProjectCatalog: (request: WebRequest, includeArchived: boolean) => Effect.Effect<string, never, R>
-  webProjectOverview: (request: WebRequest, workspaceId: string, projectId: string) => Effect.Effect<string, never, R>
-  webCreateProject: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R>
-  webUpdateProject: (proof: BrowserCommand, id: string, input: unknown) => Effect.Effect<string, never, R>
+  webProjectCatalog: (
+    request: WebRequest,
+    includeArchived: boolean,
+  ) => Effect.Effect<string, never, R | CorePlatformServices>
+  webProjectOverview: (
+    request: WebRequest,
+    workspaceId: string,
+    projectId: string,
+  ) => Effect.Effect<string, never, R | CorePlatformServices>
+  webCreateProject: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R | CorePlatformServices>
+  webUpdateProject: (
+    proof: BrowserCommand,
+    id: string,
+    input: unknown,
+  ) => Effect.Effect<string, never, R | CorePlatformServices>
 }
 
 interface RecentProjectIssueOptions {

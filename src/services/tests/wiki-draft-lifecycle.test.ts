@@ -1,5 +1,5 @@
+import { describe, expect, onTestFinished, test } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { describe, expect, onTestFinished, test } from 'vite-plus/test'
 import type { z } from 'zod'
 
 import { ConflictError, NotFoundError } from '#commands/errors.ts'

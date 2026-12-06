@@ -1,7 +1,7 @@
+import { afterAll, afterEach, assert, describe, expect, test } from '@effect/vitest'
 import { Context, Predicate } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
-import { afterAll, afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_OK } from '#contracts/http-status.ts'
 import { runTestEffect } from '#tests/run-effect.ts'

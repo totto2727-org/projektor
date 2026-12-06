@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 /*
  * PROJ-858: saving a page resolves its slug links in a fixed number of queries,

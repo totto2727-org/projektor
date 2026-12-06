@@ -1,6 +1,6 @@
+import { assert } from '@effect/vitest'
 import { Array, Iterable, String, Predicate } from 'effect'
 import * as ts from 'typescript/unstable/ast'
-import { assert } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 

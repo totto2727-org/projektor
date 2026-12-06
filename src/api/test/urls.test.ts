@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { safeDecodeURIComponent, wikiPagePath } from '#contracts/urls.ts'
 

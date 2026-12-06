@@ -1,4 +1,5 @@
 import { Array, Effect, Predicate, String } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { BooleanQueryParam } from '#contracts/inputs/common.ts'
@@ -44,7 +45,7 @@ export type BatchIssuesPage = IssuePageWithUrls<Effect.Success<ReturnType<typeof
 export const listIssues = Effect.fn('listIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<ListedIssuesPage, unknown> {
+): Effect.fn.Return<ListedIssuesPage, unknown, SecureRandom.SecureRandom> {
   const result = ListIssuesSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -408,7 +409,7 @@ type PrioritizedIssues =
 export const getPrioritizedIssues = Effect.fn('getPrioritizedIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<PrioritizedIssues, unknown> {
+): Effect.fn.Return<PrioritizedIssues, unknown, SecureRandom.SecureRandom> {
   const parsed = parsePrioritizedFilters(raw)
   const { limit, includeBacklog, excludeClaimed, includeNotReady } = parsed
   const projectId = isNonEmptyText(parsed.projectId)
@@ -456,7 +457,7 @@ export const getPrioritizedIssues = Effect.fn('getPrioritizedIssues')(function* 
 export const searchIssues = Effect.fn('searchIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<IssueSearchRow[], unknown> {
+): Effect.fn.Return<IssueSearchRow[], unknown, SecureRandom.SecureRandom> {
   const result = SearchIssuesInputSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))

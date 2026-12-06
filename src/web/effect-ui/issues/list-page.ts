@@ -3,7 +3,6 @@ import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
-import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_TITLE_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { ReviewTargetSchema } from '#contracts/review-targets.ts'
 import { IssueSchema, StatusesSchema } from '#contracts/web-schemas/issues.ts'
@@ -289,12 +288,8 @@ const IssueCreate = Html.component({
       .class(issueControl)
       .attrs({ name: 'projectId', required: '' })
       .children(chooseProject, projectOptions)
-    const title = html.input
-      .class(issueControl)
-      .attrs({ name: 'title', required: '', maxlength: `${MAX_ISSUE_TITLE_LENGTH}` })
-    const body = html.textarea
-      .class(issueControl)
-      .attrs({ name: 'body', rows: '5', maxlength: `${MAX_ISSUE_BODY_LENGTH}` })
+    const title = html.input.class(issueControl).attrs({ name: 'title', required: '' })
+    const body = html.textarea.class(issueControl).attrs({ name: 'body', rows: '5' })
     const submit = Button(html, { props: { type: 'submit' } })
       .class(`${issueSubmit} justify-self-start`)
       .children('Create issue')

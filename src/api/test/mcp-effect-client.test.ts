@@ -1,15 +1,13 @@
+import { assert, describe, expect, it, test } from '@effect/vitest'
 import { Effect, Layer, Schema } from 'effect'
 import { McpClient, McpProtocol } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
-import { assert, describe, expect, test } from 'vite-plus/test'
-
-import { runTestEffect } from '#tests/run-effect.ts'
 
 import { authHeaders, seedIssueFixture } from './helpers.ts'
 import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { McpRpcResponse, readNativeJson } from './response-json.ts'
 
-const nativeClient = FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch)(fetchNativeApi)))
+const nativeFetch: typeof globalThis.fetch = async (input, init) => fetchNativeApi(new Request(input, init))
 
 describe('official Effect MCP transport', () => {
   test.each([
@@ -25,19 +23,22 @@ describe('official Effect MCP transport', () => {
     expect(result.result).toBeUndefined()
   })
 
-  test('the official client discovers capabilities and calls a workspace tool through the Worker', async () => {
-    expect.hasAssertions()
-    const fixture = await seedIssueFixture({ role: 'owner', issueTitle: 'Official MCP client smoke test' })
-    const clientLayer = McpClient.layerHttp({
-      name: 'projektor-acceptance',
-      version: '1.0',
-      protocol: McpProtocol.v2026_07_28,
-      url: `http://localhost/mcp/${fixture.workspaceId}`,
-      headers: authHeaders(fixture.token, fixture.slug),
-    }).pipe(Layer.provide(nativeClient))
-
-    await runTestEffect(
-      Effect.gen(function* () {
+  it.live('the official client discovers capabilities and calls a workspace tool through the Worker', () =>
+    Effect.gen(function* () {
+      expect.hasAssertions()
+      const fixture = yield* Effect.promise(async () =>
+        seedIssueFixture({ role: 'owner', issueTitle: 'Official MCP client smoke test' }),
+      )
+      const clientLayer = McpClient.layerHttp({
+        name: 'projektor-acceptance',
+        version: '1.0',
+        protocol: McpProtocol.v2026_07_28,
+        url: `http://localhost/mcp/${fixture.workspaceId}`,
+        headers: authHeaders(fixture.token, fixture.slug),
+      })
+      // oxlint-disable-next-line rules/no-effect-provide -- This integration fixture runs the real MCP client on the Web Fetch transport.
+      const nativeClient = clientLayer.pipe(Layer.provide(FetchHttpClient.layer))
+      const checkClient = Effect.gen(function* () {
         const client = yield* McpClient.McpClient
         const catalog = yield* client.listToolsWithCacheHint()
         const tool = catalog.tools.find(({ name }) => name === 'get_issue')
@@ -52,9 +53,15 @@ describe('official Effect MCP transport', () => {
         assert(content.type === 'text')
         expect(content.text).toContain(fixture.issueId)
         expect(prompts.map(({ name }) => name)).toContain('epic-goal')
-      }).pipe(Effect.provide(clientLayer)),
-    )
-  })
+      })
+      return yield* checkClient.pipe(
+        // oxlint-disable-next-line rules/no-effect-provide -- Build and dispose the real MCP client in this test's scope.
+        Effect.provide(nativeClient),
+        // oxlint-disable-next-line rules/no-effect-provide -- The native test binding covers the client's initial handshake and later requests.
+        Effect.provideService(FetchHttpClient.Fetch, nativeFetch),
+      )
+    }),
+  )
 
   test('rejects a mismatched routing header before invoking the named tool', async () => {
     const fixture = await seedIssueFixture({ role: 'owner' })

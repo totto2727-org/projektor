@@ -1,5 +1,5 @@
+import { describe, expect, test, beforeAll } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, beforeAll } from 'vite-plus/test'
 
 import { pluginRegistry } from '#api/plugins/registry.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'

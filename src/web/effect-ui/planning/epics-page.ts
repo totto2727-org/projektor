@@ -3,7 +3,6 @@ import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
-import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_TITLE_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { StatusesSchema } from '#contracts/web-schemas/issues.ts'
 
@@ -23,16 +22,8 @@ const EpicForm = Html.component({
   update: ({ model }) => model,
   view: (html) => {
     const target = html.props
-    const title = html.input
-      .class(field)
-      .attr('name', 'title')
-      .attr('required', '')
-      .attr('maxlength', String(MAX_ISSUE_TITLE_LENGTH))
-    const description = html.textarea
-      .class(field)
-      .attr('name', 'body')
-      .attr('rows', '5')
-      .attr('maxlength', String(MAX_ISSUE_BODY_LENGTH))
+    const title = html.input.class(field).attr('name', 'title').attr('required', '')
+    const description = html.textarea.class(field).attr('name', 'body').attr('rows', '5')
     return html.details.class('rounded-md border border-border p-4').children(
       html.summary.attr('id', 'new-epic').class('cursor-pointer font-medium').children('New epic'),
       html.form

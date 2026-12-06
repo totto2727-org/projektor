@@ -1,5 +1,8 @@
 // Malformed REST request bodies are client errors, not unhandled failures.
-import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { describe, expect, onTestFinished, test, vi } from '@effect/vitest'
+
+import { HTTP_PAYLOAD_TOO_LARGE } from '#contracts/http-status.ts'
+import { STRUCTURED_BODY_BUDGET } from '#contracts/structured-body-budget.ts'
 
 import { authHeaders, seedIssueFixture } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
@@ -48,6 +51,41 @@ describe('covers REST: invalid JSON bodies → 400', () => {
       method,
     })
     expect(res.status).toBe(400)
-    expect(JSON.stringify(await res.json())).toMatch(/valid JSON/u)
+    await expect(res.json()).resolves.toStrictEqual({ error: { formErrors: ['Request body must be valid JSON'] } })
+  })
+
+  test.each(['"text"', '[]', 'null'])('rejects non-object JSON %s before using path-derived fields', async (body) => {
+    const { issueId, slug, token } = await prepareMalformedInput()
+    const res = await fetchNativeApi(`http://localhost/api/issues/${issueId}/links`, {
+      body,
+      headers: authHeaders(token, slug),
+      method: 'POST',
+    })
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toStrictEqual({
+      error: { formErrors: ['Request body does not match the expected JSON shape'] },
+    })
+  })
+
+  test('authenticates before parsing a workspace payload', async () => {
+    const res = await fetchNativeApi('http://localhost/api/issues', { body: '{', method: 'POST' })
+    expect(res.status).toBe(401)
+  })
+
+  test('rejects an oversized JSON stream without a Content-Length header', async () => {
+    const { slug, token } = await seedIssueFixture({ role: 'owner' })
+    const headers = new Headers(authHeaders(token, slug))
+    headers.set('Content-Type', 'application/json')
+    const threshold = Number(STRUCTURED_BODY_BUDGET)
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const chunk = new Uint8Array(threshold).fill(32)
+        controller.enqueue(chunk)
+        controller.enqueue(new Uint8Array([32]))
+        controller.close()
+      },
+    })
+    const res = await fetchNativeApi('http://localhost/api/issues', { body, headers, method: 'POST' })
+    expect(res.status).toBe(HTTP_PAYLOAD_TOO_LARGE)
   })
 })

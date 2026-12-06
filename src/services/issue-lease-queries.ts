@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull } from 'drizzle-orm'
 import { Effect, String, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { ListIssueLeasesSchema } from '#contracts/inputs/issue-leases.ts'
@@ -48,7 +49,7 @@ interface ListedIssueLease {
 export const listIssueLeases = Effect.fn('listIssueLeases')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<{ items: ListedIssueLease[] }, unknown> {
+): Effect.fn.Return<{ items: ListedIssueLease[] }, unknown, SecureRandom.SecureRandom> {
   const result = ListIssueLeasesSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(flattenError(result.error)))

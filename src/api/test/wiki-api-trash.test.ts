@@ -1,5 +1,5 @@
+import { expect, assert, describe, test } from '@effect/vitest'
 import { Predicate, Schema } from 'effect'
-import { expect, assert, describe, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { runInOrder } from '#tests/run-effect.ts'

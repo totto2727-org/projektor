@@ -49,6 +49,7 @@ export const nativeMcpRequest = (method: string, params?: unknown, headers?: Hea
         ...fields,
         _meta: {
           'io.modelcontextprotocol/protocolVersion': version,
+          // oxlint-disable-next-line rules/no-empty-object -- Stateless MCP requires this metadata object even when the fixture advertises no capabilities.
           'io.modelcontextprotocol/clientCapabilities': {},
         },
       },

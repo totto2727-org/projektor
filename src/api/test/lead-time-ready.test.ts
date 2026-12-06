@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import m0062 from '#migrations/0062_repair_zero_lead_time.sql?raw'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'

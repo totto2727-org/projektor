@@ -1,10 +1,9 @@
-import { NodeServices } from '@effect/platform-node'
 import { Data, Effect, FileSystem, Match, Path, Stream } from 'effect'
 import type { PlatformError, Types } from 'effect'
 import { ChildProcess } from 'effect/process'
 
 import { FixtureInitialization } from '#tests/fixture-initialization.ts'
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 import { deployment } from '#worker-graph'
 
 class NativeArtifactError extends Data.TaggedError('NativeArtifactError')<Readonly<{ message: string }>> {}
@@ -189,8 +188,8 @@ export const nativeCoreWorker = async function nativeCoreWorker(
   if (!runnerName) {
     throw new NativeArtifactError({ message: 'The native API runner must be initialized before its Core service.' })
   }
-  await artifactBuild.run(async () => runTestEffect(buildCoreArtifact.pipe(Effect.provide(NodeServices.layer))))
-  const artifact = await runTestEffect(readCoreArtifact.pipe(Effect.provide(NodeServices.layer)))
+  await artifactBuild.run(async () => runNodeTestEffect(buildCoreArtifact))
+  const artifact = await runNodeTestEffect(readCoreArtifact)
   return {
     ...artifact,
     name: 'projektor-native-core',

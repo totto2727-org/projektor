@@ -10,6 +10,7 @@ import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { VersionedWikiDraftInputSchema, WikiDraftRevisionInputSchema, wikiRevisionAt } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { checkedPageRead, requireDataWorkspace } from '#contracts/web-data.ts'
 import {
   Created,
@@ -34,7 +35,10 @@ import { browserEffectCommand } from './command.ts'
 import type { RequestScope } from './scope.ts'
 import { readAuthorizedWikiPage } from './wiki-policy.ts'
 
-type WikiCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
+type WikiCommand<R, Args extends unknown[] = []> = (
+  proof: BrowserCommand,
+  ...args: Args
+) => CoreReply<R | CorePlatformServices>
 interface WikiRevisionRestore {
   slug: string
   revisionId: string
@@ -111,7 +115,7 @@ const makeMutationHandler = function makeMutationHandler<R>(envSource: Effect.Ef
   return function mutation<S extends Schema.Top, Args extends unknown[], A>(
     name: string,
     schema: S,
-    command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown>,
+    command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown, CorePlatformServices>,
   ): WikiCommand<R | S['EncodingServices'], Args> {
     return (proof, ...args) =>
       Effect.flatMap(envSource, (env) =>

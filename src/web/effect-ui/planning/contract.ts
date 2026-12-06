@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 
-import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_TITLE_LENGTH } from '#contracts/issue-limits.ts'
+import { IssueBodyText, TrimmedIssueTitleText } from '#contracts/free-text.ts'
 import { MoveSprintIssuesSchema, PlanningScopeFields, SprintDraftFields } from '@/features/planning/input-schemas.ts'
 
 export const SPRINTS = '/sprints'
@@ -12,8 +12,6 @@ export const SET_SPRINT_STATUS = '/sprints/status'
 export const DELETE_SPRINT = '/sprints/delete'
 export const MOVE_SPRINT_ISSUES = '/sprints/move-issues'
 export const CREATE_EPIC = '/epics/create'
-export const MAX_SPRINT_NAME_LENGTH = 100
-export const MAX_SPRINT_GOAL_LENGTH = 280
 export const SEE_OTHER = 303
 export const PLANNING_PAGE_SIZE = 100
 const MIN_MOVE_ISSUES = 1
@@ -51,8 +49,8 @@ export const MoveSprint = Schema.Struct({
 
 export const CreateEpic = Schema.Struct({
   ...PlanningScopeFields,
-  title: Schema.Trim.pipe(Schema.decodeTo(Schema.NonEmptyString)).check(Schema.isMaxLength(MAX_ISSUE_TITLE_LENGTH)),
-  body: Schema.String.check(Schema.isMaxLength(MAX_ISSUE_BODY_LENGTH)),
+  title: TrimmedIssueTitleText,
+  body: IssueBodyText,
 })
 
 export const planningHref = (

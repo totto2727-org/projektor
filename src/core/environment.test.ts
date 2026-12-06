@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Function } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { isCoreEnvironment } from './environment.ts'
 

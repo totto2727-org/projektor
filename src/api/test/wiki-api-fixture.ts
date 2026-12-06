@@ -1,5 +1,5 @@
+import { assert } from '@effect/vitest'
 import type { Schema } from 'effect'
-import { assert } from 'vite-plus/test'
 
 import { authHeaders, seedFixture } from './helpers.ts'
 import type { JsonRpcResult, JsonRpcError } from './helpers.ts'

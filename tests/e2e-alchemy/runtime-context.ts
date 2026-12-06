@@ -48,6 +48,7 @@ const openPreviewRuntime = async function openPreviewRuntime(): Promise<{
             )
       })
     }),
+    // oxlint-disable-next-line rules/no-effect-provide -- Wrap the real preview transport before permitting only loopback requests.
   ).pipe(Layer.provide(FetchHttpClient.layer))
   const networkServices = Layer.merge(noCredentials, localHttp)
   const previewServices = Layer.merge(
@@ -56,7 +57,12 @@ const openPreviewRuntime = async function openPreviewRuntime(): Promise<{
       storage: { directory },
     }),
     makeInlineApiLayer(directory),
-  ).pipe(Layer.provideMerge(NodeServices.layer), Layer.provide(networkServices))
+  ).pipe(
+    // oxlint-disable-next-line rules/no-effect-provide -- The isolated preview runtime and artifact reader both need local Node services.
+    Layer.provideMerge(NodeServices.layer),
+    // oxlint-disable-next-line rules/no-effect-provide -- Prevent the local preview runtime from using remote HTTP or real Cloudflare credentials.
+    Layer.provide(networkServices),
+  )
   const runtime = ManagedRuntime.make(previewServices)
   try {
     return {

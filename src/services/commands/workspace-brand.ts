@@ -1,10 +1,9 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { eq } from 'drizzle-orm'
 import { Effect, Iterable, Predicate, Struct } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
-import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
+import { MAX_LOGO_SIZE } from '#contracts/file-limits.ts'
 import { UpdateWorkspaceBrandSchema, WORKSPACE_BRAND_FIELDS } from '#contracts/inputs/workspace-brand.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { WorkspaceBrandOverrides } from '#contracts/workspace-brand.ts'
@@ -109,14 +108,12 @@ export const updateWorkspaceBrand = Effect.fn('updateWorkspaceBrand')(function* 
   return brandOverrides(next, workspaceSlug)
 }, Effect.uninterruptible)
 
-const MAX_LOGO_MEBIBYTES = 2
-const MAX_LOGO_SIZE = MAX_LOGO_MEBIBYTES * BYTES_PER_MEBIBYTE
 const ALLOWED_LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 
 export const uploadWorkspaceLogo = Effect.fn('uploadWorkspaceLogo')(function* (
   ctx: ServiceCtx,
   file: Readonly<{ size: number; type: string; arrayBuffer: () => Promise<ArrayBuffer> }>,
-): Effect.fn.Return<{ ok: true }, unknown> {
+): Effect.fn.Return<{ ok: true }, unknown, SecureRandom.SecureRandom> {
   requireBrandWrite(ctx)
   if (file.size > MAX_LOGO_SIZE) {
     return yield* Effect.fail(new PayloadTooLargeError('Logo too large (max 2 MB)'))
@@ -127,7 +124,7 @@ export const uploadWorkspaceLogo = Effect.fn('uploadWorkspaceLogo')(function* (
   }
 
   const current = yield* requireStoredBrand(ctx.db, ctx.workspaceId)
-  const r2Key = `${ctx.workspaceId}/brand-logo/${yield* SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(Effect.provide(BrowserCrypto.layerSecureRandom))}`
+  const r2Key = `${ctx.workspaceId}/brand-logo/${yield* SecureRandom.SecureRandom.use((service) => service.uuidV4())}`
   yield* Effect.promise(async () => {
     await ctx.r2.put(r2Key, await file.arrayBuffer(), { httpMetadata: { contentType } })
 

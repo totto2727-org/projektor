@@ -1,9 +1,8 @@
-import { NodeFileSystem } from '@effect/platform-node'
 import { expect, test } from '@playwright/test'
 import type { Page, TestInfo } from '@playwright/test'
 import { Data, Effect, FileSystem, Iterable, Predicate } from 'effect'
 
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
 export const BrowserGeometryError = Data.TaggedError('BrowserGeometryError')<Readonly<{ message: string }>>
 
@@ -167,7 +166,7 @@ export const registerBrowserAudit = (): void => {
     const path = testInfo.outputPath('browser-audit.json')
     const document = JSON.stringify({ project: testInfo.project.name, audits }, undefined, JSON_INDENT)
     const write = Effect.flatMap(FileSystem.FileSystem, (fs) => fs.writeFileString(path, document))
-    await runTestEffect(Effect.provide(write, NodeFileSystem.layer))
+    await runNodeTestEffect(write)
     await testInfo.attach('browser-audit', { path, contentType: 'application/json' })
     testAudits.delete(testInfo.testId)
     Iterable.forEach(audits, (audit) => {

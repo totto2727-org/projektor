@@ -1,6 +1,6 @@
-import { ByteSize, Effect } from 'effect'
+import { Effect } from 'effect'
 import type { Layer } from 'effect'
-import { HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 
 import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
@@ -35,9 +35,6 @@ import { FeedbackIndexPage, PickFeedbackProject } from './index-page.ts'
 import { HEADERS, render, renderOptions, withReport } from './response.ts'
 import type { Document, FeedbackHandler } from './response.ts'
 import { createSource, manageSource } from './source-actions.ts'
-
-const MAX_FORM_BODY_KIB = 2
-const MAX_FORM_BODY = ByteSize.kibibytes(MAX_FORM_BODY_KIB)
 
 const index = (document: Document): FeedbackHandler =>
   Effect.gen(function* () {
@@ -90,7 +87,6 @@ const detail = (document: Document, sourceId: string): FeedbackHandler =>
   })
 
 const readForm = HttpServerRequest.schemaBodyUrlParams(FeedbackForm).pipe(
-  Effect.provideService(HttpIncomingMessage.MaxBodySize, MAX_FORM_BODY),
   Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Select a feedback submission from this page.')),
 )
 

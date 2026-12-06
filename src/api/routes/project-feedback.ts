@@ -1,4 +1,6 @@
-import { jsonBodyFields } from '#api/http/body.ts'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
@@ -33,36 +35,33 @@ export const feedbackRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('PATCH', '/api/projects/:id/feedback/:feedbackId', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const projectId = pathParam(httpContext, 'id')
-    const feedbackId = pathParam(httpContext, 'feedbackId')
-    const raw = await jsonBodyFields(httpContext.request)
-    try {
-      return jsonResponse(await updateFeedbackStatus(ctx, { ...raw, projectId, feedbackId }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/projects/:id/feedback/:feedbackId', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      const projectId = pathParam(httpContext, 'id')
+      const feedbackId = pathParam(httpContext, 'feedbackId')
+
+      return jsonResponse(await updateFeedbackStatus(ctx, { ...payload, projectId, feedbackId }))
+    },
   }),
-  workspaceRoute('POST', '/api/projects/:id/feedback/bulk-mark-reviewed', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const projectId = pathParam(httpContext, 'id')
-    const raw = await jsonBodyFields(httpContext.request)
-    try {
-      return jsonResponse(await bulkMarkReviewed(ctx, { ...raw, projectId }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/projects/:id/feedback/bulk-mark-reviewed', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      const projectId = pathParam(httpContext, 'id')
+
+      return jsonResponse(await bulkMarkReviewed(ctx, { ...payload, projectId }))
+    },
   }),
-  workspaceRoute('POST', '/api/projects/:id/feedback/bulk-convert-to-issue', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const projectId = pathParam(httpContext, 'id')
-    const raw = await jsonBodyFields(httpContext.request)
-    try {
-      return jsonResponse(await bulkConvertToIssue(ctx, { ...raw, projectId }), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/projects/:id/feedback/bulk-convert-to-issue', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      const projectId = pathParam(httpContext, 'id')
+
+      return jsonResponse(await bulkConvertToIssue(ctx, { ...payload, projectId }), HTTP_CREATED)
+    },
   }),
   workspaceRoute('POST', '/api/projects/:id/feedback/:feedbackId/convert-to-issue', async (httpContext) => {
     const ctx = serviceContext(httpContext)

@@ -1,5 +1,5 @@
+import { describe, expect, test, assert } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, assert } from 'vite-plus/test'
 
 import { env } from '#api/test/fixture-api.ts'
 import { authHeaders, seedIssue, seedProject, seedProjectFixture } from '#api/test/helpers.ts'
@@ -80,7 +80,7 @@ describe('issues API', () => {
     })
     const issue = await readNativeJson(getRes, issueShape)
     expect(issue.rollup.total).toBe(0)
-    expect(issue.rollup.byStatus).toStrictEqual({})
+    expect(Object.keys(issue.rollup.byStatus)).toStrictEqual([])
   })
 })
 describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', () => {

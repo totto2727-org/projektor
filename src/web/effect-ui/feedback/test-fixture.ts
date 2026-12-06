@@ -2,6 +2,7 @@ import { Context, Data, Effect, Layer, Semaphore } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 
+import { limitStructuredHttpBody } from '#contracts/structured-body-budget.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { issueRoutes } from '@/effect-ui/issues/routes.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
@@ -53,6 +54,7 @@ export const fixture = (role: 'owner' | 'viewer' = 'owner', reply: 'normal' | 'l
     Layer.mergeAll(feedbackRoutes(document), issueRoutes(document)),
     {
       disableLogger: true,
+      middleware: limitStructuredHttpBody,
     },
   )
   const database = createTestDatabase()

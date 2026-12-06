@@ -1,9 +1,9 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import type { Types } from 'effect'
 import { Effect, Schema } from 'effect'
 
 import * as sprints from '#commands/sprints.ts'
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { SECONDS_PER_DAY } from '#contracts/time.ts'
 import { requireDataProject } from '#contracts/web-data.ts'
 import { MAX_HEATMAP_PREFIX_LENGTH, MAX_METRICS_DAYS } from '#contracts/web-limits.ts'
@@ -21,11 +21,19 @@ import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
 interface PlanningHandlers<R> {
-  webFlowMetrics: (request: WebRequest, workspaceId: string, input: MetricsQuery) => Effect.Effect<string, never, R>
-  webCodeHeatmap: (request: WebRequest, workspaceId: string, input: MetricsQuery) => Effect.Effect<string, never, R>
-  webCreateSprint: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R>
-  webDeleteSprint: (proof: BrowserCommand, id: string) => Effect.Effect<string, never, R>
-  webMoveSprintIssues: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R>
+  webFlowMetrics: (
+    request: WebRequest,
+    workspaceId: string,
+    input: MetricsQuery,
+  ) => Effect.Effect<string, never, R | CorePlatformServices>
+  webCodeHeatmap: (
+    request: WebRequest,
+    workspaceId: string,
+    input: MetricsQuery,
+  ) => Effect.Effect<string, never, R | CorePlatformServices>
+  webCreateSprint: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R | CorePlatformServices>
+  webDeleteSprint: (proof: BrowserCommand, id: string) => Effect.Effect<string, never, R | CorePlatformServices>
+  webMoveSprintIssues: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R | CorePlatformServices>
 }
 
 const MAX_METRICS_PROJECT_ID_LENGTH = 200
@@ -100,9 +108,7 @@ export const makePlanningHandlers = <R>(
       coreReply(
         'webCreateSprint',
         CommandIdSchema,
-        browserEffectCommand(env, proof, (ctx) =>
-          sprints.createSprint(ctx, input).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
-        ),
+        browserEffectCommand(env, proof, (ctx) => sprints.createSprint(ctx, input)),
       ),
     ),
   webDeleteSprint: (proof: BrowserCommand, id: string) =>

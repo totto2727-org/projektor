@@ -1,4 +1,4 @@
-import { afterAll, afterEach, assert, describe, expect, test } from 'vite-plus/test'
+import { afterAll, afterEach, assert, describe, expect, test } from '@effect/vitest'
 
 import { HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'

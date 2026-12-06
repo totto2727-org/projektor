@@ -1,6 +1,6 @@
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 
-import { jsonBody } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
@@ -25,13 +25,12 @@ export const groupsRoutes = [
   workspaceRoute('GET', '/api/workspaces/:slug/groups', (httpContext) =>
     Effect.map(listGroups(serviceContext(httpContext)), (group) => jsonResponse(group)),
   ),
-  workspaceRoute('POST', '/api/workspaces/:slug/groups', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await createGroup(ctx, await jsonBody(httpContext.request)), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/workspaces/:slug/groups', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await createGroup(ctx, payload), HTTP_CREATED)
+    },
   }),
   workspaceRoute('GET', '/api/workspaces/:slug/member-groups', (httpContext) =>
     Effect.map(listMemberGroups(serviceContext(httpContext)), (group) => jsonResponse(group)),
@@ -41,15 +40,12 @@ export const groupsRoutes = [
       jsonResponse(group),
     ),
   ),
-  workspaceRoute('PATCH', '/api/workspaces/:slug/groups/:groupId', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(
-        await updateGroup(ctx, pathParam(httpContext, 'groupId'), await jsonBody(httpContext.request)),
-      )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/workspaces/:slug/groups/:groupId', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await updateGroup(ctx, pathParam(httpContext, 'groupId'), payload))
+    },
   }),
   workspaceRoute('DELETE', '/api/workspaces/:slug/groups/:groupId', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -59,16 +55,12 @@ export const groupsRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/workspaces/:slug/groups/:groupId/members', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(
-        await addGroupMember(ctx, pathParam(httpContext, 'groupId'), await jsonBody(httpContext.request)),
-        HTTP_CREATED,
-      )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/workspaces/:slug/groups/:groupId/members', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await addGroupMember(ctx, pathParam(httpContext, 'groupId'), payload), HTTP_CREATED)
+    },
   }),
   workspaceRoute('DELETE', '/api/workspaces/:slug/groups/:groupId/members/:userId', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -80,15 +72,12 @@ export const groupsRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('PUT', '/api/workspaces/:slug/groups/:groupId/grants', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(
-        await setGroupGrant(ctx, pathParam(httpContext, 'groupId'), await jsonBody(httpContext.request)),
-      )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PUT', '/api/workspaces/:slug/groups/:groupId/grants', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await setGroupGrant(ctx, pathParam(httpContext, 'groupId'), payload))
+    },
   }),
   workspaceRoute('DELETE', '/api/workspaces/:slug/groups/:groupId/grants/:projectId', async (httpContext) => {
     const ctx = serviceContext(httpContext)

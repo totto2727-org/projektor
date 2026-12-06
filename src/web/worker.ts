@@ -6,6 +6,7 @@ import type { document as viteDocument } from 'virtual:effect/ui/document'
 
 import { deploymentBrand } from '#contracts/deployment-brand.ts'
 import { HTTP_FOUND, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { limitStructuredHttpBody } from '#contracts/structured-body-budget.ts'
 
 import { attachmentRoutes } from './effect-ui/attachments/routes.ts'
 import { loadChrome } from './effect-ui/common/chrome.ts'
@@ -157,12 +158,17 @@ const makeApplication = (document: typeof viteDocument): WebApplication => {
         const incoming = yield* HttpServerRequest.HttpServerRequest
         const request = yield* HttpServerRequest.toWeb(incoming)
         const services = yield* makeRequestServices(request, env)
-        return yield* app.pipe(Effect.flatMap(withChrome), Effect.provideService(RequestServices, services))
+        return yield* app.pipe(
+          Effect.flatMap(withChrome),
+          // oxlint-disable-next-line rules/no-effect-provide -- Supply the current browser request and bindings to routes and shell rendering.
+          Effect.provideService(RequestServices, services),
+        )
       }),
     { global: true },
   )
   return HttpRouter.toWebHandler(Layer.mergeAll(assets, help, share, session, login, applicationRoutes, useRequest), {
     disableLogger: true,
+    middleware: limitStructuredHttpBody,
   })
 }
 

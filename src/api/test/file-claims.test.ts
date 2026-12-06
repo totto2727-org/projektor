@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 
@@ -232,7 +232,7 @@ describe('file claim release and ownership', () => {
 
     // Tenant isolation: workspace Y should not see workspace X's claims
     const other = await seedFixture()
-    const otherListRes = await listFileClaims({}, { slug: other.workspace.slug, token: other.token })
+    const otherListRes = await listFileClaims(undefined, { slug: other.workspace.slug, token: other.token })
     expect(otherListRes.status).toBe(200)
     const otherBodyShape = Schema.Struct({
       items: Schema.Array(Schema.Struct({ issueId: Schema.String })).pipe(Schema.mutable),

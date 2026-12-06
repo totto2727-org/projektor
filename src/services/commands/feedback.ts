@@ -1,4 +1,5 @@
 import { String, Array, Iterable, Predicate, Effect, Function, Number } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import {
@@ -214,7 +215,7 @@ const feedbackFooter = (feedback: Pick<ConversionFields, 'submitter_label' | 'ra
 export const convertFeedbackToIssue = Effect.fn('convertFeedbackToIssue')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<{ id: string; number?: number }, unknown> {
+): Effect.fn.Return<{ id: string; number?: number }, unknown, SecureRandom.SecureRandom> {
   const parsed = ConvertFeedbackSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
@@ -294,7 +295,7 @@ export const bulkMarkReviewed = async function bulkMarkReviewed(
 export const bulkConvertToIssue = Effect.fn('bulkConvertToIssue')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<{ id: string; number?: number; convertedCount: number }, unknown> {
+): Effect.fn.Return<{ id: string; number?: number; convertedCount: number }, unknown, SecureRandom.SecureRandom> {
   const parsed = BulkFeedbackIdsSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))

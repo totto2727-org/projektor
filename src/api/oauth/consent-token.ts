@@ -1,6 +1,6 @@
 import type { AuthRequest } from '@cloudflare/workers-oauth-provider'
-import { Effect, Layer, Option, Schema, String } from 'effect'
-import { Mac, SecureRandom } from 'effect/crypto'
+import { Effect, Option, Schema, String } from 'effect'
+import { Mac } from 'effect/crypto'
 import type { CryptoError } from 'effect/crypto'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -47,7 +47,6 @@ const ConsentPayloadSchema = Schema.Struct({
 type ConsentPayload = typeof ConsentPayloadSchema.Type
 
 const decodeConsentPayload = Schema.decodeEffect(Schema.fromJsonString(ConsentPayloadSchema))
-const ConsentMac = Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))
 
 const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
   const binary = bytes.reduce((text, byte) => text + globalThis.String.fromCodePoint(byte), '')
@@ -63,7 +62,7 @@ const b64urlDecode = function b64urlDecode(value: string): Uint8Array<ArrayBuffe
 export const signConsentToken = (
   payload: Omit<ConsentPayload, 'exp'>,
   secret: string,
-): Effect.Effect<string, CryptoError.CryptoError> =>
+): Effect.Effect<string, CryptoError.CryptoError, Mac.Mac> =>
   Effect.gen(function* () {
     const encoder = new TextEncoder()
     const full = { ...payload, exp: currentEpochSeconds() + CONSENT_TTL_SECS }
@@ -72,7 +71,7 @@ export const signConsentToken = (
     const key = yield* Mac.key(Mac.hmacSha256, encoder.encode(secret))
     const tag = yield* mac.sign(key, encoder.encode(body))
     return `${body}.${b64urlEncode(tag)}`
-  }).pipe(Effect.provide(ConsentMac))
+  })
 
 /**
  * Returns the payload, or none for anything that is not a live, intact, own-session token.
@@ -80,13 +79,13 @@ export const signConsentToken = (
  * @param {string} token The signed consent field received from the form.
  * @param {string} userId The authenticated user who submitted the form.
  * @param {string} secret The server secret used to verify the signature.
- * @returns {Effect.Effect<Option.Option<ConsentPayload>>} The verified consent payload, or none if any check fails.
+ * @returns {Effect.Effect<Option.Option<ConsentPayload>, never, Mac.Mac>} The verified payload, or none if any check fails.
  */
 export const verifyConsentToken = (
   token: string,
   userId: string,
   secret: string,
-): Effect.Effect<Option.Option<ConsentPayload>> =>
+): Effect.Effect<Option.Option<ConsentPayload>, never, Mac.Mac> =>
   Effect.gen(function* () {
     const [body, sig] = token.split('.')
     if (!body || !sig) {
@@ -106,4 +105,4 @@ export const verifyConsentToken = (
     const payload = yield* decodeConsentPayload(json)
     // A live token is only valid in the session it was issued to.
     return payload.exp < currentEpochSeconds() || payload.userId !== userId ? Option.none() : Option.some(payload)
-  }).pipe(Effect.orElseSucceed(Option.none), Effect.provide(ConsentMac))
+  }).pipe(Effect.orElseSucceed(Option.none))

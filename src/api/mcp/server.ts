@@ -18,7 +18,10 @@ const INSTRUCTIONS = [
   'For work across an epic, use the epic-goal prompt or compose_playbook.',
 ].join('')
 
-const registrations = Layer.merge(toolSource, epicGoalPrompt).pipe(Layer.provide(mcpCapabilityCheck.layer))
+const registrations = Layer.merge(toolSource, epicGoalPrompt).pipe(
+  // oxlint-disable-next-line rules/no-effect-provide -- Install request scope checks for both tool calls and prompt reads at MCP registration.
+  Layer.provide(mcpCapabilityCheck.layer),
+)
 
 export const mcpServer = McpServer.layerHttpRequestScoped({
   name: 'projektor',

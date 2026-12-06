@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { z } from 'zod'
 
 import { getIssue } from '#commands/issues.ts'

@@ -1,5 +1,5 @@
+import { assert, expect } from '@effect/vitest'
 import { Predicate, String } from 'effect'
-import { assert, expect } from 'vite-plus/test'
 
 import { HTTP_CREATED } from '#contracts/http-status.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'

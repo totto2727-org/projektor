@@ -6,6 +6,7 @@ import * as commands from '#commands/feedback.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { ScopeError } from '#contracts/errors.ts'
 import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { checkedPageRead, requireDataProject, requireDataWorkspace } from '#contracts/web-data.ts'
 import {
   FeedbackIndexSchema,
@@ -26,10 +27,13 @@ import { browserEffectCommand } from './command.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
-type FeedbackCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
+type FeedbackCommand<R, Args extends unknown[] = []> = (
+  proof: BrowserCommand,
+  ...args: Args
+) => CoreReply<R | CorePlatformServices>
 interface FeedbackHandlers<R> {
-  webFeedbackIndex: (request: WebRequest, workspaceId: string, projectId: string) => CoreReply<R>
-  webFeedbackDetail: (input: FeedbackDetailInput) => CoreReply<R>
+  webFeedbackIndex: (request: WebRequest, workspaceId: string, projectId: string) => CoreReply<R | CorePlatformServices>
+  webFeedbackDetail: (input: FeedbackDetailInput) => CoreReply<R | CorePlatformServices>
   webCreateFeedbackSource: FeedbackCommand<R, [input: unknown]>
   webUpdateFeedbackSource: FeedbackCommand<R, [input: unknown]>
   webRotateFeedbackSourceToken: FeedbackCommand<R, [input: unknown]>
@@ -79,7 +83,7 @@ interface FeedbackDetailInput {
 const readFeedbackDetail = function readFeedbackDetail(
   env: CoreEnvironment,
   { request, sourceId, status, workspaceId }: FeedbackDetailInput,
-): Effect.Effect<unknown, unknown> {
+): Effect.Effect<unknown, unknown, CorePlatformServices> {
   return Effect.gen(function* () {
     const scope = yield* loadBrowserScope(env, request, { workspaceHint: '', projectHint: '' })
     const feedbackStatus = yield* decodeFeedbackStatusQuery(status).pipe(
@@ -145,7 +149,11 @@ const makeFeedbackReadHandlers = function makeFeedbackReadHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): Pick<FeedbackHandlers<R>, 'webFeedbackIndex' | 'webFeedbackDetail'> {
   return {
-    webFeedbackIndex: (request: WebRequest, workspaceId: string, projectId: string): CoreReply<R> =>
+    webFeedbackIndex: (
+      request: WebRequest,
+      workspaceId: string,
+      projectId: string,
+    ): CoreReply<R | CorePlatformServices> =>
       Effect.flatMap(envSource, (env) =>
         coreReply(
           'webFeedbackIndex',
@@ -185,8 +193,8 @@ const makeFeedbackMutationHandlers = function makeFeedbackMutationHandlers<R>(
   const effectMutation = function effectMutation<S extends Schema.Top, A>(
     name: string,
     schema: S,
-    operation: (ctx: ServiceCtx, input: unknown) => Effect.Effect<A, unknown>,
-  ): (proof: BrowserCommand, input: unknown) => CoreReply<R, S> {
+    operation: (ctx: ServiceCtx, input: unknown) => Effect.Effect<A, unknown, CorePlatformServices>,
+  ): (proof: BrowserCommand, input: unknown) => CoreReply<R | CorePlatformServices, S> {
     return (proof, input) =>
       Effect.flatMap(envSource, (env) =>
         coreReply(
@@ -200,7 +208,7 @@ const makeFeedbackMutationHandlers = function makeFeedbackMutationHandlers<R>(
     name: string,
     schema: S,
     operation: (ctx: ServiceCtx, input: unknown) => Promise<A>,
-  ): (proof: BrowserCommand, input: unknown) => CoreReply<R, S> {
+  ): (proof: BrowserCommand, input: unknown) => CoreReply<R | CorePlatformServices, S> {
     return effectMutation(name, schema, (ctx, input) => Effect.promise(async () => operation(ctx, input)))
   }
   return {

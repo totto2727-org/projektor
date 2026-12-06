@@ -4,6 +4,7 @@ import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 
 import { ApiDevelopmentBootstrap } from '#contracts/api-auth.ts'
 import { HTTP_MOVED_PERMANENTLY, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { limitStructuredHttpBody } from '#contracts/structured-body-budget.ts'
 import { safeDecodeURIComponent } from '#contracts/urls.ts'
 import type { ApiEnv } from '#types'
 
@@ -23,6 +24,7 @@ import {
 import { CollectionRoutes } from './routes/collections.ts'
 import { StatusRoutes } from './routes/config.ts'
 import { apiRoutes } from './routes/route-catalog.ts'
+import { apiCryptoLayer } from './runtime-platform.ts'
 
 const fetchAsset = (assets: Fetcher, url: URL): Effect.Effect<Response, unknown> =>
   Effect.tryPromise({ try: async () => assets.fetch(new Request(url)), catch: (error) => error })
@@ -190,14 +192,19 @@ const PublicPolicies = HttpRouter.middleware<{ handles: HttpServerError.HttpServ
 
 const routes = HttpRouter.addAll([...legacyRoutes, ...apiRoutes])
 
-const api = HttpRouter.toWebHandler(Layer.mergeAll(routes, PublicPolicies, StatusRoutes, CollectionRoutes), {
-  routerConfig: {
-    ignoreTrailingSlash: false,
-    ignoreDuplicateSlashes: false,
-    caseSensitive: true,
-    maxParamLength: 8192,
+const api = HttpRouter.toWebHandler(
+  // The router builds its Mac once, while fetchApi supplies ApiRequest for each invocation.
+  Layer.mergeAll(routes, PublicPolicies, StatusRoutes, CollectionRoutes, apiCryptoLayer),
+  {
+    middleware: limitStructuredHttpBody,
+    routerConfig: {
+      ignoreTrailingSlash: false,
+      ignoreDuplicateSlashes: false,
+      caseSensitive: true,
+      maxParamLength: 8192,
+    },
   },
-})
+)
 
 const fetchApi = async (request: Request, env: ApiEnv, executionCtx: ExecutionContext): Promise<Response> =>
   api.handler(request, Context.make(ApiRequest, { request, env, executionCtx }))

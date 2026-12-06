@@ -1,5 +1,5 @@
+import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_OK } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'

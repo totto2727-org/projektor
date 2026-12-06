@@ -1,5 +1,5 @@
+import { afterEach, assert, describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
 import { createShareToken } from '#commands/share.ts'
 import { streamR2Fixture } from '#tests/r2-stream.ts'

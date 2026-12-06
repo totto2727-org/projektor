@@ -1,5 +1,5 @@
+import { describe, expect, onTestFinished, test } from '@effect/vitest'
 import { Effect, Result, Schema } from 'effect'
-import { describe, expect, onTestFinished, test } from 'vite-plus/test'
 
 import { getFeedbackSource, listFeedbackSources, updateFeedbackSource } from '#commands/feedback-sources.ts'
 import { hashFeedbackToken, submitFeedback } from '#commands/feedback.ts'
@@ -7,7 +7,6 @@ import type { ServiceCtx } from '#commands/types.ts'
 import { ApiSubmittedFeedback } from '#contracts/api-public.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { coreReply, coreReplyCodec } from '#core/contract.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -101,7 +100,7 @@ describe('stored feedback source origins', () => {
         Schema.SchemaError,
       )
       const submission = submitFeedback(ctx.db, { token, body: { body: 'Do not store' } })
-      await expect(runTestCrypto(submission)).rejects.toBeInstanceOf(Schema.SchemaError)
+      await expect(runTestEffect(submission)).rejects.toBeInstanceOf(Schema.SchemaError)
       expect(sqlite.prepare('SELECT COUNT(*) AS count FROM feedback').get()?.count).toBe(0)
     },
   )
@@ -124,7 +123,7 @@ describe('stored feedback source origins', () => {
 
     const submit = async (token: string, origin?: string): Promise<typeof ApiSubmittedFeedback.Type> => {
       const submission = submitFeedback(ctx.db, { token, body: { body: 'Simple submission' }, origin })
-      const reply = await runTestCrypto(coreReply('apiSubmitFeedback', ApiSubmittedFeedback, submission))
+      const reply = await runTestEffect(coreReply('apiSubmitFeedback', ApiSubmittedFeedback, submission))
       const decoded = await runTestEffect(decodeSubmission(reply))
       return Result.getOrThrow(decoded)
     }

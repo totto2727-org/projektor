@@ -1,5 +1,5 @@
+import { assert, afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Iterable, Cause, Data, Effect, Exit } from 'effect'
-import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { AuthSession, ProjectSummary } from '#core/web/scope.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
@@ -116,6 +116,7 @@ const fixture = function fixture(
         const services = yield* makeRequestServices(request, env)
         const invalidate = services.invalidate.pipe(Effect.tap(() => Effect.sync(invalidated)))
         const requestServices = { ...services, invalidate }
+        // oxlint-disable-next-line rules/no-effect-provide -- Observe invalidation on the request services used by the tested operation.
         return yield* operation.pipe(Effect.provideService(RequestServices, requestServices))
       }),
     )
@@ -150,7 +151,7 @@ describe('workspace and project selectors', () => {
 
   test('does not inherit workspace/project hints from the invoking page', async () => {
     const { run } = fixture('/issues?workspace=alpha&projectId=project-a')
-    const context = await run(resolveFunctionContext({}))
+    const context = await run(resolveFunctionContext({ workspaceSlug: undefined }))
     expect(context.scope.selection).toStrictEqual({ kind: 'global' })
     expect(context.workspaceSlug).toBeUndefined()
     expect(context.projectId).toBeUndefined()
@@ -177,7 +178,7 @@ describe('invalid and unauthorized selectors', () => {
         ...session,
         workspaces: [session.workspaces[0]],
       })
-      const operation = run(resolveFunctionContext({}, options))
+      const operation = run(resolveFunctionContext({ workspaceSlug: undefined }, options))
       await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
       await expect(operation).rejects.toMatchObject({ message, status: 400 })
     },
@@ -229,7 +230,7 @@ describe('serverfn failure propagation', () => {
   test('preserves typed authentication failures and never invalidates during resolution', async () => {
     const { run, env, invalidated } = fixture()
     env.ENVIRONMENT = 'production'
-    const operation = run(resolveFunctionContext({}))
+    const operation = run(resolveFunctionContext({ workspaceSlug: undefined }))
     await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
     await expect(operation).rejects.toMatchObject({ status: 401 })
     expect(invalidated).not.toHaveBeenCalled()
@@ -241,7 +242,8 @@ describe('serverfn failure propagation', () => {
     const defect = await run(
       Effect.gen(function* () {
         const services = yield* RequestServices
-        return yield* resolveFunctionContext({}).pipe(
+        return yield* resolveFunctionContext({ workspaceSlug: undefined }).pipe(
+          // oxlint-disable-next-line rules/no-effect-provide -- Inject a defective scope to verify the function context preserves defects.
           Effect.provideService(RequestServices, { ...services, scope: () => Effect.die(failure) }),
           Effect.exit,
         )
@@ -252,7 +254,8 @@ describe('serverfn failure propagation', () => {
     const interrupted = await run(
       Effect.gen(function* () {
         const services = yield* RequestServices
-        return yield* resolveFunctionContext({}).pipe(
+        return yield* resolveFunctionContext({ workspaceSlug: undefined }).pipe(
+          // oxlint-disable-next-line rules/no-effect-provide -- Inject an interrupted scope to verify the function context preserves cancellation.
           Effect.provideService(RequestServices, { ...services, scope: () => Effect.interrupt }),
           Effect.exit,
         )

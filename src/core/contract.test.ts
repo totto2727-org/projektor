@@ -1,6 +1,6 @@
 import { makeRpcStub, WorkerEnvironment } from '@alchemy.run/cloudflare/Workers'
+import { describe, expect, test, vi } from '@effect/vitest'
 import { Cause, Data, Effect, Exit, Function, Schema } from 'effect'
-import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
 
@@ -195,6 +195,7 @@ describe('isolating Core invocations', () => {
     const client = makeRpcStub<{ load: () => Effect.Effect<string, never, WorkerEnvironment> }>(invocationCoreBinding)
     const invocation = (id: string): Effect.Effect<typeof Success.Type, CorePublicError> =>
       decodeCoreReply(Success, client.load()).pipe(
+        // oxlint-disable-next-line rules/no-effect-provide -- Give each concurrent RPC its own native binding substitute to verify invocation isolation.
         Effect.provideService(WorkerEnvironment, {
           CORE: { load: async () => runTestEffect(coreReply('load', Success, Effect.succeed({ id }))) },
         }),

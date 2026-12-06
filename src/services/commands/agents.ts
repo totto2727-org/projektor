@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
 import { Effect, Array, Predicate } from 'effect'
 import { SecureRandom } from 'effect/crypto'
@@ -27,9 +26,7 @@ import { updateIssue } from './issues.ts'
 import { resolveVisibleProject } from './projects.ts'
 import type { ServiceCtx } from './types.ts'
 
-const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
+const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
 const AGENT_SESSION_COLUMNS = {
   id: schema.agentSessions.id,
@@ -71,7 +68,7 @@ const isApiTokenMethod = function isApiTokenMethod(method: string): boolean {
 export const registerAgent = Effect.fn('registerAgent')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<AgentSession, unknown> {
+): Effect.fn.Return<AgentSession, unknown, SecureRandom.SecureRandom> {
   const result = RegisterAgentSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(flattenError(result.error)))
@@ -181,7 +178,7 @@ export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): 
 export const startWork = Effect.fn('startWork')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<StartedWork, unknown> {
+): Effect.fn.Return<StartedWork, unknown, SecureRandom.SecureRandom> {
   const result = StartWorkSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(flattenError(result.error)))
@@ -324,7 +321,7 @@ export const finishWork = Effect.fn('finishWork')(function* (
 export const listActiveAgents = Effect.fn('listActiveAgents')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<{ items: ActiveAgent[] }, unknown> {
+): Effect.fn.Return<{ items: ActiveAgent[] }, unknown, SecureRandom.SecureRandom> {
   const result = ListActiveAgentsSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(flattenError(result.error)))

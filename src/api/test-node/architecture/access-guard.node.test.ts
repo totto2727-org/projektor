@@ -25,11 +25,11 @@
  * This runs in node (reads source off disk) — hence the .node.test.ts suffix.
  */
 
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Iterable, Predicate } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ACCESS_GUARD_ALLOWLIST } from './access-guard-allowlist.ts'
 import { effectGenerator } from './effect-function.ts'

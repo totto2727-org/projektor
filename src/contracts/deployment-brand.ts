@@ -27,14 +27,14 @@ export const deriveBrandMark = function deriveBrandMark(name: string): string {
   return firstCodePoint(name.trim())?.toUpperCase() ?? 'P'
 }
 
-export const deploymentBrand = function deploymentBrand(env: BrandEnvironment): BrandConfig {
-  const name = trimNonEmptyText(env.BRAND_NAME) ?? defaultBrand.name
-  const accent = trimNonEmptyText(env.BRAND_ACCENT)
-  const onAccent = trimNonEmptyText(env.BRAND_ON_ACCENT)
-  const logoUrl = trimNonEmptyText(env.BRAND_LOGO_URL)
+export const deploymentBrand = function deploymentBrand(env?: BrandEnvironment): BrandConfig {
+  const name = trimNonEmptyText(env?.BRAND_NAME) ?? defaultBrand.name
+  const accent = trimNonEmptyText(env?.BRAND_ACCENT)
+  const onAccent = trimNonEmptyText(env?.BRAND_ON_ACCENT)
+  const logoUrl = trimNonEmptyText(env?.BRAND_LOGO_URL)
   return {
     name,
-    mark: firstCodePoint(env.BRAND_MARK?.trim() ?? '') ?? deriveBrandMark(name),
+    mark: firstCodePoint(env?.BRAND_MARK?.trim() ?? '') ?? deriveBrandMark(name),
     ...(Predicate.isNullish(accent) ? undefined : { accent }),
     ...(Predicate.isNullish(onAccent) ? undefined : { onAccent }),
     ...(Predicate.isNullish(logoUrl) ? undefined : { logoUrl }),

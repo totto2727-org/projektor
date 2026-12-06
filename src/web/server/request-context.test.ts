@@ -1,6 +1,6 @@
 import type { D1Database } from '@cloudflare/workers-types'
+import { assert, afterEach, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { Data, Predicate } from 'effect'
-import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import { visibleProjectPredicate } from '#core/web/data-context.ts'
@@ -264,7 +264,7 @@ const setupScopeLoader = function setupScopeLoader(context: ScopeLoaderTestConte
       const result = await runTestEffect(
         loadRequestScope(
           new URL(request.url),
-          {},
+          { requireWorkspace: false, requireProject: false },
           { request, env: testEnvironment(database, env.DEV_USER_EMAIL, env) },
         ),
       )
@@ -439,7 +439,7 @@ describe('browser database and decoding failures', () => {
     const missingDatabase = load(new Request(page('/')), null as unknown as D1Database)
     await expect(missingDatabase).rejects.toHaveProperty('_tag', 'ApiError')
     await expect(missingDatabase).rejects.toMatchObject({ kind: 'request', status: 500 })
-    const incompleteDatabase = load(new Request(page('/')), {} as D1Database)
+    const incompleteDatabase = load(new Request(page('/')), { prepare: undefined } as unknown as D1Database)
     await expect(incompleteDatabase).rejects.toHaveProperty('_tag', 'ApiError')
     await expect(incompleteDatabase).rejects.toMatchObject({ kind: 'request', status: 500 })
   })

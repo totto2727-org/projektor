@@ -1,6 +1,6 @@
+import { vi } from '@effect/vitest'
 import { Context, Effect, Iterable } from 'effect'
 import { HttpRouter } from 'effect/http'
-import { vi } from 'vite-plus/test'
 
 import { defaultBrand } from '#contracts/deployment-brand.ts'
 import { sha256Hex } from '#contracts/sha256.ts'

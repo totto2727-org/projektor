@@ -1,5 +1,5 @@
+import { describe, expect, expectTypeOf, test, assert } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { describe, expect, expectTypeOf, test, assert } from 'vite-plus/test'
 
 import { shapeIssue, splitShapeOpts, capPage, toPage } from '#api/mcp/serialize.ts'
 

@@ -1,5 +1,5 @@
+import { afterEach, assert, describe, expect, test, vi } from '@effect/vitest'
 import { Effect, Iterable } from 'effect'
-import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 /*
  * PROJ-859: get_prioritized_issues ranks in SQL. Parity with the previous in-memory
  * algorithm (reimplemented below as the reference) and a bounded query count.
@@ -11,7 +11,6 @@ import { getPrioritizedIssues } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -212,7 +211,7 @@ describe('covers PROJ-859: bounded query count', () => {
       .first<{ id: string }>()
     assert.isNotNull(row)
     const { updateIssue } = await import('#commands/issues.ts')
-    await runTestCrypto(updateIssue(ctx, row.id, { body: READY_BODY }))
+    await runTestEffect(updateIssue(ctx, row.id, { body: READY_BODY }))
     const after = await env.DB.prepare('SELECT dor_ready, dor_missing FROM issues WHERE id = ?')
       .bind(row.id)
       .first<{ dor_ready: number; dor_missing: string }>()

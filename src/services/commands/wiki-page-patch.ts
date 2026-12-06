@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { Result, Effect, Number } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { PatchWikiPageInputSchema } from '#contracts/inputs/wiki.ts'
@@ -99,7 +100,7 @@ const patchWikiPageOnce = Effect.fn('patchWikiPageOnce')(function* (
   ctx: ServiceCtx,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
   data: PatchWikiPageInput,
-): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
+): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
   yield* Effect.promise(async () => requireWikiWrite(ctx, page.projectId))
   const newContent = yield* Effect.promise(async () => resolvePatchContent(ctx, page, data))
 
@@ -171,7 +172,7 @@ export const patchWikiPage = Effect.fn('patchWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
-): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
+): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
   const parsed = PatchWikiPageInputSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
@@ -181,7 +182,7 @@ export const patchWikiPage = Effect.fn('patchWikiPage')(function* (
 
   const applyPatch = Effect.fn('applyPatch')(function* (
     remaining: number,
-  ): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
+  ): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
     const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
     const outcome = yield* Effect.result(patchWikiPageOnce(ctx, page, data).pipe(Effect.catchDefect(Effect.fail)))
     if (Result.isSuccess(outcome)) {

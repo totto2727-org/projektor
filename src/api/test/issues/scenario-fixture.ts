@@ -1,4 +1,4 @@
-import { assert } from 'vite-plus/test'
+import { assert } from '@effect/vitest'
 
 import { env } from '#api/test/fixture-api.ts'
 import { authHeaders, seedFixture, seedProject, seedProjectFixture } from '#api/test/helpers.ts'

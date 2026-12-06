@@ -116,7 +116,10 @@ export const authMiddleware = <E, R>(
               HttpServerResponse.jsonUnsafe({ error: `Token lacks '${required}' scope` }, { status: HTTP_FORBIDDEN }),
             )
           }
-          return handler.pipe(Effect.provideService(ApiIdentity, { actor, principal }))
+          return handler.pipe(
+            // oxlint-disable-next-line rules/no-effect-provide -- Supply the Core-authenticated identity only after the applicable request scope check.
+            Effect.provideService(ApiIdentity, { actor, principal }),
+          )
         },
       }),
     )

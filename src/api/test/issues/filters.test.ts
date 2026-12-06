@@ -1,5 +1,5 @@
+import { describe, expect, test, assert } from '@effect/vitest'
 import { Schema, Iterable } from 'effect'
-import { describe, expect, test, assert } from 'vite-plus/test'
 
 import {
   authHeaders,

@@ -1,6 +1,6 @@
 // PROJ-814: creating, renaming, restoring or purging a page re-resolves OTHER pages'
 // [[Target]] links that match its title/slug, without those pages being re-saved.
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { purgeExpiredWikiPages } from '#commands/wiki.ts'

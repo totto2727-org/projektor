@@ -1,5 +1,5 @@
 'use client'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import type { Issue, TaskStatus } from '@/features/issues/components/board-utils.ts'
 import { issue } from '@/features/issues/test/fixtures.ts'

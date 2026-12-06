@@ -1,6 +1,6 @@
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Iterable, Predicate, Effect, Option, Schema, Function } from 'effect'
 import { HttpEffect, HttpServerResponse } from 'effect/http'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ApiRequest } from '#api/http/request.ts'
 import {
@@ -83,6 +83,7 @@ const request = (headers?: HeadersInit): Request<unknown, CfProperties> =>
 const callApi = async (incoming: Request, env: ApiEnv): Promise<Response> => {
   const handler = Effect.succeed(HttpServerResponse.jsonUnsafe({ ok: true })).pipe(
     rateLimitMiddleware,
+    // oxlint-disable-next-line rules/no-effect-provide -- Feed this rate-limit invocation its distinct request and limiter binding.
     Effect.provideService(ApiRequest, { request: incoming, env, executionCtx: { props: undefined } }),
   )
   const handle = HttpEffect.toWebHandler(handler)

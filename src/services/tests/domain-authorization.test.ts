@@ -1,5 +1,5 @@
+import { assert, describe, expect, onTestFinished, test } from '@effect/vitest'
 import { Array, Iterable, Predicate } from 'effect'
-import { assert, describe, expect, onTestFinished, test } from 'vite-plus/test'
 
 import { addComment, deleteComment, updateComment } from '#commands/comments.ts'
 import { getFeedbackSource } from '#commands/feedback-sources.ts'
@@ -10,7 +10,6 @@ import { updateTaskStatus } from '#commands/task-statuses.ts'
 import { updateTaskType } from '#commands/task-types.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -151,9 +150,9 @@ describe('current effective grants at shared command boundaries', () => {
 
   test('rejects every comment write after downgrade, including the existing author', async () => {
     const testFixture = fixture()
-    const { id } = await runTestCrypto(addComment(testFixture.ctx, { issueId: 'i', body: 'Original' }))
+    const { id } = await runTestEffect(addComment(testFixture.ctx, { issueId: 'i', body: 'Original' }))
     testFixture.sqlite.exec("UPDATE group_project_grants SET role = 'viewer'")
-    await expect(runTestCrypto(addComment(testFixture.ctx, { issueId: 'i', body: 'New' }))).rejects.toMatchObject({
+    await expect(runTestEffect(addComment(testFixture.ctx, { issueId: 'i', body: 'New' }))).rejects.toMatchObject({
       kind: 'forbidden',
     })
     await expect(
@@ -173,7 +172,7 @@ describe('current effective grants at shared command boundaries', () => {
   test('permits a workspace viewer with a project member grant, but never the public identity', async () => {
     const testFixture = fixture()
     testFixture.ctx.role = 'viewer'
-    const { id } = await runTestCrypto(addComment(testFixture.ctx, { issueId: 'i', body: 'Allowed' }))
+    const { id } = await runTestEffect(addComment(testFixture.ctx, { issueId: 'i', body: 'Allowed' }))
     await updateComment(testFixture.ctx, { issueId: 'i', commentId: id, body: 'Updated' })
     testFixture.ctx.auth = { kind: 'human', method: 'public' }
     await expect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id })).rejects.toMatchObject({

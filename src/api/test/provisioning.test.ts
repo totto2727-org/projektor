@@ -1,5 +1,5 @@
+import { assert, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { Data, Predicate } from 'effect'
-import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import {
   ensureUserProvisioned,

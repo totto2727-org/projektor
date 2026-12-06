@@ -2,7 +2,7 @@
  * PROJ-856: Count only the middleware's authentication dispatch. Domain operations
  * also authorize independently inside Core.
  */
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { getCoreObservations, resetCoreObservations } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture } from './helpers.ts'

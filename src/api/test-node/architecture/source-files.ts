@@ -1,8 +1,7 @@
-import { NodeFileSystem, NodePath } from '@effect/platform-node'
 import { Effect, FileSystem, Path } from 'effect'
 import type { PlatformError } from 'effect'
 
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
 interface ArchitectureSource {
   path: string
@@ -12,17 +11,12 @@ interface ArchitectureSource {
 
 const sourceText = new TextDecoder('utf-8', { ignoreBOM: true })
 
-export const paths = await runTestEffect(Effect.provide(Path.Path, NodePath.layer))
+export const paths = await runNodeTestEffect(Path.Path)
 
 export const runSourceEffect = async function runSourceEffect<A>(
   program: Effect.Effect<A, PlatformError.PlatformError, FileSystem.FileSystem>,
 ): Promise<A> {
-  return runTestEffect(
-    program.pipe(
-      Effect.mapError((failure) => failure.cause ?? failure),
-      Effect.provide(NodeFileSystem.layer),
-    ),
-  )
+  return runNodeTestEffect(program.pipe(Effect.mapError((failure) => failure.cause ?? failure)))
 }
 
 export const readSourceText = (

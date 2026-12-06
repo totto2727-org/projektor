@@ -1,9 +1,8 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { McpSchema } from 'effect/ai'
 import { HttpServerResponse } from 'effect/http'
-import { assert, describe, expect, test } from 'vite-plus/test'
 import { z } from 'zod'
 
-import { jsonBody } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { toMcpError, toToolError } from '#api/mcp/error-adapter.ts'
 import { ValidationError } from '#contracts/errors.ts'
@@ -13,16 +12,6 @@ import { publicDomainFailure } from '#core/domain-errors.ts'
 
 /** Exercise the public adapters with the validated native envelope's error type. */
 describe('core failures at public protocol boundaries', () => {
-  test('omits HTTP field errors when the JSON body itself cannot be parsed', async () => {
-    const request = new Request('https://example.test/issues', { method: 'POST', body: '{' })
-    const failure = await jsonBody(request).catch((error: unknown) => error)
-    const response = HttpServerResponse.toWeb(serviceErrToResponse(failure))
-    expect(response.status).toBe(HTTP_BAD_REQUEST)
-    await expect(response.json()).resolves.toStrictEqual({
-      error: { formErrors: ['Request body must be valid JSON'] },
-    })
-  })
-
   test('preserves REST validation fields without serializing error diagnostics', async () => {
     const parse = z.object({ title: z.string() }).safeParse({ title: 42 })
     assert(!parse.success)

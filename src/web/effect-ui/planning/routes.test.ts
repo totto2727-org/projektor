@@ -1,10 +1,9 @@
+import { assert, describe, expect, onTestFinished, test } from '@effect/vitest'
 import { Context } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
-import { assert, describe, expect, onTestFinished, test } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
-import { MAX_ISSUE_BODY_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { dateEpochStart } from '@/features/planning/helpers.ts'
@@ -246,7 +245,7 @@ describe('native planning forms with migrated Core storage', () => {
 })
 
 describe('native planning authorization with migrated Core storage', () => {
-  test('rejects wrong media types and oversized bodies before applying valid form values', async () => {
+  test('rejects the wrong media type before applying valid form values', async () => {
     const { request, sqlite } = fixture()
     const form = new URLSearchParams({ ...scope, ...draft })
     const wrongMedia = await request(CREATE_SPRINT, {
@@ -254,17 +253,7 @@ describe('native planning authorization with migrated Core storage', () => {
       headers: { Origin: ORIGIN },
       body: form.toString(),
     })
-    const excessivelyEncoded = new URLSearchParams(form)
-    excessivelyEncoded.set('ignored', '😀'.repeat(MAX_ISSUE_BODY_LENGTH))
-    excessivelyEncoded.append('ignored', '😀'.repeat(MAX_ISSUE_BODY_LENGTH))
-    const oversized = await request(CREATE_SPRINT, {
-      method: 'POST',
-      headers: { Origin: ORIGIN },
-      body: excessivelyEncoded,
-    })
-
     expect(wrongMedia.status).toBe(HTTP_BAD_REQUEST)
-    expect(oversized.status).toBe(HTTP_BAD_REQUEST)
     expect(sqlite.prepare("SELECT id FROM sprints WHERE name = 'Native sprint'").get()).toBeUndefined()
   })
 

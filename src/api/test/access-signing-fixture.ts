@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { Effect } from 'effect'
 import { Digest, KeyFormat, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -22,7 +21,7 @@ const makeAccessSigningKeys = Effect.fn('makeAccessSigningKeys')(function* () {
   const jwk = yield* KeyFormat.encode(KeyFormat.jwk, publicKey)
   const publicJwk: JsonWebKey = { ...jwk, alg: 'RS256', ext: true, key_ops: ['verify'] }
   return { privateKey, publicJwk }
-}, Effect.provide(BrowserCrypto.layerSignature))
+})
 
 export const generateAccessSigningKeys = async (): Promise<AccessSigningKeys> => runTestEffect(makeAccessSigningKeys())
 
@@ -43,6 +42,6 @@ export const signTestJwt = async function signTestJwt(
   const body = encodeJwtPart(payload)
   const input = new TextEncoder().encode(`${header}.${body}`)
   const sign = Signature.Signature.use((signer) => signer.sign(privateKey, input))
-  const sig = await runTestEffect(Effect.provide(sign, BrowserCrypto.layerSignature))
+  const sig = await runTestEffect(sign)
   return `${header}.${body}.${Base64Url.encode(sig)}`
 }

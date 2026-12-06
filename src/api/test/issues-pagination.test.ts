@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema, Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 // PROJ-857: issue list pagination + query plans.
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'

@@ -1,5 +1,6 @@
 import { Effect } from 'effect'
 
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { coreReply } from '#core/contract.ts'
 import type { CoreReply } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
@@ -28,7 +29,10 @@ type WebCoreHandlers<R> = ReturnType<typeof makeBrandHandlers<R>> &
   ReturnType<typeof makeWikiCommandHandlers<R>> &
   ReturnType<typeof makeSettingsHandlers<R>> &
   ReturnType<typeof makeShareHandlers<R>> & {
-    browserScope: (request: WebRequest, options?: ScopeOptions) => CoreReply<R, typeof RequestScopeSchema>
+    browserScope: (
+      request: WebRequest,
+      options?: ScopeOptions,
+    ) => CoreReply<R | CorePlatformServices, typeof RequestScopeSchema>
   }
 
 export const makeWebCoreHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>): WebCoreHandlers<R> => ({

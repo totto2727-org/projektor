@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Data, Iterable, Predicate, Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -312,6 +312,7 @@ describe('project activity pagination and access', () => {
 
   test('returns error when projectId is missing', async () => {
     const { headers, workspaceId } = await seedTestData()
+    // oxlint-disable-next-line rules/no-empty-object -- The missing required projectId must be tested with a valid MCP argument object.
     const res = await callProjectActivity(workspaceId, {}, headers)
     expect(toolError(res)?.code).toBe('validation')
   })

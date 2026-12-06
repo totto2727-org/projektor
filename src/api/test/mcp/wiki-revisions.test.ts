@@ -1,5 +1,5 @@
+import { describe, expect, test, beforeAll, beforeEach } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, beforeAll, beforeEach } from 'vite-plus/test'
 
 import { toolError, authHeaders, seedFixture } from '#api/test/helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from '#api/test/native-fetch.ts'

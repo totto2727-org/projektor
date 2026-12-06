@@ -2,12 +2,19 @@
 
 import { Array, Effect, Predicate, Schema, String } from 'effect'
 import type { Layer } from 'effect'
-import { HttpRouter, HttpServerResponse } from 'effect/http'
+import { HttpIncomingMessage, HttpRouter, HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 import type { document as viteDocument } from 'virtual:effect/ui/document'
 
 import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
-import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { WikiContentText, WikiTitleText } from '#contracts/free-text.ts'
+import {
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_INTERNAL_SERVER_ERROR,
+  HTTP_NOT_FOUND,
+  HTTP_PAYLOAD_TOO_LARGE,
+} from '#contracts/http-status.ts'
 import { wikiRevisionAt } from '#contracts/inputs/wiki.ts'
 import {
   Created,
@@ -22,7 +29,7 @@ import {
   Verified,
   WikiSeedDataSchema,
 } from '#contracts/web-schemas/wiki.ts'
-import { MAX_PAGE_CONTENT_LENGTH, MAX_PAGE_TITLE_LENGTH, MAX_SLUG_LENGTH } from '#contracts/wiki-limits.ts'
+import { MAX_SLUG_LENGTH } from '#contracts/wiki-limits.ts'
 import type { RequestScope } from '#core/web/scope.ts'
 import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
 import type { MarkdownRenderError } from '@/components/markdown/effect.ts'
@@ -47,37 +54,57 @@ const STATIC_SSR = { includeProps: false }
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/u
 const MARKDOWN_SLOT = `<div id="${WIKI_MARKDOWN_ID}"></div>`
 type Seed = typeof WikiSeedDataSchema.Type
-const title = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_PAGE_TITLE_LENGTH))
-const content = Schema.String.check(Schema.isMaxLength(MAX_PAGE_CONTENT_LENGTH))
 const slug = Schema.String.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(MAX_SLUG_LENGTH),
   Schema.isPattern(/^[a-z0-9-]+$/u),
 )
-const Create = Schema.Struct({ title, content, slug })
-const EditorFields = Schema.Struct({ title, content })
+const Create = Schema.Struct({ title: WikiTitleText, content: WikiContentText, slug })
+const EditorFields = Schema.Struct({ title: WikiTitleText, content: WikiContentText })
 const FormRevision = Schema.Struct({
   baseRevisionId: Schema.String,
   expectedDraftRevision: Schema.String,
   intent: Schema.Literals(['publish', 'save-draft', 'discard-draft']),
 })
-const MoveForm = Schema.Struct({ parentId: Schema.String })
 const RestoreRevision = Schema.Struct({ revisionId: Schema.NonEmptyString, baseRevisionId: Schema.NonEmptyString })
 
 const decodeCreate = Schema.decodeEffect(Create)
 const decodeEditor = Schema.decodeEffect(EditorFields)
 const isFormRevision = Schema.is(FormRevision)
-const isMoveForm = Schema.is(MoveForm)
 const isRestoreRevision = Schema.is(RestoreRevision)
 const isPageId = Schema.is(Schema.NonEmptyString)
-const formText = (form: FormData, name: string): string => {
-  const value = form.get(name)
-  return Predicate.isString(value) ? value : ''
-}
-const readMutationForm = (request: Request): Effect.Effect<FormData, ScopeError> =>
-  Effect.tryPromise({
-    try: async () => request.formData(),
-    catch: () => new ScopeError(HTTP_BAD_REQUEST, 'Invalid form.'),
+// Decode submitted text first so revision conflicts and invalid edits can return the author's draft.
+const submittedField = Schema.optionalKey(Schema.String)
+const SubmittedEditor = Schema.Struct({
+  title: submittedField,
+  content: submittedField,
+  slug: submittedField,
+  intent: submittedField,
+  baseRevisionId: submittedField,
+  expectedDraftRevision: submittedField,
+})
+const decodeSubmittedEditor = HttpIncomingMessage.schemaBodyUrlParams(SubmittedEditor)
+const decodeMove = HttpIncomingMessage.schemaBodyUrlParams(Schema.Struct({ parentId: Schema.String }))
+const decodeRestore = HttpIncomingMessage.schemaBodyUrlParams(Schema.Struct({ baseRevisionId: Schema.NonEmptyString }))
+
+const formReadFailure = (failure: Schema.SchemaError | HttpServerError.HttpServerError): ApiError | ScopeError =>
+  HttpServerError.isHttpServerError(failure) &&
+  failure.reason instanceof HttpServerError.RequestParseError &&
+  failure.reason.reason === 'BodyTooLarge'
+    ? new ApiError({ kind: 'request', status: HTTP_PAYLOAD_TOO_LARGE, message: 'Wiki form is too large.' })
+    : new ScopeError(HTTP_BAD_REQUEST, 'Invalid Wiki form.')
+
+const readMutationForm = <A>(
+  decode: (
+    incoming: HttpServerRequest.HttpServerRequest,
+  ) => Effect.Effect<A, Schema.SchemaError | HttpServerError.HttpServerError>,
+): Effect.Effect<A, ApiError | ScopeError, HttpServerRequest.HttpServerRequest> =>
+  Effect.gen(function* () {
+    const incoming = yield* HttpServerRequest.HttpServerRequest
+    if (incoming.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/x-www-form-urlencoded') {
+      return yield* new ScopeError(HTTP_BAD_REQUEST, 'Submit the Wiki form from its page.')
+    }
+    return yield* Effect.mapError(decode(incoming), formReadFailure)
   })
 
 const errorResponse = (status: number, message: string): HttpServerResponse.HttpServerResponse =>
@@ -238,13 +265,8 @@ const supplementalPage = (
 const updatePage = Effect.fn('Web.wiki.updatePage')(function* (
   context: Effect.Success<ReturnType<typeof resolveFunctionContext>>,
   values: typeof EditorFields.Encoded & { slug: string },
-  form: FormData,
+  revision: typeof SubmittedEditor.Type,
 ) {
-  const revision: unknown = {
-    baseRevisionId: form.get('baseRevisionId'),
-    expectedDraftRevision: form.get('expectedDraftRevision'),
-    intent: form.get('intent'),
-  }
   if (!isFormRevision(revision)) {
     return yield* new ScopeError(HTTP_BAD_REQUEST, 'The wiki edit action and revision fields are required.')
   }
@@ -298,16 +320,12 @@ const createPage = Effect.fn('Web.wiki.createPage')(function* (
 const submit = (
   document: typeof viteDocument,
   slugValue?: string,
-): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> =>
+): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices | HttpServerRequest.HttpServerRequest> =>
   Effect.gen(function* () {
     const services = yield* RequestServices
     yield* checkSameOriginMutation(services.request)
-    const form = yield* readMutationForm(services.request)
-    const values = {
-      title: formText(form, 'title'),
-      content: formText(form, 'content'),
-      slug: formText(form, 'slug'),
-    }
+    const form = yield* readMutationForm(decodeSubmittedEditor)
+    const values = { title: form.title ?? '', content: form.content ?? '', slug: form.slug ?? '' }
     return yield* Effect.gen(function* () {
       const workspaceSlug = services.url.searchParams.get('workspace') ?? undefined
       const projectId = services.url.searchParams.get('projectId') ?? undefined
@@ -363,12 +381,7 @@ const readManagementPage = Effect.fn('Web.wiki.readManagementPage')(function* (
   return current
 })
 
-const movePage = Effect.fn('Web.wiki.movePage')(function* (client: BrowserCommandClient, id: string, form: FormData) {
-  const input: unknown = { parentId: form.get('parentId') }
-  if (!isMoveForm(input)) {
-    return yield* new ScopeError(HTTP_BAD_REQUEST, 'Choose a parent page or the root.')
-  }
-  const { parentId } = input
+const movePage = Effect.fn('Web.wiki.movePage')(function* (client: BrowserCommandClient, id: string, parentId: string) {
   if (String.isNonEmpty(parentId)) {
     yield* readManagementPage(client, parentId)
   }
@@ -400,7 +413,11 @@ const restoreRevision = Effect.fn('Web.wiki.restoreRevision')(function* (
 const submitManagement = (
   document: typeof viteDocument,
   action: WikiManagementAction | 'restore-revision',
-): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices | HttpRouter.RouteContext> =>
+): Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  never,
+  RequestServices | HttpRouter.RouteContext | HttpServerRequest.HttpServerRequest
+> =>
   Effect.gen(function* () {
     const { request, url } = yield* RequestServices
     yield* checkSameOriginMutation(request)
@@ -450,12 +467,13 @@ const submitManagement = (
           return redirect(current.slug)
         }
         if (action === 'move') {
-          yield* movePage(client, current.id, yield* readMutationForm(request))
+          const { parentId } = yield* readMutationForm(decodeMove)
+          yield* movePage(client, current.id, parentId)
           return redirect(current.slug)
         }
         if (action === 'restore-revision') {
-          const form = yield* readMutationForm(request)
-          yield* restoreRevision(client, current.id, { revisionId, baseRevisionId: form.get('baseRevisionId') })
+          const { baseRevisionId } = yield* readMutationForm(decodeRestore)
+          yield* restoreRevision(client, current.id, { revisionId, baseRevisionId })
           return redirect(current.slug)
         }
         yield* coreResult(Deleted, core.webDeleteWikiPage(proof, current.id, { cascade: true }))

@@ -1,5 +1,5 @@
+import { describe, beforeEach, test, expect } from '@effect/vitest'
 import { Schema, String } from 'effect'
-import { describe, beforeEach, test, expect } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -47,6 +47,7 @@ describe('workspaces MCP', () => {
   test<WorkspaceMcpTestContext>('update_workspace returns error when name missing (PROJ-246)', async ({
     workspaceFixture: { userHeaders, workspaceId },
   }) => {
+    // oxlint-disable-next-line rules/no-empty-object -- This case sends an explicit empty tool argument object to check patch validation.
     const res = await mcpCall(workspaceId, { arguments: {}, name: 'update_workspace' }, userHeaders)
     expect(toolError(res)?.code).toBe('validation')
   })

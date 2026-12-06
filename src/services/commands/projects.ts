@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq, sql } from 'drizzle-orm'
 import type { Types } from 'effect'
 import { Predicate, Effect, Iterable, Option } from 'effect'
@@ -63,9 +62,7 @@ const ListProjectsOptionsSchema = z.object({ includeArchived: BooleanQueryParam.
 
 const listCachedActiveProjects = projectsCache.list
 
-const projectUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
+const projectUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
 export const listProjects = Effect.fn('listProjects')(function* (
   ctx: ServiceCtx,
@@ -227,7 +224,7 @@ const generateUniqueSlug = Effect.fn('generateUniqueSlug')(function* (
 export const createProject = Effect.fn('createProject')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<CreatedProject, unknown> {
+): Effect.fn.Return<CreatedProject, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
@@ -271,10 +268,7 @@ export const createProject = Effect.fn('createProject')(function* (
     ),
   )
 
-  yield* Effect.provide(
-    insertActivity(ctx, { action: 'created', entityId: id, entityType: 'project' }),
-    BrowserCrypto.layerSecureRandom,
-  )
+  yield* insertActivity(ctx, { action: 'created', entityId: id, entityType: 'project' })
   yield* Effect.promise(async () => invalidateProjectsCache(ctx))
   return fieldsInOrder([
     ['id', id],

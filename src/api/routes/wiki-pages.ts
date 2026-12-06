@@ -1,6 +1,8 @@
-import { jsonBody } from '#api/http/body.ts'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
-import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
+import { workspaceRoute, pathParam, jsonResponse, optionalJsonObject } from '#api/http/route.ts'
 import { serviceContext } from '#api/services/types.ts'
 import * as wikiDraftsService from '#api/services/wiki-drafts.ts'
 import * as wikiWatchersService from '#api/services/wiki-watchers.ts'
@@ -61,23 +63,21 @@ export const wikiPagesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/wiki', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const body = await jsonBody(httpContext.request)
-      return jsonResponse(await wikiService.createWikiPage(ctx, body), HTTP_CREATED)
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/wiki', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(await wikiService.createWikiPage(ctx, payload), HTTP_CREATED)
+    },
   }),
-  workspaceRoute('PUT', '/api/wiki/:slug', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const body = await jsonBody(httpContext.request)
-      return jsonResponse(await wikiService.updateWikiPage(ctx, pathParam(httpContext, 'slug'), body))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PUT', '/api/wiki/:slug', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(await wikiService.updateWikiPage(ctx, pathParam(httpContext, 'slug'), payload))
+    },
   }),
   workspaceRoute('POST', '/api/wiki/:slug/verify', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -87,14 +87,13 @@ export const wikiPagesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/wiki/:slug/watch', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const body = await jsonBody(httpContext.request, 'optional')
-      return jsonResponse(await wikiWatchersService.watchWikiPage(ctx, pathParam(httpContext, 'slug'), body))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/wiki/:slug/watch', {
+    payload: optionalJsonObject,
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(await wikiWatchersService.watchWikiPage(ctx, pathParam(httpContext, 'slug'), payload))
+    },
   }),
   workspaceRoute('DELETE', '/api/wiki/:slug/watch', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -112,14 +111,13 @@ export const wikiPagesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('PUT', '/api/wiki/:slug/draft', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const body = await jsonBody(httpContext.request)
-      return jsonResponse(await wikiDraftsService.saveWikiDraft(ctx, pathParam(httpContext, 'slug'), body))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PUT', '/api/wiki/:slug/draft', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(await wikiDraftsService.saveWikiDraft(ctx, pathParam(httpContext, 'slug'), payload))
+    },
   }),
   workspaceRoute('DELETE', '/api/wiki/:slug/draft', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -129,14 +127,13 @@ export const wikiPagesRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('PATCH', '/api/wiki/:slug', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const body = await jsonBody(httpContext.request)
-      return jsonResponse(await wikiService.patchWikiPage(ctx, pathParam(httpContext, 'slug'), body))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('PATCH', '/api/wiki/:slug', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(await wikiService.patchWikiPage(ctx, pathParam(httpContext, 'slug'), payload))
+    },
   }),
   workspaceRoute('DELETE', '/api/wiki/:slug', async (httpContext) => {
     const ctx = serviceContext(httpContext)

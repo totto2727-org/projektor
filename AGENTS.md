@@ -23,6 +23,7 @@ In system-first mode, the Nix shell's Node.js takes precedence. Use `vp env exec
 `packageManager` pins pnpm independently; `package.json` has no `engines` constraints.
 `vp run ci` runs formatting, typed lint and every configured test project, including the native Workers API regressions.
 `vp run test:workers` selects the native API regression project through the supported `@cloudflare/vitest-plugin`, which supports Vite+'s Vitest 5.
+Import Vitest APIs from the official `@effect/vitest` adapter and use `it.effect` or `it.live` for Effect programs where the test/runtime facilities fit. It must resolve to the same Vitest instance as Vite+ and the Workers plugin. Playwright acceptance keeps its own public test API.
 Do not patch the plugin, add a second test CLI or filter unexpected test errors.
 The screenshot-backed E2E workflow exercises the real Worker application and persistent storage but does not replace every native API regression.
 `vp run dev` starts the whole Alchemy stack.
@@ -47,6 +48,9 @@ Alchemy CLI supplies the native Worker host during development and deployment; a
 `vp run e2e` builds the actual Worker artifacts with the official acceptance-only host and exercises them locally.
 
 ## Implementation
+
+Separate functional behavior from non-functional constraints. Record security, runtime, performance, cost, and maintenance constraints and their enforcement owner in [Non-functional requirements](docs/non-functional-requirements.md). Do not implement infrastructure limits again in feature handlers, or use an HTTP body limit as a substitute for validating persisted fields.
+Centralize each application-owned constraint: apply body budgets through shared middleware at the appropriate ingress boundary, and reuse named schemas with explicit units for free text. Decode typed number/date input with its format and range rather than arbitrary extra length checks. Document exceptions and verify them at the boundary.
 
 Prefer framework-native page navigation, URL-backed tabs and native forms.
 Define page and form routes in Effect HTTP with concrete Effect schemas and domain authorization.

@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import {
   CreateFeedbackSourceSchema,
@@ -17,6 +17,7 @@ describe('covers SubmitFeedbackSchema', () => {
   })
 
   test('rejects empty submission (neither rating nor body)', () => {
+    // oxlint-disable-next-line rules/no-empty-object -- An empty object specifically exercises submission without either rating or body.
     expect(SubmitFeedbackSchema.safeParse({}).success).toBe(false)
   })
 

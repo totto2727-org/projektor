@@ -1,5 +1,5 @@
+import { describe, expect, test, vi } from '@effect/vitest'
 import { Data, Iterable } from 'effect'
-import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { inChunks, sanitizeFtsQuery } from '#commands/sql.ts'
 

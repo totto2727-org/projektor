@@ -1,5 +1,5 @@
+import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
 import { Predicate, Schema } from 'effect'
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -166,6 +166,7 @@ describe('session errors and listing', () => {
   test<AgentApiTestContext>('handles POST /api/agents returns 400 for missing name', async ({
     projectFixture: { slug, token },
   }) => {
+    // oxlint-disable-next-line rules/no-empty-object -- A valid JSON object lacking name must reach agent validation instead of failing JSON parsing.
     const res = await registerAgent({ slug, token }, {})
     expect(res.status).toBe(400)
   })

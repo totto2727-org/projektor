@@ -140,5 +140,8 @@ export const settingsRoutes = (
       .handleRaw('setGrant', () => respond(document, GROUPS_PATH, setGrant))
       .handleRaw('removeGrant', () => respond(document, GROUPS_PATH, removeGrant)),
   )
-  return HttpApiBuilder.layer(settingsApi).pipe(Layer.provide([tokens, groups, HttpServer.layerServices]))
+  return HttpApiBuilder.layer(settingsApi).pipe(
+    // oxlint-disable-next-line rules/no-effect-provide -- Register token, connector, and group forms with their settings document renderer.
+    Layer.provide([tokens, groups, HttpServer.layerServices]),
+  )
 }

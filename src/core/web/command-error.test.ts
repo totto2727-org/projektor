@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Effect, Result, Schema } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import {
   ConflictError,

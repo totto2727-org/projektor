@@ -1,26 +1,35 @@
 import { makeRpcStub } from '@alchemy.run/cloudflare/Workers'
+import { assert, describe, expect, onTestFinished, test, vi } from '@effect/vitest'
 import { Effect, Result, Schema, pipe } from 'effect'
-import { makeCoreClient } from 'projektor/core-client'
-import { assert, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 
-import { getIssue } from '#api/services/issues.ts'
-import { apiReply } from '#api/services/reply.ts'
 import { ApiResults } from '#contracts/api-results.ts'
-import { makeApiDomainHandlers } from '#core/api/domain-operations.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
-vi.mock(import('#contracts/oauth-provider.ts'), () => ({
+vi.doMock(import('#contracts/oauth-provider.ts'), () => ({
   oauthApi: () => {
     assert.fail('OAuth provider must not resolve before interactive authorization')
   },
 }))
 
+const { getIssue } = await import('#api/services/issues.ts')
+const { apiReply } = await import('#api/services/reply.ts')
+const { makeApiDomainHandlers } = await import('#core/api/domain-operations.ts')
+const { resetAuthCachesForTests } = await import('#services/authentication.ts')
+
 const decodeBackfill = Schema.decodeUnknownResult(ApiResults.apiBackfillWikiLinks)
 const decodeWorkflow = Schema.decodeUnknownResult(ApiResults.apiGetWorkflow)
+
+const readCoreReply = async function readCoreReply<S extends Schema.Top & Readonly<{ DecodingServices: never }>>(
+  schema: S,
+  invocation: Effect.Effect<string, never, CorePlatformServices>,
+): Promise<S['Type']> {
+  return runTestEffect(decodeCoreReply(schema, invocation))
+}
 
 const PublicIssue = Schema.Struct({
   id: Schema.String,
@@ -88,16 +97,19 @@ describe('named Core authorization', () => {
   test('rejects bearer credentials for interactive token and connector controls', async () => {
     const { database, handlers, actor } = setupFacade()
     await expect(
-      apiReply(ApiResults.apiCreateToken, handlers.apiCreateToken(actor, 'facade-workspace', { name: 'Forbidden' })),
+      readCoreReply(
+        ApiResults.apiCreateToken,
+        handlers.apiCreateToken(actor, 'facade-workspace', { name: 'Forbidden' }),
+      ),
     ).rejects.toMatchObject({ status: 403 })
     await expect(
-      apiReply(ApiResults.apiRevokeToken, handlers.apiRevokeToken(actor, 'facade-workspace', 'facade-token')),
+      readCoreReply(ApiResults.apiRevokeToken, handlers.apiRevokeToken(actor, 'facade-workspace', 'facade-token')),
     ).rejects.toMatchObject({ status: 403 })
     await expect(
-      apiReply(ApiResults.apiListConnectorGrants, handlers.apiListConnectorGrants(actor, 'facade-workspace')),
+      readCoreReply(ApiResults.apiListConnectorGrants, handlers.apiListConnectorGrants(actor, 'facade-workspace')),
     ).rejects.toMatchObject({ status: 403 })
     await expect(
-      apiReply(
+      readCoreReply(
         ApiResults.apiRevokeConnectorGrant,
         handlers.apiRevokeConnectorGrant(actor, 'facade-workspace', 'grant'),
       ),
@@ -111,7 +123,7 @@ describe('named Core authorization', () => {
       Effect.succeed({ ...env, ENVIRONMENT: 'development' as const, DEV_USER_EMAIL: 'facade@example.test' }),
     )
     const human = { requestUrl: actor.requestUrl, method: 'POST' }
-    const created = await apiReply(
+    const created = await readCoreReply(
       ApiResults.apiCreateToken,
       humanHandlers.apiCreateToken(human, 'facade-workspace', { name: 'Human credential', scopes: ['read'] }),
     )
@@ -122,7 +134,7 @@ describe('named Core authorization', () => {
       scopes: ['read'],
       token: created.token,
     })
-    const listed = await apiReply(ApiResults.apiListTokens, humanHandlers.apiListTokens(human, 'facade-workspace'))
+    const listed = await readCoreReply(ApiResults.apiListTokens, humanHandlers.apiListTokens(human, 'facade-workspace'))
     const listedCreated = listed.find((item) => item.id === created.id)
     assert.isDefined(listedCreated)
     expect(listedCreated).toStrictEqual({
@@ -132,35 +144,35 @@ describe('named Core authorization', () => {
       createdAt: listedCreated.createdAt,
     })
     await expect(
-      apiReply(ApiResults.apiRevokeToken, humanHandlers.apiRevokeToken(human, 'facade-workspace', created.id)),
+      readCoreReply(ApiResults.apiRevokeToken, humanHandlers.apiRevokeToken(human, 'facade-workspace', created.id)),
     ).resolves.toStrictEqual({ ok: true })
     expect(database.sqlite.prepare('SELECT count(*) AS count FROM api_tokens').get()?.count).toBe(1)
   })
 
   test('reads workflows and confines token listings to the credential workspace', async () => {
     const { handlers, actor } = setupFacade()
-    const workflow = await apiReply(ApiResults.apiGetWorkflow, handlers.apiGetWorkflow(actor))
+    const workflow = await readCoreReply(ApiResults.apiGetWorkflow, handlers.apiGetWorkflow(actor))
     expect(workflow).toHaveProperty('version')
     await expect(
-      apiReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'another-workspace')),
+      readCoreReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'another-workspace')),
     ).rejects.toMatchObject({ status: 403 })
   })
 
   test('rechecks workspace membership and bearer scope on each call', async () => {
     const { database, handlers, actor } = setupFacade()
-    const playbooks = await apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))
+    const playbooks = await readCoreReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))
     expect(playbooks.length).toBeGreaterThan(0)
     database.sqlite.exec("UPDATE api_tokens SET scopes = '[]' WHERE id = 'facade-token'")
-    await expect(apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).rejects.toMatchObject({
+    await expect(readCoreReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).rejects.toMatchObject({
       status: 403,
     })
     database.sqlite.exec(
       "UPDATE api_tokens SET scopes = '[\"write\"]' WHERE id = 'facade-token'; DELETE FROM workspace_members WHERE workspace_id = 'facade-workspace'",
     )
     await expect(
-      apiReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'facade-workspace')),
+      readCoreReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'facade-workspace')),
     ).rejects.toMatchObject({ status: 403 })
-    await expect(apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).resolves.toStrictEqual(
+    await expect(readCoreReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).resolves.toStrictEqual(
       playbooks,
     )
   })

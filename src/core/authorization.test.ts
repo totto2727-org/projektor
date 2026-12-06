@@ -1,6 +1,6 @@
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Iterable } from 'effect'
 import type { Effect } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { sha256Hex } from '#contracts/sha256.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'

@@ -1,10 +1,10 @@
+import { afterAll, afterEach, assert, describe, expect, test, vi } from '@effect/vitest'
 import { Context, Effect, Iterable } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
 import { Locator, TestHost } from 'effect/ui/testing'
 import { makeCoreClient } from 'projektor/core-client'
-import { afterAll, afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_CREATED, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -25,12 +25,13 @@ import {
   settingsUrl,
 } from './contract.ts'
 import { TokenSettings } from './page.ts'
-import { settingsRoutes } from './routes.ts'
 
-vi.mock(import('cloudflare:workers'), async () => {
+vi.doMock(import('cloudflare:workers'), async () => {
   const stub = await import('#tests/node-worker-entrypoint.ts')
   return Object.fromEntries(Object.entries(stub))
 })
+
+const { settingsRoutes } = await import('./routes.ts')
 
 const origin = 'https://projektor.example'
 const template =
@@ -82,6 +83,7 @@ const readSettings = async <A>(tokens: SettingsFixture['tokens'], read: (root: L
     Effect.gen(function* () {
       const { root } = yield* HtmlPlay.make(TokenSettings, { ...data, workspace: { name: 'Alpha', slug: 'alpha' } })
       return read(root.container)
+      // oxlint-disable-next-line rules/no-effect-provide -- Mount token settings in the Effect UI test host and inspect the rendered controls.
     }).pipe(Effect.scoped, Effect.provide(host)),
   )
 }

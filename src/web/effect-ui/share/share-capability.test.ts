@@ -1,4 +1,4 @@
-import { afterAll, afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
+import { afterAll, afterEach, assert, describe, expect, test, vi } from '@effect/vitest'
 
 import { HTTP_BAD_GATEWAY, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 

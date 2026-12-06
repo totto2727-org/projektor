@@ -12,8 +12,6 @@ import {
   CREATE_SPRINT,
   DELETE_SPRINT,
   EDIT_SPRINT,
-  MAX_SPRINT_GOAL_LENGTH,
-  MAX_SPRINT_NAME_LENGTH,
   MOVE_SPRINT_ISSUES,
   PlanningScopeSchema,
   planningHref,
@@ -44,12 +42,10 @@ const SprintEditor = Html.component({
       .class(fieldClass)
       .attr('name', 'name')
       .attr('required', '')
-      .attr('maxlength', String(MAX_SPRINT_NAME_LENGTH))
       .value(sprint?.name ?? '')
     const goal = html.textarea
       .class(fieldClass)
       .attr('name', 'goal')
-      .attr('maxlength', String(MAX_SPRINT_GOAL_LENGTH))
       .value(sprint?.goal ?? '')
     const start = html.input
       .class(fieldClass)

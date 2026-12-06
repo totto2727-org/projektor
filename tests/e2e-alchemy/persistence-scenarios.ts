@@ -1,10 +1,10 @@
-import { NodeFileSystem } from '@effect/platform-node'
 import { expect } from '@playwright/test'
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
 
 import { HTTP_CREATED, HTTP_OK } from '#contracts/http-status.ts'
-import { runInOrder, runTestEffect, waitMilliseconds } from '#tests/run-effect.ts'
+import { runInOrder, waitMilliseconds } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
 import { checkpoint } from './browser-audit.ts'
 import { hostPaths } from './host-paths.ts'
@@ -35,7 +35,7 @@ const verifyMigrationReplayPreservesProject = async (
   // Reapplying the Core-owned fixture ledger must not replay historical DDL or lose data.
   const directory = hostPaths.resolve(import.meta.dirname, '../../migrations')
   const names = Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readDirectory(directory))
-  const migrationNamesResult = await runTestEffect(Effect.provide(names, NodeFileSystem.layer))
+  const migrationNamesResult = await runNodeTestEffect(names)
   const migrationNames = migrationNamesResult.filter((migrationName) => /^\d{4}_.+\.sql$/u.test(migrationName))
   expect(migrationNames.length).toBeGreaterThan(NO_MATCHES)
   await verifyMigrationReplay(request, migrationNames.length)

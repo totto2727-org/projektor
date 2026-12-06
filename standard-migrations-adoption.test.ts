@@ -1,14 +1,13 @@
 import { DatabaseSync } from 'node:sqlite'
 
-import { inlineSqlParams, MigrationError, runMigrations } from '@alchemy.run/sql/Migrations'
+import { inlineSqlParams, MigrationError, runMigrations, stampedOf } from '@alchemy.run/sql/Migrations'
 import type { MigrationRun, SqlExecutor } from '@alchemy.run/sql/Migrations'
-import { NodeServices } from '@effect/platform-node'
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable, Effect, Path } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { sha256Hex } from '#contracts/sha256.ts'
 import { listMigrationFiles, readMigration } from '#db/test/helpers.ts'
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 import { sqliteRowsFields } from '#tests/sqlite-records.ts'
 
 type SQLiteRows = ReturnType<ReturnType<DatabaseSync['prepare']>['all']>
@@ -79,7 +78,7 @@ const historyReaders = function historyReaders(db: DatabaseSync): HistoryReaders
   return { originals, ledger, users, attachments, integrity, draftHeads }
 }
 interface HistoryFixture extends HistoryReaders {
-  run: (stamped: { table?: string }) => Promise<MigrationRun>
+  run: (stamped?: { table?: string }) => Promise<MigrationRun>
   initialHistory: SQLiteRows
   initialUsers: SQLiteRows
   initialAttachments: SQLiteRows
@@ -112,13 +111,13 @@ const prepareHistory = async function prepareHistory(db: DatabaseSync, lastName:
       })
     },
   }
-  const run = async (stamped: { table?: string }): Promise<MigrationRun> =>
-    runTestEffect(
+  const run = async (stamped = stampedOf(undefined)): Promise<MigrationRun> =>
+    runNodeTestEffect(
       Effect.gen(function* () {
         const path = yield* Path.Path
         const dir = yield* path.fromFileUrl(directory)
         return yield* runMigrations({ input: { dir }, stamped, withExecutor: (apply) => apply(executor) })
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }),
     )
   return {
     run,
@@ -140,7 +139,7 @@ describe('covers standard database migration adoption', () => {
     expect.hasAssertions()
     using db = new DatabaseSync(':memory:')
     const fixture = await prepareHistory(db, unknownName)
-    const operation = fixture.run({})
+    const operation = fixture.run()
     await expect(operation).rejects.toHaveProperty('_tag', 'MigrationHistoryConflictError')
     await expect(operation).rejects.toMatchObject({ table: 'd1_migrations', unmatched: [unknownName] })
     expect({
@@ -164,7 +163,7 @@ describe('covers standard database migration adoption', () => {
     expect.hasAssertions()
     using db = new DatabaseSync(':memory:')
     const fixture = await prepareHistory(db, alreadyApplied)
-    const first = await fixture.run({})
+    const first = await fixture.run()
     expect({
       table: first.resolved.table,
       history: fixture.originals(),

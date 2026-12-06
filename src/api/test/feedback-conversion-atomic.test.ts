@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Effect, Iterable, Predicate } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { bulkConvertToIssue, convertFeedbackToIssue } from '#commands/feedback.ts'
 import type { ServiceCtx } from '#commands/types.ts'

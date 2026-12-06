@@ -1,5 +1,5 @@
+import { expect } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { HTTP_BAD_REQUEST, HTTP_OK } from '#contracts/http-status.ts'
@@ -111,6 +111,7 @@ export const rejectEmptyValues = async (): Promise<void> => {
   await createPage('patch-frontmatter-empty', 'Patch Frontmatter Empty', TWO_SECTIONS)
   const res = await req(
     'http://localhost/api/wiki/patch-frontmatter-empty',
+    // oxlint-disable-next-line rules/no-empty-object -- Reject a supplied empty JSON map, distinct from an omitted map with explicit removals.
     patchWithoutRevision(authHeaders(token, slug), { op: 'set_frontmatter', values: {} }),
   )
   expect(res.status).toBe(HTTP_BAD_REQUEST)

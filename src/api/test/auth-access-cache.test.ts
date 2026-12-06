@@ -1,6 +1,6 @@
+import { describe, expect, test } from '@effect/vitest'
 import { String, Schema } from 'effect'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiPrincipal } from '#contracts/api-auth.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'

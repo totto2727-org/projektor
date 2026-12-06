@@ -1,5 +1,5 @@
+import { assert, afterEach, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { Schema } from 'effect'
-import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import * as cache from '#commands/cache.ts'
 

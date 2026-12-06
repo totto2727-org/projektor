@@ -1,6 +1,6 @@
+import { afterAll, describe, expect, test, vi } from '@effect/vitest'
 import { Context } from 'effect'
 import { HttpRouter } from 'effect/http'
-import { afterAll, describe, expect, test, vi } from 'vite-plus/test'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
 import {

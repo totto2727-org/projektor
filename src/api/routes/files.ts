@@ -1,5 +1,6 @@
-import { readAttachmentReview } from '#api/http/attachment-review.ts'
-import { jsonBody } from '#api/http/body.ts'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+
 import { coreFileRequest } from '#api/http/core-files.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
@@ -31,13 +32,10 @@ export const filesRoutes = [
       return serviceErrToResponse(error)
     }
   }),
-  workspaceRoute('POST', '/api/files/links', async (httpContext) => {
-    try {
-      const input = await jsonBody(httpContext.request)
-      return jsonResponse(await filesService.createLinkAttachment(serviceContext(httpContext), input), HTTP_CREATED)
-    } catch (error) {
-      return serviceErrToResponse(error)
-    }
+  workspaceRoute('POST', '/api/files/links', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) =>
+      jsonResponse(await filesService.createLinkAttachment(serviceContext(httpContext), payload), HTTP_CREATED),
   }),
   workspaceRoute('POST', '/api/files', async (httpContext) => {
     const response = await coreFileRequest(httpContext, '/files', httpContext.request)
@@ -49,18 +47,15 @@ export const filesRoutes = [
       ]),
     )
   }),
-  workspaceRoute('PATCH', '/api/files/:id/review-status', async (httpContext) => {
-    try {
-      const parsed = await readAttachmentReview(httpContext.request)
-      return jsonResponse(
+  workspaceRoute('PATCH', '/api/files/:id/review-status', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) =>
+      jsonResponse(
         await filesService.setAttachmentReviewStatus(serviceContext(httpContext), {
-          ...parsed,
+          ...payload,
           attachmentId: pathParam(httpContext, 'id'),
         }),
-      )
-    } catch (error) {
-      return serviceErrToResponse(error)
-    }
+      ),
   }),
   workspaceRoute(
     { method: 'GET', allowQueryWorkspaceFallback: true },

@@ -1,7 +1,7 @@
+import { assert, beforeAll, describe, expect, onTestFinished, test, vi } from '@effect/vitest'
 import { Predicate, Effect, Function } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { HttpServerResponse } from 'effect/http'
-import { assert, beforeAll, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 import { ApiIdentity, ApiRequest } from '#api/http/request.ts'
 import { authMiddleware } from '#api/middleware/auth.ts'
@@ -72,6 +72,7 @@ const callApi = function callApi(
   const env = apiEnv as unknown as ApiEnv
   return runTestEffect(
     authMiddleware(handler).pipe(
+      // oxlint-disable-next-line rules/no-effect-provide -- Run the middleware with the request's fixture identity bindings.
       Effect.provideService(ApiRequest, { request, env, executionCtx }),
       Effect.map(HttpServerResponse.toWeb),
     ),

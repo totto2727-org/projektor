@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from 'vite-plus/test'
+import { beforeAll, describe, expect, test } from '@effect/vitest'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { verifyJwtPayload } from '#services/authentication.ts'

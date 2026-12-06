@@ -1,5 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import { Result, Effect, Array, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import {
@@ -69,7 +70,7 @@ interface DraftHeadAdvance {
 
 const newDraftHeadAdvance = Effect.fn('newDraftHeadAdvance')(function* (
   expected: PageRevision | undefined,
-): Effect.fn.Return<DraftHeadAdvance, unknown> {
+): Effect.fn.Return<DraftHeadAdvance, unknown, SecureRandom.SecureRandom> {
   return { expected, revision: yield* wikiWriteUuid }
 })
 
@@ -105,7 +106,7 @@ export const saveWikiDraft = Effect.fn('saveWikiDraft')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
-): Effect.fn.Return<SavedDraft, unknown> {
+): Effect.fn.Return<SavedDraft, unknown, SecureRandom.SecureRandom> {
   const parsed = SaveWikiDraftInputSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
@@ -148,7 +149,7 @@ const discardResolvedDraft = Effect.fn('discardResolvedDraft')(function* (
   ctx: ServiceCtx,
   pageId: string,
   expected: PageRevision | undefined,
-): Effect.fn.Return<ChangedDraft, unknown> {
+): Effect.fn.Return<ChangedDraft, unknown, SecureRandom.SecureRandom> {
   const head = yield* newDraftHeadAdvance(expected)
   const { revision } = head
   const results = yield* Effect.promise(async () =>
@@ -180,7 +181,7 @@ export const discardWikiDraft = Effect.fn('discardWikiDraft')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input?: unknown,
-): Effect.fn.Return<ChangedDraft, unknown> {
+): Effect.fn.Return<ChangedDraft, unknown, SecureRandom.SecureRandom> {
   const expected = expectedDraftRevision(input)
   const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
   return yield* discardResolvedDraft(ctx, page.id, expected)
@@ -194,7 +195,7 @@ export const beginWikiDraftPublish = Effect.fn('beginWikiDraftPublish')(function
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
-): Effect.fn.Return<ReservedDraft, unknown> {
+): Effect.fn.Return<ReservedDraft, unknown, SecureRandom.SecureRandom> {
   const parsed = VersionedWikiDraftInputSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
@@ -211,7 +212,7 @@ export const finishWikiDraftPublish = Effect.fn('finishWikiDraftPublish')(functi
   ctx: ServiceCtx,
   pageId: string,
   reservedRevision: string,
-): Effect.fn.Return<PublishedDraft, unknown> {
+): Effect.fn.Return<PublishedDraft, unknown, SecureRandom.SecureRandom> {
   const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, pageId))
   const result = yield* Effect.result(
     discardResolvedDraft(ctx, page.id, { kind: 'matches', revisionId: reservedRevision }).pipe(

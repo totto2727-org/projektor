@@ -1,6 +1,6 @@
+import { describe, expect, onTestFinished, test, vi } from '@effect/vitest'
 import { Effect, Predicate } from 'effect'
 import { HttpServerResponse } from 'effect/http'
-import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 import { ApiIdentity, ApiRequest, ApiWorkspaceContext } from '#api/http/request.ts'
 import { authMiddleware } from '#api/middleware/auth.ts'
@@ -88,6 +88,7 @@ const setup = async (environment: CoreEnvironment['ENVIRONMENT'] = 'production')
     const incoming = new Request(URL, { method, headers })
     const response = await runTestEffect(
       authenticatedWorkspace.pipe(
+        // oxlint-disable-next-line rules/no-effect-provide -- Supply the synthetic API request and bindings for this authorization case.
         Effect.provideService(ApiRequest, {
           request: incoming,
           env: apiEnv,

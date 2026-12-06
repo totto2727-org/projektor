@@ -1,7 +1,7 @@
 import type { AuthRequest, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 import { AuthorizationError } from '@cloudflare/workers-oauth-provider'
-import { Data, Effect, Option, Predicate, Record, Result } from 'effect'
-import { HttpServerResponse } from 'effect/http'
+import { Data, Effect, Option, Predicate, Result, Schema } from 'effect'
+import { HttpIncomingMessage, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 import type { CorePublicError } from 'projektor/core-client'
 
@@ -369,8 +369,19 @@ const renderConsent = function renderConsent({
   })
 }
 
-const readConsentForm = (request: Request): Effect.Effect<Option.Option<Record<string, FormDataEntryValue>>> =>
-  Effect.tryPromise(async () => request.formData()).pipe(Effect.map(Record.fromEntries), Effect.option)
+const ConsentForm = Schema.Struct({
+  consent_token: Schema.NonEmptyString,
+  decision: Schema.Literals(['approve', 'deny']),
+})
+const decodeConsent = HttpIncomingMessage.schemaBodyUrlParams(ConsentForm)
+const readConsentForm = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const mediaType = request.headers['content-type']?.split(';')[0]?.trim().toLowerCase()
+  if (mediaType !== 'application/x-www-form-urlencoded') {
+    return Option.none()
+  }
+  return yield* decodeConsent(request).pipe(Effect.option)
+})
 
 export const oauthRoutes = [
   authenticatedRoute('GET', '/oauth/authorize', (httpContext) =>
@@ -433,18 +444,17 @@ export const oauthRoutes = [
         return errorPage('notConfigured')
       }
 
-      const form = Option.getOrUndefined(yield* readConsentForm(httpContext.request))
-      const submitted = form?.consent_token
-      if (!Predicate.isString(submitted)) {
+      const form = yield* readConsentForm
+      if (Option.isNone(form)) {
         return errorPage('expiredRequest')
       }
-      const verified = yield* verifyConsentToken(submitted, user.id, signingKey)
+      const verified = yield* verifyConsentToken(form.value.consent_token, user.id, signingKey)
       if (Option.isNone(verified)) {
         return errorPage('expiredRequest')
       }
 
       const payload = verified.value
-      if (form?.decision !== 'approve') {
+      if (form.value.decision === 'deny') {
         /*
          * Safe to redirect: this redirect_uri came out of parseAuthRequest, which
          * validated it against the client's registered set, and the signature above

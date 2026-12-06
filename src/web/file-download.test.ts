@@ -1,6 +1,6 @@
+import { assert, describe, expect, test, vi } from '@effect/vitest'
 import { Data, Effect } from 'effect'
 import { FetchHttpClient, HttpServerResponse } from 'effect/http'
-import { assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
@@ -59,6 +59,7 @@ const fixture = function fixture(
       Effect.gen(function* () {
         const services = yield* makeRequestServices(request, env)
         return yield* downloadFile(request).pipe(
+          // oxlint-disable-next-line rules/no-effect-provide -- Run file download with the request services that point to the test's Core binding.
           Effect.provideService(RequestServices, services),
           Effect.catchTags({
             ScopeError: (error) =>
@@ -68,7 +69,10 @@ const fixture = function fixture(
           }),
           Effect.map(HttpServerResponse.toWeb),
         )
-      }).pipe(Effect.provide(FetchHttpClient.layer), Effect.provideService(FetchHttpClient.Fetch, transport)),
+      }).pipe(
+        // oxlint-disable-next-line rules/no-effect-provide -- Observe accidental public HTTP calls while exercising direct Core file delivery.
+        Effect.provideService(FetchHttpClient.Fetch, transport),
+      ),
     )
     return response
   }

@@ -1,5 +1,5 @@
+import { assert, afterEach, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { Data, Schema, Iterable, Function } from 'effect'
-import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { startWork as startWorkDirect } from '#commands/agents.ts'
 import type { ServiceCtx } from '#commands/types.ts'

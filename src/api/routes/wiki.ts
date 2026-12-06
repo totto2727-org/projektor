@@ -1,9 +1,9 @@
-import { Iterable, Predicate } from 'effect'
+import { Iterable, Predicate, Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 
-import { jsonBody } from '#api/http/body.ts'
 import { coreFileRequest } from '#api/http/core-files.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
-import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
+import { workspaceRoute, pathParam, jsonResponse, optionalJsonObject } from '#api/http/route.ts'
 import { serviceContext } from '#api/services/types.ts'
 import * as wikiWatchersService from '#api/services/wiki-watchers.ts'
 import * as wikiService from '#api/services/wiki.ts'
@@ -138,14 +138,13 @@ export const wikiRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/wiki/backfill-links', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const body = await jsonBody(httpContext.request, 'optional')
-      return jsonResponse(await wikiService.backfillWikiLinks(ctx, body))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/wiki/backfill-links', {
+    payload: optionalJsonObject,
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(await wikiService.backfillWikiLinks(ctx, payload))
+    },
   }),
   workspaceRoute('GET', '/api/wiki/watches', async (httpContext) => {
     const ctx = serviceContext(httpContext)
@@ -166,14 +165,13 @@ export const wikiRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('POST', '/api/wiki/notifications/read', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const body = await jsonBody(httpContext.request, 'optional')
-      return jsonResponse(await wikiWatchersService.markWikiNotificationsRead(ctx, body))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
+  workspaceRoute('POST', '/api/wiki/notifications/read', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(await wikiWatchersService.markWikiNotificationsRead(ctx, payload))
+    },
   }),
   workspaceRoute('GET', '/api/wiki/trash', async (httpContext) => {
     const ctx = serviceContext(httpContext)

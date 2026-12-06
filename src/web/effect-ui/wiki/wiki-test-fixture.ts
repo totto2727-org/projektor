@@ -1,8 +1,9 @@
+import { assert } from '@effect/vitest'
 import { Context, Layer, Predicate } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
-import { assert } from 'vite-plus/test'
 
+import { limitStructuredHttpBody } from '#contracts/structured-body-budget.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { attachmentRoutes } from '@/effect-ui/attachments/routes.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
@@ -32,7 +33,7 @@ export const makeWikiFixture = (): {
       wikiRoutes((page) => HtmlServer.document(TEMPLATE, page)),
       attachmentRoutes(),
     ),
-    { disableLogger: true },
+    { disableLogger: true, middleware: limitStructuredHttpBody },
   )
   const databases = new Set<Database>()
   const fixture = (email = 'alice@example.test'): Fixture => {

@@ -1,5 +1,5 @@
+import { expect } from '@effect/vitest'
 import { Number, Predicate, Schema, String } from 'effect'
-import { expect } from 'vite-plus/test'
 
 import { listWikiChanges } from '#commands/wiki-watchers.ts'
 import { ApiResults } from '#contracts/api-results.ts'

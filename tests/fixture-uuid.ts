@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { Effect, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
@@ -18,7 +17,4 @@ const uuidText = Schema.TemplateLiteral([
 
 const decodeUuid = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(uuidText)))
 
-export const fixtureUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
-  Effect.flatMap(decodeUuid),
-  Effect.provide(BrowserCrypto.layerSecureRandom),
-)
+export const fixtureUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(Effect.flatMap(decodeUuid))

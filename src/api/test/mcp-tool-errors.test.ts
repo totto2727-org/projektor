@@ -1,10 +1,10 @@
+import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from '@effect/vitest'
 /*
  * PROJ-893: a failed tools/call is a tool *result* (`isError: true`) with a code and a
  * next-step hint, so the model can self-correct. JSON-RPC errors are reserved for protocol
  * faults; scope denials stay an HTTP 403 with a WWW-Authenticate challenge (PROJ-651).
  */
 import { Predicate } from 'effect'
-import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -111,6 +111,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
   })
 
   test<ToolErrorFixture>('validation: a missing required argument is named', async (scenario) => {
+    // oxlint-disable-next-line rules/no-empty-object -- Send a valid argument object with the required id absent, rather than a malformed tool call.
     const toolFailure = await failure(scenario, 'get_project', {})
     expect(toolFailure.code).toBe('validation')
     expect(toolFailure.message).toMatch(/Missing required argument/u)

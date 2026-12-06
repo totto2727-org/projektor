@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { String, Predicate } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { relyingPartyHost } from '#commands/oauth.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
