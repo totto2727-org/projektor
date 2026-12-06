@@ -1049,5 +1049,186 @@
       "mcp": ["compose_playbook", "get_code_heatmap", "get_flow_metrics", "list_project_activity", "list_sprints"],
       "web": ["GET /help", "GET /share", "GET /share/:token", "* /api/share/:token/logo", "GET /metrics"]
     }
+  },
+  "project-lifecycle": {
+    "model": "formal/domains/project-lifecycle/projects.fsl",
+    "requirements": [
+      "REQ-PROJ-001",
+      "REQ-PROJ-002",
+      "REQ-PROJ-003",
+      "REQ-PROJ-004",
+      "REQ-PROJ-005",
+      "REQ-PROJ-006",
+      "REQ-PROJ-007",
+      "REQ-PROJ-008",
+      "REQ-PROJ-009",
+      "REQ-PROJ-010",
+      "REQ-PROJ-011",
+      "INV-PROJ-001",
+      "INV-PROJ-002",
+      "INV-PROJ-003",
+      "INV-PROJ-004"
+    ],
+    "reference": "formal/domains/project-lifecycle/projects.replay.ts",
+    "oracle": "formal/domains/project-lifecycle/traces.ndjson",
+    "targetEvidence": "model-selected-native",
+    "meaning": "Project CRUD lifecycle (admin/owner creation, duplicate key conflict, UUID and slug lookup with default-deny visibility, archived filtering, owner-only cascading delete) and Web catalog, overview, my-issues, settings groups/tokens, and connector disconnect boundaries across REST, private Core API, Core-Web, and Effect-UI SQLite.",
+    "interfaces": {
+      "api": ["POST /api/projects", "GET /api/projects/:id", "DELETE /api/projects/:id"],
+      "core-api": [
+        "apiCreateProject",
+        "apiGetProject",
+        "apiGetProjectBySlug",
+        "apiListProjects",
+        "apiListProjectsInWorkspace",
+        "apiUpdateProject",
+        "apiDeleteProject"
+      ],
+      "core-web": [
+        "webCreateProject",
+        "webUpdateProject",
+        "webProjectCatalog",
+        "webProjectOverview",
+        "webSettingsTokens",
+        "webDisconnectConnector"
+      ],
+      "web": ["GET /projects/view", "GET /my-issues", "GET /settings/groups", "GET /settings/tokens"]
+    }
+  },
+  "planning-sprints": {
+    "model": "formal/domains/planning-and-links/sprints.fsl",
+    "requirements": [
+      "REQ-SPRINTL-001",
+      "REQ-SPRINTL-002",
+      "REQ-SPRINTL-003",
+      "REQ-SPRINTL-004",
+      "REQ-SPRINTL-005",
+      "INV-SPRINTL-001",
+      "INV-SPRINTL-002",
+      "INV-SPRINTL-003"
+    ],
+    "reference": "formal/domains/planning-and-links/sprints.replay.ts",
+    "oracle": "formal/domains/planning-and-links/oracle.py",
+    "targetEvidence": "model-selected-native",
+    "meaning": "Sprint lifecycle, status transitions, cross-project issue move rejection, completion backlog eviction, repeat-completion rejection, and deletion across core-api, core-web, and Web /sprints and /epics pages.",
+    "interfaces": {
+      "web": ["GET /sprints", "GET /epics"],
+      "core-api": ["apiGetSprint", "apiUpdateSprint", "apiDeleteSprint", "apiCompleteSprint", "apiMoveIssuesToSprint"],
+      "core-web": [
+        "webSprint",
+        "webSprints",
+        "webCreateSprint",
+        "webUpdateSprint",
+        "webDeleteSprint",
+        "webMoveSprintIssues",
+        "webCreateIssue"
+      ]
+    }
+  },
+  "planning-artifacts": {
+    "model": "formal/domains/planning-and-links/artifacts.fsl",
+    "requirements": [
+      "REQ-PART-001",
+      "REQ-PART-002",
+      "REQ-PART-003",
+      "REQ-PART-004",
+      "REQ-PART-005",
+      "REQ-PART-006",
+      "REQ-PART-007",
+      "REQ-PART-008",
+      "REQ-PART-009",
+      "INV-PART-001",
+      "INV-PART-002",
+      "INV-PART-003"
+    ],
+    "reference": "formal/domains/planning-and-links/artifacts.replay.ts",
+    "oracle": "formal/domains/planning-and-links/oracle.py",
+    "targetEvidence": "model-selected-native",
+    "meaning": "Issue link CRUD with cross-project and duplicate rejection, attachment read/list and Wiki attachment search, public share capability with workspace brand logo serving and revocation, bulk feedback review/convert, and live realtime snapshot authorization.",
+    "interfaces": {
+      "api": ["GET /api/share/:token/logo"],
+      "core-api": [
+        "apiCreateLink",
+        "apiDeleteLink",
+        "apiListLinksForIssue",
+        "apiGetAttachment",
+        "apiListAttachments",
+        "apiGetSharedIssue",
+        "apiRevokeShareToken",
+        "apiBulkConvertToIssue",
+        "apiBulkMarkReviewed",
+        "apiRealtimeSnapshot"
+      ],
+      "core-web": ["webCreateShareToken", "webWikiAttachmentSearch"]
+    }
+  },
+  "core-ingress-boundary": {
+    "model": "formal/domains/ingress-runtime/core-boundary.fsl",
+    "requirements": [
+      "REQ-CIB-001",
+      "REQ-CIB-002",
+      "REQ-CIB-003",
+      "REQ-CIB-004",
+      "REQ-CIB-005",
+      "REQ-CIB-006",
+      "INV-CIB-001",
+      "INV-CIB-002",
+      "INV-CIB-003",
+      "INV-CIB-004"
+    ],
+    "reference": "formal/domains/ingress-runtime/core-boundary.replay.ts",
+    "oracle": "formal/domains/ingress-runtime/core-boundary.traces.ndjson",
+    "targetEvidence": "model-selected-native",
+    "meaning": "Core API ingress boundary over real Core SQLite and OAUTH_KV: principal authentication, human-only consent workspace lookup, workspace audience confinement for API tokens, project key vs visible-project resolution, windowed rate-limit counter exhaustion/reset, and personal connector grant listing/revocation. Distributed Durable Object clock skew is not claimed.",
+    "interfaces": {
+      "core-api": [
+        "apiAuthenticate",
+        "apiConsentWorkspace",
+        "apiResolveWorkspace",
+        "apiResolveProjectIdParam",
+        "apiResolveVisibleProjectIdParam",
+        "apiCheckRateLimit",
+        "apiBumpRateCounter",
+        "apiListConnectorGrants",
+        "apiRevokeConnectorGrant"
+      ]
+    }
+  },
+  "edge-ingress-routes": {
+    "model": "formal/domains/ingress-runtime/edge-ingress.fsl",
+    "requirements": [
+      "REQ-EGR-001",
+      "REQ-EGR-002",
+      "REQ-EGR-003",
+      "REQ-EGR-004",
+      "REQ-EGR-005",
+      "REQ-EGR-006",
+      "INV-EGR-001",
+      "INV-EGR-002",
+      "INV-EGR-003"
+    ],
+    "reference": "formal/domains/ingress-runtime/web-ingress.replay.ts",
+    "oracle": "formal/domains/ingress-runtime/edge-ingress.traces.ndjson",
+    "targetEvidence": "model-selected-native",
+    "meaning": "Edge HTTP ingress across Web Worker (* /auth/login same-origin redirect neutralization and 405 enforcement, * /api/workspaces/:workspace/brand/logo R2 delivery/404/405, all 12 static asset GET/HEAD routes and missing-ASSETS fail-closed 500) and API Worker (GET /wiki 301 slug redirect and index asset fallback, GET * protected-path auth enforcement and public SPA asset fallback). CDN edge caching headers are not claimed.",
+    "interfaces": {
+      "api": ["GET *", "GET /wiki"],
+      "web": [
+        "* /auth/login",
+        "* /api/workspaces/:workspace/brand/logo",
+        "GET /assets/*",
+        "HEAD /assets/*",
+        "GET /favicon.svg",
+        "HEAD /favicon.svg",
+        "GET /fonts/*",
+        "HEAD /fonts/*",
+        "GET /icon-192.png",
+        "HEAD /icon-192.png",
+        "GET /icon-512.png",
+        "HEAD /icon-512.png",
+        "GET /manifest.json",
+        "HEAD /manifest.json"
+      ]
+    }
   }
 }

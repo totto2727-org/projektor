@@ -18,10 +18,7 @@
       "targetEvidence": "model-selected-native",
       "meaning": "Sprint lifecycle, status transitions, cross-project issue move rejection, completion backlog eviction, repeat-completion rejection, and deletion across core-api, core-web, and Web /sprints and /epics pages.",
       "interfaces": {
-        "web": [
-          "GET /sprints",
-          "GET /epics"
-        ],
+        "web": ["GET /sprints", "GET /epics"],
         "core-api": [
           "apiGetSprint",
           "apiUpdateSprint",
@@ -61,9 +58,7 @@
       "targetEvidence": "model-selected-native",
       "meaning": "Issue link CRUD with cross-project and duplicate rejection, attachment read/list and Wiki attachment search, public share capability with workspace brand logo serving and revocation, bulk feedback review/convert, and live realtime snapshot authorization.",
       "interfaces": {
-        "api": [
-          "GET /api/share/:token/logo"
-        ],
+        "api": ["GET /api/share/:token/logo"],
         "core-api": [
           "apiCreateLink",
           "apiDeleteLink",
@@ -76,10 +71,7 @@
           "apiBulkMarkReviewed",
           "apiRealtimeSnapshot"
         ],
-        "core-web": [
-          "webCreateShareToken",
-          "webWikiAttachmentSearch"
-        ]
+        "core-web": ["webCreateShareToken", "webWikiAttachmentSearch"]
       }
     }
   }
