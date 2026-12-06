@@ -1,0 +1,170 @@
+fsl 5
+
+// Cross-cutting Wiki lifecycle boundaries: backlinks vs broken links,
+// watch and notification delivery, FTS searchability, template listing,
+// and retention-gated trash purge.
+spec WikiGraph {
+  enum TargetState {
+    Absent, Live, Trashed, Purged
+  }
+
+  enum Editor {
+    Watcher, Collaborator
+  }
+
+  enum LastOp {
+    None, CreateTarget, LinkSource, UnlinkSource, Watch, Unwatch, SelfEdit, CollabEdit, MarkRead, TrashTarget, ExpireTrash, Purge
+  }
+
+  state {
+    targetState: TargetState,
+    isTemplate: Bool,
+    sourceLinksTarget: Bool,
+    watching: Bool,
+    unreadNotification: Bool,
+    trashExpired: Bool,
+    lastOp: LastOp,
+  }
+
+  init {
+    targetState = Absent
+    isTemplate = false
+    sourceLinksTarget = false
+    watching = false
+    unreadNotification = false
+    trashExpired = false
+    lastOp = None
+  }
+
+  def hasBacklink(linked: Bool, tState: TargetState) = linked and tState == Live
+
+  def hasBrokenLink(linked: Bool, tState: TargetState) = linked and tState != Live
+
+  def searchable(tState: TargetState) = tState == Live
+
+  def inDefaultList(tState: TargetState, tpl: Bool) = tState == Live and not tpl
+
+  def inTemplatesList(tState: TargetState, tpl: Bool) = tState == Live and tpl
+
+  // SRC: src/services/commands/wiki-page-create.ts; src/api/routes/wiki.ts:34-62,132-140
+  @requirement("REQ-WIKIGRAPH-001", "Creating a target page makes it live and places it exclusively in either default or template lists")
+  action createTarget(templateFlag: Bool) {
+    requires targetState == Absent or targetState == Purged
+    targetState = Live
+    isTemplate = templateFlag
+    trashExpired = false
+    lastOp = CreateTarget
+  }
+
+  // SRC: src/services/commands/wiki-backlinks.ts:117-220; src/services/commands/wiki-link-index.ts:122
+  @requirement("REQ-WIKIGRAPH-002", "Linking from a source page produces a backlink when the target is live and a broken link otherwise")
+  action setSourceLink(linked: Bool) {
+    sourceLinksTarget = linked
+    lastOp = if linked then LinkSource else UnlinkSource
+  }
+
+  // SRC: src/services/commands/wiki-watchers.ts:120-172
+  @requirement("REQ-WIKIGRAPH-003", "A user can watch or unwatch a live page")
+  action setWatch(enabled: Bool) {
+    requires targetState == Live
+    watching = enabled
+    lastOp = if enabled then Watch else Unwatch
+  }
+
+  // SRC: src/services/commands/wiki-watchers.ts:344-378
+  @requirement("REQ-WIKIGRAPH-004", "Editing a watched page notifies other watchers but never the editor themselves")
+  action editTarget(editor: Editor) {
+    requires targetState == Live
+    unreadNotification = unreadNotification or(watching and editor == Collaborator)
+    lastOp = if editor == Watcher then SelfEdit else CollabEdit
+  }
+
+  // SRC: src/services/commands/wiki-watchers.ts:515-545
+  @requirement("REQ-WIKIGRAPH-005", "Marking notifications read clears unread notifications")
+  action markNotificationsRead() {
+    unreadNotification = false
+    lastOp = MarkRead
+  }
+
+  // SRC: src/services/commands/wiki-page-trash.ts
+  @requirement("REQ-WIKIGRAPH-006", "Trashing a live page removes it from FTS search and turns incoming links into broken links")
+  action trashTarget() {
+    requires targetState == Live
+    targetState = Trashed
+    watching = false
+    trashExpired = false
+    lastOp = TrashTarget
+  }
+
+  // SRC: src/services/commands/wiki.ts:203-260
+  @requirement("REQ-WIKIGRAPH-007", "A trashed page becomes purge-eligible only after retention expires")
+  action expireTrash() {
+    requires targetState == Trashed and not trashExpired
+    trashExpired = true
+    lastOp = ExpireTrash
+  }
+
+  // SRC: src/services/commands/wiki.ts:203-260
+  @requirement("REQ-WIKIGRAPH-008", "Purging trash permanently removes only expired trashed pages")
+  action purgeTrash() {
+    let canPurge = targetState == Trashed and trashExpired
+    targetState = if canPurge then Purged else targetState
+    trashExpired = if canPurge then false else trashExpired
+    lastOp = Purge
+  }
+
+  @requirement("INV-WIKIGRAPH-001", "Any active source link is classified as either a backlink or a broken link, never both")
+  invariant linkPartition {
+    not sourceLinksTarget or(hasBacklink(sourceLinksTarget, targetState) != hasBrokenLink(sourceLinksTarget, targetState))
+  }
+
+  @requirement("INV-WIKIGRAPH-002", "A page never appears in both the default non-template list and the templates list")
+  invariant templateListDisjoint {
+    not(inDefaultList(targetState, isTemplate) and inTemplatesList(targetState, isTemplate))
+  }
+
+  @requirement("INV-WIKIGRAPH-003", "Only live pages are searchable in FTS")
+  invariant onlyLiveSearchable {
+    targetState == Live or not searchable(targetState)
+  }
+
+  @requirement("INV-WIKIGRAPH-004", "Non-trashed pages never carry an expired-trash flag or active watch on absent pages")
+  invariant expiredOnlyWhenTrashed {
+    (not trashExpired or targetState == Trashed) and(not watching or targetState == Live)
+  }
+
+  @requirement("INV-WIKIGRAPH-005", "Self-edits never create a new unread notification for the editor")
+  trans selfEditNoNotification {
+    lastOp != SelfEdit or unreadNotification == old(unreadNotification)
+  }
+
+  @requirement("INV-WIKIGRAPH-006", "Purge never removes a live or non-expired trashed page")
+  trans purgeOnlyExpired {
+    lastOp != Purge or(old(targetState) == Trashed and old(trashExpired)) or targetState == old(targetState)
+  }
+
+  @requirement("REQ-WIKIGRAPH-009", "Backlinks, broken links, collaborator notifications, templates, and expired purge are reachable")
+  reachable backlinkActive {
+    hasBacklink(sourceLinksTarget, targetState)
+  }
+
+  @requirement("REQ-WIKIGRAPH-009", "Backlinks, broken links, collaborator notifications, templates, and expired purge are reachable")
+  reachable brokenLinkOnTrash {
+    hasBrokenLink(sourceLinksTarget, targetState) and targetState == Trashed
+  }
+
+  @requirement("REQ-WIKIGRAPH-009", "Backlinks, broken links, collaborator notifications, templates, and expired purge are reachable")
+  reachable collaboratorNotified {
+    watching and unreadNotification
+  }
+
+  @requirement("REQ-WIKIGRAPH-009", "Backlinks, broken links, collaborator notifications, templates, and expired purge are reachable")
+  reachable templateVisible {
+    inTemplatesList(targetState, isTemplate)
+  }
+
+  @requirement("REQ-WIKIGRAPH-009", "Backlinks, broken links, collaborator notifications, templates, and expired purge are reachable")
+  reachable purgedAfterExpiry {
+    targetState == Purged
+  }
+}

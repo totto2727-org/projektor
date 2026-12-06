@@ -1,0 +1,134 @@
+fsl 5
+
+// Three-node Wiki page forest modeling parent moves, ancestor-cycle rejection,
+// self-parent rejection, and trashed-parent rejection.
+spec WikiHierarchy {
+  enum Node {
+    A, B, C
+  }
+
+  enum Parent {
+    Root, NodeA, NodeB, NodeC
+  }
+
+  enum Outcome {
+    NoOutcome, Accepted, SelfParent, Cycle, TrashedNode, TrashedParent
+  }
+
+  def asParent(node: Node) = if node == A then NodeA else if node == B then NodeB else NodeC
+
+  def isTrashed(p: Parent, ta: Bool, tb: Bool, tc: Bool) =
+    (p == NodeA and ta) or(p == NodeB and tb) or(p == NodeC and tc)
+
+  def stepUp(p: Parent, a: Parent, b: Parent, c: Parent) =
+    if p == NodeA then a else if p == NodeB then b else if p == NodeC then c else Root
+
+  def reaches(start: Parent, target: Parent, a: Parent, b: Parent, c: Parent) =
+    start == target or stepUp(start, a, b, c) == target or stepUp(stepUp(start, a, b, c), a, b, c) == target
+
+  state {
+    parentA: Parent,
+    parentB: Parent,
+    parentC: Parent,
+    trashedA: Bool,
+    trashedB: Bool,
+    trashedC: Bool,
+    outcome: Outcome,
+  }
+
+  init {
+    parentA = Root
+    parentB = Root
+    parentC = Root
+    trashedA = false
+    trashedB = false
+    trashedC = false
+    outcome = NoOutcome
+  }
+
+  // SRC: src/services/commands/wiki-page-validation.ts:164-263
+  @requirement("REQ-WIKITREE-001", "Moving a page rejects self-parenting, ancestor cycles, and trashed targets or parents")
+  action move(node: Node, targetParent: Parent) {
+    let self = asParent(node)
+    let nodeDead = isTrashed(self, trashedA, trashedB, trashedC)
+    let parentDead = targetParent != Root and isTrashed(targetParent, trashedA, trashedB, trashedC)
+    let isSelf = targetParent == self
+    let makesCycle = targetParent != Root and reaches(targetParent, self, parentA, parentB, parentC)
+    let ok = not nodeDead and not parentDead and not isSelf and not makesCycle
+    parentA = if ok and node == A then targetParent else parentA
+    parentB = if ok and node == B then targetParent else parentB
+    parentC = if ok and node == C then targetParent else parentC
+    outcome = if nodeDead then TrashedNode else if parentDead then TrashedParent else if isSelf then SelfParent else if makesCycle then Cycle else Accepted
+  }
+
+  // SRC: src/services/commands/wiki-page-trash.ts
+  @requirement("REQ-WIKITREE-002", "Trashing a page detaches its children to root so no live node points to trash")
+  action trash(node: Node) {
+    let self = asParent(node)
+    requires not isTrashed(self, trashedA, trashedB, trashedC)
+    trashedA = trashedA or node == A
+    trashedB = trashedB or node == B
+    trashedC = trashedC or node == C
+    parentA = if node == A or parentA == self then Root else parentA
+    parentB = if node == B or parentB == self then Root else parentB
+    parentC = if node == C or parentC == self then Root else parentC
+    outcome = Accepted
+  }
+
+  // SRC: src/services/commands/wiki-page-restore.ts
+  @requirement("REQ-WIKITREE-003", "Restoring a trashed page makes it eligible as a move target or parent again")
+  action restore(node: Node) {
+    let self = asParent(node)
+    requires isTrashed(self, trashedA, trashedB, trashedC)
+    trashedA = trashedA and node != A
+    trashedB = trashedB and node != B
+    trashedC = trashedC and node != C
+    outcome = Accepted
+  }
+
+  @requirement("INV-WIKITREE-001", "No page is ever its own parent")
+  invariant noSelfParent {
+    parentA != NodeA and parentB != NodeB and parentC != NodeC
+  }
+
+  @requirement("INV-WIKITREE-002", "The page hierarchy never contains a two-node or three-node cycle")
+  invariant acyclicHierarchy {
+    not(parentA == NodeB and parentB == NodeA) and
+    not(parentA == NodeC and parentC == NodeA) and
+    not(parentB == NodeC and parentC == NodeB) and
+    not(parentA == NodeB and parentB == NodeC and parentC == NodeA) and
+    not(parentA == NodeC and parentC == NodeB and parentB == NodeA)
+  }
+
+  @requirement("INV-WIKITREE-003", "No live page points to a trashed parent")
+  invariant liveParentIsLive {
+    not isTrashed(parentA, trashedA, trashedB, trashedC) and
+    not isTrashed(parentB, trashedA, trashedB, trashedC) and
+    not isTrashed(parentC, trashedA, trashedB, trashedC)
+  }
+
+  @requirement("INV-WIKITREE-004", "A rejected move does not alter any parent link")
+  trans rejectedMovePreservesTree {
+    outcome == NoOutcome or outcome == Accepted or(parentA == old(parentA) and parentB == old(parentB) and parentC == old(parentC))
+  }
+
+  @requirement("REQ-WIKITREE-004", "Deep chains, cycle rejection, self-parent rejection, and trashed-parent rejection are reachable")
+  reachable deepChain {
+    parentB == NodeA and parentC == NodeB
+  }
+
+  @requirement("REQ-WIKITREE-004", "Deep chains, cycle rejection, self-parent rejection, and trashed-parent rejection are reachable")
+  reachable cycleRejected {
+    outcome == Cycle
+  }
+
+  @requirement("REQ-WIKITREE-004", "Deep chains, cycle rejection, self-parent rejection, and trashed-parent rejection are reachable")
+  reachable selfParentRejected {
+    outcome == SelfParent
+  }
+
+  @requirement("REQ-WIKITREE-004", "Deep chains, cycle rejection, self-parent rejection, and trashed-parent rejection are reachable")
+  reachable trashedParentRejected {
+    outcome == TrashedParent
+  }
+}
