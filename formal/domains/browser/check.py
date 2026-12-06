@@ -126,6 +126,18 @@ def check():
         (directory/'realtime-disabled.ndjson').write_bytes(observed)
         subprocess.run([*checks,'compare',*selected],input=observed,check=True)
         print('Unbound realtime public port replay passed',flush=True)
+        forms = Path('formal/domains/forms')
+        observed_forms = subprocess.check_output([sys.executable, str(forms/'public.py'), '--disposable-web', 'http://127.0.0.1:4393', '--disposable-api', 'http://127.0.0.1:4392', '--workspace', 'projektor'])
+        (directory/'forms-admission.ndjson').write_bytes(observed_forms)
+        subprocess.run([sys.executable, str(forms/'packets.py'), 'compare'], input=observed_forms, check=True)
+        form_rows = list(map(json.loads, observed_forms.splitlines()))
+        precedence = next(r for r in form_rows if r['case'] == {'input': 'WrongMedia', 'route': 'Automatic', 'sameOrigin': False})
+        precedence['observed'] = 'Origin'
+        neg_forms = subprocess.run([sys.executable, str(forms/'packets.py'), 'compare'], input=b'\n'.join(json.dumps(r).encode() for r in form_rows), capture_output=True)
+        (directory/'forms-negative.log').write_bytes(neg_forms.stderr)
+        if neg_forms.returncode == 0 or b'Form admission mismatch' not in neg_forms.stderr:
+            raise ValueError('Form admission oracle did not detect automatic decode precedence regression')
+        print(f'{len(form_rows)} form admission observations and 6 cold SSR forms matched', flush=True)
 
         identifiers=subprocess.check_output([*restart,'seed'])
         before=subprocess.check_output([*restart,'observe'],input=identifiers)

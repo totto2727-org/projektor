@@ -77,17 +77,34 @@ def admission_projection(keys):
     return indexed
 
 
+def form_admission_projection(keys):
+    # A shared browser form admission contract does not specify any route's business transition.
+    indexed = {}
+    spec = json.loads(Path('formal/evidence.json').read_text())['form-admission']
+    for line in Path(spec['predicateManifest']).read_text().splitlines():
+        row = json.loads(line)
+        key = 'web', 'POST ' + row['route']
+        if key not in keys or key in indexed or len(row['sha256']) != 64:
+            raise ValueError(f'Invalid form admission evidence for {key}')
+        indexed[key] = row
+    if set(indexed) != {k for k in keys if k[0] == 'web' and k[1].startswith('POST ')}:
+        raise ValueError('One or more registered Web POST routes have no form admission rows')
+    return indexed
+
+
 def inventory():
     keys = catalog()
     partial = load(keys)
     admission = admission_projection(keys)
+    form_admission = form_admission_projection(keys)
     specified = claims('specification-claims.json', keys, SPEC_AXES)
     replaced = claims('replacement-claims.json', specified, {'independent-port-replay'})
     for family, name in sorted(keys):
         key = family, name
         yield {'family':family, 'id':name, 'evidence':partial[key],
                **({'argument-preflight':admission[key]} if key in admission else {}),
-               'status':'reviewed' if key in specified else 'partial' if partial[key] else 'ingress-only' if key in admission else 'unmapped',
+               **({'form-preflight':form_admission[key]} if key in form_admission else {}),
+               'status':'reviewed' if key in specified else 'partial' if partial[key] else 'ingress-only' if (key in admission or key in form_admission) else 'unmapped',
                'replacement':'reviewed' if key in replaced else 'unverified'}
 
 

@@ -1,4 +1,14 @@
 {
+  "form-admission": {
+    "model": "formal/domains/forms/submission.fsl",
+    "requirements": ["REQ-FORM-001", "REQ-FORM-002", "REQ-FORM-003", "INV-FORM-001", "INV-FORM-002"],
+    "reference": "formal/domains/forms/public.py",
+    "oracle": "formal/domains/forms/packets.ndjson",
+    "targetEvidence": "model-selected-http",
+    "predicateManifest": "formal/domains/forms/coverage.ndjson",
+    "meaning": "Browser native form admission precedence and language-neutral field grammar across all 49 Web POST routes. Marked ingress-only when no behavioral model exists. Passing form admission is never evidence of domain execution, authorization or persistence.",
+    "interfaces": {}
+  },
   "external-issuer-keyset": {
     "model": "formal/domains/provider/keys.fsl",
     "requirements": ["REQ-JWKS-002", "REQ-JWKS-005", "REQ-JWKS-006", "INV-JWKS-001"],

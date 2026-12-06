@@ -1,0 +1,56 @@
+fsl 5
+
+// Browser adapter only. The Wiki address fixture does not exist; any handoff beyond
+// the guard is explicitly not an assertion that a command executed or committed.
+spec FormAdmission {
+  enum Handler {
+    Raw, Automatic, Multi, Address, Existing, WikiRaw, Draft
+  }
+
+  enum Input {
+    WrongMedia, EmptyForm, Normal
+  }
+
+  enum Outcome {
+    Idle, Origin, Invalid, Unsupported, NotFound, Recovery, Domain
+  }
+
+  state {
+    result: Outcome, passed: Bool
+  }
+
+  init {
+    result = Idle passed = false
+  }
+
+  @requirement("REQ-FORM-001", "Automatic project payload decoding precedes the origin guard; raw actions guard before decoding")
+  action submit(route: Handler, input: Input, sameOrigin: Bool) {
+    passed = sameOrigin
+    result = if route == Automatic and input == WrongMedia then Unsupported else
+    if route == Automatic and input == EmptyForm then Invalid else
+    if not sameOrigin then Origin else
+    if route == Address or route == Existing then NotFound else
+    if input == WrongMedia then(if route == Multi then Unsupported else Invalid) else
+    if input == EmptyForm then(if route == Draft then Recovery else Invalid) else Domain
+  }
+
+  @requirement("INV-FORM-001", "Reaching domain semantics is possible only after browser origin admission")
+  invariant protected {
+    result != Domain or passed
+  }
+
+  @requirement("INV-FORM-002", "Wiki recovery and missing targets are not disclosed on an origin error")
+  invariant target {
+    (result != Recovery and result != NotFound) or passed
+  }
+
+  @requirement("REQ-FORM-002", "An ordinary same-origin form can hand off to the underlying command")
+  reachable command {
+    result == Domain
+  }
+
+  @requirement("REQ-FORM-003", "Decoded draft input may produce a recovery document instead of a command")
+  reachable retained {
+    result == Recovery
+  }
+}
