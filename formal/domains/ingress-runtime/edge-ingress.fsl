@@ -1,0 +1,103 @@
+fsl 5
+
+// Edge HTTP ingress routes across API Worker (GET *, GET /wiki) and Web Worker
+// (* /auth/login, * /api/workspaces/:workspace/brand/logo, and all 12 static asset GET/HEAD routes).
+spec EdgeIngressRoutes {
+  enum Method {
+    Get, Head, Post
+  }
+
+  enum RouteKind {
+    StaticAsset, AuthLogin, BrandLogo, ApiWiki, ApiFallbackPublic, ApiFallbackProtected
+  }
+
+  enum RedirectTarget {
+    SameOriginPath, ExternalUrl
+  }
+
+  enum Outcome {
+    Init, Ok, RedirectFoundSameOrigin, RedirectFoundRoot, RedirectPermanent, MethodNotAllowed, Unauthorized, NotFound, ServiceUnavailable
+  }
+
+  state {
+    assetsAvailable: Bool,
+    assetPresent: Bool,
+    authenticated: Bool,
+    lastRoute: RouteKind,
+    outcome: Outcome
+  }
+
+  init {
+    assetsAvailable = true
+    assetPresent = true
+    authenticated = false
+    lastRoute = StaticAsset
+    outcome = Init
+  }
+
+  def isReadMethod(m: Method) = m == Get or m == Head
+
+  @requirement("REQ-EGR-001", "Toggling ASSETS availability, asset presence, or authentication state updates edge runtime conditions without side effects")
+  action configure(hasAssets: Bool, hasAsset: Bool, isAuth: Bool) {
+    requires hasAssets != assetsAvailable or hasAsset != assetPresent or isAuth != authenticated
+    assetsAvailable = hasAssets
+    assetPresent = hasAsset
+    authenticated = isAuth
+    outcome = Init
+  }
+
+  @requirement("REQ-EGR-002", "Web static asset GET/HEAD routes (/assets/*, /favicon.svg, /fonts/*, /icon-192.png, /icon-512.png, /manifest.json) return 500 when ASSETS is missing, 200 when present, 404 when absent, and 405/404 on non-GET/HEAD")
+  action webStaticAsset(method: Method) {
+    lastRoute = StaticAsset
+    outcome = if not assetsAvailable then ServiceUnavailable else if not isReadMethod(method) then MethodNotAllowed else if assetPresent then Ok else NotFound
+  }
+
+  @requirement("REQ-EGR-003", "Web * /auth/login allows only GET/HEAD (405 otherwise) and redirects 302 to a same-origin path or falls back to / for external redirect_url values")
+  action webAuthLogin(method: Method, target: RedirectTarget) {
+    lastRoute = AuthLogin
+    outcome = if not assetsAvailable then ServiceUnavailable else if not isReadMethod(method) then MethodNotAllowed else if target == SameOriginPath then RedirectFoundSameOrigin else RedirectFoundRoot
+  }
+
+  @requirement("REQ-EGR-004", "Web * /api/workspaces/:workspace/brand/logo allows only GET/HEAD (405 otherwise), serves 200 when the logo exists, and returns 404 when absent")
+  action webBrandLogo(method: Method) {
+    lastRoute = BrandLogo
+    outcome = if not assetsAvailable then ServiceUnavailable else if not isReadMethod(method) then MethodNotAllowed else if assetPresent then Ok else NotFound
+  }
+
+  @requirement("REQ-EGR-005", "API GET /wiki returns 404 when ASSETS is absent, 301 permanent redirect when ?slug matches a page, and 200 index asset otherwise")
+  action apiLegacyWiki(hasMatchingSlug: Bool) {
+    lastRoute = ApiWiki
+    outcome = if not assetsAvailable then NotFound else if hasMatchingSlug then RedirectPermanent else Ok
+  }
+
+  @requirement("REQ-EGR-006", "API GET * enforces auth on protected /api/* and /mcp/* paths (401 when unauthenticated), returns 404 when ASSETS is absent, and serves fallback HTML when ASSETS is available")
+  action apiFallback(protectedPath: Bool) {
+    lastRoute = if protectedPath then ApiFallbackProtected else ApiFallbackPublic
+    outcome = if protectedPath and not authenticated then Unauthorized else if not assetsAvailable then NotFound else Ok
+  }
+
+  @requirement("INV-EGR-001", "Web * /auth/login never redirects to an external origin")
+  invariant noOpenRedirect {
+    lastRoute != AuthLogin or outcome != RedirectPermanent
+  }
+
+  @requirement("INV-EGR-002", "When Web ASSETS binding is unavailable, Web routes fail closed with ServiceUnavailable (500)")
+  invariant webFailsClosedWithoutAssets {
+    assetsAvailable or(lastRoute != StaticAsset and lastRoute != AuthLogin and lastRoute != BrandLogo) or outcome == Init or outcome == ServiceUnavailable
+  }
+
+  @requirement("INV-EGR-003", "Unauthenticated requests to protected API fallback paths never return Ok")
+  invariant protectedFallbackRequiresAuth {
+    authenticated or lastRoute != ApiFallbackProtected or outcome != Ok
+  }
+
+  @requirement("REQ-EGR-007", "External redirect_url on /auth/login is neutralized to root /")
+  reachable externalRedirectNeutralized {
+    lastRoute == AuthLogin and outcome == RedirectFoundRoot
+  }
+
+  @requirement("REQ-EGR-008", "Protected API fallback rejects unauthenticated callers with Unauthorized")
+  reachable protectedFallbackRejected {
+    lastRoute == ApiFallbackProtected and outcome == Unauthorized
+  }
+}
