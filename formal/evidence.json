@@ -228,5 +228,17 @@
       "web": ["* /api/files/:id"],
       "api": ["GET /api/files/:id", "GET /api/files/:id/metadata", "DELETE /api/files/:id", "POST /api/files"]
     }
+  },
+  "tool-admission": {
+    "model": "formal/domains/arguments/admission.fsl",
+    "requirements": ["REQ-ARGS-001", "REQ-ARGS-002", "INV-ARGS-001"],
+    "reference": "formal/domains/arguments/reference.py",
+    "oracle": "formal/domains/arguments/packets.py",
+    "targetEvidence": "model-selected-codec",
+    "predicateManifest": "formal/domains/arguments/coverage.ndjson",
+    "meaning": "The preliminary argument validator and capability predicates over every registered tool. Marked ingress-only when no other semantic model exists. Passing admission is never evidence of actual mutation, domain authorization or returned business fields. Selected wire observations separately exercise the real MCP middleware.",
+    "interfaces": {
+      "api": ["* /mcp/:workspaceId"]
+    }
   }
 }

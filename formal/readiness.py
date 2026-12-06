@@ -59,15 +59,35 @@ def claims(file, keys, axes):
     return reviewed
 
 
+def admission_projection(keys):
+    # A shared pre-handler contract does not specify any tool's business transition.
+    indexed = {}
+    spec = json.loads(Path('formal/evidence.json').read_text())['tool-admission']
+    for line in Path(spec['predicateManifest']).read_text().splitlines():
+        row = json.loads(line)
+        key = 'mcp', row['name']
+        if key in keys:
+            if key in indexed or row['decisions'].get('ToHandler', 0) <= 0 or len(row['sha256']) != 64:
+                raise ValueError(f'Invalid predicate evidence for {key}')
+            indexed[key] = row
+        elif row['name'] not in ('formal_unregistered', 'get_formal_unregistered'):
+            raise ValueError(f'Unexpected unregistered tool fixture {key}')
+    if set(indexed) != {k for k in keys if k[0]=='mcp'}:
+        raise ValueError('One or more registered tools have no argument admission rows')
+    return indexed
+
+
 def inventory():
     keys = catalog()
     partial = load(keys)
+    admission = admission_projection(keys)
     specified = claims('specification-claims.json', keys, SPEC_AXES)
     replaced = claims('replacement-claims.json', specified, {'independent-port-replay'})
     for family, name in sorted(keys):
         key = family, name
         yield {'family':family, 'id':name, 'evidence':partial[key],
-               'status':'reviewed' if key in specified else 'partial' if partial[key] else 'unmapped',
+               **({'argument-preflight':admission[key]} if key in admission else {}),
+               'status':'reviewed' if key in specified else 'partial' if partial[key] else 'ingress-only' if key in admission else 'unmapped',
                'replacement':'reviewed' if key in replaced else 'unverified'}
 
 

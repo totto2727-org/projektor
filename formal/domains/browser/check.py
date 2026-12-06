@@ -82,6 +82,9 @@ def check():
         (directory/'binary-negative.log').write_bytes(negative.stderr)
         if negative.returncode==0 or b'Binary mismatch' not in negative.stderr:
             raise ValueError('Binary oracle did not distinguish corrupted content')
+        with (directory/'arguments.ndjson').open('wb') as result:
+            subprocess.run([sys.executable,'formal/domains/arguments/public.py','--disposable-origin','http://127.0.0.1:4392','--workspace','projektor'],stdout=result,check=True)
+        print('MCP pre-handler wire outcomes matched',flush=True)
         identifiers=subprocess.check_output([*restart,'seed'])
         before=subprocess.check_output([*restart,'observe'],input=identifiers)
     # The original process has exited. Only read that fixture and perform writes in a fresh copy.

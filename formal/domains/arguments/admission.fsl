@@ -1,0 +1,50 @@
+fsl 5
+
+// One authenticated request. This boundary ends before invoking any business handler.
+spec ToolAdmission {
+  enum Actor {
+    Human, Empty, Reader, Writer, All
+  }
+
+  enum Name {
+    ReadKnown, WriteKnown, ReadUnknown, WriteUnknown
+  }
+
+  enum Decision {
+    Start, Insufficient, UnknownTool, Validation, ToHandler
+  }
+
+  state {
+    decision: Decision, checked: Bool, dispatch: Bool, lookedUp: Bool
+  }
+
+  init {
+    decision = Start checked = false dispatch = false lookedUp = false
+  }
+
+  @requirement("REQ-ARGS-001", "Check requested capability before workspace tool lookup, and lookup before prevalidation; passing arguments is permission to call the handler, not success")
+  action call(actor: Actor, name: Name, argumentsOK: Bool) {
+    let readName = name == ReadKnown or name == ReadUnknown
+    let permit = actor == Human or actor == Writer or actor == All or(actor == Reader and readName)
+    let known = name == ReadKnown or name == WriteKnown
+    lookedUp = permit
+    checked = permit and known
+    dispatch = permit and known and argumentsOK
+    decision = if not permit then Insufficient else if not known then UnknownTool else if not argumentsOK then Validation else ToHandler
+  }
+
+  @requirement("INV-ARGS-001", "Neither scope denial nor an unknown tool enters the preliminary validator or the handler")
+  invariant order {
+    checked ==(decision == Validation or decision == ToHandler) and dispatch ==(decision == ToHandler) and lookedUp ==(decision == UnknownTool or checked)
+  }
+
+  @requirement("REQ-ARGS-002", "A valid scope and a registered tool can still reject arguments before entering its business handler")
+  reachable invalid {
+    lookedUp and checked and not dispatch
+  }
+
+  @requirement("REQ-ARGS-003", "A permitted unknown tool and insufficient scope are distinct outcomes")
+  reachable notRegistered {
+    lookedUp and not checked
+  }
+}

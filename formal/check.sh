@@ -67,5 +67,6 @@ cmp formal/domains/binary/streams.ndjson "$log/binary-streams.ndjson"
 if ! nix develop --command vp test run src/core/files.test.ts src/web/core-binary.test.ts src/web/file-download.test.ts src/services/tests/file-transfers.test.ts > "$log/binary-adapters.log" 2>&1; then
   tail -80 "$log/binary-adapters.log" >&2; exit 1
 fi
+sh formal/domains/arguments/check.sh "$log"
 python3 formal/readiness.py
 printf '%s\n' 'Model checks, vector regeneration, native replay, and interface drift check passed.'
