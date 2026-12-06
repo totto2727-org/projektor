@@ -271,5 +271,45 @@
       ],
       "mcp": ["list_task_statuses", "list_task_types"]
     }
+  },
+  "issue-field-values": {
+    "model": "formal/domains/fields/values.fsl",
+    "requirements": [
+      "REQ-FIELD-002",
+      "REQ-FIELD-003",
+      "REQ-FIELD-004",
+      "REQ-FIELD-005",
+      "REQ-FIELD-008",
+      "INV-FIELD-002"
+    ],
+    "reference": "formal/domains/fields/reference.py",
+    "oracle": "formal/domains/fields/traces.ndjson",
+    "targetEvidence": "model-selected-http",
+    "meaning": "Workspace-global field definitions and typed issue values on real create, update, delete, detail and filtered-list calls. Exact field sets and criterion outcomes compared with FSL; two D1 second-chunk faults test issue batch rollback. Only unambiguous keys and a stable owner/read-scoped observer are represented, not complete issue authorization or query semantics.",
+    "interfaces": {
+      "api": [
+        "GET /api/custom-fields",
+        "POST /api/custom-fields",
+        "PATCH /api/custom-fields/:id",
+        "DELETE /api/custom-fields/:id",
+        "GET /api/issues",
+        "POST /api/issues",
+        "GET /api/issues/:id",
+        "PATCH /api/issues/:id",
+        "DELETE /api/issues/:id"
+      ],
+      "core-api": [
+        "apiListCustomFieldDefs",
+        "apiCreateCustomFieldDef",
+        "apiUpdateCustomFieldDef",
+        "apiDeleteCustomFieldDef",
+        "apiListIssues",
+        "apiCreateIssue",
+        "apiGetIssue",
+        "apiUpdateIssue",
+        "apiDeleteIssue"
+      ],
+      "mcp": ["list_custom_field_defs"]
+    }
   }
 }

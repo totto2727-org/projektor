@@ -1,0 +1,100 @@
+fsl 5
+spec IssueFieldValues {
+  enum Definition {
+    Missing, Numeric, Choice, Textual, UserRef, Calendar
+  }
+
+  enum Input {
+    Blank, Nullish, EmptyArray, ArrayChoice, NumericPrefix, Canonical, ChoiceA, ChoiceB, IsoDate, ObjectValue
+  }
+
+  enum Value {
+    NoValue, PrefixText, NumberText, OptionA, OptionB, DateText, ObjectText, EmptyText
+  }
+
+  enum Probe {
+    EqEmpty, EqSeven, EqPrefix, Above, AtLeast, Below, AtMost, EqViolet
+  }
+
+  enum Outcome {
+    Init, Created, Ok, Duplicate, InUse, NotFound, UnknownKey, InvalidValue, Fault, Match, NoMatch
+  }
+
+  state {
+    definition: Definition, allowedB: Bool, existsIssue: Bool, changedTitle: Bool, stored: Value, result: Outcome
+  }
+
+  init {
+    definition = Missing allowedB = false existsIssue = true changedTitle = false stored = NoValue result = Init
+  }
+
+  @requirement("REQ-FIELD-001", "A disposable workspace has an issue, no definition at the reserved key, and no value for that issue/key")
+  action fixture() {
+    definition = Missing allowedB = false existsIssue = true changedTitle = false stored = NoValue result = Init
+  }
+
+  @requirement("REQ-FIELD-002", "Create a workspace definition of fixed type; a reused key conflicts before changing options or existing references")
+  action define(kind: Definition) {
+    requires kind != Missing
+    definition = if definition == Missing then kind else definition
+    allowedB = if definition == Missing then kind == Choice else allowedB
+    result = if definition == Missing then Created else Duplicate
+  }
+
+  @requirement("REQ-FIELD-003", "Removing an option affects future writes only, not previously stored selections")
+  action options(includeB: Bool) {
+    requires definition == Choice allowedB = includeB result = Ok
+  }
+
+  @requirement("REQ-FIELD-004", "A known blank input omits the upsert without clearing the previous value. An unknown key is invalid even when its input is blank. A rejected value or failed issue batch does not change the accompanying issue title")
+  action writeIssue(create: Bool, input: Input, commit: Bool) {
+    requires not create or not existsIssue
+    let anyText = definition == Textual or definition == UserRef
+    let skip = input == Blank or input == Nullish
+    let accepted = skip or anyText or(definition == Numeric and(input == NumericPrefix or input == Canonical or input == IsoDate)) or(definition == Calendar and(input == IsoDate or input == Canonical)) or(definition == Choice and(input == ChoiceA or input == ArrayChoice or(input == ChoiceB and allowedB)))
+    let ok =(existsIssue or create) and definition != Missing and accepted and commit
+    let value = if input == NumericPrefix then PrefixText else if input == Canonical then NumberText else if input == ChoiceA or input == ArrayChoice then OptionA else if input == ChoiceB then OptionB else if input == IsoDate then DateText else if input == EmptyArray then EmptyText else ObjectText
+    stored = if ok and not skip then value else stored
+    existsIssue = existsIssue or ok
+    changedTitle = if ok then(create or not changedTitle) else changedTitle
+    result = if not create and not existsIssue then NotFound else if definition == Missing then UnknownKey else if not accepted then InvalidValue else if not commit then Fault else if create then Created else Ok
+  }
+
+  @requirement("REQ-FIELD-005", "Deletion refuses an in-use definition. Deleting the issue cascades its field values, releasing the definition for deletion")
+  action dropDefinition() {
+    let ok = definition != Missing and stored == NoValue
+    allowedB = if ok then false else allowedB
+    definition = if ok then Missing else definition
+    result = if definition == Missing then NotFound else if not ok then InUse else Ok
+  }
+
+  @requirement("REQ-FIELD-006", "An issue's deletion removes its values but keeps its workspace definitions")
+  action dropIssue() {
+    existsIssue = false stored = if existsIssue then NoValue else stored changedTitle = if existsIssue then false else changedTitle result = if existsIssue then Ok else NotFound
+  }
+
+  @requirement("REQ-FIELD-008", "An unknown filter key is invalid. Equality compares stored strings; ordered filters compare SQLite numeric prefixes, with nonnumeric stored text cast to zero. An absent value never matches")
+  action query(test: Probe) {
+    let has = stored != NoValue
+    let above = stored == PrefixText or stored == DateText
+    let equal = stored == NumberText
+    let below = has and not above and not equal
+    let matches = if test == EqEmpty then stored == EmptyText else if test == EqSeven then equal else if test == EqPrefix then stored == PrefixText else if test == EqViolet then stored == OptionB else if test == Above then above else if test == AtLeast then above or equal else if test == Below then below else below or equal
+    result = if definition == Missing then UnknownKey else if matches then Match else NoMatch
+  }
+
+  @requirement("INV-FIELD-001", "A stored value requires both references and the select option flag belongs only to a select field")
+  invariant valid {
+    (stored == NoValue or(existsIssue and definition != Missing)) and(not allowedB or definition == Choice)
+  }
+
+  @requirement("INV-FIELD-002", "A domain rejection or failed storage commit does not change issue, field definition or value")
+  trans reject {
+    (result == Init or result == Ok or result == Created) or(stored == old(stored) and changedTitle == old(changedTitle) and definition == old(definition) and allowedB == old(allowedB) and existsIssue == old(existsIssue))
+  }
+
+  @requirement("REQ-FIELD-007", "A removed select option can remain in use and prevent definition deletion")
+  reachable historical {
+    definition == Choice and stored == OptionB and not allowedB and result == InUse
+  }
+}
