@@ -31,6 +31,11 @@ PLANS = {
 
 SCENARIOS = {
     'ProjektorSystem': PLANS,
+    'RealtimePublication': {
+        'without-a-hub': [action('configure',on=False),action('open',upgrade=True),action('createIssue',transportOK=True),action('open',upgrade=False)],
+        'topics-and-reconnect': [action('configure',on=True),action('open',upgrade=False),action('open',upgrade=True),action('subscribe',to='CommentsOnly'),action('createIssue',transportOK=True),action('subscribe',to='IssueFamily'),action('createIssue',transportOK=True),action('ping'),action('closeSocket'),action('open',upgrade=True),action('createIssue',transportOK=True),action('closeSocket')],
+        'notification-loss': [action('configure',on=True),action('createIssue',transportOK=True),action('open',upgrade=True),action('subscribe',to='IssueFamily'),action('createIssue',transportOK=False),action('subscribe',to='ExactCreation'),action('createIssue',transportOK=True),action('subscribe',to='AllTopics'),action('ping'),action('closeSocket')],
+    },
     'ColdNavigation': {
         'draft-recovery-and-bookmarks': list(map(action, [
             'createProject','home','followProject','listIssues','createIssue',

@@ -33,9 +33,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("requests", "compare"))
     parser.add_argument("--vectors", type=Path, default=Path(__file__).with_name("traces.ndjson"))
+    parser.add_argument("--scenario", help="Select one named history, with ordinals starting at one")
     args = parser.parse_args()
     with args.vectors.open(encoding="utf-8") as stream:
         rows = read(stream)
+        if args.scenario:
+            rows = [row for row in rows if row['scenario'] == args.scenario]
+            if not rows:
+                raise ValueError(f'Unknown scenario: {args.scenario}')
         if args.mode == "requests":
             for n, row in enumerate(rows, 1):
                 print(encode(key(row, n)))

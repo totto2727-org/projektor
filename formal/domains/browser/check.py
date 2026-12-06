@@ -1,6 +1,7 @@
 """Own a fresh local acceptance host for the duration of the public HTTP replay."""
 from contextlib import ExitStack, contextmanager
 from http.client import HTTPConnection, HTTPException
+import errno
 import json
 import os
 from pathlib import Path
@@ -50,7 +51,8 @@ def check():
         with (directory / ('build-' + name + '.log')).open('w') as log:
             subprocess.run(['nix','develop','--command','vp','build','--config',CONFIG+name], stdout=log, stderr=subprocess.STDOUT, check=True, env=env)
     restart = [sys.executable, 'formal/domains/persistence/restart.py', '--fixture-directory', str(directory)]
-    with preview(directory,env,'host.log'):
+    broad = dict(env, PROJEKTOR_E2E_STORAGE_DIRECTORY=str((directory/'port-storage').resolve()))
+    with preview(directory,broad,'ports-host.log'):
         with Path(__file__).with_name('packets.ndjson').open() as stream:
             verify('http://127.0.0.1:4393', stream)
         checks = [sys.executable,'formal/replay.py']
@@ -114,6 +116,16 @@ def check():
         with (directory/'arguments.ndjson').open('wb') as result:
             subprocess.run([sys.executable,'formal/domains/arguments/public.py','--disposable-origin','http://127.0.0.1:4392','--workspace','projektor'],stdout=result,check=True)
         print('MCP pre-handler wire outcomes matched',flush=True)
+    # Keep the population/recovery scenario independent of unrelated suites' rate budgets.
+    with preview(directory,env,'host.log'):
+        realtime = Path('formal/domains/realtime')
+        selected = ['--vectors',str(realtime/'traces.ndjson'),'--scenario','without-a-hub']
+        wire = subprocess.check_output([*checks,'requests',*selected])
+        observed = subprocess.check_output([sys.executable,str(realtime/'public.py'),'--disposable-origin','http://127.0.0.1:4392','--workspace','projektor'], input=wire)
+        (directory/'realtime-disabled.ndjson').write_bytes(observed)
+        subprocess.run([*checks,'compare',*selected],input=observed,check=True)
+        print('Unbound realtime public port replay passed',flush=True)
+
         identifiers=subprocess.check_output([*restart,'seed'])
         before=subprocess.check_output([*restart,'observe'],input=identifiers)
     # The original process has exited. Only read that fixture and perform writes in a fresh copy.
@@ -125,6 +137,7 @@ def check():
         raise ValueError('Cold D1-only restart changed public project, issue, relation or wiki fields')
     subprocess.run([*restart, 'compare-ledgers'], check=True)
     print('Cold three-Worker restart preserved project, issue numbers, directed relation and wiki identity/content',flush=True)
+
 
 
 @contextmanager
@@ -145,6 +158,17 @@ def preview(directory,env,filename):
             if host.poll() is None:
                 os.killpg(host.pid, signal.SIGTERM)
                 host.wait(timeout=20)
+            # The launcher can exit before its workerd child releases the listen sockets.
+            # Wait only for availability, never attach to or terminate another server.
+            deadline = time.monotonic() + 20
+            while True:
+                try:
+                    available()
+                    break
+                except OSError as error:
+                    if error.errno != errno.EADDRINUSE or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(.1)
 
 
 if __name__ == '__main__':

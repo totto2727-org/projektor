@@ -1,4 +1,16 @@
 {
+  "optional-realtime": {
+    "model": "formal/domains/realtime/notifications.fsl",
+    "requirements": ["REQ-HUB-002", "REQ-HUB-003", "REQ-HUB-005", "REQ-HUB-006", "INV-HUB-003"],
+    "reference": "formal/domains/realtime/reference.py",
+    "oracle": "formal/domains/realtime/traces.ndjson",
+    "targetEvidence": "model-selected-native",
+    "meaning": "Optional binding selection, one authorized live subscriber, topic replacement, silent delivery failure after a durable issue write, native socket frames and reconnect without replay. Public concurrent creation checks frames against D1 without assuming ordering. Other event families, provider availability and all authorization transitions are not claimed.",
+    "interfaces": {
+      "api": ["GET /api/realtime", "GET /api/workspaces/:slug/realtime", "POST /api/issues"],
+      "system": ["conditional-integrations"]
+    }
+  },
   "cold-navigation": {
     "model": "formal/domains/navigation/forms.fsl",
     "requirements": ["REQ-NAV-002", "REQ-NAV-006", "REQ-NAV-007", "REQ-NAV-009", "INV-NAV-003"],
