@@ -168,5 +168,16 @@
     "interfaces": {
       "system": ["native-bindings-and-failure-transports"]
     }
+  },
+  "persistence": {
+    "model": "formal/domains/persistence/references.fsl",
+    "requirements": ["REQ-STORE-002", "REQ-STORE-003", "REQ-STORE-004", "INV-STORE-003", "INV-STORE-004"],
+    "reference": "formal/domains/persistence/driver.py",
+    "oracle": "formal/domains/persistence/outcomes.ndjson",
+    "targetEvidence": "model-selected-storage",
+    "meaning": "All declared FK edges and one polymorphic non-key across fresh and populated offline SQLite. Commit, rollback, reopen with a second reader; new three-Worker processes read D1-only restored public identities. Not production migration or full command/delete conformance.",
+    "interfaces": {
+      "system": ["identity-and-storage-compatibility", "migrations-and-populated-restart"]
+    }
   }
 }

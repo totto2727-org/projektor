@@ -1,5 +1,5 @@
 """Own a fresh local acceptance host for the duration of the public HTTP replay."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from http.client import HTTPConnection, HTTPException
 import os
 from pathlib import Path
@@ -48,8 +48,36 @@ def check():
     for name in ('core.vite.config.ts', 'api.vite.config.ts', 'vite.config.ts'):
         with (directory / ('build-' + name + '.log')).open('w') as log:
             subprocess.run(['nix','develop','--command','vp','build','--config',CONFIG+name], stdout=log, stderr=subprocess.STDOUT, check=True, env=env)
+    restart = [sys.executable, 'formal/domains/persistence/restart.py', '--fixture-directory', str(directory)]
+    with preview(directory,env,'host.log'):
+        with Path(__file__).with_name('packets.ndjson').open() as stream:
+            verify('http://127.0.0.1:4393', stream)
+        checks = [sys.executable,'formal/replay.py']
+        for family, driver in [('planning','driver.py'),('identity','discover.py'),('relations','driver.py')]:
+            base = Path('formal/domains') / family
+            vector = ['--vectors',str(base/'traces.ndjson')]
+            wire = subprocess.check_output([*checks,'requests',*vector])
+            result = subprocess.check_output([sys.executable,str(base/driver),'--disposable-origin','http://127.0.0.1:4392','--workspace','projektor'],input=wire)
+            (directory / f'{family}-observations.ndjson').write_bytes(result)
+            subprocess.run([*checks,'compare',*vector],input=result,check=True)
+            print(f'{family}: API port replay passed',flush=True)
+        identifiers=subprocess.check_output([*restart,'seed'])
+        before=subprocess.check_output([*restart,'observe'],input=identifiers)
+    # The original process has exited. Only read that fixture and perform writes in a fresh copy.
+    subprocess.run([sys.executable,'formal/domains/persistence/check.py',str(directory),'--stopped-host',str(directory)],check=True)
+    restored = subprocess.check_output([*restart, 'restore'], text=True).strip()
+    with preview(directory,dict(env,PROJEKTOR_E2E_STORAGE_DIRECTORY=restored),'restart-host.log'):
+        after=subprocess.check_output([*restart,'observe'],input=identifiers)
+    if after != before:
+        raise ValueError('Cold D1-only restart changed public project, issue, relation or wiki fields')
+    subprocess.run([*restart, 'compare-ledgers'], check=True)
+    print('Cold three-Worker restart preserved project, issue numbers, directed relation and wiki identity/content',flush=True)
+
+
+@contextmanager
+def preview(directory,env,filename):
     available()
-    with (directory / 'host.log').open('w') as log:
+    with (directory / filename).open('w') as log:
         host = subprocess.Popen(['nix','develop','--command','vp','preview','--config',CONFIG+'vite.config.ts','--host','127.0.0.1','--port','4393','--strictPort'], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             deadline = time.monotonic() + 100
@@ -58,18 +86,8 @@ def check():
                     raise RuntimeError('Local API fixture did not become ready')
                 time.sleep(.25)
             if host.poll() is not None:
-                raise RuntimeError(f'Acceptance preview exited {host.returncode}; see {directory}/host.log')
-            with Path(__file__).with_name('packets.ndjson').open() as stream:
-                verify('http://127.0.0.1:4393', stream)
-            checks = [sys.executable,'formal/replay.py']
-            for family, driver in [('planning','driver.py'),('identity','discover.py'),('relations','driver.py')]:
-                base = Path('formal/domains') / family
-                vector = ['--vectors',str(base/'traces.ndjson')]
-                wire = subprocess.check_output([*checks,'requests',*vector])
-                result = subprocess.check_output([sys.executable,str(base/driver),'--disposable-origin','http://127.0.0.1:4392','--workspace','projektor'],input=wire)
-                (directory / f'{family}-observations.ndjson').write_bytes(result)
-                subprocess.run([*checks,'compare',*vector],input=result,check=True)
-                print(f'{family}: API port replay passed',flush=True)
+                raise RuntimeError(f'Acceptance preview exited {host.returncode}; see {directory}/{filename}')
+            yield
         finally:
             if host.poll() is None:
                 os.killpg(host.pid, signal.SIGTERM)

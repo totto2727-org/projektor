@@ -1,0 +1,76 @@
+fsl 5
+
+// One representative row for one cataloged relationship, not an entire application's delete command.
+spec PersistenceBoundary {
+  enum Rule {
+    Cascade, ClearReference, Deny, NoForeignKey
+  }
+
+  enum Stage {
+    Empty, Linked, Cleared, ParentGone, BothGone
+  }
+
+  enum Result {
+    Ready, Seeded, Deleted, Constraint, RolledBack, Committed, Reopened
+  }
+
+  state {
+    rule: Rule, durable: Stage, visible: Stage, writing: Bool, result: Result
+  }
+
+  init {
+    rule = Cascade durable = Empty visible = Empty writing = false result = Ready
+  }
+
+  @requirement("REQ-STORE-001", "Initialize a fresh committed pair, with an unrelated sentinel row outside the projected relationship")
+  action seed(chosen: Rule) {
+    requires not writing
+    rule = chosen durable = Linked visible = Linked result = Seeded
+  }
+
+  @requirement("REQ-STORE-002", "Deleting a referenced parent cascades, clears the reference, rejects the statement without changes, or leaves an unconstrained reference")
+  action deleteParent() {
+    requires not writing and durable == Linked
+    writing = true
+    visible = if rule == Cascade then BothGone else if rule == ClearReference then Cleared else if rule == Deny then Linked else ParentGone
+    result = if rule == Deny then Constraint else Deleted
+  }
+
+  @requirement("REQ-STORE-003", "Only commit changes durable rows. A rollback restores every part of the pair")
+  action endTxn(commit: Bool) {
+    requires writing
+    durable = if commit then visible else durable
+    visible = if commit then visible else durable
+    writing = false result = if commit then Committed else RolledBack
+  }
+
+  @requirement("REQ-STORE-004", "Reopening from committed storage does not implicitly commit an open mutation")
+  action reopen() {
+    visible = durable writing = false result = Reopened
+  }
+
+  @requirement("INV-STORE-001", "Any clean connection sees the durable state")
+  invariant cleanRead {
+    writing or visible == durable
+  }
+
+  @requirement("INV-STORE-002", "Deletion on a restrictive reference is non-destructive even when the transaction is committed")
+  invariant restrictive {
+    rule != Deny or(durable == Linked and visible == Linked)
+  }
+
+  @requirement("INV-STORE-003", "An enforced key never leaves a dangling non-null reference")
+  invariant referential {
+    rule == NoForeignKey or(visible != ParentGone and durable != ParentGone)
+  }
+
+  @requirement("INV-STORE-004", "Only explicit commit or fixture setup may advance durable state")
+  trans noImplicitCommit {
+    durable == old(durable) or result == Seeded or result == Committed
+  }
+
+  @requirement("REQ-STORE-005", "A database-enforced removal can be visible inside a transaction before it is durable")
+  reachable pendingCascade {
+    writing and rule == Cascade and visible == BothGone and durable == Linked
+  }
+}

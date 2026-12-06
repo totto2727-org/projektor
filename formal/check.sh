@@ -54,5 +54,9 @@ python3 formal/controls.py "$log"
 python3 formal/inventory.py <"$log/workers.log" >"$log/interfaces.ndjson"
 cmp formal/interfaces.ndjson "$log/interfaces.ndjson"
 sh formal/domains/rpc/check.sh "$log"
+"$FSL" conformance --depth 5 formal/domains/persistence/references.fsl >"$log/persistence-vectors.json"
+python3 formal/domains/persistence/packets.py generate <"$log/persistence-vectors.json" >"$log/persistence-outcomes.ndjson"
+cmp formal/domains/persistence/outcomes.ndjson "$log/persistence-outcomes.ndjson"
+PYTHONDONTWRITEBYTECODE=1 python3 formal/domains/persistence/check.py "$log"
 python3 formal/readiness.py
 printf '%s\n' 'Model checks, vector regeneration, native replay, and interface drift check passed.'

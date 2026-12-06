@@ -72,6 +72,10 @@ The first command builds the three real Workers with their official acceptance-o
 
 [Implement or replay the Core wire protocol](domains/rpc/README.md). The language-neutral registry describes positional inputs and selected success codecs for all 223 named Core operations. A separate two-caller FSL model defines origin and transport outcomes. Its portable replay tests the actual codecs, and does not certify the business logic behind each operation.
 
+## Persistence and recovery
+
+The [storage port](domains/persistence/README.md) includes 39 ordinary tables, both search indexes as virtual tables, the whole foreign-key graph, and commitment versus rollback and reopen. The three-Worker command also reads a populated, D1-only restored copy on a new host with cold caches. This is not evidence about an authorized production restore or an unsafe historical upgrade.
+
 ## Replacement acceptance gate
 
 See the [readiness decision and exact #24 revalidation](readiness.md) for the measured coverage, missing contracts and tested instructions for a new detached checkout. The existing implementation and the formal abstractions are verified separately.
