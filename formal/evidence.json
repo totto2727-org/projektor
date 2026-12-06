@@ -240,5 +240,36 @@
     "interfaces": {
       "api": ["* /mcp/:workspaceId"]
     }
+  },
+  "shared-task-taxonomy": {
+    "model": "formal/domains/taxonomy/catalogs.fsl",
+    "requirements": ["REQ-CAT-002", "REQ-CAT-003", "REQ-CAT-006", "REQ-CAT-007", "INV-CAT-002"],
+    "reference": "formal/domains/taxonomy/reference.py",
+    "oracle": "formal/domains/taxonomy/traces.ndjson",
+    "targetEvidence": "model-selected-http",
+    "meaning": "Eight public catalog routes exercise their eight distinct Core methods. A separate read-scoped client compares both MCP lists with REST. Effects observed on two issue classifications and two issue-owned URL review targets. Low-level D1 failure examples test the non-atomic create and atomic updates. The finite model does not cover racing default creators or cache convergence.",
+    "interfaces": {
+      "api": [
+        "GET /api/task-statuses",
+        "POST /api/task-statuses",
+        "PATCH /api/task-statuses/:id",
+        "DELETE /api/task-statuses/:id",
+        "GET /api/task-types",
+        "POST /api/task-types",
+        "PATCH /api/task-types/:id",
+        "DELETE /api/task-types/:id"
+      ],
+      "core-api": [
+        "apiListTaskStatuses",
+        "apiCreateTaskStatus",
+        "apiUpdateTaskStatus",
+        "apiDeleteTaskStatus",
+        "apiListTaskTypes",
+        "apiCreateTaskType",
+        "apiUpdateTaskType",
+        "apiDeleteTaskType"
+      ],
+      "mcp": ["list_task_statuses", "list_task_types"]
+    }
   }
 }

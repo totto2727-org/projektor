@@ -54,13 +54,21 @@ def check():
         with Path(__file__).with_name('packets.ndjson').open() as stream:
             verify('http://127.0.0.1:4393', stream)
         checks = [sys.executable,'formal/replay.py']
-        for family, driver in [('planning','driver.py'),('identity','discover.py'),('relations','driver.py')]:
+        for family, driver in [('planning','driver.py'),('identity','discover.py'),('relations','driver.py'),('taxonomy','public.py')]:
             base = Path('formal/domains') / family
             vector = ['--vectors',str(base/'traces.ndjson')]
             wire = subprocess.check_output([*checks,'requests',*vector])
             result = subprocess.check_output([sys.executable,str(base/driver),'--disposable-origin','http://127.0.0.1:4392','--workspace','projektor'],input=wire)
             (directory / f'{family}-observations.ndjson').write_bytes(result)
             subprocess.run([*checks,'compare',*vector],input=result,check=True)
+            if family=='taxonomy':
+                rows=list(map(json.loads,result.splitlines()))
+                done=next(r for r in rows if r['action']['name']=='reclass' and r['action']['params']['to']=='Done')
+                done['actual']['review']='Fixing'  # Simulate a port that updates the issue but forgets its attachment.
+                altered=b'\n'.join(json.dumps(r).encode() for r in rows)
+                negative=subprocess.run([*checks,'compare',*vector],input=altered,capture_output=True)
+                (directory/'taxonomy-negative.log').write_bytes(negative.stderr)
+                if negative.returncode==0 or b'expected' not in negative.stderr: raise ValueError('Missed cross-domain review regression')
             print(f'{family}: API port replay passed',flush=True)
         library = Path('formal/domains/library')
         for port in ('rest', 'mcp'):

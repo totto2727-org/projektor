@@ -68,5 +68,6 @@ if ! nix develop --command vp test run src/core/files.test.ts src/web/core-binar
   tail -80 "$log/binary-adapters.log" >&2; exit 1
 fi
 sh formal/domains/arguments/check.sh "$log"
+sh formal/domains/taxonomy/check.sh "$log"
 python3 formal/readiness.py
 printf '%s\n' 'Model checks, vector regeneration, native replay, and interface drift check passed.'

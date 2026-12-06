@@ -1,0 +1,110 @@
+fsl 5
+
+// One mutable row, one previous default, one issue and an issue-owned URL attachment.
+spec TaskTaxonomy {
+  enum Family {
+    Status, Type
+  }
+
+  enum Slot {
+    Missing, Ordinary, DefaultRow
+  }
+
+  enum Bucket {
+    Open, Done, Cancelled
+  }
+
+  enum Review {
+    Unset, Fixing, Finished
+  }
+
+  enum Result {
+    Init, Created, Ok, Absent, Duplicate, InUse, ProtectedDefault, WriteFailed
+  }
+
+  state {
+    kind: Family, row: Slot, seedDefault: Bool, decorated: Bool, attached: Bool, bucket: Bucket, review: Review, result: Result
+  }
+
+  init {
+    kind = Status row = Missing seedDefault = true decorated = false attached = false bucket = Open review = Unset result = Init
+  }
+
+  @requirement("REQ-CAT-001", "A new workspace seeds independent type and status defaults; choosing a projection does not mean resetting a live workspace")
+  action fixture(family: Family) {
+    kind = family row = Missing seedDefault = true decorated = false attached = false bucket = Open review = Unset result = Init
+  }
+
+  @requirement("REQ-CAT-002", "Creating a default clears existing defaults before insert; a duplicate pre-read changes nothing but a later insert failure can leave no default")
+  action create(makeDefault: Bool, insertOK: Bool) {
+    let fresh = row == Missing
+    seedDefault = seedDefault and not(fresh and makeDefault)
+    row = if not fresh or not insertOK then row else if makeDefault then DefaultRow else Ordinary
+    decorated = decorated or(fresh and insertOK)
+    bucket = if fresh and insertOK then Open else bucket
+    result = if not fresh then Duplicate else if not insertOK then WriteFailed else Created
+  }
+
+  @requirement("REQ-CAT-003", "Promoting an existing row clears the other default and updates that row atomically; demotion does not select a replacement")
+  action promote(on: Bool, writeOK: Bool) {
+    seedDefault = seedDefault and not(row != Missing and writeOK and on)
+    row = if row == Missing or not writeOK then row else if on then DefaultRow else Ordinary
+    result = if row == Missing then Absent else if writeOK then Ok else WriteFailed
+  }
+
+  @requirement("REQ-CAT-004", "Explicitly reference an existing row or return the issue to its original seeded classification")
+  action assign(on: Bool) {
+    requires not on or(row != Missing and bucket == Open)
+    attached = on result = Ok
+  }
+
+  @requirement("REQ-CAT-005", "Review tracking is optional and only populated targets participate in a category change")
+  action mark() {
+    requires kind == Status and bucket == Open review = Fixing result = Ok
+  }
+
+  @requirement("REQ-CAT-006", "A status category change updates current issue category and review targets in one batch: done closes existing targets, cancelled clears them, reopening does not resurrect them")
+  action reclass(to: Bucket, writeOK: Bool) {
+    requires kind == Status
+    let update = row != Missing and writeOK and bucket != to
+    let tracked = update and attached and review != Unset
+    review = if tracked and to == Done then Finished else if tracked and to == Cancelled then Unset else review
+    bucket = if update then to else bucket
+    result = if row == Missing then Absent else if writeOK then Ok else WriteFailed
+  }
+
+  @requirement("REQ-CAT-007", "Delete refuses a default status before checking references, but an unused default type may be deleted; neither delete chooses a new default")
+  action remove() {
+    let protected = kind == Status and row == DefaultRow
+    let allowed = row != Missing and not protected and not attached
+    decorated = decorated and not allowed
+    bucket = if allowed then Open else bucket
+    row = if allowed then Missing else row
+    result = if protected then ProtectedDefault else if attached then InUse else if row == Missing then Absent else Ok
+  }
+
+  @requirement("REQ-CAT-010", "Explicit clear removes the color, and the icon for types, without deleting the definition")
+  action clearAppearance() {
+    decorated = if row == Missing then decorated else false result = if row == Missing then Absent else Ok
+  }
+
+  @requirement("INV-CAT-001", "A referenced row is present and two defaults cannot coexist after these sequential transitions")
+  invariant integrity {
+    (row != Missing or(not attached and not decorated)) and(not seedDefault or row != DefaultRow)
+  }
+
+  @requirement("INV-CAT-002", "Conflict or missing-row rejection leaves every observed persistent field unchanged")
+  trans reject {
+    (result != Duplicate and result != InUse and result != ProtectedDefault and result != Absent) or(kind == old(kind) and row == old(row) and seedDefault == old(seedDefault) and decorated == old(decorated) and attached == old(attached) and bucket == old(bucket) and review == old(review))
+  }
+
+  @requirement("REQ-CAT-008", "A failed default create can clear the prior default without inserting the requested row")
+  reachable noDefault {
+    result == WriteFailed and not seedDefault and row == Missing
+  }
+
+  @requirement("REQ-CAT-009", "A completed issue's review target may remain completed after its status returns to an open category")
+  reachable reopened {
+    kind == Status and row != Missing and attached and bucket == Open and review == Finished
+  }
+}
