@@ -61,6 +61,12 @@ def check():
             (directory / f'{family}-observations.ndjson').write_bytes(result)
             subprocess.run([*checks,'compare',*vector],input=result,check=True)
             print(f'{family}: API port replay passed',flush=True)
+        library = Path('formal/domains/library')
+        for port in ('rest', 'mcp'):
+            wire = subprocess.check_output([sys.executable, str(library/'packets.py'), 'requests', '--port', port])
+            observed = subprocess.check_output([sys.executable, str(library/'public_adapter.py'), '--disposable-origin', 'http://127.0.0.1:4392', '--workspace', 'projektor'], input=wire)
+            (directory/f'library-{port}.ndjson').write_bytes(observed)
+            subprocess.run([sys.executable, str(library/'packets.py'), 'compare', '--port', port], input=observed, check=True)
         identifiers=subprocess.check_output([*restart,'seed'])
         before=subprocess.check_output([*restart,'observe'],input=identifiers)
     # The original process has exited. Only read that fixture and perform writes in a fresh copy.

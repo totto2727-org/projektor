@@ -179,5 +179,18 @@
     "interfaces": {
       "system": ["identity-and-storage-compatibility", "migrations-and-populated-restart"]
     }
+  },
+  "release-library": {
+    "model": "formal/domains/library/reads.fsl",
+    "requirements": ["REQ-LIB-001", "REQ-LIB-002", "REQ-LIB-003", "INV-LIB-001", "INV-LIB-003"],
+    "meaning": "Immutable library query semantics from resolved authority through exact document, ordering, conditional results and port-specific validation. Includes cold digest sharing and retry, with a separate controlled external digest test. Gateway admission and other application domains remain open.",
+    "reference": "formal/domains/library/reference.py",
+    "oracle": "formal/domains/library/cases.ndjson",
+    "targetEvidence": "model-selected-native",
+    "interfaces": {
+      "api": ["GET /api/playbooks", "GET /api/playbooks/:name", "GET /api/workflow"],
+      "mcp": ["list_playbooks", "get_playbook", "get_workflow"],
+      "core-api": ["apiListPlaybooks", "apiGetPlaybook", "apiGetWorkflow"]
+    }
   }
 }
