@@ -1,0 +1,72 @@
+{
+  "agent-coordination": {
+    "model": "formal/domains/coordination/coordination.fsl",
+    "requirements": [
+      "REQ-COORD-001",
+      "REQ-COORD-003",
+      "REQ-COORD-004",
+      "REQ-COORD-006",
+      "REQ-COORD-008",
+      "INV-COORD-001",
+      "INV-COORD-002",
+      "INV-COORD-003",
+      "INV-COORD-004",
+      "INV-COORD-005"
+    ],
+    "reference": "formal/domains/coordination/reference.py",
+    "oracle": "formal/domains/coordination/traces.ndjson",
+    "targetEvidence": "model-selected-native",
+    "meaning": "Bounded multi-agent coordination in one Home project (agent WIP limit = 1) with two agent sessions, two issues, two repo paths, and scoped workspace/issue inboxes against an Away workspace caller. Exercises agent lifecycle, cleanup on end, issue lease conflicts and WIP cap enforcement, all-or-nothing file-claim overlap rejection, and scoped inbox isolation across REST, MCP, and private Core RPC in native Workerd.",
+    "interfaces": {
+      "api": [
+        "POST /api/agents",
+        "POST /api/agents/:id/end",
+        "POST /api/agents/:id/heartbeat",
+        "GET /api/agents",
+        "POST /api/agents/start-work",
+        "POST /api/agents/finish-work",
+        "GET /api/issue-leases",
+        "GET /api/issues/:id/leases",
+        "POST /api/issues/:id/claim",
+        "POST /api/issues/:id/release",
+        "GET /api/file-claims",
+        "POST /api/file-claims",
+        "POST /api/file-claims/release",
+        "GET /api/agent-messages",
+        "POST /api/agent-messages"
+      ],
+      "core-api": [
+        "apiRegisterAgent",
+        "apiEndAgent",
+        "apiHeartbeatAgent",
+        "apiListActiveAgents",
+        "apiStartWork",
+        "apiFinishWork",
+        "apiClaimIssue",
+        "apiReleaseIssue",
+        "apiListIssueLeases",
+        "apiClaimFiles",
+        "apiReleaseFiles",
+        "apiListFileClaims",
+        "apiPostMessage",
+        "apiListMessages"
+      ],
+      "mcp": [
+        "register_agent",
+        "end_agent",
+        "heartbeat_agent",
+        "list_active_agents",
+        "start_work",
+        "finish_work",
+        "claim_issue",
+        "release_issue",
+        "list_issue_leases",
+        "claim_files",
+        "release_files",
+        "list_file_claims",
+        "post_message",
+        "list_messages"
+      ]
+    }
+  }
+}

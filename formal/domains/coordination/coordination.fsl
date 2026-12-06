@@ -1,0 +1,186 @@
+fsl 5
+
+// Bounded multi-agent coordination in one Home project (agent WIP limit = 1)
+// with two agent sessions (AgentA, AgentB), two issues (Issue1, Issue2), two
+// repo paths (PathX, PathY), and scoped coordination inboxes with an Away
+// workspace caller. Disabled actions are scenario bounds, not HTTP errors.
+spec AgentCoordination {
+  enum Agent {
+    AgentA, AgentB
+  }
+
+  enum Session {
+    Absent, Live, Ended
+  }
+
+  enum Issue {
+    Issue1, Issue2
+  }
+
+  enum Holder {
+    Nobody, HeldByA, HeldByB
+  }
+
+  enum PathSet {
+    PathX, PathY, BothPaths
+  }
+
+  enum SinglePath {
+    OnlyX, OnlyY
+  }
+
+  enum Principal {
+    Home, Away
+  }
+
+  enum Scope {
+    WorkspaceInbox, IssueInbox
+  }
+
+  enum Outcome {
+    Fixture, Ok, Created, Conflict, WipCap, Invalid, Missing
+  }
+
+  state {
+    sessA: Session,
+    sessB: Session,
+    lease1: Holder,
+    lease2: Holder,
+    claimX: Holder,
+    claimY: Holder,
+    wsInbox: Bool,
+    issueInbox: Bool,
+    outcome: Outcome,
+  }
+
+  init {
+    sessA = Absent
+    sessB = Absent
+    lease1 = Nobody
+    lease2 = Nobody
+    claimX = Nobody
+    claimY = Nobody
+    wsInbox = false
+    issueInbox = false
+    outcome = Fixture
+  }
+
+  @requirement("REQ-COORD-001", "Registering an absent agent creates a live session")
+  action register(agent: Agent) {
+    requires(agent == AgentA and sessA == Absent) or(agent == AgentB and sessB == Absent)
+    sessA = if agent == AgentA then Live else sessA
+    sessB = if agent == AgentB then Live else sessB
+    outcome = Created
+  }
+
+  @requirement("REQ-COORD-002", "Heartbeat succeeds for a live session and returns Missing for an ended session")
+  action heartbeat(agent: Agent) {
+    requires(agent == AgentA and sessA != Absent) or(agent == AgentB and sessB != Absent)
+    outcome = if (agent == AgentA and sessA == Live) or(agent == AgentB and sessB == Live) then Ok else Missing
+  }
+
+  @requirement("REQ-COORD-003", "Ending a live agent marks it ended and releases all of its leases and file claims")
+  action end(agent: Agent) {
+    requires(agent == AgentA and sessA == Live) or(agent == AgentB and sessB == Live)
+    sessA = if agent == AgentA then Ended else sessA
+    sessB = if agent == AgentB then Ended else sessB
+    lease1 = if (agent == AgentA and lease1 == HeldByA) or(agent == AgentB and lease1 == HeldByB) then Nobody else lease1
+    lease2 = if (agent == AgentA and lease2 == HeldByA) or(agent == AgentB and lease2 == HeldByB) then Nobody else lease2
+    claimX = if (agent == AgentA and claimX == HeldByA) or(agent == AgentB and claimX == HeldByB) then Nobody else claimX
+    claimY = if (agent == AgentA and claimY == HeldByA) or(agent == AgentB and claimY == HeldByB) then Nobody else claimY
+    outcome = Ok
+  }
+
+  @requirement("REQ-COORD-004", "Claiming an issue rejects ended sessions, active lease conflicts, and project WIP cap violations")
+  action claimIssue(agent: Agent, issue: Issue) {
+    requires(agent == AgentA and sessA != Absent) or(agent == AgentB and sessB != Absent)
+    outcome = if (agent == AgentA and sessA == Ended) or(agent == AgentB and sessB == Ended) then Invalid else if (issue == Issue1 and lease1 != Nobody) or(issue == Issue2 and lease2 != Nobody) then Conflict else if lease1 != Nobody or lease2 != Nobody then WipCap else Created
+    lease1 = if issue == Issue1 and lease1 == Nobody and lease2 == Nobody and((agent == AgentA and sessA == Live) or(agent == AgentB and sessB == Live)) then(if agent == AgentA then HeldByA else HeldByB) else lease1
+    lease2 = if issue == Issue2 and lease1 == Nobody and lease2 == Nobody and((agent == AgentA and sessA == Live) or(agent == AgentB and sessB == Live)) then(if agent == AgentA then HeldByA else HeldByB) else lease2
+  }
+
+  @requirement("REQ-COORD-005", "Releasing an issue succeeds only when the named agent holds its active lease")
+  action releaseIssue(agent: Agent, issue: Issue) {
+    requires(agent == AgentA and sessA != Absent) or(agent == AgentB and sessB != Absent)
+    outcome = if (issue == Issue1 and((agent == AgentA and lease1 == HeldByA) or(agent == AgentB and lease1 == HeldByB))) or(issue == Issue2 and((agent == AgentA and lease2 == HeldByA) or(agent == AgentB and lease2 == HeldByB))) then Ok else Missing
+    lease1 = if issue == Issue1 and((agent == AgentA and lease1 == HeldByA) or(agent == AgentB and lease1 == HeldByB)) then Nobody else lease1
+    lease2 = if issue == Issue2 and((agent == AgentA and lease2 == HeldByA) or(agent == AgentB and lease2 == HeldByB)) then Nobody else lease2
+  }
+
+  @requirement("REQ-COORD-006", "Claiming file paths is all-or-nothing when any requested path is already held")
+  action claimFile(agent: Agent, target: PathSet) {
+    requires(agent == AgentA and sessA == Live) or(agent == AgentB and sessB == Live)
+    outcome = if (target == PathX and claimX != Nobody) or(target == PathY and claimY != Nobody) or(target == BothPaths and(claimX != Nobody or claimY != Nobody)) then Conflict else Created
+    claimX = if (target == PathX and claimX == Nobody) or(target == BothPaths and claimX == Nobody and claimY == Nobody) then(if agent == AgentA then HeldByA else HeldByB) else claimX
+    claimY = if (target == PathY and claimY == Nobody) or(target == BothPaths and claimX == Nobody and claimY == Nobody) then(if agent == AgentA then HeldByA else HeldByB) else claimY
+  }
+
+  @requirement("REQ-COORD-007", "Releasing a file path clears only a claim held by the workspace and is idempotent when free")
+  action releaseFile(path: SinglePath) {
+    claimX = if path == OnlyX then Nobody else claimX
+    claimY = if path == OnlyY then Nobody else claimY
+    outcome = Ok
+  }
+
+  @requirement("REQ-COORD-008", "Posting a message isolates workspace and issue channels and rejects cross-workspace issue scopes")
+  action postMessage(caller: Principal, scope: Scope) {
+    outcome = if caller == Away and scope == IssueInbox then Missing else Created
+    wsInbox =(caller == Home and scope == WorkspaceInbox) or wsInbox
+    issueInbox =(caller == Home and scope == IssueInbox) or issueInbox
+  }
+
+  @requirement("REQ-COORD-009", "Listing messages succeeds for authorized scopes and rejects cross-workspace issue reads")
+  action listMessages(caller: Principal, scope: Scope) {
+    outcome = if caller == Away and scope == IssueInbox then Missing else Ok
+  }
+
+  @requirement("INV-COORD-001", "The project agent WIP cap of one active lease is never exceeded")
+  invariant wipCapRespected {
+    not(lease1 != Nobody and lease2 != Nobody)
+  }
+
+  @requirement("INV-COORD-002", "Only a live agent session can hold an active issue lease")
+  invariant liveSessionLeases {
+    (lease1 != HeldByA or sessA == Live) and(lease1 != HeldByB or sessB == Live) and(lease2 != HeldByA or sessA == Live) and(lease2 != HeldByB or sessB == Live)
+  }
+
+  @requirement("INV-COORD-003", "Only a live agent session can hold an active file claim")
+  invariant liveSessionClaims {
+    (claimX != HeldByA or sessA == Live) and(claimX != HeldByB or sessB == Live) and(claimY != HeldByA or sessA == Live) and(claimY != HeldByB or sessB == Live)
+  }
+
+  @requirement("INV-COORD-004", "A denied, conflicted, or invalid request never mutates persistent coordination state")
+  trans deniedWithoutWrite {
+    (outcome != Conflict and outcome != WipCap and outcome != Invalid and outcome != Missing) or(sessA == old(sessA) and sessB == old(sessB) and lease1 == old(lease1) and lease2 == old(lease2) and claimX == old(claimX) and claimY == old(claimY) and wsInbox == old(wsInbox) and issueInbox == old(issueInbox))
+  }
+
+  @requirement("INV-COORD-005", "An ended agent session never becomes live again")
+  trans endedIsTerminal {
+    (old(sessA) != Ended or sessA == Ended) and(old(sessB) != Ended or sessB == Ended)
+  }
+
+  @requirement("REQ-COORD-010", "A project WIP cap denial is reachable while another issue is leased")
+  reachable wipCapHit {
+    outcome == WipCap and(lease1 != Nobody or lease2 != Nobody)
+  }
+
+  @requirement("REQ-COORD-011", "An all-or-nothing file-claim overlap rejection leaves uncontended paths unclaimed")
+  reachable fileOverlapRejected {
+    outcome == Conflict and claimX != Nobody and claimY == Nobody
+  }
+
+  @requirement("REQ-COORD-012", "An ended-agent lease attempt is rejected as invalid")
+  reachable endedAgentRejected {
+    outcome == Invalid and(sessA == Ended or sessB == Ended)
+  }
+
+  @requirement("REQ-COORD-013", "Workspace and issue inboxes can both be populated and read independently")
+  reachable scopedInboxesPopulated {
+    wsInbox and issueInbox and outcome == Ok
+  }
+
+  @requirement("REQ-COORD-014", "Cross-workspace issue inbox access is denied without altering Home inboxes")
+  reachable crossWorkspaceDenied {
+    outcome == Missing and wsInbox and issueInbox
+  }
+}
