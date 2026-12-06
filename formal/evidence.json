@@ -157,5 +157,16 @@
       "api": ["* /mcp/:workspaceId", "GET /api/workflow"],
       "mcp": ["get_workflow"]
     }
+  },
+  "invocation": {
+    "model": "formal/domains/rpc/invocation.fsl",
+    "requirements": ["REQ-RPC-001", "REQ-RPC-002", "REQ-RPC-003", "INV-RPC-002", "INV-RPC-003"],
+    "reference": "formal/domains/rpc/errors.replay.ts",
+    "oracle": "formal/domains/rpc/packets.ndjson",
+    "targetEvidence": "model-selected-codec",
+    "meaning": "Codec and client outcomes under injected faults, together with independent native request-binding examples. Not a deployed network fault test or a business method proof. The portable IDL covers argument shapes and selected successes for every named Core method.",
+    "interfaces": {
+      "system": ["native-bindings-and-failure-transports"]
+    }
   }
 }

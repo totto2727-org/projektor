@@ -32,7 +32,7 @@ def load(keys):
         for requirement in item['requirements']:
             if f'@requirement("{requirement}"' not in model:
                 raise ValueError(f'{name}: missing model requirement {requirement}')
-        if item['targetEvidence'] not in ('independent-examples','model-selected-native','model-selected-http'):
+        if item['targetEvidence'] not in ('independent-examples','model-selected-native','model-selected-http','model-selected-codec'):
             raise ValueError(f'{name}: unknown evidence kind')
         for family, names in item['interfaces'].items():
             for endpoint in names:

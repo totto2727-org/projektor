@@ -44,7 +44,7 @@ cp formal/catalog.replay.ts "$suite/catalog.test.ts"
 cp formal/native.replay.ts "$suite/system.test.ts"
 cp formal/sharing.replay.ts "$suite/sharing.replay.ts"
 nix develop --command vp lint --type-aware formal/*.ts formal/domains/wiki/trash.replay.ts "$suite"/*.test.ts
-if ! nix develop --command vp test run --project workers "$suite"/*.test.ts src/api/test/access-enforcement.test.ts src/api/test/credential-confinement.test.ts src/api/test/oauth-grant-confinement.test.ts src/api/test/access-admin-bypass.test.ts src/api/test/feedback-conversion-atomic.test.ts src/api/test/feedback-bulk.test.ts src/api/test/wiki-draft-lifecycle.test.ts src/api/test/share.test.ts src/api/test/oauth-token-endpoint.test.ts src/api/test/oauth-consent-hardening.test.ts src/api/test/sprints.test.ts src/api/test/flow-metrics-cumulative.test.ts >"$log/workers.log" 2>&1; then
+if ! nix develop --command vp test run --project workers "$suite"/*.test.ts src/api/test/auth-access-cache.test.ts src/api/test/access-enforcement.test.ts src/api/test/credential-confinement.test.ts src/api/test/oauth-grant-confinement.test.ts src/api/test/access-admin-bypass.test.ts src/api/test/feedback-conversion-atomic.test.ts src/api/test/feedback-bulk.test.ts src/api/test/wiki-draft-lifecycle.test.ts src/api/test/share.test.ts src/api/test/oauth-token-endpoint.test.ts src/api/test/oauth-consent-hardening.test.ts src/api/test/sprints.test.ts src/api/test/flow-metrics-cumulative.test.ts >"$log/workers.log" 2>&1; then
   grep -v 'PROJEKTOR_INTERFACE' "$log/workers.log" | tail -80 >&2
   exit 1
 fi
@@ -53,5 +53,6 @@ python3 formal/replay.py compare <"$log/observed.ndjson"
 python3 formal/controls.py "$log"
 python3 formal/inventory.py <"$log/workers.log" >"$log/interfaces.ndjson"
 cmp formal/interfaces.ndjson "$log/interfaces.ndjson"
+sh formal/domains/rpc/check.sh "$log"
 python3 formal/readiness.py
 printf '%s\n' 'Model checks, vector regeneration, native replay, and interface drift check passed.'

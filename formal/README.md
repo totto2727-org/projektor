@@ -68,6 +68,10 @@ python3 formal/domains/browser/replay.py http://127.0.0.1:9000
 
 The first command builds the three real Workers with their official acceptance-only Vite configs, starts the preview with fresh private storage and no remote credentials, then stops the host it started. It refuses to reuse ports 4392/4393. A standalone HTTP client sends the full request matrix without following redirects. Each response must have the expected status and specified headers/error; for redirects this includes the exact local `Location` and `private, no-store`. These are native document form HTTP observations, not a simulated browser or proof of hydration, markup, JavaScript, or keyboard behavior. [Portable packets](domains/browser/packets.ndjson) distinguish wrong content type, a body exceeding 8192 bytes, missing/foreign origin, cross-site metadata, malformed intent, and local/external redirect. The model checks the precedence of those failures. The matrix uses one representative per equivalence class, not every possible URL or byte stream.
 
+## Private service-binding contract
+
+[Implement or replay the Core wire protocol](domains/rpc/README.md). The language-neutral registry describes positional inputs and selected success codecs for all 223 named Core operations. A separate two-caller FSL model defines origin and transport outcomes. Its portable replay tests the actual codecs, and does not certify the business logic behind each operation.
+
 ## Replacement acceptance gate
 
 See the [readiness decision and exact #24 revalidation](readiness.md) for the measured coverage, missing contracts and tested instructions for a new detached checkout. The existing implementation and the formal abstractions are verified separately.
