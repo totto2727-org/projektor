@@ -1,4 +1,13 @@
 {
+  "external-issuer-keyset": {
+    "model": "formal/domains/provider/keys.fsl",
+    "requirements": ["REQ-JWKS-002", "REQ-JWKS-005", "REQ-JWKS-006", "INV-JWKS-001"],
+    "reference": "formal/domains/provider/reference.py",
+    "oracle": "formal/domains/provider/traces.ndjson",
+    "targetEvidence": "model-selected-native",
+    "meaning": "One configured issuer and an outstanding valid identity through key publication, two cache tiers, provider transport outages and recovery. Local native fixture substitutes the key distributor while routing real signed requests through API and private Core. Not the complete authentication, OAuth-provider or platform contract.",
+    "interfaces": { "api": ["GET /auth/me"], "system": ["external-provider-ports"] }
+  },
   "issue-aggregate": {
     "model": "formal/domains/composition/aggregate.fsl",
     "requirements": ["REQ-AGG-002", "REQ-AGG-004", "REQ-AGG-006", "INV-AGG-001"],

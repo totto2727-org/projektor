@@ -31,6 +31,9 @@ PLANS = {
 
 SCENARIOS = {
     'ProjektorSystem': PLANS,
+    'AccessKeyProvider': {
+        'verified-provider-availability': [action('login',up=False,readable=True,writable=True),action('login',up=True,readable=False,writable=False),action('login',up=False,readable=False,writable=True),action('evictLocal'),action('login',up=True,readable=True,writable=True),action('evictLocal'),action('login',up=False,readable=True,writable=True),action('rotate'),action('login',up=False,readable=True,writable=True),action('login',up=True,readable=True,writable=True),action('evictLocal'),action('evictShared'),action('login',up=True,readable=True,writable=True),action('login',up=False,readable=True,writable=False)],
+    },
     'IssueAggregate': {
         'link-before-value': list(map(action, ['write','define','link','write','link','forget','erase','forget','write'])),
         'value-before-link': list(map(action, ['define','write','link','unlink','link','write','forget','erase','forget'])),

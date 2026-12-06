@@ -1,0 +1,79 @@
+fsl 5
+// Only legitimate, current, correctly signed assertions for one configured issuer.
+// Signature verification and secure key generation are external primitives.
+spec AccessKeyProvider {
+  enum Key {
+    None, First, Second
+  }
+
+  enum Result {
+    Fixture, Change, Accepted, Unavailable, Unconfirmed
+  }
+
+  state {
+    published: Key, local: Key, shared: Key, cooling: Bool, identity: Bool, result: Result, readKV: Bool, fetch: Bool, putKV: Bool
+  }
+
+  init {
+    published = First local = None shared = None cooling = false identity = false result = Fixture readKV = false fetch = false putKV = false
+  }
+
+  @requirement("REQ-JWKS-001", "The configured external provider publishes a new key. Publication alone does not alter any local cache or principal")
+  action rotate() {
+    requires published == First published = Second result = Change readKV = false fetch = false putKV = false
+  }
+
+  @requirement("REQ-JWKS-002", "Eviction of the local key cache does not clear durable keys, principal identity or the isolate's refresh window")
+  action evictLocal() {
+    local = None result = Change readKV = false fetch = false putKV = false
+  }
+
+  @requirement("REQ-JWKS-003", "Eviction of shared key data does not remove live local keys or the identity record")
+  action evictShared() {
+    shared = None result = Change readKV = false fetch = false putKV = false
+  }
+
+  @requirement("REQ-JWKS-004", "After the one-minute retry window a mismatch may again consult the provider, without implicitly expiring all caches")
+  action cooldownEnds() {
+    requires cooling cooling = false result = Change readKV = false fetch = false putKV = false
+  }
+
+  @requirement("REQ-JWKS-005", "A matching cached key permits a login with no provider call. Cold cache misses and read failures use the configured certificate URL. Publication fetch failure is availability failure, not invalid credentials")
+  action login(up: Bool, readable: Bool, writable: Bool) {
+    let selected = if local != None then local else if readable then shared else None
+    let forced = selected != None and selected != published and not cooling
+    let consulted = selected == None or forced
+    let received = consulted and up
+    let verified = received or(selected != None and selected == published)
+    readKV = local == None fetch = consulted putKV = received
+    local = if received then published else selected
+    shared = if received and writable then published else shared
+    cooling = cooling or forced identity = identity or verified
+    result = if consulted and not up then Unavailable else if verified then Accepted else Unconfirmed
+  }
+
+  @requirement("INV-JWKS-004", "The configured issuer retains a current signing key even while the distribution endpoint is down")
+  invariant issuerHasKey {
+    published != None
+  }
+
+  @requirement("INV-JWKS-001", "Successful login has a durable identity and a matching verification key, regardless of a failed shared-cache write")
+  invariant authenticated {
+    result != Accepted or(identity and local == published)
+  }
+
+  @requirement("INV-JWKS-002", "A provider failure requires an attempted GET, never writes shared keys and cannot create a principal")
+  trans unavailable {
+    result != Unavailable or(fetch and not putKV and shared == old(shared) and identity == old(identity))
+  }
+
+  @requirement("INV-JWKS-003", "No shared cache write is attempted without first fetching keys")
+  invariant writes {
+    not putKV or fetch
+  }
+
+  @requirement("REQ-JWKS-006", "A rotation with an outage can temporarily leave a valid new signature unconfirmed until the retry window ends")
+  reachable intermittent {
+    published == Second and local == First and cooling and result == Unconfirmed
+  }
+}
