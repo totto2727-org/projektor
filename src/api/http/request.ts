@@ -1,4 +1,4 @@
-/* oxlint-disable eslint/max-classes-per-file -- These three tags define successive states of one API request boundary. */
+// oxlint-disable-next-line eslint/max-classes-per-file -- These tags model the three successive states of one HTTP boundary.
 import { Context } from 'effect'
 
 import type { ApiPrincipal, ApiWorkspace, CoreActor } from '#contracts/api-auth.ts'
