@@ -40,7 +40,6 @@ The separate production deployment workflow runs only after successful CI for a 
 Do not add docs, plugin release or preview-link workflows.
 Use `vp` for supported operations, including install, update, tests and task execution; use Bun directly only for an operation Vite+ cannot perform.
 The pnpm 12 backend uses its default release-age window and strict verification without release-age exceptions.
-The temporary `@totto2727/oxlint@0.5.0` patch backports Oxlint PR #30. Remove the patch when the installed release includes the same rules for host configuration, official Effect UI imports, and module-level Effect execution.
 Reviewed esbuild/workerd lifecycle permission remains in `pnpm-workspace.yaml`.
 The shell, locked Nix inputs, TypeScript 7, compiler preset versions and package-manager version track `template-vite-plus-app` revision `fcbfdb567154ca9264598bb5c6dd50713898184c`.
 This Worker application does not publish the template's Bun CLI executable, so CLI packing, npm publication checks and Nix CLI package outputs do not apply.

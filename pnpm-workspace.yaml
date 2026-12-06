@@ -2,5 +2,3 @@ allowBuilds:
   esbuild: true
   workerd: true
 minimumReleaseAgeStrict: true
-patchedDependencies:
-  '@totto2727/oxlint@0.5.0': patches/@totto2727__oxlint@0.5.0.patch
