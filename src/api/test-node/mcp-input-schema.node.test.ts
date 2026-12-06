@@ -4,6 +4,7 @@ import { McpSchema } from 'effect/ai'
 
 import { coreMCPTools } from '#api/mcp/core-tools.ts'
 import { validateToolArgs } from '#api/mcp/validate-args.ts'
+import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
 
 const decodeTool = Schema.decodeResult(Schema.fromJsonString(McpSchema.Tool))
 const decodeCallArguments = Schema.decodeResult(McpSchema.CallTool.payloadSchema)
@@ -58,6 +59,11 @@ describe('tool input schemas', () => {
       { path: 'params.epicRef', message: 'is required' },
       { path: 'params.variant', message: 'must be one of "bounded", "full"' },
     ])
+  })
+
+  test.each(['add_comment', 'update_comment'])('%s advertises the Core Unicode comment constraints', (name) => {
+    const schema = inputSchemaFor(name)
+    expect(schema.properties?.body).toMatchObject({ type: 'string', minLength: 1, maxLength: MAX_ISSUE_COMMENT_LENGTH })
   })
 
   test('checks required keys even without property constraints', () => {

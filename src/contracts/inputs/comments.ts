@@ -1,27 +1,15 @@
-import { z } from 'zod'
+import { Schema } from 'effect'
 
-import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
+import { IssueCommentText } from '#contracts/free-text.ts'
 
-import { objectInOrder } from './common.ts'
+export const ListCommentsSchema = Schema.Struct({ issueId: Schema.String })
+export const DeleteCommentSchema = Schema.Struct({ ...ListCommentsSchema.fields, commentId: Schema.String })
+export const AddCommentSchema = Schema.Struct({ ...ListCommentsSchema.fields, body: IssueCommentText })
+export const UpdateCommentSchema = Schema.Struct({ ...DeleteCommentSchema.fields, body: IssueCommentText })
 
-const body = z.string().nonempty().max(MAX_ISSUE_COMMENT_LENGTH)
-
-export const ListCommentsSchema = z.object({
-  issueId: z.string(),
+// The URL owns both identifiers. Unrelated extra fields do not supply author identity.
+export const CommentBody = Schema.Struct({
+  body: IssueCommentText,
+  issueId: Schema.optionalKey(Schema.Never),
+  commentId: Schema.optionalKey(Schema.Never),
 })
-
-export const AddCommentSchema = objectInOrder([
-  ['issueId', z.string()],
-  ['body', body],
-])
-
-export const UpdateCommentSchema = objectInOrder([
-  ['issueId', z.string()],
-  ['commentId', z.string()],
-  ['body', body],
-])
-
-export const DeleteCommentSchema = objectInOrder([
-  ['issueId', z.string()],
-  ['commentId', z.string()],
-])

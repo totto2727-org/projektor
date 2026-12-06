@@ -178,6 +178,7 @@ The fork replaces Astro/Preact with official Effect UI SSR and hydration, native
 Effect HTTP serves Web and API routes. Schema-defined API operations expose an HttpApi client and MCP uses the official Effect stateless transport.
 The Alchemy Cloudflare provider is fixed at beta.85 because it applies the existing pending `0068` migration when `0069` is already recorded. The original SQL filenames and physical storage identities stay unchanged.
 The native Worker regression tests check that the API and Web boundaries do not import storage implementations or retired application frameworks.
+Comment writes take their target only from the REST path. REST, MCP and Core share the comment text contract and count Unicode code points; browser forms trim before validation.
 My Issues uses one cross-project table with no extra project column, excludes completed/cancelled work, and prioritizes review, progress, todo and backlog before urgency and latest updates.
 Canonical SSR pagination and workspace-scoped links are preserved.
 Application styles share navigation spacing, divider colors and Markdown overflow between pages. Native SVG charts use theme tokens and share raw-count stacking across Overview and Metrics.

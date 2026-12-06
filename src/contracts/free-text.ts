@@ -8,7 +8,7 @@ export const freeTextWithin = (maxCodePoints: number): Schema.String =>
   Schema.String.check(
     Schema.makeFilter<string>(
       (value) => value.length <= maxCodePoints || Iterable.isEmpty(Iterable.drop(value, maxCodePoints)),
-      { expected: `at most ${maxCodePoints} Unicode code points` },
+      { expected: `at most ${maxCodePoints} Unicode code points`, toJsonSchema: () => ({ maxLength: maxCodePoints }) },
     ),
   )
 

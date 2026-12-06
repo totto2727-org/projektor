@@ -1,7 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import { Effect } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
 import { AddCommentSchema, DeleteCommentSchema, UpdateCommentSchema } from '#contracts/inputs/comments.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -47,15 +46,16 @@ export const buildAddCommentInsertStatement = function buildAddCommentInsertStat
   return ctx.db.prepare(query.sql).bind(...query.params)
 }
 
+// oxlint-disable-next-line rules/prefer-non-unknown-decode -- API and Web independently send unvalidated inputs through the Core service binding.
+const decodeAdd = Schema.decodeUnknownEffect(AddCommentSchema)
+const decodeUpdate = Schema.decodeUnknownResult(UpdateCommentSchema)
+const decodeDelete = Schema.decodeUnknownResult(DeleteCommentSchema)
+
 export const addComment = Effect.fn('addComment')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
-  const parsed = AddCommentSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { issueId, body } = parsed.data
+  const { issueId, body } = yield* decodeAdd(input).pipe(Effect.mapError(ValidationError.fromSchemaError))
 
   const projectId = yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
 
@@ -77,11 +77,7 @@ export const addComment = Effect.fn('addComment')(function* (
 }, Effect.uninterruptible)
 
 export const updateComment = async function updateComment(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {
-  const parsed = UpdateCommentSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { issueId, commentId, body } = parsed.data
+  const { issueId, commentId, body } = Result.getOrThrowWith(decodeUpdate(input), ValidationError.fromSchemaError)
 
   const projectId = await assertIssueAccess(ctx, issueId, 'edit')
 
@@ -113,11 +109,7 @@ export const updateComment = async function updateComment(ctx: ServiceCtx, input
 }
 
 export const deleteComment = async function deleteComment(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {
-  const parsed = DeleteCommentSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { issueId, commentId } = parsed.data
+  const { issueId, commentId } = Result.getOrThrowWith(decodeDelete(input), ValidationError.fromSchemaError)
 
   const projectId = await assertIssueAccess(ctx, issueId, 'edit')
 

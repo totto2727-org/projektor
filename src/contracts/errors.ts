@@ -1,5 +1,6 @@
 // oxlint-disable-next-line eslint/max-classes-per-file -- Domain dispatch uses the distinct constructors in this shared error hierarchy.
-import { Array, Data, Option, Predicate, Redacted } from 'effect'
+import { Array, Data, Iterable, Option, Predicate, Redacted, SchemaIssue } from 'effect'
+import type { Schema } from 'effect'
 
 import { HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
 import type { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
@@ -27,11 +28,29 @@ export const validationIssues = function validationIssues(
   return Array.isArrayNonEmpty(fields) ? { formErrors, fieldErrors: Object.fromEntries(fields) } : { formErrors }
 }
 
+const formatSchemaIssues = SchemaIssue.makeFormatterStandardSchemaV1()
+
 export class ValidationError extends Data.TaggedError('ValidationError')<{
   message: string
   issues: ZodFlattenOutput
 }> {
   public kind = 'validation' as const
+
+  public static fromSchemaError = (error: Schema.SchemaError): ValidationError => {
+    const formErrors: string[] = []
+    const fieldErrors = new Map<string, string[]>()
+    Iterable.forEach(formatSchemaIssues(error.issue).issues, ({ path, message }) => {
+      const key = path?.[0]
+      if (Predicate.isString(key)) {
+        const previous = fieldErrors.get(key) ?? []
+        previous.push(message)
+        fieldErrors.set(key, previous)
+      } else {
+        formErrors.push(message)
+      }
+    })
+    return new ValidationError({ formErrors, fieldErrors: Object.fromEntries(fieldErrors) })
+  }
 
   public constructor(issues: ZodFlattenInput) {
     super({ message: 'Validation failed', issues: validationIssues(issues.formErrors, issues.fieldErrors) })

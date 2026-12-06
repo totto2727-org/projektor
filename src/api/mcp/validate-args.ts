@@ -109,10 +109,14 @@ const validateStringLength = function validateStringLength(
   schema: Schema,
   report: (message: string) => void,
 ): void {
-  if (Predicate.isNumber(schema.minLength) && value.length < schema.minLength) {
+  if (!Predicate.isNumber(schema.minLength) && !Predicate.isNumber(schema.maxLength)) {
+    return
+  }
+  const length = Iterable.size(value)
+  if (Predicate.isNumber(schema.minLength) && length < schema.minLength) {
     report(`must be at least ${schema.minLength} characters`)
   }
-  if (Predicate.isNumber(schema.maxLength) && value.length > schema.maxLength) {
+  if (Predicate.isNumber(schema.maxLength) && length > schema.maxLength) {
     report(`must be at most ${schema.maxLength} characters`)
   }
 }

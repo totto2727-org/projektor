@@ -1,10 +1,11 @@
 import { and, eq, sql } from 'drizzle-orm'
-import { Effect, Array, Option, Predicate } from 'effect'
+import { Effect, Array, Option, Predicate, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
-import { AddCommentSchema } from '#contracts/inputs/comments.ts'
+import { IssueCommentText } from '#contracts/free-text.ts'
 import { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
+import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_TRUE, drizzle, schema } from '#db'
@@ -220,14 +221,15 @@ const formatCompletionReportComment = function formatCompletionReportComment(rep
  * been written); the batched insert doesn't re-validate, so check it here, before the
  * batch, and fail the whole update with a 400 instead of storing an oversize comment.
  */
+const validCommentBody = Schema.is(IssueCommentText)
+
 const completionReportCommentBody = function completionReportCommentBody(report: CompletionReport): string {
   const body = formatCompletionReportComment(report)
-  const max = AddCommentSchema.shape.body.maxLength
-  if (Predicate.isNotNullish(max) && body.length > max) {
+  if (!validCommentBody(body)) {
     throw new ValidationError(
       validationIssues([], {
         completionReport: [
-          `Completion report is too long: it is posted as a comment, which is limited to ${max} characters (this one formats to ${body.length})`,
+          `Completion report is too long: it is posted as a comment, which is limited to ${MAX_ISSUE_COMMENT_LENGTH} characters`,
         ],
       }),
     )
