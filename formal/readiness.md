@@ -1,5 +1,7 @@
 # Reimplementation readiness decision
 
+**Current revision (`eb5f4fef` target, reviewed contract): still not rewrite-ready.** After explicitly reviewing the Wiki list default rather than copying the regenerated inventory, the full formal command including drift checking passes on the new base. [Issue relations](domains/relations/links.fsl) adds a twelfth finite model (80 explicitly explored states) and 15 model-selected observations using an independent HTTP implementation of the test driver. Both endpoint lists and issue details were checked following creation, rejection, deletion, and parent cascade. The fresh three-Worker check passes these steps in addition to the session, Sprint and MCP examples. There are now 45 partial mappings and 565 unmapped obligations out of 610. No complete claim has been approved. The table and probe commands below preserve the original baseline and the exact initial discrepancy.
+
 **Do not treat this baseline as a full specification or a replacement.** Its authored models cover 11 projections of the system at `4007ae56`. A team with only the FSL, JSON, and port protocol can reproduce the examples, but cannot infer every required behavior without consulting the existing implementation. No candidate implementation of Projektor has passed a whole-system comparison. The system model and the reference Workerd are different subjects of verification.
 
 ## What the evidence actually covers

@@ -1,4 +1,21 @@
 {
+  "relations": {
+    "model": "formal/domains/relations/links.fsl",
+    "requirements": ["REQ-REL-001", "REQ-REL-002", "REQ-REL-003", "INV-REL-002"],
+    "reference": "formal/domains/relations/driver.py",
+    "oracle": "formal/domains/relations/traces.ndjson",
+    "targetEvidence": "model-selected-http",
+    "meaning": "A sequential authorized pair: strict link request shape, relative directed/symmetric projection from both endpoint reads, stable identity, duplicate rejection, link deletion and parent cascade. No guarantee about concurrent insert uniqueness.",
+    "interfaces": {
+      "api": [
+        "POST /api/issues/:issueId/links",
+        "DELETE /api/issues/:issueId/links/:linkId",
+        "GET /api/issues/:issueId/links",
+        "GET /api/issues/:id",
+        "DELETE /api/issues/:id"
+      ]
+    }
+  },
   "system": {
     "model": "formal/system.fsl",
     "requirements": ["INV-SYS-003", "REQ-WORK-003", "INV-SHARE-001"],

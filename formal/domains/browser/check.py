@@ -62,7 +62,7 @@ def check():
             with Path(__file__).with_name('packets.ndjson').open() as stream:
                 verify('http://127.0.0.1:4393', stream)
             checks = [sys.executable,'formal/replay.py']
-            for family, driver in [('planning','driver.py'),('identity','discover.py')]:
+            for family, driver in [('planning','driver.py'),('identity','discover.py'),('relations','driver.py')]:
                 base = Path('formal/domains') / family
                 vector = ['--vectors',str(base/'traces.ndjson')]
                 wire = subprocess.check_output([*checks,'requests',*vector])

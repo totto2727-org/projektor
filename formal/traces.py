@@ -31,6 +31,20 @@ PLANS = {
 
 SCENARIOS = {
     'ProjektorSystem': PLANS,
+    'IssueRelations': {'two-issue-graph': [
+        action('add',kind='Blocks',reverse=False,shape='ExtraSource'),
+        action('add',kind='RelatesTo',reverse=True,shape='SelfTarget'),
+        action('add',kind='Blocks',reverse=False,shape='UnknownTarget'),
+        action('add',kind='BlockedBy',reverse=True,shape='KnownFields'),
+        action('add',kind='Blocks',reverse=False,shape='KnownFields'),
+        action('add',kind='BlockedBy',reverse=False,shape='KnownFields'),
+        action('add',kind='RelatesTo',reverse=True,shape='KnownFields'),
+        action('add',kind='RelatesTo',reverse=False,shape='KnownFields'),
+        action('add',kind='Duplicates',reverse=False,shape='KnownFields'),
+        action('add',kind='Duplicates',reverse=True,shape='KnownFields'),
+        action('remove',kind='Duplicates',reverse=True), action('remove',kind='Duplicates',reverse=False),
+        action('deleteA'), action('remove',kind='Blocks',reverse=False),
+    ]},
     'ToolDiscovery': {'discovery-and-version': [
         action('list', filter='Everything'), action('list', filter='OneDomain'), action('list', filter='TwoDomains'),
         action('workflow', surface='Rest', version='Absent', filter='Everything'),
