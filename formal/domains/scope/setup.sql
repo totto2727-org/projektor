@@ -1,0 +1,7 @@
+INSERT INTO users(id,email,name,created_at) VALUES('scope-u','scope-test@example.invalid','scope-test',1);
+INSERT INTO workspaces(id,slug,name,created_at) VALUES('scope-a','alpha','Alpha',1),('scope-b','beta','Beta',1),('scope-c','gamma','Gamma',1);
+INSERT INTO projects(id,workspace_id,name,key,slug,description,created_at,updated_at,archived_at) VALUES('scope-x','scope-a','Active A','SHARED','active-a',NULL,1,2,NULL),('scope-h','scope-a','Archived A','OLD','past','retained',1,3,3),('scope-y','scope-b','Active B','SHARED','active-b','',1,2,NULL),('scope-z','scope-a','No grant','HIDDEN','hidden',NULL,1,2,NULL),('scope-t','scope-c','Foreign','OTHER','foreign',NULL,1,2,NULL);
+INSERT INTO user_groups(id,workspace_id,name,created_at) VALUES('scope-gx','scope-a','Active Group',1),('scope-gh','scope-a','Archive Group',1);
+INSERT INTO group_project_grants(group_id,project_id,role) VALUES('scope-gx','scope-x','viewer'),('scope-gh','scope-h','member');
+INSERT INTO user_group_members(group_id,user_id,added_by,added_at) VALUES('scope-gh','scope-u','scope-u',1);
+INSERT INTO issues(id,workspace_id,project_id,number,title,status,status_category,created_by_id,created_at,updated_at) VALUES('scope-i1','scope-a','scope-x',1,'one','backlog','','scope-u',1,2),('scope-i2','scope-a','scope-x',2,'two','backlog','done','scope-u',1,2),('scope-i3','scope-a','scope-x',3,'three','active','todo','scope-u',1,2),('scope-i4','scope-a','scope-h',4,'four','cancelled','','scope-u',1,2);

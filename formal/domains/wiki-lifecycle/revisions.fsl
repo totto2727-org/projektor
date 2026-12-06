@@ -1,0 +1,155 @@
+fsl 5
+
+// Single Wiki page lifecycle: creation, CAS revision updates and patches,
+// stale-revision conflict rejection, revision restore, and freshness verification.
+spec WikiRevisions {
+  enum Rev {
+    R0, R1, R2, R3
+  }
+
+  enum Body {
+    Empty, Initial, Updated, Patched
+  }
+
+  enum Base {
+    Unchecked, MatchesHead, Stale
+  }
+
+  enum Operation {
+    NoOp, Create, Update, Patch, Restore, Verify
+  }
+
+  enum Outcome {
+    NoOutcome, Created, Accepted, Conflict
+  }
+
+  def nextRev(current: Rev) = if current == R0 then R1 else if current == R1 then R2 else R3
+
+  def revRank(current: Rev) = if current == R0 then 0 else if current == R1 then 1 else if current == R2 then 2 else 3
+
+  def casAccepts(base: Base) = base != Stale
+
+  state {
+    created: Bool,
+    rev: Rev,
+    body: Body,
+    stale: Bool,
+    op: Operation,
+    outcome: Outcome,
+  }
+
+  init {
+    created = false
+    rev = R0
+    body = Empty
+    stale = false
+    op = NoOp
+    outcome = NoOutcome
+  }
+
+  // SRC: src/services/commands/wiki-page-create.ts:282
+  @requirement("REQ-WIKIREV-001", "Creating a page establishes its initial revision and fresh state")
+  action create() {
+    requires not created
+    created = true
+    rev = R1
+    body = Initial
+    stale = false
+    op = Create
+    outcome = Created
+  }
+
+  // SRC: src/services/commands/wiki-page-update.ts; src/services/commands/wiki-page-revision-check.ts:18-42
+  @requirement("REQ-WIKIREV-002", "Updating a page with a stale base revision rejects without writing")
+  action update(base: Base, nextBody: Body) {
+    requires created and nextBody != Empty
+    let ok = casAccepts(base)
+    rev = if ok then nextRev(rev) else rev
+    body = if ok then nextBody else body
+    stale = if ok then false else stale
+    op = Update
+    outcome = if ok then Accepted else Conflict
+  }
+
+  // SRC: src/services/commands/wiki-page-patch.ts; src/services/commands/wiki-page-revision-check.ts:18-42
+  @requirement("REQ-WIKIREV-003", "Patching a page enforces the same optimistic locking check as full updates")
+  action patch(base: Base) {
+    requires created
+    let ok = casAccepts(base)
+    rev = if ok then nextRev(rev) else rev
+    body = if ok then Patched else body
+    stale = if ok then false else stale
+    op = Patch
+    outcome = if ok then Accepted else Conflict
+  }
+
+  // SRC: src/web/effect-ui/wiki/wiki-routes.ts:395-411
+  @requirement("REQ-WIKIREV-004", "Restoring an earlier revision appends a new head revision when the base matches")
+  action restore(base: Base) {
+    requires created and rev != R1
+    let ok = casAccepts(base)
+    rev = if ok then nextRev(rev) else rev
+    body = if ok then Initial else body
+    stale = if ok then false else stale
+    op = Restore
+    outcome = if ok then Accepted else Conflict
+  }
+
+  // SRC: src/services/commands/wiki-freshness.ts:35-66
+  @requirement("REQ-WIKIREV-005", "Elapsed time can mark a live page stale without mutating its content")
+  action markStale() {
+    requires created and not stale
+    stale = true
+    op = NoOp
+    outcome = NoOutcome
+  }
+
+  // SRC: src/api/routes/wiki-pages.ts:82-89; src/web/effect-ui/wiki/wiki-routes.ts:465-468
+  @requirement("REQ-WIKIREV-006", "Verifying a page clears staleness without altering body or revision")
+  action verify() {
+    requires created
+    stale = false
+    op = Verify
+    outcome = Accepted
+  }
+
+  @requirement("INV-WIKIREV-001", "Before creation the page has no revision, body, staleness, or outcome")
+  invariant beforeCreation {
+    created or(rev == R0 and body == Empty and not stale and op == NoOp and outcome == NoOutcome)
+  }
+
+  @requirement("INV-WIKIREV-002", "Every live page has a non-empty body and a positive revision")
+  invariant liveHasRevision {
+    not created or(rev != R0 and body != Empty)
+  }
+
+  @requirement("INV-WIKIREV-003", "A stale-revision conflict never mutates revision, body, or freshness")
+  trans conflictNoWrite {
+    outcome != Conflict or(rev == old(rev) and body == old(body) and stale == old(stale))
+  }
+
+  @requirement("INV-WIKIREV-004", "Revision rank never decreases across any transition")
+  trans monotonicRevision {
+    revRank(rev) >= revRank(old(rev))
+  }
+
+  @requirement("INV-WIKIREV-005", "Verify clears staleness without mutating body or revision")
+  trans verifyPreservesContent {
+    (op != Verify or outcome != Accepted) or(body == old(body) and rev == old(rev) and not stale)
+  }
+
+  @requirement("REQ-WIKIREV-007", "Conflict rejection, restore after patch, and verify after staleness are reachable")
+  reachable conflictRejected {
+    outcome == Conflict
+  }
+
+  @requirement("REQ-WIKIREV-007", "Conflict rejection, restore after patch, and verify after staleness are reachable")
+  reachable restoredAfterPatch {
+    op == Restore and outcome == Accepted and body == Initial
+  }
+
+  @requirement("REQ-WIKIREV-007", "Conflict rejection, restore after patch, and verify after staleness are reachable")
+  reachable verifiedAfterStale {
+    op == Verify and outcome == Accepted and not stale
+  }
+}

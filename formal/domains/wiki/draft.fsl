@@ -1,0 +1,121 @@
+fsl 5
+
+// Finite quotient of fresh IDs by equality: two tabs of the same user on the
+// same page retain the precondition of their last read. Neither tab silently
+// accepts another tab's revision. An unrelated page writer can win page CAS.
+spec WikiDraft {
+  enum Tab {
+    A, B
+  }
+
+  enum Text {
+    Empty, TextA, TextB
+  }
+
+  enum Origin {
+    FirstTab, SecondTab, Legacy
+  }
+
+  enum Publish {
+    None, Reserved, Applied
+  }
+
+  enum Outcome {
+    Init, Loaded, Saved, Discarded, Conflict, Began, Published, Cleaned, Preserved, PageConflict
+  }
+
+  def current(origin: Origin, a: Bool, b: Bool) = origin == Legacy or(origin == FirstTab and a) or(origin == SecondTab and b)
+  state {
+    matchesA: Bool, matchesB: Bool, draft: Text, published: Text,
+    stage: Publish, reservedText: Text, reservationCurrent: Bool, pageMatches: Bool, outcome: Outcome,
+  }
+
+  init {
+    matchesA = true
+    matchesB = true
+    draft = Empty
+    published = Empty
+    stage = None
+    reservedText = Empty
+    reservationCurrent = false
+    pageMatches = true
+    outcome = Init
+  }
+
+  @requirement("REQ-DRAFT-001", "Reading obtains the current head even if the draft was deleted")
+  action load(tab: Tab) {
+    matchesA = matchesA or tab == A
+    matchesB = matchesB or tab == B
+    outcome = Loaded
+  }
+
+  @requirement("REQ-DRAFT-002", "Save or discard advances the durable head only after its precondition matches; legacy calls always advance")
+  action write(origin: Origin, value: Text) {
+    let accept = current(origin, matchesA, matchesB)
+    draft = if accept then value else draft
+    matchesA = if accept then origin == FirstTab else matchesA
+    matchesB = if accept then origin == SecondTab else matchesB
+    reservationCurrent = reservationCurrent and not accept
+    outcome = if not accept then Conflict else if value == Empty then Discarded else Saved
+  }
+
+  @requirement("REQ-DRAFT-003", "Reserve a new revision before page publication, retaining recoverable draft data")
+  action reserve(tab: Tab, value: Text) {
+    requires stage == None and value != Empty
+    let accept = if tab == A then matchesA else matchesB
+    stage = if accept then Reserved else None
+    reservedText = if accept then value else Empty
+    reservationCurrent = accept
+    matchesA = matchesA and not accept
+    matchesB = matchesB and not accept
+    outcome = if accept then Began else Conflict
+  }
+
+  @requirement("REQ-DRAFT-004", "The page write has an independent base revision check; failure does not clear the saved draft")
+  action applyPage() {
+    requires stage == Reserved
+    stage = if pageMatches then Applied else None
+    published = if pageMatches then reservedText else published
+    reservedText = if pageMatches then reservedText else Empty
+    reservationCurrent = pageMatches and reservationCurrent
+    outcome = if pageMatches then Published else PageConflict
+  }
+
+  @requirement("REQ-DRAFT-005", "Discard only the reserved head, never a later edit from another tab")
+  action finish() {
+    requires stage == Applied
+    draft = if reservationCurrent then Empty else draft
+    matchesA = matchesA and not reservationCurrent
+    matchesB = matchesB and not reservationCurrent
+    stage = None
+    reservedText = Empty
+    outcome = if reservationCurrent then Cleaned else Preserved
+    reservationCurrent = false
+  }
+
+  // Fixture chooses whether a submitted page precondition matches at commit.
+  @requirement("REQ-DRAFT-006", "Page revision and per-user draft revision are distinct preconditions")
+  action pagePrecondition(matches: Bool) {
+    pageMatches = matches outcome = Init
+  }
+
+  @requirement("INV-DRAFT-001", "An idle publisher has no current reservation or captured input")
+  invariant reservation {
+    stage != None or(not reservationCurrent and reservedText == Empty)
+  }
+
+  @requirement("INV-DRAFT-002", "Failed draft or page compare-and-set does not change either text")
+  trans noOverwrite {
+    (outcome != Conflict and outcome != PageConflict) or(draft == old(draft) and published == old(published))
+  }
+
+  @requirement("INV-DRAFT-003", "Clean up of an outdated reservation preserves a newer draft")
+  trans keepNewer {
+    outcome != Preserved or draft == old(draft)
+  }
+
+  @requirement("REQ-DRAFT-007", "A publication can keep a newer draft with different text")
+  reachable editedDuringPublish {
+    published == TextA and draft == TextB and outcome == Preserved
+  }
+}

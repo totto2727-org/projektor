@@ -1,0 +1,82 @@
+fsl 5
+
+// Two invocations share a client constructor. Each owns its own native binding.
+// Cancellation changes the observer, not the persistence of a submitted mutation.
+spec CoreInvocation {
+  enum Side {
+    CallerA, CallerB
+  }
+
+  enum Call {
+    Idle, InFlight, Sent, DomainFailure, Fault, Aborted, Done
+  }
+
+  enum Origin {
+    ValidValue, ValidProblem, Unexpected, BadSuccess, InvalidProblem, InterruptOnly
+  }
+
+  enum Delivery {
+    Delivered, TransportLost, WireWrong, Interrupted
+  }
+
+  enum Answer {
+    Starting, Waiting, ValueA, ValueB, Expected, SafeOrigin500, SafeTransport502, SafeReply502, Cancelled
+  }
+
+  state {
+    a: Call, b: Call, answer: Answer, selected: Side
+  }
+
+  init {
+    a = Idle b = Idle answer = Starting selected = CallerA
+  }
+
+  @requirement("REQ-RPC-001", "Resolve the native target for this invocation, not when constructing a reusable client")
+  action start(side: Side) {
+    let current = if side == CallerA then a else b
+    requires current == Idle or current == Done
+    a = if side == CallerA then InFlight else a
+    b = if side == CallerB then InFlight else b
+    selected = side answer = Waiting
+  }
+
+  @requirement("REQ-RPC-002", "Validate success or safe domain problem at its origin. Encoder failures become safe origin problems. Preserve pure interruption")
+  action origin(side: Side, output: Origin) {
+    requires(side == CallerA and a == InFlight) or(side == CallerB and b == InFlight)
+    let nextCall = if output == ValidValue then Sent else if output == ValidProblem then DomainFailure else if output == InterruptOnly then Aborted else Fault
+    a = if side == CallerA then nextCall else a
+    b = if side == CallerB then nextCall else b
+    selected = side answer = Waiting
+  }
+
+  @requirement("REQ-RPC-003", "Transport and reply decoding have distinct safe 502 responses; neither is an automatic retry or an origin-domain failure")
+  action finish(side: Side, delivery: Delivery) {
+    let current = if side == CallerA then a else b
+    requires current == Sent or current == DomainFailure or current == Fault or current == Aborted
+    requires current != Aborted or delivery == Interrupted
+    answer = if delivery == Interrupted then Cancelled else if delivery == TransportLost then SafeTransport502 else if delivery == WireWrong then SafeReply502 else if current == DomainFailure then Expected else if current == Fault then SafeOrigin500 else if side == CallerA then ValueA else ValueB
+    selected = side
+    a = if side == CallerA then Done else a
+    b = if side == CallerB then Done else b
+  }
+
+  @requirement("INV-RPC-001", "An invocation never observes another caller's successful binding result")
+  invariant isolated {
+    (answer != ValueA or selected == CallerA) and(answer != ValueB or selected == CallerB)
+  }
+
+  @requirement("INV-RPC-002", "An action of one caller cannot advance or cancel the other's invocation")
+  trans noCrossCompletion {
+    (selected == CallerA and b == old(b)) or(selected == CallerB and a == old(a))
+  }
+
+  @requirement("INV-RPC-003", "Cancellation remains cancellation and is not transformed into a success or safe error")
+  trans interruption {
+    ((selected == CallerA and old(a) == Aborted and a == Done) or(selected == CallerB and old(b) == Aborted and b == Done)) == false or answer == Cancelled
+  }
+
+  @requirement("REQ-RPC-004", "Two different request bindings can have a submitted invocation at the same time")
+  reachable overlap {
+    a == InFlight and b == InFlight
+  }
+}

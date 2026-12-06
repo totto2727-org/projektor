@@ -1,0 +1,87 @@
+fsl 5
+
+// Core service context followed by assertProjectAccess for a single projected
+// resource. Additional command-specific checks and adapter middleware are NOT
+// implied. Roles Member and Viewer are equivalent at this particular guard.
+spec ProjectAuthority {
+  enum Role {
+    NoMembership, Ordinary, WorkspaceAdmin
+  }
+
+  enum Grant {
+    NoGrant, ViewGrant, EditGrant
+  }
+
+  enum Credential {
+    Invalid, PublicViewer, NoScopes, ReadToken, WriteToken, Human
+  }
+
+  enum Selection {
+    CurrentWorkspace, WrongBinding, NoWorkspace, ForeignProject
+  }
+
+  enum Result {
+    ChangedPolicy, Unauthorized, Forbidden, NotFound, Read, Edited
+  }
+
+  def decision(cred: Credential, target: Selection, edit: Bool, role: Role, grant1: Grant, grant2: Grant) =
+    if cred == Invalid then Unauthorized else
+    if target == WrongBinding or cred == NoScopes or(edit and(cred == ReadToken or cred == PublicViewer)) then Forbidden else
+    if target == NoWorkspace then NotFound else if role == NoMembership then Forbidden else
+    if target == ForeignProject then NotFound else
+    if role == WorkspaceAdmin and cred != PublicViewer then if edit then Edited else Read else
+    if grant1 == NoGrant and grant2 == NoGrant then NotFound else
+    if edit and grant1 != EditGrant and grant2 != EditGrant then Forbidden else if edit then Edited else Read
+  state {
+    member: Role, first: Grant, second: Grant, contentBit: Bool, result: Result
+  }
+
+  init {
+    member = Ordinary first = NoGrant second = NoGrant contentBit = false result = ChangedPolicy
+  }
+
+  @requirement("REQ-AUTH-001", "Authorization uses current workspace membership, not a role stored in a client")
+  action membership(role: Role) {
+    member = role result = ChangedPolicy
+  }
+
+  @requirement("REQ-AUTH-002", "Two independently revocable group grants contribute the strongest project role")
+  action grant(primary: Bool, level: Grant) {
+    first = if primary then level else first
+    second = if primary then second else level
+    result = ChangedPolicy
+  }
+
+  @requirement("REQ-AUTH-003", "Validate credential, confinement, capability, workspace membership, project identity, and edit authority in order")
+  action request(cred: Credential, target: Selection, edit: Bool) {
+    requires target != WrongBinding or(cred != Human and cred != PublicViewer)
+    let actual = decision(cred, target, edit, member, first, second)
+    result = actual
+    contentBit = if actual == Edited then not contentBit else contentBit
+  }
+
+  @requirement("INV-AUTH-001", "Only an approved edit may mutate the protected resource")
+  trans editIsolation {
+    (result == Edited) ==(contentBit != old(contentBit))
+  }
+
+  @requirement("INV-AUTH-002", "An absent member never observes or edits the project")
+  invariant currentMember {
+    (result != Read and result != Edited) or member != NoMembership
+  }
+
+  @requirement("INV-AUTH-003", "An ordinary member must currently hold an edit-capable grant to edit")
+  invariant effectiveWrite {
+    result != Edited or member == WorkspaceAdmin or first == EditGrant or second == EditGrant
+  }
+
+  @requirement("REQ-AUTH-004", "A weaker grant does not cancel a stronger one")
+  reachable strongestWins {
+    member == Ordinary and first == EditGrant and second == ViewGrant and result == Edited
+  }
+
+  @requirement("REQ-AUTH-005", "A workspace administrator may edit with neither group grant")
+  reachable adminBypass {
+    member == WorkspaceAdmin and first == NoGrant and second == NoGrant and result == Edited
+  }
+}

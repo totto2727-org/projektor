@@ -1,0 +1,74 @@
+fsl 5
+
+// Two distinct visible issues A and B; the caller may write both. A sorts
+// before B for symmetric edges. Outcome is for sequentially completed requests,
+// not an atomic uniqueness guarantee for overlapping D1 readers and writers.
+spec IssueRelations {
+  enum Kind {
+    Blocks, BlockedBy, RelatesTo, Duplicates
+  }
+
+  enum Shape {
+    KnownFields, ExtraSource, SelfTarget, UnknownTarget
+  }
+
+  enum Outcome {
+    Init, Created, Deleted, Invalid, NotFound, Conflict
+  }
+
+  state {
+    aExists: Bool, ab: Bool, ba: Bool, related: Bool, duplicate: Bool, outcome: Outcome
+  }
+
+  init {
+    aExists = true ab = false ba = false related = false duplicate = false outcome = Init
+  }
+
+  // Rows have identity: clients address delete by the server-generated link ID.
+  // A triple is represented by its canonical direction and canonical stored kind.
+  def forward(kind: Kind, reverse: Bool) =(kind == Blocks and not reverse) or(kind == BlockedBy and reverse)
+  def backward(kind: Kind, reverse: Bool) =(kind == Blocks and reverse) or(kind == BlockedBy and not reverse)
+  def contains(kind: Kind, reverse: Bool, ab: Bool, ba: Bool, related: Bool, duplicate: Bool) = if kind == RelatesTo then related else if kind == Duplicates then duplicate else if forward(kind, reverse) then ab else ba
+
+  @requirement("REQ-REL-001", "The URL owns the source. Reject excess fields or a self link; normalize inverse and symmetric pairs before a sequential duplicate check")
+  action add(kind: Kind, reverse: Bool, shape: Shape) {
+    requires aExists
+    let status = if shape == ExtraSource then Invalid else if shape == UnknownTarget then NotFound else if shape == SelfTarget then Invalid else if contains(kind, reverse, ab, ba, related, duplicate) then Conflict else Created
+    ab = ab or(status == Created and forward(kind, reverse))
+    ba = ba or(status == Created and backward(kind, reverse))
+    related = related or(status == Created and kind == RelatesTo)
+    duplicate = duplicate or(status == Created and kind == Duplicates)
+    outcome = status
+  }
+
+  @requirement("REQ-REL-002", "Deleting a bound link removes the canonical row; unrelated edge kinds and the inverse directed edge survive")
+  action remove(kind: Kind, reverse: Bool) {
+    let present = contains(kind, reverse, ab, ba, related, duplicate)
+    ab = ab and not forward(kind, reverse)
+    ba = ba and not backward(kind, reverse)
+    related = related and kind != RelatesTo
+    duplicate = duplicate and kind != Duplicates
+    outcome = if present then Deleted else NotFound
+  }
+
+  @requirement("REQ-REL-003", "Removing issue A cascades all touching directed and symmetric link rows; B survives")
+  action deleteA() {
+    requires aExists
+    aExists = false ab = false ba = false related = false duplicate = false outcome = Deleted
+  }
+
+  @requirement("INV-REL-001", "No canonical key survives a deleted endpoint")
+  invariant noDangling {
+    aExists or(not ab and not ba and not related and not duplicate)
+  }
+
+  @requirement("INV-REL-002", "A rejected operation preserves both issues and all their relations")
+  trans rejection {
+    (outcome == Created or outcome == Deleted) or(aExists == old(aExists) and ab == old(ab) and ba == old(ba) and related == old(related) and duplicate == old(duplicate))
+  }
+
+  @requirement("REQ-REL-004", "Both directed orientations and both distinct symmetric relations can coexist")
+  reachable independent {
+    ab and ba and related and duplicate
+  }
+}

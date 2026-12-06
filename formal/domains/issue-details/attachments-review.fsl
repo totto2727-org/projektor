@@ -1,0 +1,121 @@
+fsl 5
+
+// URL link and wiki-ref attachment lifecycle, review-status transitions,
+// project archive/cross-project boundaries, and issue-close review cascade.
+spec IssueAttachmentsReview {
+  enum Actor {
+    Owner, Member, Viewer, UngrantedMember, ForeignOwner
+  }
+
+  enum AttachmentKind {
+    None, UrlLink, WikiRef
+  }
+
+  enum ReviewStatus {
+    Unselected, Fixing, InReview, ChangesRequested, Done
+  }
+
+  enum IssueState {
+    Open, ClosedDone, ClosedCancelled
+  }
+
+  enum Outcome {
+    Init, Created, ForeignIsolated, Deleted, ReviewUpdated, IssueClosed, Forbidden, NotFound
+  }
+
+  state {
+    archived: Bool,
+    issueState: IssueState,
+    kind: AttachmentKind,
+    reviewStatus: ReviewStatus,
+    outcome: Outcome,
+    lastActor: Actor
+  }
+
+  init {
+    archived = false
+    issueState = Open
+    kind = None
+    reviewStatus = Unselected
+    outcome = Init
+    lastActor = Owner
+  }
+
+  def canRead(actor: Actor) = actor == Owner or actor == Member or actor == Viewer
+  def canWrite(actor: Actor) = actor == Owner or actor == Member
+  def isReviewEligible(attachmentKind: AttachmentKind) = attachmentKind == UrlLink
+
+  @requirement("REQ-REV-001", "Creating a URL or wiki-ref link attachment requires project write access in the target workspace; ungranted same-workspace members get NotFound, viewers get Forbidden, foreign-workspace owners are isolated to their own workspace, and new attachments start with Unselected review status")
+  action createLink(actor: Actor, newKind: AttachmentKind) {
+    requires kind == None and newKind != None and issueState == Open
+    let status = if actor == ForeignOwner then ForeignIsolated else if not canRead(actor) then NotFound else if not canWrite(actor) then Forbidden else Created
+    kind = if status == Created then newKind else kind
+    reviewStatus = if status == Created then Unselected else reviewStatus
+    outcome = status
+    lastActor = actor
+  }
+
+  @requirement("REQ-REV-002", "Setting or clearing review status requires project edit access, an active non-archived project, matching issue ownership, and a file or URL attachment kind; wiki-ref or mismatched attachments return NotFound")
+  action setReview(actor: Actor, target: ReviewStatus, ownerMatches: Bool) {
+    let status = if not canRead(actor) then NotFound else if not canWrite(actor) then Forbidden else if archived or not ownerMatches or not isReviewEligible(kind) then NotFound else ReviewUpdated
+    reviewStatus = if status == ReviewUpdated then target else reviewStatus
+    outcome = status
+    lastActor = actor
+  }
+
+  @requirement("REQ-REV-003", "Deleting an existing attachment requires write access and clears its kind and review status")
+  action removeAttachment(actor: Actor) {
+    let status = if not canRead(actor) then NotFound else if not canWrite(actor) then Forbidden else if kind == None then NotFound else Deleted
+    kind = if status == Deleted then None else kind
+    reviewStatus = if status == Deleted then Unselected else reviewStatus
+    outcome = status
+    lastActor = actor
+  }
+
+  @requirement("REQ-REV-004", "Archiving or unarchiving the project toggles whether review mutations are accepted without erasing stored attachments")
+  action setArchived(isArchived: Bool) {
+    requires archived != isArchived
+    archived = isArchived
+    outcome = Init
+    lastActor = Owner
+  }
+
+  @requirement("REQ-REV-005", "Closing an issue as Done marks an active review target Done; closing as Cancelled clears an active review target to Unselected")
+  action closeIssue(closeAsDone: Bool) {
+    requires issueState == Open
+    issueState = if closeAsDone then ClosedDone else ClosedCancelled
+    reviewStatus = if reviewStatus == Unselected then Unselected else if closeAsDone then Done else Unselected
+    outcome = IssueClosed
+    lastActor = Owner
+  }
+
+  @requirement("INV-REV-001", "A nonexistent or wiki-ref attachment never holds a non-Unselected review status")
+  invariant eligibleReviewTarget {
+    isReviewEligible(kind) or reviewStatus == Unselected
+  }
+
+  @requirement("INV-REV-002", "A rejected or foreign-isolated attachment or review mutation preserves target-workspace attachment kind and review status")
+  trans preserveOnRejection {
+    (outcome != Forbidden and outcome != NotFound and outcome != ForeignIsolated) or(kind == old(kind) and reviewStatus == old(reviewStatus))
+  }
+
+  @requirement("INV-REV-003", "Closing an issue as Cancelled clears any active review status")
+  trans cancelledClearsReview {
+    outcome != IssueClosed or issueState != ClosedCancelled or reviewStatus == Unselected
+  }
+
+  @requirement("INV-REV-004", "Closing an issue as Done leaves no in-progress review status")
+  trans doneClosesReview {
+    outcome != IssueClosed or issueState != ClosedDone or(reviewStatus == Unselected or reviewStatus == Done)
+  }
+
+  @requirement("REQ-REV-006", "A URL attachment can enter InReview and transition to Done when the issue closes as Done")
+  reachable urlReviewClosedDone {
+    kind == UrlLink and issueState == ClosedDone and reviewStatus == Done
+  }
+
+  @requirement("REQ-REV-007", "A URL attachment in ChangesRequested is cleared to Unselected when the issue is Cancelled")
+  reachable urlReviewCancelled {
+    kind == UrlLink and issueState == ClosedCancelled and reviewStatus == Unselected
+  }
+}

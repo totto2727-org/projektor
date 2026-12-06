@@ -1,0 +1,185 @@
+fsl 5
+
+// Feedback source credential lifecycle, CORS preflight and allowlist reflection,
+// dual-bucket rate-limit admission, pause/resume kill-switch, and permanent revocation.
+spec FeedbackSource {
+  enum SourceState {
+    Absent, Active, Paused, Revoked
+  }
+
+  enum TokenGen {
+    NoToken, Gen1, Gen2
+  }
+
+  enum Credential {
+    Missing, Token1, Token2, Unknown
+  }
+
+  enum Origin {
+    NoOrigin, Allowed, Foreign
+  }
+
+  enum AcceptedCount {
+    C0, C1, C2
+  }
+
+  enum Operation {
+    NoOp, Create, SetActive, Rotate, Revoke, Preflight, Submit
+  }
+
+  enum Outcome {
+    NoOutcome, Created, Updated, Rotated, RevokedOk, PreflightOk, Accepted, Unauthorized, RateLimited, PausedForbidden, RejectedRevoked
+  }
+
+  def tokenMatches(cred: Credential, current: TokenGen) =
+    (cred == Token1 and current == Gen1) or(cred == Token2 and current == Gen2)
+
+  def tokenRank(gen: TokenGen) = if gen == NoToken then 0 else if gen == Gen1 then 1 else 2
+
+  def incCount(c: AcceptedCount) = if c == C0 then C1 else C2
+
+  state {
+    sourceState: SourceState,
+    currentToken: TokenGen,
+    hasAllowlist: Bool,
+    acceptedCount: AcceptedCount,
+    corsHeader: Bool,
+    op: Operation,
+    outcome: Outcome,
+  }
+
+  init {
+    sourceState = Absent
+    currentToken = NoToken
+    hasAllowlist = false
+    acceptedCount = C0
+    corsHeader = false
+    op = NoOp
+    outcome = NoOutcome
+  }
+
+  // SRC: src/api/routes/feedback-sources.ts:18-26; src/services/commands/feedback-sources.ts
+  @requirement("REQ-FBSRC-001", "Creating a feedback source mints an initial token and activates the source")
+  action create(allowlist: Bool) {
+    requires sourceState == Absent
+    sourceState = Active
+    currentToken = Gen1
+    hasAllowlist = allowlist
+    corsHeader = false
+    op = Create
+    outcome = Created
+  }
+
+  // SRC: src/api/routes/feedback-sources.ts:36-45
+  @requirement("REQ-FBSRC-002", "Pausing or resuming toggles an unrevoked source without changing its token")
+  action setActive(enabled: Bool) {
+    requires sourceState != Absent
+    let canChange = sourceState != Revoked
+    sourceState = if not canChange then Revoked else if enabled then Active else Paused
+    corsHeader = false
+    op = SetActive
+    outcome = if canChange then Updated else RejectedRevoked
+  }
+
+  // SRC: src/api/routes/feedback-sources.ts:46-55
+  @requirement("REQ-FBSRC-003", "Rotating an unrevoked source advances its token generation and invalidates the prior token")
+  action rotate() {
+    requires sourceState != Absent
+    let canRotate = sourceState != Revoked
+    currentToken = if canRotate then Gen2 else currentToken
+    corsHeader = false
+    op = Rotate
+    outcome = if canRotate then Rotated else RejectedRevoked
+  }
+
+  // SRC: src/api/routes/feedback-sources.ts:56-65
+  @requirement("REQ-FBSRC-004", "Revoking a source is permanent and immediately invalidates its token")
+  action revoke() {
+    requires sourceState != Absent
+    sourceState = Revoked
+    corsHeader = false
+    op = Revoke
+    outcome = RevokedOk
+  }
+
+  // SRC: src/api/routes/feedback.ts:89-100
+  @requirement("REQ-FBSRC-005", "CORS preflight reflects any non-empty origin without mutating source state")
+  action preflight(origin: Origin) {
+    corsHeader = origin != NoOrigin
+    op = Preflight
+    outcome = PreflightOk
+  }
+
+  // SRC: src/api/routes/feedback.ts:101-132; src/services/commands/feedback.ts:87-99
+  @requirement("REQ-FBSRC-006", "Public submission enforces auth, rate limit, active state, and allowlist-only CORS reflection")
+  action submit(cred: Credential, origin: Origin, rateLimited: Bool) {
+    let missingCred = cred == Missing
+    let validCred = sourceState != Absent and sourceState != Revoked and tokenMatches(cred, currentToken)
+    let paused = validCred and sourceState == Paused
+    let accepted = not missingCred and not rateLimited and validCred and not paused
+    acceptedCount = if accepted then incCount(acceptedCount) else acceptedCount
+    corsHeader = accepted and hasAllowlist and origin == Allowed
+    op = Submit
+    outcome = if missingCred then Unauthorized else if rateLimited then RateLimited else if not validCred then Unauthorized else if paused then PausedForbidden else Accepted
+  }
+
+  @requirement("INV-FBSRC-001", "Once revoked, a feedback source never returns to Active or Paused")
+  trans revocationPermanent {
+    old(sourceState) != Revoked or sourceState == Revoked
+  }
+
+  @requirement("INV-FBSRC-002", "An accepted public submission requires an Active source with a valid token")
+  invariant acceptedRequiresActive {
+    outcome != Accepted or(sourceState == Active and currentToken != NoToken)
+  }
+
+  @requirement("INV-FBSRC-003", "POST submission emits Access-Control-Allow-Origin only when accepted and allowlisted")
+  invariant postCorsRequiresAllowlist {
+    op != Submit or not corsHeader or(outcome == Accepted and hasAllowlist)
+  }
+
+  @requirement("INV-FBSRC-004", "Rejected public submissions never increment the accepted submission count")
+  trans rejectedSubmitNoWrite {
+    op != Submit or outcome == Accepted or acceptedCount == old(acceptedCount)
+  }
+
+  @requirement("INV-FBSRC-005", "Token generation never decreases across any transition")
+  trans monotonicTokenGeneration {
+    tokenRank(currentToken) >= tokenRank(old(currentToken))
+  }
+
+  @requirement("INV-FBSRC-006", "An absent source has no token and a created source always has a minted token")
+  invariant tokenMatchesExistence {
+    (sourceState == Absent) ==(currentToken == NoToken)
+  }
+
+  @requirement("REQ-FBSRC-007", "Allowlisted CORS accept, non-allowlisted accept, rotated-token 401, paused 403, revoked 401, and 429 are reachable")
+  reachable acceptedWithCors {
+    op == Submit and outcome == Accepted and corsHeader
+  }
+
+  @requirement("REQ-FBSRC-007", "Allowlisted CORS accept, non-allowlisted accept, rotated-token 401, paused 403, revoked 401, and 429 are reachable")
+  reachable acceptedWithoutCors {
+    op == Submit and outcome == Accepted and not corsHeader
+  }
+
+  @requirement("REQ-FBSRC-007", "Allowlisted CORS accept, non-allowlisted accept, rotated-token 401, paused 403, revoked 401, and 429 are reachable")
+  reachable rotatedOldTokenRejected {
+    currentToken == Gen2 and op == Submit and outcome == Unauthorized
+  }
+
+  @requirement("REQ-FBSRC-007", "Allowlisted CORS accept, non-allowlisted accept, rotated-token 401, paused 403, revoked 401, and 429 are reachable")
+  reachable pausedRejected {
+    sourceState == Paused and op == Submit and outcome == PausedForbidden
+  }
+
+  @requirement("REQ-FBSRC-007", "Allowlisted CORS accept, non-allowlisted accept, rotated-token 401, paused 403, revoked 401, and 429 are reachable")
+  reachable revokedRejected {
+    sourceState == Revoked and op == Submit and outcome == Unauthorized
+  }
+
+  @requirement("REQ-FBSRC-007", "Allowlisted CORS accept, non-allowlisted accept, rotated-token 401, paused 403, revoked 401, and 429 are reachable")
+  reachable rateLimitedRejected {
+    op == Submit and outcome == RateLimited
+  }
+}

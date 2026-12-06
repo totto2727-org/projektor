@@ -1,0 +1,9 @@
+{"action":{"name":"reset","params":{}},"expect":{"cached":false,"result":"Init"},"scenario":"discovery-and-version"}
+{"action":{"name":"list","params":{"filter":"Everything"}},"expect":{"cached":false,"result":"AllDescriptors"},"scenario":"discovery-and-version"}
+{"action":{"name":"list","params":{"filter":"OneDomain"}},"expect":{"cached":false,"result":"SelectedDescriptors"},"scenario":"discovery-and-version"}
+{"action":{"name":"list","params":{"filter":"TwoDomains"}},"expect":{"cached":false,"result":"SelectedDescriptors"},"scenario":"discovery-and-version"}
+{"action":{"name":"workflow","params":{"filter":"Everything","surface":"Rest","version":"Absent"}},"expect":{"cached":true,"result":"FullDocument"},"scenario":"discovery-and-version"}
+{"action":{"name":"workflow","params":{"filter":"OneDomain","surface":"Mcp","version":"Same"}},"expect":{"cached":true,"result":"Unchanged"},"scenario":"discovery-and-version"}
+{"action":{"name":"list","params":{"filter":"Unrecognized"}},"expect":{"cached":true,"result":"InvalidParams"},"scenario":"discovery-and-version"}
+{"action":{"name":"workflow","params":{"filter":"OneDomain","surface":"Mcp","version":"Different"}},"expect":{"cached":true,"result":"FullDocument"},"scenario":"discovery-and-version"}
+{"action":{"name":"workflow","params":{"filter":"Everything","surface":"Rest","version":"Same"}},"expect":{"cached":true,"result":"Unchanged"},"scenario":"discovery-and-version"}

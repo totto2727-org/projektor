@@ -1,0 +1,81 @@
+fsl 5
+
+// Core's principal is already resolved. One immutable release/isolate. Two overlapping readers.
+spec ReleaseLibrary {
+  enum Principal {
+    InvalidCredential, MissingCapability, Reader
+  }
+
+  enum Query {
+    Registry, ExactBook, MissingBook, InvalidVersion, MatchingVersion, OtherVersion
+  }
+
+  enum Slot {
+    Free, AwaitFull, AwaitShort, Full, Short, Failed
+  }
+
+  enum Phase {
+    Cold, Hashing, Ready
+  }
+
+  enum Outcome {
+    Idle, Unauthorized, Forbidden, Index, Body, NotFound, Validation, Waiting, Immediate, Resolved, Evicted
+  }
+
+  state {
+    phase: Phase, left: Slot, right: Slot, result: Outcome
+  }
+
+  init {
+    phase = Cold left = Free right = Free result = Idle
+  }
+
+  @requirement("REQ-LIB-001", "Reject an invalid principal or missing read privilege before domain validation. Exact playbook lookup and workflow argument validation never start the digest")
+  action direct(principal: Principal, query: Query) {
+    requires principal != Reader or(query != MatchingVersion and query != OtherVersion)
+    result = if principal == InvalidCredential then Unauthorized else if principal == MissingCapability then Forbidden else if query == Registry then Index else if query == ExactBook then Body else if query == MissingBook then NotFound else Validation
+  }
+
+  @requirement("REQ-LIB-002", "Valid readers share one pending digest; a known matching hash works even on the first request by a fresh client")
+  action request(second: Bool, matching: Bool) {
+    requires(not second and left != AwaitFull and left != AwaitShort) or(second and right != AwaitFull and right != AwaitShort)
+    left = if second then left else if phase == Ready then(if matching then Short else Full) else if matching then AwaitShort else AwaitFull
+    right = if not second then right else if phase == Ready then(if matching then Short else Full) else if matching then AwaitShort else AwaitFull
+    result = if phase == Ready then Immediate else Waiting
+    phase = if phase == Ready then Ready else Hashing
+  }
+
+  @requirement("REQ-LIB-003", "One successful digest releases all waiting slots using their own validators. Failure reaches all waiters and allows the next read to retry")
+  action finish(success: Bool) {
+    requires phase == Hashing
+    left = if left == AwaitFull then(if success then Full else Failed) else if left == AwaitShort then(if success then Short else Failed) else left
+    right = if right == AwaitFull then(if success then Full else Failed) else if right == AwaitShort then(if success then Short else Failed) else right
+    phase = if success then Ready else Cold
+    result = if success then Resolved else Evicted
+  }
+
+  @requirement("INV-LIB-001", "A digest is in flight exactly when at least one caller is awaiting it")
+  invariant pending {
+    (phase == Hashing) ==(left == AwaitFull or left == AwaitShort or right == AwaitFull or right == AwaitShort)
+  }
+
+  @requirement("INV-LIB-002", "Once computed, an immutable release does not discard its digest while the isolate lives")
+  trans retains {
+    old(phase) != Ready or phase == Ready
+  }
+
+  @requirement("INV-LIB-003", "Principal, argument and lookup refusals never affect an unrelated in-flight or cached read")
+  trans rejected {
+    (result != Unauthorized and result != Forbidden and result != NotFound and result != Validation) or(phase == old(phase) and left == old(left) and right == old(right))
+  }
+
+  @requirement("REQ-LIB-004", "Concurrent conditional and unconditional readers can receive different payloads from the same digest")
+  reachable distinct {
+    result == Resolved and left == Short and right == Full
+  }
+
+  @requirement("REQ-LIB-005", "A single transient digest error can reject two admitted readers, leaving neither blocked")
+  reachable retryable {
+    result == Evicted and left == Failed and right == Failed
+  }
+}

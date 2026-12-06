@@ -1,0 +1,36 @@
+# Private Core wire contract
+
+This is a contract for the boundary shared by every domain, not a specification of every domain command. Both adapters invoke private named operations on Core. They do not send a fetch to the other public Worker. Binary `fetch` on the service binding is a separate protocol and is **not** one of these methods.
+
+## Implement a named port
+
+Read the `method` row in [ports.ndjson](ports.ndjson) by exact `id`. The registry covers 153 API and 70 Web methods. Preserve positional argument order and optional slots. An `argument-shape` reference denotes an object with named fields, a tuple, a list or a union. A literal must equal its value. `absent` denotes the native missing value, not a JSON null literal. `unvalidated` denotes an argument with no narrower static type: **do not treat this as authorization to accept any value**. In this revision 125 methods have a top-level `unvalidated` position. Resolve their command-specific schemas and behavior before implementing them. Shape identifiers are local to this registry revision.
+
+The `admission` object only describes the common registration guard when one exists. For 134 workspace registrations it resolves the actor, current workspace membership, credential confinement and read/write capability. Four of these also require a signed-in human via Access or development auth, before creating or revoking personal credentials or managing connector grants. Three global registrations require a current principal with read capability but no workspace selection at this stage. The other 86 methods are command-specific, **not public by default**. Project visibility, role, human-only restrictions outside this guard, and mutation checks remain in Core, not in the caller.
+
+The private operation returns a **string** holding one JSON envelope. On success encode `{"_tag":"Success","success":VALUE}`. `success: core-result:NAME` points to the `core-result` entry in [interfaces.ndjson](../../interfaces.ndjson); `success: document:HASH` points to a `result-document` in `ports.ndjson`. The 145 reused entries and 78 additional references all came from the codec actually selected by the named operation. These are codec documents for encoded JSON, not a guarantee that every shape admitted by JSON Schema will be produced by the domain. Never transfer platform capabilities, exception instances, stacks, or database diagnostics as results.
+
+On a public domain failure encode `{"_tag":"Failure","failure":PROBLEM}`. `PROBLEM` contains `status` (integer 400 through 599), `message` (string) and `occurrenceId` (a generated `urn:uuid:` v4 identifier). Optional public metadata is `kind` (string), `details` (JSON object) and `retryAfter` (number). Omit missing metadata. Preserve an origin's validated occurrence ID on decode. Do not leak any other diagnostic. The reference decoder accepts an existing occurrence ID matching case-insensitive `^urn:uuid:[0-9a-f-]{36}$`; that permissiveness does not replace the stricter rule for generating a new one.
+
+| Event                                                                                                           | Caller observes                                       | Local diagnostic ownership                                                |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------- |
+| Invalid outbound success, unexpected origin failure, invalid domain problem or mixed defect and checked failure | 500, `An unexpected error occurred.`                  | Core logs underlying diagnostics and operation with a fresh occurrence ID |
+| Native transport does not provide a reply                                                                       | 502, `The Core service is temporarily unavailable.`   | Caller logs `transport` and fresh occurrence ID only                      |
+| Native call returned a string but the envelope or success schema is malformed                                   | 502, `The Core service returned an invalid response.` | Caller logs `reply` and fresh occurrence ID only                          |
+| Pure interruption in origin or caller                                                                           | Cancellation, not a serialized status                 | No fabricated domain or transport failure                                 |
+
+Resolve the current service binding **when invoking** the method. Two callers using the same reusable client may operate on different bindings at once. Do not allow a response or cancellation from one to advance the other call. Failure to observe a reply does not imply rollback, and is not a reason to retry a mutation automatically. The model does not decide whether a submitted command committed before cancellation. That requires each individual mutation's persistence contract.
+
+## Replay a candidate
+
+[invocation.fsl](invocation.fsl) models two callers and three stages: start, origin outcome, caller delivery. The complete finite abstraction has 155 reachable states; the witnesses and inductive checks concern this model, not the native transport. [packets.ndjson](packets.ndjson) projects every enabled single-call sequence into 42 concrete outcome classes. The checked-in TypeScript adapter runs the actual encoder and decoder with synthetic values and delivery outcomes. The native Worker suite additionally exercises concurrent request bindings with distinct identity settings. Deliberately losing transport after encoding is a local substitution, not an injected Cloudflare outage.
+
+```sh
+python3 formal/domains/rpc/packets.py requests > tmp/formal/rpc-input.ndjson
+./candidate-rpc-driver < tmp/formal/rpc-input.ndjson > tmp/formal/rpc-actual.ndjson
+python3 formal/domains/rpc/packets.py compare < tmp/formal/rpc-actual.ndjson
+```
+
+For each command `{side,origin,delivery}`, call the candidate's **own** encoder/client, not `fslc`. Choose success `{id:side}`, conflict `(409,"Conflict",{kind:"conflict",details:{resource:"fixture"},retryAfter:5})`, a non-string `id`, an invalid status 999, an unexpected private defect, or pure interruption according to `origin`. Apply `delivery` to the output: unchanged envelope, native transport failure, malformed non-envelope, or interruption. Report `{case:COMMAND,observed:OUTCOME}`. A successful outcome is `{success: returnedId}`; an interruption is `{cancelled:true}`; otherwise include the actual public problem fields except the dynamic occurrence ID. Independently assert fresh valid IDs at generation and preservation on decode. The comparator rejects missing cases, duplicates, extra data or a different result. The full gate changes one response and demands a mismatch.
+
+The TypeScript compiler exporter, registered method names and recorder must agree. A disagreement aborts regeneration. This drift gate is separate from the bounded model and from native business conformance. It cannot prove complete per-method admission, state effects, validation precedence, binary streaming, restart semantics or platform failures.

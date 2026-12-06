@@ -1,0 +1,28 @@
+{
+  "text": { "kind": "string" },
+  "id": { "kind": "string", "min": 1 },
+  "key100": { "kind": "string", "nonblank": true, "max": 100 },
+  "key200": { "kind": "string", "nonblank": true, "max": 200 },
+  "text500": { "kind": "string", "max": 500 },
+  "text64": { "kind": "string", "max": 64 },
+  "projectName": { "kind": "string", "min": 1, "max": 100 },
+  "projectKey": { "kind": "string", "pattern": "^[A-Z][A-Z0-9]{0,9}$", "example": "ABC" },
+  "sprintName": { "kind": "string", "trim": true, "min": 1, "max": 255, "unit": "codepoints" },
+  "sprintGoal": { "kind": "string", "trim": true, "max": 2000, "unit": "codepoints" },
+  "title": { "kind": "string", "trim": true, "min": 1, "max": 500, "unit": "codepoints" },
+  "body": { "kind": "string", "max": 50000, "unit": "codepoints" },
+  "comment": { "kind": "string", "trim": true, "min": 1, "max": 10000, "unit": "codepoints" },
+  "label": { "kind": "string", "max": 200, "unit": "codepoints" },
+  "feedbackId": { "kind": "string", "min": 1, "max": 200 },
+  "date": { "kind": "canonical UTC YYYY-MM-DD or empty", "example": "2024-02-29" },
+  "url": { "kind": "absolute WHATWG URL", "example": "https://example.invalid/item" },
+  "uuid": { "kind": "UUID v1-v8 or nil/max", "example": "ada8de72-8db6-40c3-9d94-87b0e03bcaa4" },
+  "issues": { "kind": "many", "items": "id", "min": 1, "max": 100 },
+  "batchConvert": { "kind": "many", "items": "feedbackId", "min": 2, "max": 500, "unique": true },
+  "batchReview": { "kind": "many", "items": "feedbackId", "min": 1, "max": 500, "unique": true },
+  "expiry": { "kind": "empty or ASCII decimal integer in 1..365", "example": "30" },
+  "origins": {
+    "kind": "comma or newline separated; trim ECMAScript whitespace; ignore blanks; <=50 entries of <=2000 UTF-16 units"
+  },
+  "file": { "kind": "File", "minBytes": 1, "maxBytes": 52428800 }
+}

@@ -1,0 +1,137 @@
+fsl 5
+
+// Authenticated feedback triage, bulk mark reviewed, single and bulk issue conversion,
+// and viewer isolation across two feedback items.
+spec FeedbackTriage {
+  enum Role {
+    Owner, Member, Viewer
+  }
+
+  enum Item {
+    First, Second
+  }
+
+  enum Status {
+    New, Reviewed, Actioned
+  }
+
+  enum Operation {
+    NoOp, UpdateStatus, BulkReview, Convert, BulkConvert
+  }
+
+  enum Outcome {
+    NoOutcome, Accepted, Forbidden, Conflict
+  }
+
+  def canTriage(role: Role) = role == Owner or role == Member
+
+  state {
+    status1: Status,
+    status2: Status,
+    linked1: Bool,
+    linked2: Bool,
+    actor: Role,
+    op: Operation,
+    outcome: Outcome,
+  }
+
+  init {
+    status1 = New
+    status2 = New
+    linked1 = false
+    linked2 = false
+    actor = Owner
+    op = NoOp
+    outcome = NoOutcome
+  }
+
+  // SRC: src/api/routes/project-feedback.ts:38-47; src/web/effect-ui/feedback/routes.ts
+  @requirement("REQ-FBTRI-001", "Updating a feedback item status requires member or owner role")
+  action updateStatus(role: Role, target: Item, nextStatus: Status) {
+    let ok = canTriage(role) and not(target == First and linked1 and nextStatus != Actioned) and not(target == Second and linked2 and nextStatus != Actioned)
+    status1 = if ok and target == First then nextStatus else status1
+    status2 = if ok and target == Second then nextStatus else status2
+    actor = role
+    op = UpdateStatus
+    outcome = if not canTriage(role) then Forbidden else if not ok then Conflict else Accepted
+  }
+
+  // SRC: src/api/routes/project-feedback.ts:48-56; src/web/effect-ui/feedback/batch-actions.ts
+  @requirement("REQ-FBTRI-002", "Bulk mark reviewed promotes only New items and preserves Actioned items")
+  action bulkMarkReviewed(role: Role) {
+    let ok = canTriage(role)
+    status1 = if ok and status1 == New then Reviewed else status1
+    status2 = if ok and status2 == New then Reviewed else status2
+    actor = role
+    op = BulkReview
+    outcome = if ok then Accepted else Forbidden
+  }
+
+  // SRC: src/api/routes/project-feedback.ts:66-75
+  @requirement("REQ-FBTRI-003", "Converting a feedback item links an issue once and rejects duplicate conversion with Conflict")
+  action convertToIssue(role: Role, target: Item) {
+    let alreadyLinked =(target == First and linked1) or(target == Second and linked2)
+    let ok = canTriage(role) and not alreadyLinked
+    linked1 = linked1 or(ok and target == First)
+    linked2 = linked2 or(ok and target == Second)
+    status1 = if ok and target == First then Actioned else status1
+    status2 = if ok and target == Second then Actioned else status2
+    actor = role
+    op = Convert
+    outcome = if not canTriage(role) then Forbidden else if alreadyLinked then Conflict else Accepted
+  }
+
+  // SRC: src/api/routes/project-feedback.ts:57-65; src/web/effect-ui/feedback/batch-actions.ts
+  @requirement("REQ-FBTRI-004", "Bulk convert is atomic and rejects with Conflict if any selected item is already converted")
+  action bulkConvert(role: Role) {
+    let anyLinked = linked1 or linked2
+    let ok = canTriage(role) and not anyLinked
+    linked1 = linked1 or ok
+    linked2 = linked2 or ok
+    status1 = if ok then Actioned else status1
+    status2 = if ok then Actioned else status2
+    actor = role
+    op = BulkConvert
+    outcome = if not canTriage(role) then Forbidden else if anyLinked then Conflict else Accepted
+  }
+
+  @requirement("INV-FBTRI-001", "Every converted feedback item remains in Actioned status")
+  invariant linkedImpliesActioned {
+    (not linked1 or status1 == Actioned) and(not linked2 or status2 == Actioned)
+  }
+
+  @requirement("INV-FBTRI-002", "Viewers never mutate feedback status or issue links")
+  trans viewerCannotMutate {
+    actor != Viewer or(status1 == old(status1) and status2 == old(status2) and linked1 == old(linked1) and linked2 == old(linked2))
+  }
+
+  @requirement("INV-FBTRI-003", "Bulk mark reviewed never downgrades an Actioned item")
+  trans bulkReviewPreservesActioned {
+    op != BulkReview or((old(status1) != Actioned or status1 == Actioned) and(old(status2) != Actioned or status2 == Actioned))
+  }
+
+  @requirement("INV-FBTRI-004", "A Conflict response never mutates any feedback item")
+  trans conflictNoPartialWrite {
+    outcome != Conflict or(status1 == old(status1) and status2 == old(status2) and linked1 == old(linked1) and linked2 == old(linked2))
+  }
+
+  @requirement("REQ-FBTRI-005", "Viewer denial, bulk review preserving Actioned, duplicate convert conflict, and atomic bulk convert are reachable")
+  reachable viewerDenied {
+    actor == Viewer and outcome == Forbidden
+  }
+
+  @requirement("REQ-FBTRI-005", "Viewer denial, bulk review preserving Actioned, duplicate convert conflict, and atomic bulk convert are reachable")
+  reachable bulkReviewedPreservesActioned {
+    op == BulkReview and outcome == Accepted and status1 == Actioned and status2 == Reviewed
+  }
+
+  @requirement("REQ-FBTRI-005", "Viewer denial, bulk review preserving Actioned, duplicate convert conflict, and atomic bulk convert are reachable")
+  reachable duplicateConvertConflict {
+    op == Convert and outcome == Conflict
+  }
+
+  @requirement("REQ-FBTRI-005", "Viewer denial, bulk review preserving Actioned, duplicate convert conflict, and atomic bulk convert are reachable")
+  reachable bulkConvertAtomic {
+    op == BulkConvert and outcome == Accepted and linked1 and linked2
+  }
+}

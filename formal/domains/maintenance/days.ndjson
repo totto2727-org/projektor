@@ -1,0 +1,10 @@
+{"action":{"name":"retentionFault","params":{"on":true}},"expect":{"activities":"MoreThanOneDay","blockDelete":true,"complete":false,"mark":false,"oauth":"Absent","stray":true,"wikiCursor":true}}
+{"action":{"name":"continuation","params":{"to":"Invalid"}},"expect":{"activities":"MoreThanOneDay","blockDelete":true,"complete":false,"mark":false,"oauth":"Invalid","stray":true,"wikiCursor":true}}
+{"action":{"name":"tick","params":{}},"expect":{"activities":"MoreThanOneDay","blockDelete":true,"complete":true,"mark":true,"oauth":"Invalid","stray":false,"wikiCursor":false}}
+{"action":{"name":"addStray","params":{}},"expect":{"activities":"MoreThanOneDay","blockDelete":true,"complete":false,"mark":true,"oauth":"Invalid","stray":true,"wikiCursor":false}}
+{"action":{"name":"continuation","params":{"to":"Grants"}},"expect":{"activities":"MoreThanOneDay","blockDelete":true,"complete":false,"mark":true,"oauth":"Grants","stray":true,"wikiCursor":false}}
+{"action":{"name":"tick","params":{}},"expect":{"activities":"MoreThanOneDay","blockDelete":true,"complete":true,"mark":true,"oauth":"Tokens","stray":true,"wikiCursor":false}}
+{"action":{"name":"retentionFault","params":{"on":false}},"expect":{"activities":"MoreThanOneDay","blockDelete":false,"complete":false,"mark":true,"oauth":"Tokens","stray":true,"wikiCursor":false}}
+{"action":{"name":"tick","params":{}},"expect":{"activities":"One","blockDelete":false,"complete":true,"mark":true,"oauth":"Grants","stray":true,"wikiCursor":false}}
+{"action":{"name":"tick","params":{}},"expect":{"activities":"Empty","blockDelete":false,"complete":true,"mark":true,"oauth":"Tokens","stray":true,"wikiCursor":false}}
+{"action":{"name":"tick","params":{}},"expect":{"activities":"Empty","blockDelete":false,"complete":true,"mark":true,"oauth":"Grants","stray":true,"wikiCursor":false}}

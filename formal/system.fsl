@@ -1,0 +1,189 @@
+fsl 5
+
+// One project, issue, attached object and file path, one successful work session.
+// Home and Away are workspace-confined owners in distinct workspaces. The target
+// identifiers always refer to Home. Disabled actions are scenario bounds, not HTTP errors.
+spec ProjektorSystem {
+  enum Principal {
+    Home, Away
+  }
+
+  enum Share {
+    Unissued, Current, Expired
+  }
+
+  enum Work {
+    Ready, Running, Finished
+  }
+
+  enum Outcome {
+    Fixture, Ok, Created, Removed, Missing, Conflict, OneWinner
+  }
+
+  state {
+    share: Share,
+    publicVisible: Bool,
+    phase: Work,
+    archived: Bool,
+    objectPresent: Bool,
+    fresh: Bool,
+    leaseRow: Bool,
+    pathRow: Bool,
+    issueDone: Bool,
+    outcome: Outcome,
+  }
+
+  init {
+    share = Unissued
+    publicVisible = false
+    phase = Ready
+    archived = false
+    objectPresent = true
+    fresh = false
+    leaseRow = false
+    pathRow = false
+    issueDone = false
+    outcome = Fixture
+  }
+
+  // The workspace has one target issue; a second start with the same issue while
+  // the first session is live observes a conflict. Released records are not active rows.
+  @requirement("REQ-WORK-001", "Start binds a live session, issue lease and path claim together")
+  action start(caller: Principal) {
+    requires phase != Finished and(phase == Ready or fresh)
+    outcome = if caller == Away then Missing else if phase == Running then Conflict else Created
+    phase = if caller == Home then Running else phase
+    fresh = caller == Home or fresh
+    leaseRow = caller == Home or leaseRow
+    pathRow = caller == Home or pathRow
+  }
+
+  @requirement("REQ-WORK-003", "Two overlapping starts on one issue leave exactly one live winner")
+  action raceStart() {
+    requires phase == Ready
+    phase = Running
+    fresh = true
+    leaseRow = true
+    pathRow = true
+    outcome = OneWinner
+  }
+
+  // The test clock crosses the 120-second heartbeat boundary, without maintenance.
+  @requirement("REQ-TIME-001", "Session expiry changes live projections without releasing ownership records")
+  action expire() {
+    requires phase == Running and fresh
+    fresh = false
+    outcome = Fixture
+  }
+
+  @requirement("REQ-TIME-002", "An explicit heartbeat revives an active stale session and its unreleased claims")
+  action heartbeat() {
+    requires phase == Running and not fresh
+    fresh = true
+    outcome = Ok
+  }
+
+  @requirement("REQ-WORK-002", "Finishing with done changes the issue and releases both claims")
+  action finish() {
+    requires phase == Running and fresh
+    phase = Finished
+    fresh = false
+    issueDone = true
+    leaseRow = false
+    pathRow = false
+    outcome = Ok
+  }
+
+  @requirement("REQ-PROJECT-001", "Archiving changes default discovery, not identity or existing content")
+  action setArchive(enabled: Bool) {
+    publicVisible = share == Current and not enabled
+    archived = enabled
+    outcome = Ok
+  }
+
+  @requirement("REQ-FILE-001", "Only an existing attachment in the caller workspace yields bytes")
+  action download(caller: Principal) {
+    outcome = if caller == Home and objectPresent then Ok else Missing
+  }
+
+  @requirement("REQ-FILE-002", "Removing an attachment hides its metadata and bytes")
+  action removeObject(caller: Principal) {
+    outcome = if caller == Home and objectPresent then Removed else Missing
+    objectPresent = objectPresent and caller != Home
+  }
+
+  // One token alias at a time, issued by the stable Home owner. An expired
+  // token remains stored, whereas revoke removes all tokens on the issue.
+  @requirement("REQ-SHARE-001", "Create a fresh bearer link for an authorized issue")
+  action mintShare() {
+    requires share == Unissued
+    share = Current
+    publicVisible = not archived
+    outcome = Created
+  }
+
+  @requirement("REQ-SHARE-002", "At the three-day deadline the retained token no longer gives a public view")
+  action expireShare() {
+    requires share == Current
+    share = Expired
+    publicVisible = false
+    outcome = Fixture
+  }
+
+  @requirement("REQ-SHARE-003", "Explicit revocation removes all issued links for the scoped issue")
+  action revokeShare() {
+    share = Unissued
+    publicVisible = false
+    outcome = Ok
+  }
+
+  @requirement("REQ-SHARE-004", "An anonymous read discloses a projection only while the token and project are live")
+  action getPublic() {
+    outcome = if publicVisible then Ok else Missing
+  }
+
+  @requirement("INV-SHARE-001", "Archiving suppresses public sharing but does not erase a still-current token")
+  invariant publicProjection {
+    publicVisible ==(share == Current and not archived)
+  }
+
+  @requirement("REQ-SHARE-005", "A completed issue in an archived project can retain its current public token yet withhold its public content")
+  reachable retainedCapability {
+    phase == Finished and archived and share == Current and not publicVisible
+  }
+
+  @requirement("INV-SYS-001", "An unfinished working session owns both kinds of claim")
+  invariant coordinatedOwnership {
+    leaseRow == pathRow and leaseRow ==(phase == Running) and(not fresh or leaseRow)
+  }
+
+  @requirement("INV-SYS-002", "Only the finished session committed the requested completion")
+  invariant completedIssue {
+    issueDone ==(phase == Finished)
+  }
+
+  @requirement("INV-SYS-003", "A denied request does not change the projected persistent resources")
+  trans deniedWithoutWrite {
+    (outcome != Missing and outcome != Conflict) or(share == old(share) and publicVisible == old(publicVisible) and phase == old(phase) and archived == old(archived) and objectPresent == old(objectPresent) and fresh == old(fresh) and leaseRow == old(leaseRow) and pathRow == old(pathRow) and issueDone == old(issueDone))
+  }
+
+  @requirement("INV-SYS-004", "No operation in this scenario can resurrect a removed object")
+  trans noResurrection {
+    old(objectPresent) or not objectPresent
+  }
+
+  @requirement("REQ-CROSS-001", "Completed content remains available after archiving")
+  reachable archivedWork {
+    phase == Finished and archived and objectPresent
+  }
+
+  @requirement("REQ-CROSS-002", "Stale ownership and a removed attachment can coexist")
+  reachable staleWithoutAttachment {
+    phase == Running and not fresh and leaseRow and not objectPresent
+  }
+
+  @requirement("REQ-CROSS-003", "A conflicting start is reachable")
+  reachable contended {
+    outcome == Conflict
+  }
+}

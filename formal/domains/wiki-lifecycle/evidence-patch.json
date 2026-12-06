@@ -1,0 +1,184 @@
+{
+  "invocation": "sh formal/domains/wiki-lifecycle/check.sh \"$log\"",
+  "entries": {
+    "wiki-revisions": {
+      "model": "formal/domains/wiki-lifecycle/revisions.fsl",
+      "requirements": [
+        "REQ-WIKIREV-001",
+        "REQ-WIKIREV-002",
+        "REQ-WIKIREV-003",
+        "REQ-WIKIREV-004",
+        "REQ-WIKIREV-006",
+        "INV-WIKIREV-003",
+        "INV-WIKIREV-004",
+        "INV-WIKIREV-005"
+      ],
+      "reference": "formal/domains/wiki-lifecycle/revisions.replay.ts",
+      "oracle": "formal/domains/wiki-lifecycle/oracle.py",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Single Wiki page creation, CAS revision updates and section patches, stale-revision conflict rejection without write, Web publish and revision restore, freshness verification, export, and REST/Web/MCP parity across native D1 and Effect-UI handlers.",
+      "interfaces": {
+        "api": [
+          "POST /api/wiki",
+          "GET /api/wiki",
+          "PUT /api/wiki/:slug",
+          "PATCH /api/wiki/:slug",
+          "GET /api/wiki/:slug/revisions",
+          "GET /api/wiki/:slug/revisions/:revisionId",
+          "GET /api/wiki/:slug/revisions/:revisionId/diff",
+          "POST /api/wiki/:slug/verify",
+          "GET /api/wiki/stale-pages",
+          "GET /api/wiki/export",
+          "GET /api/wiki/:slug/draft"
+        ],
+        "core-api": [
+          "apiCreateWikiPage",
+          "apiGetWikiPage",
+          "apiListWikiPages",
+          "apiUpdateWikiPage",
+          "apiPatchWikiPage",
+          "apiListWikiRevisions",
+          "apiGetWikiRevision",
+          "apiGetWikiRevisionDiff",
+          "apiVerifyWikiPage",
+          "apiListStaleWikiPages",
+          "apiGetWikiDraft",
+          "apiSaveWikiDraft",
+          "apiDiscardWikiDraft"
+        ],
+        "mcp": [
+          "create_wiki_page",
+          "get_wiki_page",
+          "list_wiki_pages",
+          "update_wiki_page",
+          "patch_wiki_page",
+          "list_wiki_revisions",
+          "get_wiki_revision",
+          "get_wiki_revision_diff",
+          "verify_wiki_page",
+          "list_stale_pages",
+          "get_wiki_draft",
+          "save_wiki_draft",
+          "discard_wiki_draft"
+        ],
+        "web": [
+          "GET /wiki",
+          "GET /wiki/new",
+          "POST /wiki/new",
+          "GET /wiki/:slug",
+          "GET /wiki/:slug/edit",
+          "POST /wiki/:slug/edit",
+          "GET /wiki/:slug/preview",
+          "GET /wiki/:slug/revisions/:revisionId",
+          "POST /wiki/:id/revisions/:revisionId/restore",
+          "POST /wiki/:id/verify",
+          "POST /wiki/:id/trash",
+          "POST /wiki/:id/undo",
+          "POST /wiki/:id/attachments/remove"
+        ],
+        "core-web": [
+          "webWikiSeed",
+          "webWikiPage",
+          "webCreateWikiPage",
+          "webUpdateWikiPage",
+          "webPublishWikiPage",
+          "webRestoreWikiRevision",
+          "webWikiDraft",
+          "webSaveWikiDraft",
+          "webDiscardWikiDraft",
+          "webWikiDiff",
+          "webVerifyWikiPage",
+          "webDeleteWikiPage",
+          "webUndeleteWikiPage"
+        ]
+      }
+    },
+    "wiki-hierarchy": {
+      "model": "formal/domains/wiki-lifecycle/hierarchy.fsl",
+      "requirements": [
+        "REQ-WIKITREE-001",
+        "REQ-WIKITREE-002",
+        "REQ-WIKITREE-003",
+        "INV-WIKITREE-001",
+        "INV-WIKITREE-002",
+        "INV-WIKITREE-003",
+        "INV-WIKITREE-004"
+      ],
+      "reference": "formal/domains/wiki-lifecycle/hierarchy.replay.ts",
+      "oracle": "formal/domains/wiki-lifecycle/oracle.py",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Three-node Wiki page forest verifying deep parent moves, self-parent rejection, 2- and 3-node ancestor-cycle rejection, and trashed-parent rejection across native D1, REST, MCP, and Web move forms.",
+      "interfaces": {
+        "api": ["GET /api/wiki/tree", "GET /api/wiki/trash"],
+        "core-api": ["apiGetWikiTree", "apiDeleteWikiPage", "apiUndeleteWikiPage", "apiListWikiTrash"],
+        "mcp": ["wiki_tree", "delete_wiki_page", "undelete_wiki_page", "list_wiki_trash"],
+        "web": ["POST /wiki/:id/move"]
+      }
+    },
+    "wiki-graph": {
+      "model": "formal/domains/wiki-lifecycle/graph.fsl",
+      "requirements": [
+        "REQ-WIKIGRAPH-001",
+        "REQ-WIKIGRAPH-002",
+        "REQ-WIKIGRAPH-003",
+        "REQ-WIKIGRAPH-004",
+        "REQ-WIKIGRAPH-005",
+        "REQ-WIKIGRAPH-006",
+        "REQ-WIKIGRAPH-008",
+        "INV-WIKIGRAPH-001",
+        "INV-WIKIGRAPH-002",
+        "INV-WIKIGRAPH-003",
+        "INV-WIKIGRAPH-005",
+        "INV-WIKIGRAPH-006"
+      ],
+      "reference": "formal/domains/wiki-lifecycle/graph.replay.ts",
+      "oracle": "formal/domains/wiki-lifecycle/oracle.py",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Cross-cutting Wiki lifecycle boundaries covering backlinks vs broken links, watcher notifications excluding self-edits, FTS searchability of live vs trashed pages, template listing separation, and retention-gated trash purge across REST and MCP.",
+      "interfaces": {
+        "api": [
+          "GET /api/wiki/:slug/backlinks",
+          "GET /api/wiki/broken-links",
+          "POST /api/wiki/backfill-links",
+          "POST /api/wiki/:slug/watch",
+          "DELETE /api/wiki/:slug/watch",
+          "GET /api/wiki/watches",
+          "GET /api/wiki/notifications",
+          "POST /api/wiki/notifications/read",
+          "GET /api/wiki/changes",
+          "GET /api/wiki/search",
+          "GET /api/wiki/templates",
+          "POST /api/wiki/purge-trash"
+        ],
+        "core-api": [
+          "apiGetWikiBacklinks",
+          "apiListBrokenWikiLinks",
+          "apiBackfillWikiLinks",
+          "apiWatchWikiPage",
+          "apiUnwatchWikiPage",
+          "apiListWikiWatches",
+          "apiListWikiNotifications",
+          "apiMarkWikiNotificationsRead",
+          "apiListWikiChanges",
+          "apiSearchWiki",
+          "apiListWikiTemplates",
+          "apiPurgeExpiredWikiPages"
+        ],
+        "mcp": [
+          "get_backlinks",
+          "list_broken_wiki_links",
+          "backfill_wiki_links",
+          "watch_wiki_page",
+          "unwatch_wiki_page",
+          "list_wiki_watches",
+          "list_wiki_notifications",
+          "mark_wiki_notifications_read",
+          "list_wiki_changes",
+          "search_wiki",
+          "list_wiki_templates",
+          "purge_wiki_trash"
+        ]
+      }
+    }
+  }
+}

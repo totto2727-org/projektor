@@ -1,0 +1,227 @@
+fsl 5
+
+// Finite model of workspace administration: membership and provisioning-removal
+// tombstones, two-group grant authority maximums, interactive-human API token
+// lifecycle and revocation boundaries, and workspace brand/deletion guards.
+spec WorkspaceAdmin {
+  enum Actor {
+    Owner, Admin, Ordinary
+  }
+
+  enum MemberRole {
+    Absent, OrdinaryRole, AdminRole
+  }
+
+  enum Grant {
+    NoGrant, ViewGrant, EditGrant
+  }
+
+  enum SessionKind {
+    InvalidSession, HumanSession, ApiToken
+  }
+
+  enum TokenState {
+    NoToken, ActiveToken, RevokedToken
+  }
+
+  enum BrandUpdate {
+    SetCustom, ClearCustom, ConflictPatch
+  }
+
+  enum DeleteTarget {
+    ValidTarget, WrongSlug, DefaultWorkspace, HasProjects
+  }
+
+  enum Outcome {
+    Idle,
+    Created,
+    Accepted,
+    Unauthorized,
+    Forbidden,
+    NotFound,
+    Invalid,
+    Conflict,
+    TombstoneBlocked,
+    ProjectView,
+    ProjectEdit,
+    TokenUsed
+  }
+
+  def isAdmin(actor: Actor) = actor == Owner or actor == Admin
+
+  def effectiveGrant(role: MemberRole, inFirst: Bool, first: Grant, inSecond: Bool, second: Grant) =
+    if role == Absent then NoGrant else
+    if role == AdminRole then EditGrant else
+    if (inFirst and first == EditGrant) or(inSecond and second == EditGrant) then EditGrant else
+    if (inFirst and first == ViewGrant) or(inSecond and second == ViewGrant) then ViewGrant else NoGrant
+
+  state {
+    memberRole: MemberRole,
+    tombstoned: Bool,
+    inFirstGroup: Bool,
+    inSecondGroup: Bool,
+    firstGrant: Grant,
+    secondGrant: Grant,
+    tokenState: TokenState,
+    brandCustom: Bool,
+    outcome: Outcome
+  }
+
+  init {
+    memberRole = Absent
+    tombstoned = false
+    inFirstGroup = false
+    inSecondGroup = false
+    firstGrant = NoGrant
+    secondGrant = NoGrant
+    tokenState = NoToken
+    brandCustom = false
+    outcome = Idle
+  }
+
+  @requirement("REQ-WSADMIN-001", "Workspace owner or admin may invite an absent user, clearing any removal tombstone; duplicate invites conflict")
+  action inviteMember(actor: Actor, assignAdmin: Bool) {
+    let ok = isAdmin(actor) and memberRole == Absent
+    memberRole = if ok then(if assignAdmin then AdminRole else OrdinaryRole) else memberRole
+    tombstoned = if ok then false else tombstoned
+    outcome = if not isAdmin(actor) then Forbidden else if memberRole != Absent then Conflict else Created
+  }
+
+  @requirement("REQ-WSADMIN-002", "Only workspace owner may change a member role")
+  action updateMemberRole(actor: Actor, promoteAdmin: Bool) {
+    let ok = actor == Owner and memberRole != Absent
+    memberRole = if ok then(if promoteAdmin then AdminRole else OrdinaryRole) else memberRole
+    outcome = if actor != Owner then Forbidden else Accepted
+  }
+
+  @requirement("REQ-WSADMIN-003", "Only workspace owner may remove another member, recording a removal tombstone and revoking group access")
+  action removeMember(actor: Actor, selfTarget: Bool) {
+    let ok = actor == Owner and not selfTarget
+    memberRole = if ok then Absent else memberRole
+    tombstoned = if ok then true else tombstoned
+    inFirstGroup = if ok then false else inFirstGroup
+    inSecondGroup = if ok then false else inSecondGroup
+    outcome = if actor != Owner then Forbidden else if selfTarget then Invalid else Accepted
+  }
+
+  @requirement("REQ-WSADMIN-004", "Auto-provisioning adds an absent user unless a removal tombstone is present")
+  action autoProvision() {
+    let ok = memberRole == Absent and not tombstoned
+    memberRole = if ok then OrdinaryRole else memberRole
+    outcome = if memberRole != Absent then Accepted else if tombstoned then TombstoneBlocked else Created
+  }
+
+  @requirement("REQ-WSADMIN-005", "Only workspace admin may add a current workspace member to a group")
+  action setGroupMembership(actor: Actor, primary: Bool, join: Bool) {
+    let ok = isAdmin(actor) and(not join or memberRole != Absent)
+    inFirstGroup = if ok and primary then join else inFirstGroup
+    inSecondGroup = if ok and not primary then join else inSecondGroup
+    outcome = if not isAdmin(actor) then Forbidden else if join and memberRole == Absent then Invalid else Accepted
+  }
+
+  @requirement("REQ-WSADMIN-006", "Only workspace admin may configure project grants on a group")
+  action setGroupGrant(actor: Actor, primary: Bool, level: Grant) {
+    firstGrant = if isAdmin(actor) and primary then level else firstGrant
+    secondGrant = if isAdmin(actor) and not primary then level else secondGrant
+    outcome = if isAdmin(actor) then Accepted else Forbidden
+  }
+
+  @requirement("REQ-WSADMIN-007", "Effective project authority uses current membership and the strongest active group grant")
+  action checkProjectAccess(wantEdit: Bool) {
+    let eff = effectiveGrant(memberRole, inFirstGroup, firstGrant, inSecondGroup, secondGrant)
+    outcome = if memberRole == Absent then Forbidden else
+    if eff == NoGrant then NotFound else
+    if wantEdit and eff != EditGrant then Forbidden else
+    if wantEdit then ProjectEdit else ProjectView
+  }
+
+  @requirement("REQ-WSADMIN-008", "Workspace tokens can only be minted from an interactive human session by an owner or admin")
+  action mintToken(actor: Actor, session: SessionKind) {
+    let ok = session == HumanSession and isAdmin(actor)
+    tokenState = if ok then ActiveToken else tokenState
+    outcome = if session == InvalidSession then Unauthorized else if ok then Created else Forbidden
+  }
+
+  @requirement("REQ-WSADMIN-009", "Workspace token metadata listing is allowed for admins on any valid credential")
+  action listTokens(actor: Actor, session: SessionKind) {
+    outcome = if session == InvalidSession then Unauthorized else if isAdmin(actor) then Accepted else Forbidden
+  }
+
+  @requirement("REQ-WSADMIN-010", "Workspace tokens can only be revoked from an interactive human session by an owner or admin")
+  action revokeToken(actor: Actor, session: SessionKind) {
+    let ok = session == HumanSession and isAdmin(actor)
+    tokenState = if ok and tokenState == ActiveToken then RevokedToken else tokenState
+    outcome = if session == InvalidSession then Unauthorized else if ok then Accepted else Forbidden
+  }
+
+  @requirement("REQ-WSADMIN-011", "Using an unissued or revoked token is rejected as unauthorized; a removed member is rejected as forbidden")
+  action useToken() {
+    outcome = if tokenState != ActiveToken then Unauthorized else
+    if memberRole == Absent then Forbidden else TokenUsed
+  }
+
+  @requirement("REQ-WSADMIN-012", "Only workspace admin may update brand settings, and conflicting set+clear updates are rejected")
+  action updateBrand(actor: Actor, mode: BrandUpdate) {
+    let ok = isAdmin(actor) and mode != ConflictPatch
+    brandCustom = if ok then(mode == SetCustom) else brandCustom
+    outcome = if not isAdmin(actor) then Forbidden else if mode == ConflictPatch then Invalid else Accepted
+  }
+
+  @requirement("REQ-WSADMIN-013", "Workspace deletion requires owner role, matching slug, non-default workspace, and zero projects")
+  action deleteWorkspace(actor: Actor, target: DeleteTarget) {
+    outcome = if actor != Owner then Forbidden else
+    if target == WrongSlug then NotFound else
+    if target == DefaultWorkspace then Invalid else
+    if target == HasProjects then Conflict else Accepted
+  }
+
+  @requirement("INV-WSADMIN-001", "A user absent from the workspace never holds active group membership")
+  invariant groupRequiresWorkspaceMember {
+    memberRole != Absent or(not inFirstGroup and not inSecondGroup)
+  }
+
+  @requirement("INV-WSADMIN-002", "A current workspace member never carries an active removal tombstone")
+  invariant activeMemberNotTombstoned {
+    memberRole == Absent or not tombstoned
+  }
+
+  @requirement("INV-WSADMIN-003", "Project view or edit never succeeds for an absent member")
+  invariant projectAccessRequiresMember {
+    (outcome != ProjectView and outcome != ProjectEdit) or memberRole != Absent
+  }
+
+  @requirement("INV-WSADMIN-004", "Project edit requires workspace admin role or an active edit grant from a joined group")
+  invariant projectEditRequiresAuthority {
+    outcome != ProjectEdit or memberRole == AdminRole or(inFirstGroup and firstGrant == EditGrant) or(inSecondGroup and secondGrant == EditGrant)
+  }
+
+  @requirement("INV-WSADMIN-005", "Token usage only succeeds when the token is active and the member is present")
+  invariant tokenUseRequiresActiveTokenAndMember {
+    outcome != TokenUsed or(tokenState == ActiveToken and memberRole != Absent)
+  }
+
+  @requirement("INV-WSADMIN-006", "Brand state only changes on an accepted update")
+  trans brandMutationIsolation {
+    brandCustom == old(brandCustom) or outcome == Accepted
+  }
+
+  @requirement("REQ-WSADMIN-014", "A stronger group grant wins over a weaker grant in another group")
+  reachable strongestGrantWins {
+    memberRole == OrdinaryRole and inFirstGroup and firstGrant == EditGrant and inSecondGroup and secondGrant == ViewGrant and outcome == ProjectEdit
+  }
+
+  @requirement("REQ-WSADMIN-015", "A removal tombstone blocks auto-provisioning until explicit re-invite")
+  reachable tombstoneBlocksReprovision {
+    memberRole == Absent and tombstoned and outcome == TombstoneBlocked
+  }
+
+  @requirement("REQ-WSADMIN-016", "A revoked token is immediately rejected as unauthorized")
+  reachable revokedTokenRejected {
+    tokenState == RevokedToken and outcome == Unauthorized
+  }
+
+  @requirement("REQ-WSADMIN-017", "Custom workspace brand can be configured by an administrator")
+  reachable customBrandConfigured {
+    brandCustom and outcome == Accepted
+  }
+}

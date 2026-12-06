@@ -15,5 +15,5 @@
       "@/*": ["./src/web/*"]
     }
   },
-  "include": ["*.ts", "src/**/*.ts", "workers/**/*.ts", "tests/**/*.ts"]
+  "include": ["*.ts", "src/**/*.ts", "workers/**/*.ts", "tests/**/*.ts", "formal/**/*.ts"]
 }

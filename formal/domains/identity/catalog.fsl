@@ -1,0 +1,59 @@
+fsl 5
+
+// Authenticated client with a read scope, fixed registered tools, no dynamic
+// plugins, immutable workflow document in this release. Filter lives on each
+// listing request. It is NOT a capability or dispatch gate.
+spec ToolDiscovery {
+  enum Filter {
+    Everything, OneDomain, TwoDomains, Unrecognized
+  }
+
+  enum Version {
+    Absent, Same, Different
+  }
+
+  enum Surface {
+    Rest, Mcp
+  }
+
+  enum Result {
+    Init, AllDescriptors, SelectedDescriptors, InvalidParams, FullDocument, Unchanged
+  }
+
+  state {
+    cached: Bool, result: Result
+  }
+
+  init {
+    cached = false result = Init
+  }
+
+  @requirement("REQ-MCP-001", "List registered tools from the union of each requested domain; blank means all and any unknown slug is a protocol error")
+  action list(filter: Filter) {
+    result = if filter == Unrecognized then InvalidParams else if filter == Everything then AllDescriptors else SelectedDescriptors
+  }
+
+  @requirement("REQ-MCP-002", "Discovery does not restrict calls; REST and MCP return the identical full workflow or an exact matching-version short reply")
+  action workflow(surface: Surface, version: Version, filter: Filter) {
+    requires version != Same or cached
+    requires surface == Mcp or filter == Everything
+    requires filter != Unrecognized
+    result = if version == Same then Unchanged else FullDocument
+    cached = true
+  }
+
+  @requirement("INV-MCP-001", "Only a client holding the current payload version selects a successful short reply in this fixture")
+  invariant ownsVersion {
+    result != Unchanged or cached
+  }
+
+  @requirement("INV-MCP-002", "Domain discovery and invalid filters do not discard the cached workflow body")
+  trans retainsBody {
+    not old(cached) or cached
+  }
+
+  @requirement("REQ-MCP-003", "A client holding a cached document may receive a protocol error for a separate discovery operation")
+  reachable separate {
+    cached and result == InvalidParams
+  }
+}

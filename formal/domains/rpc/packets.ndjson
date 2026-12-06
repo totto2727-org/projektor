@@ -1,0 +1,42 @@
+{"case":{"delivery":"Delivered","origin":"BadSuccess","side":"CallerA"},"expect":{"message":"An unexpected error occurred.","status":500}}
+{"case":{"delivery":"Delivered","origin":"BadSuccess","side":"CallerB"},"expect":{"message":"An unexpected error occurred.","status":500}}
+{"case":{"delivery":"Delivered","origin":"InvalidProblem","side":"CallerA"},"expect":{"message":"An unexpected error occurred.","status":500}}
+{"case":{"delivery":"Delivered","origin":"InvalidProblem","side":"CallerB"},"expect":{"message":"An unexpected error occurred.","status":500}}
+{"case":{"delivery":"Delivered","origin":"Unexpected","side":"CallerA"},"expect":{"message":"An unexpected error occurred.","status":500}}
+{"case":{"delivery":"Delivered","origin":"Unexpected","side":"CallerB"},"expect":{"message":"An unexpected error occurred.","status":500}}
+{"case":{"delivery":"Delivered","origin":"ValidProblem","side":"CallerA"},"expect":{"details":{"resource":"fixture"},"kind":"conflict","message":"Conflict","retryAfter":5,"status":409}}
+{"case":{"delivery":"Delivered","origin":"ValidProblem","side":"CallerB"},"expect":{"details":{"resource":"fixture"},"kind":"conflict","message":"Conflict","retryAfter":5,"status":409}}
+{"case":{"delivery":"Delivered","origin":"ValidValue","side":"CallerA"},"expect":{"success":"CallerA"}}
+{"case":{"delivery":"Delivered","origin":"ValidValue","side":"CallerB"},"expect":{"success":"CallerB"}}
+{"case":{"delivery":"Interrupted","origin":"BadSuccess","side":"CallerA"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"BadSuccess","side":"CallerB"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"InterruptOnly","side":"CallerA"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"InterruptOnly","side":"CallerB"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"InvalidProblem","side":"CallerA"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"InvalidProblem","side":"CallerB"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"Unexpected","side":"CallerA"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"Unexpected","side":"CallerB"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"ValidProblem","side":"CallerA"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"ValidProblem","side":"CallerB"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"ValidValue","side":"CallerA"},"expect":{"cancelled":true}}
+{"case":{"delivery":"Interrupted","origin":"ValidValue","side":"CallerB"},"expect":{"cancelled":true}}
+{"case":{"delivery":"TransportLost","origin":"BadSuccess","side":"CallerA"},"expect":{"message":"The Core service is temporarily unavailable.","status":502}}
+{"case":{"delivery":"TransportLost","origin":"BadSuccess","side":"CallerB"},"expect":{"message":"The Core service is temporarily unavailable.","status":502}}
+{"case":{"delivery":"TransportLost","origin":"InvalidProblem","side":"CallerA"},"expect":{"message":"The Core service is temporarily unavailable.","status":502}}
+{"case":{"delivery":"TransportLost","origin":"InvalidProblem","side":"CallerB"},"expect":{"message":"The Core service is temporarily unavailable.","status":502}}
+{"case":{"delivery":"TransportLost","origin":"Unexpected","side":"CallerA"},"expect":{"message":"The Core service is temporarily unavailable.","status":502}}
+{"case":{"delivery":"TransportLost","origin":"Unexpected","side":"CallerB"},"expect":{"message":"The Core service is temporarily unavailable.","status":502}}
+{"case":{"delivery":"TransportLost","origin":"ValidProblem","side":"CallerA"},"expect":{"message":"The Core service is temporarily unavailable.","status":502}}
+{"case":{"delivery":"TransportLost","origin":"ValidProblem","side":"CallerB"},"expect":{"message":"The Core service is temporarily unavailable.","status":502}}
+{"case":{"delivery":"TransportLost","origin":"ValidValue","side":"CallerA"},"expect":{"message":"The Core service is temporarily unavailable.","status":502}}
+{"case":{"delivery":"TransportLost","origin":"ValidValue","side":"CallerB"},"expect":{"message":"The Core service is temporarily unavailable.","status":502}}
+{"case":{"delivery":"WireWrong","origin":"BadSuccess","side":"CallerA"},"expect":{"message":"The Core service returned an invalid response.","status":502}}
+{"case":{"delivery":"WireWrong","origin":"BadSuccess","side":"CallerB"},"expect":{"message":"The Core service returned an invalid response.","status":502}}
+{"case":{"delivery":"WireWrong","origin":"InvalidProblem","side":"CallerA"},"expect":{"message":"The Core service returned an invalid response.","status":502}}
+{"case":{"delivery":"WireWrong","origin":"InvalidProblem","side":"CallerB"},"expect":{"message":"The Core service returned an invalid response.","status":502}}
+{"case":{"delivery":"WireWrong","origin":"Unexpected","side":"CallerA"},"expect":{"message":"The Core service returned an invalid response.","status":502}}
+{"case":{"delivery":"WireWrong","origin":"Unexpected","side":"CallerB"},"expect":{"message":"The Core service returned an invalid response.","status":502}}
+{"case":{"delivery":"WireWrong","origin":"ValidProblem","side":"CallerA"},"expect":{"message":"The Core service returned an invalid response.","status":502}}
+{"case":{"delivery":"WireWrong","origin":"ValidProblem","side":"CallerB"},"expect":{"message":"The Core service returned an invalid response.","status":502}}
+{"case":{"delivery":"WireWrong","origin":"ValidValue","side":"CallerA"},"expect":{"message":"The Core service returned an invalid response.","status":502}}
+{"case":{"delivery":"WireWrong","origin":"ValidValue","side":"CallerB"},"expect":{"message":"The Core service returned an invalid response.","status":502}}

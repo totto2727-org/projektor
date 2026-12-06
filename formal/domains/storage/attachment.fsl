@@ -1,0 +1,121 @@
+fsl 5
+
+// One upload of the exact remaining quota and a competing equal-size commit.
+// Different D1/R2 states distinguish unindexed bytes from a retryable row
+// whose bytes were already removed. R2 errors here are definite failures.
+spec AttachmentPorts {
+  enum Stage {
+    Empty, Preflight, BytesPut, Compensating, Orphan, Recorded, RowOnly
+  }
+
+  enum Input {
+    Allowed, Invisible, ReadOnly, TooLarge, Unsupported
+  }
+
+  enum Fault {
+    Healthy, R2Fail, D1Fail
+  }
+
+  enum Event {
+    Init, Admitted, Hidden, Denied, SizeRejected, TypeRejected, Put, Metadata, RecordFailed, Cleanup, CleanupFailed, StorageError, Removed, Head, Body, MissingBytes, Competing
+  }
+
+  state {
+    stage: Stage, competitor: Bool, event: Event, didHead: Bool, didGet: Bool
+  }
+
+  init {
+    stage = Empty competitor = false event = Init didHead = false didGet = false
+  }
+
+  def hasRow(p: Stage) = p == Recorded or p == RowOnly
+  @requirement("REQ-STORAGE-001", "Reject unauthorized, oversize, disallowed media or excess quota before writing bytes")
+  action admit(input: Input) {
+    requires stage == Empty
+    let accepted = input == Allowed and not competitor
+    stage = if accepted then Preflight else Empty
+    event = if input == Invisible then Hidden else if input == ReadOnly then Denied else if input == TooLarge then SizeRejected else if input == Unsupported then TypeRejected else if competitor then SizeRejected else Admitted
+    didHead = false
+    didGet = false
+  }
+
+  @requirement("REQ-STORAGE-002", "An advisory quota read does not reserve the concurrent writer's capacity")
+  action otherCommit(take: Bool) {
+    requires not take or not hasRow(stage)
+    competitor = take
+    event = Competing
+    didHead = false
+    didGet = false
+  }
+
+  @requirement("REQ-STORAGE-003", "Put bytes under a fresh workspace-prefixed key before inserting metadata")
+  action put(succeeds: Bool) {
+    requires stage == Preflight
+    stage = if succeeds then BytesPut else Empty
+    event = if succeeds then Put else StorageError
+    didHead = false
+    didGet = false
+  }
+
+  @requirement("REQ-STORAGE-004", "Reauthorize and atomically enforce remaining workspace quota on the metadata insert")
+  action record(stillWritable: Bool, databaseOK: Bool) {
+    requires stage == BytesPut
+    let commit = stillWritable and databaseOK and not competitor
+    stage = if commit then Recorded else Compensating
+    event = if commit then Metadata else RecordFailed
+    didHead = false
+    didGet = false
+  }
+
+  @requirement("REQ-STORAGE-005", "If metadata fails, compensate by deleting bytes; a failing compensation can leave an unreachable object")
+  action cleanup(succeeds: Bool) {
+    requires stage == Compensating
+    stage = if succeeds then Empty else Orphan
+    event = if succeeds then Cleanup else CleanupFailed
+    didHead = false
+    didGet = false
+  }
+
+  @requirement("REQ-STORAGE-006", "DELETE removes R2 bytes before D1 metadata so a failed delete preserves the retry key")
+  action remove(canEdit: Bool, failure: Fault) {
+    let found = hasRow(stage)
+    let start = found and canEdit
+    stage = if not start or failure == R2Fail then stage else if failure == D1Fail then RowOnly else Empty
+    event = if not found then Hidden else if not canEdit then Denied else if failure != Healthy then StorageError else Removed
+    didHead = false
+    didGet = false
+  }
+
+  @requirement("REQ-STORAGE-007", "Authorize metadata before any object port call and use head rather than get for HEAD")
+  action retrieve(visible: Bool, headOnly: Bool) {
+    let allowed = hasRow(stage) and visible
+    event = if not allowed then Hidden else if stage == RowOnly then MissingBytes else if headOnly then Head else Body
+    didHead = allowed and headOnly
+    didGet = allowed and not headOnly
+  }
+
+  @requirement("INV-STORAGE-001", "Two exact-quota writes never both have committed records")
+  invariant quota {
+    not(hasRow(stage) and competitor)
+  }
+
+  @requirement("INV-STORAGE-002", "An invisible read never probes object storage and HEAD never reads bytes")
+  invariant ioDiscipline {
+    not(didHead and didGet) and(event != Hidden or(not didHead and not didGet)) and(event != Head or(didHead and not didGet)) and(event != Body or(didGet and not didHead))
+  }
+
+  @requirement("INV-STORAGE-003", "A failed storage delete of a committed row retains its authorized retry key")
+  trans retryKey {
+    event != StorageError or not hasRow(old(stage)) or hasRow(stage)
+  }
+
+  @requirement("REQ-STORAGE-008", "Compensation can fail after a competing commit")
+  reachable racedOrphan {
+    competitor and stage == Orphan
+  }
+
+  @requirement("REQ-STORAGE-009", "A failed D1 delete can leave metadata pointing to missing bytes")
+  reachable retryable {
+    stage == RowOnly and event == MissingBytes
+  }
+}

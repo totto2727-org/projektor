@@ -1,0 +1,131 @@
+fsl 5
+
+// Issue lease exclusivity, staleness reclamation, and visibility/readiness/lease-aware
+// batch, search, and prioritized read projections on a scoped issue.
+spec IssueQueriesLeases {
+  enum Actor {
+    Owner, Member, Viewer, UngrantedMember, ForeignOwner
+  }
+
+  enum Agent {
+    NoAgent, AgentA, AgentB
+  }
+
+  enum SessionHealth {
+    Live, Stale
+  }
+
+  enum IssueStatus {
+    Backlog, Todo, Done
+  }
+
+  enum Outcome {
+    Init, Claimed, Released, ProjectedVisible, ProjectedEmpty, Conflict, Forbidden, NotFound
+  }
+
+  state {
+    issueStatus: IssueStatus,
+    dorReady: Bool,
+    holder: Agent,
+    holderHealth: SessionHealth,
+    outcome: Outcome,
+    lastActor: Actor
+  }
+
+  init {
+    issueStatus = Todo
+    dorReady = true
+    holder = NoAgent
+    holderHealth = Live
+    outcome = Init
+    lastActor = Owner
+  }
+
+  def canRead(actor: Actor) = actor == Owner or actor == Member or actor == Viewer
+  def canWrite(actor: Actor) = actor == Owner or actor == Member
+  def hasLiveLease(h: Agent, health: SessionHealth) = h != NoAgent and health == Live
+  def isOpen(s: IssueStatus) = s != Done
+
+  @requirement("REQ-IQL-001", "Claiming an issue requires edit access; a live lease held by another or same session returns Conflict, while an unleased issue or stale lease is claimed by the live caller")
+  action claim(actor: Actor, agent: Agent) {
+    requires agent != NoAgent
+    let status = if not canRead(actor) then NotFound else if not canWrite(actor) then Forbidden else if hasLiveLease(holder, holderHealth) then Conflict else Claimed
+    holder = if status == Claimed then agent else holder
+    holderHealth = if status == Claimed then Live else holderHealth
+    outcome = status
+    lastActor = actor
+  }
+
+  @requirement("REQ-IQL-002", "A held lease can become stale when its agent session stops heartbeating")
+  action expireHeartbeat() {
+    requires holder != NoAgent and holderHealth == Live
+    holderHealth = Stale
+    outcome = Init
+    lastActor = Owner
+  }
+
+  @requirement("REQ-IQL-003", "Releasing an issue lease requires edit access and an active lease matching the requested holder (or administrative override); releasing with no lease returns NotFound")
+  action release(actor: Actor, agent: Agent) {
+    requires agent != NoAgent
+    let matches = holder == agent
+    let status = if not canRead(actor) then NotFound else if not canWrite(actor) then Forbidden else if holder == NoAgent or not matches then NotFound else Released
+    holder = if status == Released then NoAgent else holder
+    holderHealth = if status == Released then Live else holderHealth
+    outcome = status
+    lastActor = actor
+  }
+
+  @requirement("REQ-IQL-004", "Updating issue status or Definition-of-Ready state reflects immediately in read projections, and closing an issue to Done releases any active lease")
+  action setIssueState(nextStatus: IssueStatus, ready: Bool) {
+    requires nextStatus != issueStatus or ready != dorReady
+    issueStatus = nextStatus
+    dorReady = ready
+    holder = if nextStatus == Done then NoAgent else holder
+    holderHealth = if nextStatus == Done then Live else holderHealth
+    outcome = Init
+    lastActor = Owner
+  }
+
+  @requirement("REQ-IQL-005", "Prioritized read projection enforces visibility, excludes Done issues, excludes Backlog when includeBacklog is false, and excludes live-leased issues when excludeClaimed is true")
+  action queryPrioritized(actor: Actor, includeBacklog: Bool, excludeClaimed: Bool) {
+    let eligible = canRead(actor) and isOpen(issueStatus) and(includeBacklog or issueStatus != Backlog) and(not excludeClaimed or not hasLiveLease(holder, holderHealth))
+    outcome = if eligible then ProjectedVisible else ProjectedEmpty
+    lastActor = actor
+  }
+
+  @requirement("REQ-IQL-006", "Batch and search read projections enforce workspace and project visibility and never leak invisible issues")
+  action queryBatchOrSearch(actor: Actor) {
+    outcome = if canRead(actor) then ProjectedVisible else ProjectedEmpty
+    lastActor = actor
+  }
+
+  @requirement("INV-IQL-001", "A live lease is never stolen by another agent while its session remains live")
+  trans liveLeaseExclusive {
+    (not hasLiveLease(old(holder), old(holderHealth))) or(outcome != Claimed)
+  }
+
+  @requirement("INV-IQL-002", "A rejected claim or release preserves the current lease holder and session health")
+  trans preserveLeaseOnRejection {
+    (outcome != Conflict and outcome != Forbidden and outcome != NotFound) or(holder == old(holder) and holderHealth == old(holderHealth))
+  }
+
+  @requirement("INV-IQL-003", "Foreign-workspace and ungranted actors never receive ProjectedVisible from batch, search, or prioritized projections")
+  invariant projectionIsolation {
+    canRead(lastActor) or outcome != ProjectedVisible
+  }
+
+  @requirement("INV-IQL-004", "Transitioning an issue to Done releases any active lease")
+  trans closedIssueReleasesLease {
+    (issueStatus != Done or old(issueStatus) == Done) or holder == NoAgent
+  }
+
+  @requirement("REQ-IQL-007", "A stale lease held by AgentA can be reclaimed by AgentB")
+  reachable staleReclaimedByAgentB {
+    holder == AgentB and holderHealth == Live and outcome == Claimed
+  }
+
+  @requirement("REQ-IQL-008", "A live-leased issue is hidden from prioritized queries when excludeClaimed is true")
+  reachable liveLeaseExcludedFromPrioritized {
+    holder == AgentA and holderHealth == Live and outcome == ProjectedEmpty
+  }
+}

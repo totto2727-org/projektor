@@ -1,0 +1,39 @@
+# Typed issue fields
+
+A definition has its own ID and scope. An issue value is a **string** stored against `(issue ID, definition ID)`. The set of field keys on an issue is not the definition catalog. Removing an option neither removes the definition nor rewrites a previously stored string.
+
+## Definition lifecycle
+
+An owner or admin can create, update and delete definitions. Fresh workspaces have one global `story_points` number definition, label `Story Points`. Ordinary created definitions and that seed default to `isInternal:true`. Reads return `{id,workspaceId,key,label,type,createdAt,isInternal}` and include `projectId` and `options` only when present. `createdAt` is epoch seconds. Lists order by creation time, with no specified ordering among ties. The list includes workspace-global fields and visible project fields, further restricted to the requested project if provided. The replay uses unique global keys and does not observe restricted-role or same-key precedence.
+
+A create needs `key`, `label` and `type`. Keys are `[a-z][a-z0-9_]*`, at most 50 UTF-16 units. Labels are nonempty, at most 100 units. The five types are `number`, `select`, `date`, `text`, `user`. Options, when present, are up to 100 nonempty strings of at most 100 units each. A nonempty options array is valid only for `select`. Duplicates in the declared options array are not deduplicated. Project scope accepts a UUID. After validation, check duplicate key within workspace and requested project scope (409) before the limit of 50 definitions across that workspace (400). The cap includes seeded fields. Successful creation returns 201 `{id,key,label,type}`. This pre-read is not an atomic quota or a concurrency proof.
+
+Update changes only the supplied label/options, not the key or type. An empty options array clears stored options; absent options leave them unchanged. An empty effective update is invalid. Removing an option does not reject or rewrite already stored values. Deleting a missing definition is 404. A definition still referenced by a value is 409, even if that value is a zero-length string. Deleting the issue removes its values, not the definitions. Successful updates/deletes return 200 `{"ok":true}`. REST uses `/api/custom-fields[/:id]`; read-scoped MCP `list_custom_field_defs` returns the same list in its tool result.
+
+## Issue writes and reads
+
+1. Validate all supplied keys before executing the issue batch. An unknown key is invalid **even when its submitted value is null or the empty string**. Return a field-specific validation error. For a known key, either of those inputs skips only its upsert. It does not clear a previously stored value or cancel an accompanying title edit. An omitted key is untouched.
+2. Otherwise apply ECMAScript string conversion before field-specific validation. For example, `["amber"]` becomes `"amber"`, `{ "label": "sample" }` becomes `"[object Object]"`, and `[]` becomes `""`. Because the skip check precedes conversion, `[]` can **store** a zero-length text/user value. `user` does not use this operation to resolve or validate a user record.
+3. Numbers require a finite `parseFloat` result but retain the original string. `"21.5units"` is stored as `"21.5units"`, not `"21.5"`. A select compares the converted string to current options. A date must parse through the application's date decoder and likewise retains its submitted string. The field oracle explicitly covers ISO `2024-06-03` and the target's accepted month-like scalar `7`; it is not a portable implementation of every legacy, host-dependent date string.
+4. Create or patch the issue and upsert values by the composite key in the same batch. The shipped D1 backend builds statements with at most 30 rows, three binds per row. A failed second statement cannot retain the first 30 values or the accompanying new title. A failed creation also cannot leave a new issue or consume a project issue number on its own. A later explicit request is distinct from replaying an ambiguous write.
+5. Issue detail and list expose each value as `{key,label,type,value}`. An issue with no fields returns `[]`. The list batches records across the visible page. The detail can reuse KV-cached extras for 300 seconds; issue writes invalidate its cache. Do not infer that an unrelated definition-label edit immediately refreshes a previously cached issue detail in every isolate. The traces keep the label fixed and independently reread detail and list after each action.
+6. REST `GET /api/issues` uses `project` for the project selector and `cfKey`, `cfOp`, `cfValue` for a single custom filter. An unrecognized key is a 400 form error, even if no issue matches. `eq` (default) compares exact stored text against the filter value (empty if omitted). Ordered filters `gt`, `gte`, `lt`, `lte` compare SQLite `CAST(value AS REAL)` against a parsed numeric prefix of the query value (default `0` when omitted). This is not lexical ordering, nor is equality numeric. An issue without a stored value never matches. The model covers empty, zero, less, equal and greater classes through real API results; it does not promise an answer for every nonfinite query parameter.
+
+## What was checked
+
+[values.fsl](values.fsl) specifies valid/invalid writes, delete lifecycles and eight filter probes over one mutable issue, one definition and one prior title. The checker applies every generated enabled transition to [a second implementation](reference.py) over records without importing the target. [packets.py](packets.py) obtains expected query results from actual FSL `query` edges, not from the HTTP service or the Python record implementation. The [wire vocabulary](wire.py) fixes example inputs, not target observations.
+
+[public.py](public.py) provisions one owner-controlled local workspace per field type, each with an independent write credential, read credential and control issue. It compares complete definition records, both issue projections, exact errors and filtered IDs. It checks successful issue re-creation against a new identity/number. The negative control hides a stored empty value from the equality query while leaving its detail intact. [chunks.replay.ts](chunks.replay.ts) uses native D1 to fail the 31st value of a write, independently checks previous state and checks a subsequent successful create/update. Those two native tests do not require or provide a public failure-injection API.
+
+```sh
+FSL=/absolute/path/to/fslc sh formal/check.sh
+PYTHONDONTWRITEBYTECODE=1 python3 formal/domains/browser/check.py
+# Run an independently implemented disposable server with the same fixture bootstrap conventions:
+python3 formal/replay.py requests --vectors formal/domains/fields/traces.ndjson > requests.ndjson
+PYTHONDONTWRITEBYTECODE=1 python3 formal/domains/fields/public.py --disposable-origin http://127.0.0.1:4392 --workspace projektor < requests.ndjson > observed.ndjson
+python3 formal/replay.py compare --vectors formal/domains/fields/traces.ndjson < observed.ndjson
+```
+
+Uncovered: colliding keys in different scopes, concurrent quota/definition mutations, ambiguous storage acknowledgment, all date and coercion edge cases, corrupt historical options, multi-isolate cached labels, full MCP mutation envelopes, and all combinations of authorization/search/cursors. The two-role labels in the public driver are credential capabilities of an owner, not proof for every membership and group role. The scoped model is not a substitute for issue hierarchy, visibility, pagination or reporting contracts.
+
+Source boundaries: `src/contracts/inputs/{issues,custom-fields}.ts`, `src/services/commands/{custom-fields,issue-creation,issue-update,issue-read}.ts`, `src/services/{custom-fields,issues}.ts`, `src/db/schema/custom-fields.ts`, `src/api/{routes,mcp}/custom-fields.ts`. Independent native regressions include `src/api/test/{custom-fields,custom-field-access-and-mcp}.test.ts`.

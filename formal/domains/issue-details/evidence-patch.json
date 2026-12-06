@@ -1,0 +1,139 @@
+{
+  "domain": "issue-details",
+  "checkCommand": "sh formal/domains/issue-details/check.sh \"$log\"",
+  "entries": {
+    "issue-comments": {
+      "model": "formal/domains/issue-details/comments.fsl",
+      "requirements": [
+        "REQ-CMT-001",
+        "REQ-CMT-002",
+        "REQ-CMT-003",
+        "REQ-CMT-004",
+        "INV-CMT-001",
+        "INV-CMT-002",
+        "INV-CMT-003",
+        "INV-CMT-004"
+      ],
+      "reference": "formal/domains/issue-details/comments-review.replay.ts",
+      "oracle": "formal/domains/issue-details/comments.traces.ndjson",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Two ordered comment slots on one scoped issue across Owner, Admin, MemberA, MemberB, Viewer, UngrantedMember, and ForeignOwner: author-only edit, author-or-admin/owner delete, ascending creation order, and cross-project/cross-workspace isolation verified across 3-Worker REST, MCP, and Web form/Core SQLite paths. Concurrent comment edits are not claimed.",
+      "interfaces": {
+        "api": [
+          "GET /api/issues/:issueId/comments",
+          "POST /api/issues/:issueId/comments",
+          "PATCH /api/issues/:issueId/comments/:id",
+          "DELETE /api/issues/:issueId/comments/:id"
+        ],
+        "web": [
+          "POST /issues/comment",
+          "POST /issues/comments/edit",
+          "POST /issues/comments/delete",
+          "POST /issues/review/note"
+        ],
+        "core-api": [
+          "apiListComments",
+          "apiAddComment",
+          "apiUpdateComment",
+          "apiDeleteComment",
+          "apiResolveIssueIdParam"
+        ],
+        "core-web": ["webAddComment", "webUpdateComment", "webDeleteComment", "webIssueComments"],
+        "mcp": ["list_comments", "add_comment", "update_comment", "delete_comment"]
+      }
+    },
+    "issue-attachments-review": {
+      "model": "formal/domains/issue-details/attachments-review.fsl",
+      "requirements": [
+        "REQ-REV-001",
+        "REQ-REV-002",
+        "REQ-REV-003",
+        "REQ-REV-004",
+        "REQ-REV-005",
+        "INV-REV-001",
+        "INV-REV-002",
+        "INV-REV-003",
+        "INV-REV-004"
+      ],
+      "reference": "formal/domains/issue-details/comments-review.replay.ts",
+      "oracle": "formal/domains/issue-details/attachments-review.traces.ndjson",
+      "targetEvidence": "model-selected-native",
+      "meaning": "URL link and wiki-ref attachment lifecycle, review-status transitions (fixing, in_review, changes_requested, done, clear), wiki-ref ineligibility, wrong-issue and archived-project rejection, and issue-close review-status cascade verified across 3-Worker REST, MCP, and Web form/Core SQLite paths. Binary R2 streaming is covered separately by formal/domains/binary/.",
+      "interfaces": {
+        "api": ["POST /api/files/links", "PATCH /api/files/:id/review-status"],
+        "web": ["POST /issues/attachments/url", "POST /issues/attachments/remove", "POST /issues/review/status"],
+        "core-api": ["apiCreateLinkAttachment", "apiSetAttachmentReviewStatus", "apiDeleteAttachment"],
+        "core-web": [
+          "webCreateLinkAttachment",
+          "webDeleteStoredAttachment",
+          "webSetAttachmentReviewStatus",
+          "webIssueAttachments"
+        ],
+        "mcp": ["create_link_attachment", "set_attachment_review_status"]
+      }
+    },
+    "issue-queries-leases": {
+      "model": "formal/domains/issue-details/queries-leases.fsl",
+      "requirements": [
+        "REQ-IQL-001",
+        "REQ-IQL-002",
+        "REQ-IQL-003",
+        "REQ-IQL-004",
+        "REQ-IQL-005",
+        "REQ-IQL-006",
+        "INV-IQL-001",
+        "INV-IQL-002",
+        "INV-IQL-003",
+        "INV-IQL-004"
+      ],
+      "reference": "formal/domains/issue-details/queries-mcp.replay.ts",
+      "oracle": "formal/domains/issue-details/queries-leases.traces.ndjson",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Issue lease exclusivity, stale-heartbeat reclamation, close-triggered lease release, visibility-scoped batch/search/prioritized read projections, and Web issue detail quick-edit/relation form writes verified across 3-Worker REST, MCP, and Web form/Core SQLite paths. Concurrent claim race timing and WIP cap exhaustion are not claimed.",
+      "interfaces": {
+        "api": [
+          "GET /api/issues/batch",
+          "GET /api/issues/prioritized",
+          "GET /api/issues/search",
+          "GET /api/issues/:id/leases",
+          "POST /api/issues/:id/claim",
+          "POST /api/issues/:id/release"
+        ],
+        "web": [
+          "POST /issues/assignee",
+          "POST /issues/priority",
+          "POST /issues/status",
+          "POST /issues/relations/create",
+          "POST /issues/relations/remove"
+        ],
+        "core-api": [
+          "apiGetIssuesBatch",
+          "apiGetPrioritizedIssues",
+          "apiSearchIssues",
+          "apiListIssueLeases",
+          "apiClaimIssue",
+          "apiReleaseIssue"
+        ],
+        "core-web": [
+          "webIssue",
+          "webIssuePage",
+          "webIssueLinks",
+          "webIssueLookups",
+          "webIssueMembers",
+          "webIssueSearch",
+          "webUpdateIssue",
+          "webCreateIssueLink",
+          "webDeleteIssueLink"
+        ],
+        "mcp": [
+          "get_issues",
+          "get_prioritized_issues",
+          "search_issues",
+          "list_issue_leases",
+          "claim_issue",
+          "release_issue"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "invocation": "sh formal/domains/planning-and-links/check.sh \"$log\"",
+  "entries": {
+    "planning-sprints": {
+      "model": "formal/domains/planning-and-links/sprints.fsl",
+      "requirements": [
+        "REQ-SPRINTL-001",
+        "REQ-SPRINTL-002",
+        "REQ-SPRINTL-003",
+        "REQ-SPRINTL-004",
+        "REQ-SPRINTL-005",
+        "INV-SPRINTL-001",
+        "INV-SPRINTL-002",
+        "INV-SPRINTL-003"
+      ],
+      "reference": "formal/domains/planning-and-links/sprints.replay.ts",
+      "oracle": "formal/domains/planning-and-links/oracle.py",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Sprint lifecycle, status transitions, cross-project issue move rejection, completion backlog eviction, repeat-completion rejection, and deletion across core-api, core-web, and Web /sprints and /epics pages.",
+      "interfaces": {
+        "web": ["GET /sprints", "GET /epics"],
+        "core-api": [
+          "apiGetSprint",
+          "apiUpdateSprint",
+          "apiDeleteSprint",
+          "apiCompleteSprint",
+          "apiMoveIssuesToSprint"
+        ],
+        "core-web": [
+          "webSprint",
+          "webSprints",
+          "webCreateSprint",
+          "webUpdateSprint",
+          "webDeleteSprint",
+          "webMoveSprintIssues",
+          "webCreateIssue"
+        ]
+      }
+    },
+    "planning-artifacts": {
+      "model": "formal/domains/planning-and-links/artifacts.fsl",
+      "requirements": [
+        "REQ-PART-001",
+        "REQ-PART-002",
+        "REQ-PART-003",
+        "REQ-PART-004",
+        "REQ-PART-005",
+        "REQ-PART-006",
+        "REQ-PART-007",
+        "REQ-PART-008",
+        "REQ-PART-009",
+        "INV-PART-001",
+        "INV-PART-002",
+        "INV-PART-003"
+      ],
+      "reference": "formal/domains/planning-and-links/artifacts.replay.ts",
+      "oracle": "formal/domains/planning-and-links/oracle.py",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Issue link CRUD with cross-project and duplicate rejection, attachment read/list and Wiki attachment search, public share capability with workspace brand logo serving and revocation, bulk feedback review/convert, and live realtime snapshot authorization.",
+      "interfaces": {
+        "api": ["GET /api/share/:token/logo"],
+        "core-api": [
+          "apiCreateLink",
+          "apiDeleteLink",
+          "apiListLinksForIssue",
+          "apiGetAttachment",
+          "apiListAttachments",
+          "apiGetSharedIssue",
+          "apiRevokeShareToken",
+          "apiBulkConvertToIssue",
+          "apiBulkMarkReviewed",
+          "apiRealtimeSnapshot"
+        ],
+        "core-web": ["webCreateShareToken", "webWikiAttachmentSearch"]
+      }
+    }
+  }
+}

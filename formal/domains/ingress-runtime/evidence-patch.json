@@ -1,0 +1,75 @@
+{
+  "domain": "ingress-runtime",
+  "checkCommand": "sh formal/domains/ingress-runtime/check.sh \"$log\"",
+  "entries": {
+    "core-ingress-boundary": {
+      "model": "formal/domains/ingress-runtime/core-boundary.fsl",
+      "requirements": [
+        "REQ-CIB-001",
+        "REQ-CIB-002",
+        "REQ-CIB-003",
+        "REQ-CIB-004",
+        "REQ-CIB-005",
+        "REQ-CIB-006",
+        "INV-CIB-001",
+        "INV-CIB-002",
+        "INV-CIB-003",
+        "INV-CIB-004"
+      ],
+      "reference": "formal/domains/ingress-runtime/core-boundary.replay.ts",
+      "oracle": "formal/domains/ingress-runtime/core-boundary.traces.ndjson",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Core API ingress boundary over real Core SQLite and OAUTH_KV: principal authentication, human-only consent workspace lookup, workspace audience confinement for API tokens, project key vs visible-project resolution, windowed rate-limit counter exhaustion/reset, and personal connector grant listing/revocation. Distributed Durable Object clock skew is not claimed.",
+      "interfaces": {
+        "core-api": [
+          "apiAuthenticate",
+          "apiConsentWorkspace",
+          "apiResolveWorkspace",
+          "apiResolveProjectIdParam",
+          "apiResolveVisibleProjectIdParam",
+          "apiCheckRateLimit",
+          "apiBumpRateCounter",
+          "apiListConnectorGrants",
+          "apiRevokeConnectorGrant"
+        ]
+      }
+    },
+    "edge-ingress-routes": {
+      "model": "formal/domains/ingress-runtime/edge-ingress.fsl",
+      "requirements": [
+        "REQ-EGR-001",
+        "REQ-EGR-002",
+        "REQ-EGR-003",
+        "REQ-EGR-004",
+        "REQ-EGR-005",
+        "REQ-EGR-006",
+        "INV-EGR-001",
+        "INV-EGR-002",
+        "INV-EGR-003"
+      ],
+      "reference": "formal/domains/ingress-runtime/web-ingress.replay.ts",
+      "oracle": "formal/domains/ingress-runtime/edge-ingress.traces.ndjson",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Edge HTTP ingress across Web Worker (* /auth/login same-origin redirect neutralization and 405 enforcement, * /api/workspaces/:workspace/brand/logo R2 delivery/404/405, all 12 static asset GET/HEAD routes and missing-ASSETS fail-closed 500) and API Worker (GET /wiki 301 slug redirect and index asset fallback, GET * protected-path auth enforcement and public SPA asset fallback). CDN edge caching headers are not claimed.",
+      "interfaces": {
+        "api": ["GET *", "GET /wiki"],
+        "web": [
+          "* /auth/login",
+          "* /api/workspaces/:workspace/brand/logo",
+          "GET /assets/*",
+          "HEAD /assets/*",
+          "GET /favicon.svg",
+          "HEAD /favicon.svg",
+          "GET /fonts/*",
+          "HEAD /fonts/*",
+          "GET /icon-192.png",
+          "HEAD /icon-192.png",
+          "GET /icon-512.png",
+          "HEAD /icon-512.png",
+          "GET /manifest.json",
+          "HEAD /manifest.json"
+        ]
+      }
+    }
+  }
+}

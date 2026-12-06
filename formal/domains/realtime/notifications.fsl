@@ -1,0 +1,77 @@
+fsl 5
+// A fresh, authorized workspace, one project, one socket and up to three issue
+// creations. The mutation is durable even if its optional notification is lost.
+spec RealtimePublication {
+  enum Binding {
+    Undecided, Disabled, Enabled
+  }
+
+  enum Subscription {
+    Closed, AllTopics, IssueFamily, ExactCreation, CommentsOnly
+  }
+
+  enum Observation {
+    Fixture, Ready, NotEnabled, UpgradeRequired, Upgraded, Acknowledged, Pong, ClosedNormally, Published, SavedWithoutFrame
+  }
+
+  state {
+    binding: Binding, subscription: Subscription, saved: 0..3, last: Observation
+  }
+
+  init {
+    binding = Undecided subscription = Closed saved = 0 last = Fixture
+  }
+
+  @requirement("REQ-HUB-001", "Binding configuration is chosen once per instance, not by the socket client")
+  action configure(on: Bool) {
+    requires binding == Undecided binding = if on then Enabled else Disabled last = Ready
+  }
+
+  @requirement("REQ-HUB-002", "A missing binding yields 501 before upgrade negotiation; a bound plain HTTP read yields 426")
+  action open(upgrade: Bool) {
+    requires binding != Undecided and subscription == Closed
+    subscription = if binding == Enabled and upgrade then AllTopics else Closed
+    last = if binding == Disabled then NotEnabled else if not upgrade then UpgradeRequired else Upgraded
+  }
+
+  @requirement("REQ-HUB-003", "An acknowledged subscription replaces, rather than adds to, the prior event filter")
+  action subscribe(to: Subscription) {
+    requires subscription != Closed and to != Closed subscription = to last = Acknowledged
+  }
+
+  @requirement("REQ-HUB-004", "An authorized open socket can request a pong independent of subscription filters")
+  action ping() {
+    requires subscription != Closed last = Pong
+  }
+
+  @requirement("REQ-HUB-005", "A normal close forgets the filter; a subsequent connection starts without backlog or filter")
+  action closeSocket() {
+    requires subscription != Closed subscription = Closed last = ClosedNormally
+  }
+
+  @requirement("REQ-HUB-006", "Complete the durable issue creation even if there is no notifier, consumer, matching topic, or available delivery")
+  action createIssue(transportOK: Bool) {
+    requires binding != Undecided and saved < 3 saved = saved + 1
+    last = if transportOK and subscription != Closed and subscription != CommentsOnly then Published else SavedWithoutFrame
+  }
+
+  @requirement("INV-HUB-001", "An active subscription requires the optional binding")
+  invariant connected {
+    subscription == Closed or binding == Enabled
+  }
+
+  @requirement("INV-HUB-002", "A locally observed notification implies the write and a matching live subscription")
+  invariant afterCommit {
+    last != Published or(saved > 0 and binding == Enabled and subscription != Closed and subscription != CommentsOnly)
+  }
+
+  @requirement("INV-HUB-003", "Only issue creation changes the issue count, regardless of event delivery")
+  trans durable {
+    if last == Published or last == SavedWithoutFrame then saved == old(saved) + 1 else saved == old(saved)
+  }
+
+  @requirement("REQ-HUB-007", "An otherwise matching open subscriber can miss a successful write on transport failure")
+  reachable missed {
+    last == SavedWithoutFrame and subscription == IssueFamily and saved > 0
+  }
+}

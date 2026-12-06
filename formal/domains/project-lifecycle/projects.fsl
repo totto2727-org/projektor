@@ -1,0 +1,141 @@
+fsl 5
+
+// Finite model of project CRUD lifecycle (create, duplicate key conflict, get
+// by UUID/slug, visibility-filtered listing, archive/unarchive update, owner-only
+// cascading delete) and Web catalog/my-issues/settings/connector admission.
+spec ProjectLifecycle {
+  enum Actor {
+    Owner, Admin, Ordinary
+  }
+
+  enum ProjectState {
+    Absent, Active, Archived
+  }
+
+  enum LookupKind {
+    ById, BySlug, ForeignWorkspace
+  }
+
+  enum WebPage {
+    ProjectsView, MyIssues, SettingsGroups, SettingsTokens
+  }
+
+  enum Outcome {
+    Idle,
+    Created,
+    Accepted,
+    Forbidden,
+    NotFound,
+    Conflict,
+    Visible,
+    Hidden,
+    SettingsOk,
+    SettingsDenied
+  }
+
+  def isAdmin(actor: Actor) = actor == Owner or actor == Admin
+
+  def canSeeProject(actor: Actor, proj: ProjectState, granted: Bool) =
+    proj != Absent and(isAdmin(actor) or granted)
+
+  state {
+    projectState: ProjectState,
+    memberGranted: Bool,
+    outcome: Outcome
+  }
+
+  init {
+    projectState = Absent
+    memberGranted = false
+    outcome = Idle
+  }
+
+  @requirement("REQ-PROJ-001", "Only workspace owner or admin may create a project; duplicate project key conflicts")
+  action createProject(actor: Actor, keyTaken: Bool) {
+    let ok = isAdmin(actor) and projectState == Absent and not keyTaken
+    projectState = if ok then Active else projectState
+    outcome = if not isAdmin(actor) then Forbidden else
+    if projectState != Absent or keyTaken then Conflict else Created
+  }
+
+  @requirement("REQ-PROJ-002", "Project group grant attaches only while the project exists")
+  action setProjectGrant(granted: Bool) {
+    memberGranted = if projectState == Absent then false else granted
+    outcome = if projectState == Absent then NotFound else Accepted
+  }
+
+  @requirement("REQ-PROJ-003", "Get project by UUID or slug hides missing, foreign-workspace, and ungranted projects as NotFound")
+  action getProject(actor: Actor, lookup: LookupKind) {
+    let allowed = lookup != ForeignWorkspace and canSeeProject(actor, projectState, memberGranted)
+    outcome = if allowed then Visible else NotFound
+  }
+
+  @requirement("REQ-PROJ-004", "Project listing returns only visible projects and hides archived projects unless includeArchived is true")
+  action listProjects(actor: Actor, includeArchived: Bool) {
+    let visible = canSeeProject(actor, projectState, memberGranted) and(projectState == Active or includeArchived)
+    outcome = if visible then Visible else Hidden
+  }
+
+  @requirement("REQ-PROJ-005", "Only workspace owner or admin may update or archive an existing project in the workspace")
+  action updateProject(actor: Actor, archive: Bool, foreignWs: Bool) {
+    let ok = isAdmin(actor) and not foreignWs and projectState != Absent
+    projectState = if ok then(if archive then Archived else Active) else projectState
+    outcome = if not isAdmin(actor) then Forbidden else
+    if foreignWs or projectState == Absent then NotFound else Accepted
+  }
+
+  @requirement("REQ-PROJ-006", "Only workspace owner may delete a project, cascading cleanup of project grants")
+  action deleteProject(actor: Actor, foreignWs: Bool) {
+    let ok = actor == Owner and not foreignWs and projectState != Absent
+    projectState = if ok then Absent else projectState
+    memberGranted = if ok then false else memberGranted
+    outcome = if actor != Owner then Forbidden else
+    if foreignWs or projectState == Absent then NotFound else Accepted
+  }
+
+  @requirement("REQ-PROJ-007", "Web catalog, my-issues, and settings pages serve signed-in members; settings tokens hides token secrets from non-admins")
+  action readWebPage(actor: Actor, page: WebPage) {
+    outcome = if page == SettingsTokens and not isAdmin(actor) then SettingsDenied else SettingsOk
+  }
+
+  @requirement("REQ-PROJ-008", "Disconnecting a connector requires an interactive human session and an owned grant")
+  action disconnectConnector(humanSession: Bool, ownedGrant: Bool) {
+    outcome = if not humanSession then Forbidden else
+    if not ownedGrant then NotFound else Accepted
+  }
+
+  @requirement("INV-PROJ-001", "An absent project never retains an active member grant")
+  invariant grantRequiresExistingProject {
+    projectState != Absent or not memberGranted
+  }
+
+  @requirement("INV-PROJ-002", "A Visible read or list outcome never occurs when the project is absent")
+  invariant visibleRequiresExistingProject {
+    outcome != Visible or projectState != Absent
+  }
+
+  @requirement("INV-PROJ-003", "Project creation state transition only occurs on a Created outcome")
+  trans createIsolation {
+    (old(projectState) != Absent or projectState == Absent) or outcome == Created
+  }
+
+  @requirement("INV-PROJ-004", "Project deletion state transition only occurs on an Accepted outcome")
+  trans deleteIsolation {
+    (old(projectState) == Absent or projectState != Absent) or(outcome == Accepted and not memberGranted)
+  }
+
+  @requirement("REQ-PROJ-009", "Admin creates a project and an owner later deletes it, cascading grants")
+  reachable projectCreatedAndGranted {
+    projectState == Active and memberGranted and outcome == Visible
+  }
+
+  @requirement("REQ-PROJ-010", "Archived project is hidden by default and visible when includeArchived is true")
+  reachable archivedProjectVisible {
+    projectState == Archived and outcome == Visible
+  }
+
+  @requirement("REQ-PROJ-011", "Non-admin on settings tokens receives SettingsDenied")
+  reachable nonAdminTokensDenied {
+    outcome == SettingsDenied
+  }
+}

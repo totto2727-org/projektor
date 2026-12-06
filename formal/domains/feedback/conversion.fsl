@@ -1,0 +1,89 @@
+fsl 5
+
+// Two existing eligible feedback rows in one writable project with no prior
+// issues. Two requests both select the first row, and may also select the second.
+// begin and commit are distinct: another batch can win after eligibility read.
+spec FeedbackConversion {
+  enum Client {
+    First, Second
+  }
+
+  enum Stage {
+    Idle, SelectedOne, SelectedBoth, Won, Rejected, Failed
+  }
+
+  enum Outcome {
+    Init, Prepared, Created, Missing, Conflict, StoreFailure
+  }
+
+  def pending(p: Stage) = p == SelectedOne or p == SelectedBoth
+  state {
+    first: Stage, second: Stage, issue: Bool, firstLink: Bool, secondLink: Bool,
+    fts: Bool, activity: Bool, outcome: Outcome,
+  }
+
+  init {
+    first = Idle
+    second = Idle
+    issue = false
+    firstLink = false
+    secondLink = false
+    fts = false
+    activity = false
+    outcome = Init
+  }
+
+  @requirement("REQ-FEEDBACK-001", "Resolve the entire selection before conversion; missing takes priority over existing links")
+  action begin(c: Client, both: Bool, missing: Bool) {
+    requires(c == First and not pending(first) and first != Won) or(c == Second and not pending(second) and second != Won)
+    let phase = if missing or firstLink then Rejected else if both then SelectedBoth else SelectedOne
+    first = if c == First then phase else first
+    second = if c == Second then phase else second
+    outcome = if missing then Missing else if firstLink then Conflict else Prepared
+  }
+
+  @requirement("REQ-FEEDBACK-002", "A guarded D1 batch creates one issue, FTS, activity and all selected links or rolls everything back")
+  action commit(c: Client, injectedLinkFailure: Bool) {
+    let selection = if c == First then first else second
+    requires pending(selection)
+    let win = not firstLink and not injectedLinkFailure
+    let phase = if firstLink then Rejected else if injectedLinkFailure then Failed else Won
+    first = if c == First then phase else first
+    second = if c == Second then phase else second
+    firstLink = firstLink or win
+    secondLink = secondLink or(win and selection == SelectedBoth)
+    issue = issue or win
+    fts = fts or win
+    activity = activity or win
+    outcome = if firstLink then Conflict else if injectedLinkFailure then StoreFailure else Created
+  }
+
+  @requirement("REQ-FEEDBACK-003", "A read never allocates an issue number")
+  action read() {
+  }
+
+  @requirement("INV-FEEDBACK-001", "Exactly one winning request owns every committed issue and index side effect")
+  invariant atomicEffects {
+    (first == Won or second == Won) == issue and not(first == Won and second == Won) and issue == firstLink and issue == fts and issue == activity and(not secondLink or firstLink)
+  }
+
+  @requirement("INV-FEEDBACK-002", "A conflict, missing row or failed link must not partially convert feedback")
+  trans nonDestructive {
+    outcome == Created or(issue == old(issue) and firstLink == old(firstLink) and secondLink == old(secondLink) and fts == old(fts) and activity == old(activity))
+  }
+
+  @requirement("REQ-FEEDBACK-004", "Two requests can pass eligibility before either commits")
+  reachable overlap {
+    pending(first) and pending(second)
+  }
+
+  @requirement("REQ-FEEDBACK-005", "The second committer observes conflict after its pre-read")
+  reachable lostRace {
+    first == Won and second == Rejected and outcome == Conflict
+  }
+
+  @requirement("REQ-FEEDBACK-006", "A link failure rolls back an otherwise eligible batch")
+  reachable rollback {
+    not issue and outcome == StoreFailure
+  }
+}

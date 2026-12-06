@@ -1,0 +1,119 @@
+fsl 5
+
+// Issue comment CRUD, authorship/role boundaries, cross-project isolation,
+// and ascending creation order for two comment slots on one scoped issue.
+spec IssueComments {
+  enum Actor {
+    Owner, Admin, MemberA, MemberB, Viewer, UngrantedMember, ForeignOwner
+  }
+
+  enum Slot {
+    First, Second
+  }
+
+  enum Author {
+    NoAuthor, AuthOwner, AuthAdmin, AuthMemberA, AuthMemberB
+  }
+
+  enum Revision {
+    Empty, Initial, Edited
+  }
+
+  enum Outcome {
+    Init, Created, Updated, Deleted, Listed, Forbidden, NotFound
+  }
+
+  state {
+    firstAuthor: Author,
+    firstRev: Revision,
+    secondAuthor: Author,
+    secondRev: Revision,
+    outcome: Outcome,
+    lastActor: Actor
+  }
+
+  init {
+    firstAuthor = NoAuthor
+    firstRev = Empty
+    secondAuthor = NoAuthor
+    secondRev = Empty
+    outcome = Init
+    lastActor = Owner
+  }
+
+  def canRead(actor: Actor) = actor == Owner or actor == Admin or actor == MemberA or actor == MemberB or actor == Viewer
+  def canEditIssue(actor: Actor) = actor == Owner or actor == Admin or actor == MemberA or actor == MemberB
+  def isAdminOrOwner(actor: Actor) = actor == Owner or actor == Admin
+  def actorToAuthor(actor: Actor) = if actor == Owner then AuthOwner else if actor == Admin then AuthAdmin else if actor == MemberA then AuthMemberA else AuthMemberB
+  def isAuthor(actor: Actor, author: Author) = author != NoAuthor and actorToAuthor(actor) == author
+
+  @requirement("REQ-CMT-001", "Adding a comment requires issue edit access; foreign or ungranted actors get NotFound, viewers get Forbidden, and valid writers append in creation order")
+  action add(actor: Actor, slot: Slot) {
+    requires(slot == First and firstRev == Empty and secondRev == Empty) or(slot == Second and firstRev != Empty and secondRev == Empty)
+    let status = if not canRead(actor) then NotFound else if not canEditIssue(actor) then Forbidden else Created
+    let writeFirst = status == Created and slot == First
+    let writeSecond = status == Created and slot == Second
+    firstAuthor = if writeFirst then actorToAuthor(actor) else firstAuthor
+    firstRev = if writeFirst then Initial else firstRev
+    secondAuthor = if writeSecond then actorToAuthor(actor) else secondAuthor
+    secondRev = if writeSecond then Initial else secondRev
+    outcome = status
+    lastActor = actor
+  }
+
+  @requirement("REQ-CMT-002", "Updating a comment requires issue edit access, an existing comment on the issue, and exact author match; even Owner or Admin cannot edit another author's comment")
+  action update(actor: Actor, slot: Slot) {
+    let present = if slot == First then firstRev != Empty else secondRev != Empty
+    let author = if slot == First then firstAuthor else secondAuthor
+    let status = if not canRead(actor) then NotFound else if not canEditIssue(actor) then Forbidden else if not present then NotFound else if not isAuthor(actor, author) then Forbidden else Updated
+    firstRev = if status == Updated and slot == First then Edited else firstRev
+    secondRev = if status == Updated and slot == Second then Edited else secondRev
+    outcome = status
+    lastActor = actor
+  }
+
+  @requirement("REQ-CMT-003", "Deleting a comment requires issue edit access, an existing comment, and either author match or workspace Admin/Owner role; unrelated comments keep their order and content")
+  action remove(actor: Actor, slot: Slot) {
+    let present = if slot == First then firstRev != Empty else secondRev != Empty
+    let author = if slot == First then firstAuthor else secondAuthor
+    let allowed = isAuthor(actor, author) or isAdminOrOwner(actor)
+    let status = if not canRead(actor) then NotFound else if not canEditIssue(actor) then Forbidden else if not present then NotFound else if not allowed then Forbidden else Deleted
+    firstAuthor = if status == Deleted and slot == First then NoAuthor else firstAuthor
+    firstRev = if status == Deleted and slot == First then Empty else firstRev
+    secondAuthor = if status == Deleted and slot == Second then NoAuthor else secondAuthor
+    secondRev = if status == Deleted and slot == Second then Empty else secondRev
+    outcome = status
+    lastActor = actor
+  }
+
+  @requirement("REQ-CMT-004", "Listing comments requires issue read visibility and never mutates stored comments")
+  action list(actor: Actor) {
+    outcome = if canRead(actor) then Listed else NotFound
+    lastActor = actor
+  }
+
+  @requirement("INV-CMT-001", "A comment revision is Empty if and only if its author is NoAuthor")
+  invariant authorPresence {
+    (firstRev == Empty) ==(firstAuthor == NoAuthor) and(secondRev == Empty) ==(secondAuthor == NoAuthor)
+  }
+
+  @requirement("INV-CMT-002", "A rejected or read-only comment operation never alters comment existence, authorship, or revision")
+  trans preserveOnRejectionOrRead {
+    (outcome == Created or outcome == Updated or outcome == Deleted) or(firstAuthor == old(firstAuthor) and firstRev == old(firstRev) and secondAuthor == old(secondAuthor) and secondRev == old(secondRev))
+  }
+
+  @requirement("INV-CMT-003", "Only the exact author can update a comment body; non-authors including Owner and Admin never transition a comment to Edited")
+  trans authorOnlyUpdate {
+    (firstRev == old(firstRev) or firstRev != Edited or isAuthor(lastActor, old(firstAuthor))) and(secondRev == old(secondRev) or secondRev != Edited or isAuthor(lastActor, old(secondAuthor)))
+  }
+
+  @requirement("INV-CMT-004", "Foreign-workspace and ungranted actors never succeed on any comment operation")
+  invariant isolatedActors {
+    canRead(lastActor) or outcome == NotFound
+  }
+
+  @requirement("REQ-CMT-005", "Two ordered comments can coexist, be edited by their respective authors, and have the first deleted by an Admin while the second survives")
+  reachable orderedEditAndAdminDelete {
+    firstRev == Empty and secondRev == Edited and secondAuthor == AuthMemberA and lastActor == Admin and outcome == Deleted
+  }
+}

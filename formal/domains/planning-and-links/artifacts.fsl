@@ -1,0 +1,167 @@
+fsl 5
+
+// Issue links, public share capability & workspace logo serving, bulk feedback actions,
+// and live realtime snapshot authorization checks.
+spec PlanningArtifacts {
+  enum LinkState {
+    NoLink, Linked
+  }
+
+  enum ShareState {
+    NoShare, ActiveShare, RevokedShare
+  }
+
+  enum AuthState {
+    ActiveMember, RemovedMember, RevokedToken
+  }
+
+  enum Operation {
+    NoOp, CreateLink, DeleteLink, SetLogo, CreateShare, ReadShare, ReadLogo, RevokeShare, BulkConvert, SetAuth, Snapshot
+  }
+
+  enum Outcome {
+    NoOutcome, Accepted, CrossProjectRejected, DuplicateRejected, NotFound, Forbidden, Unauthorized
+  }
+
+  state {
+    linkState: LinkState,
+    shareState: ShareState,
+    logoPresent: Bool,
+    realtimeAuth: AuthState,
+    bulkConverted: Bool,
+    op: Operation,
+    outcome: Outcome,
+  }
+
+  init {
+    linkState = NoLink
+    shareState = NoShare
+    logoPresent = false
+    realtimeAuth = ActiveMember
+    bulkConverted = false
+    op = NoOp
+    outcome = NoOutcome
+  }
+
+  // SRC: src/services/commands/issue-links.ts
+  @requirement("REQ-PART-001", "Creating an issue link rejects cross-project targets and duplicate links")
+  action createLink(sameProject: Bool) {
+    let ok = sameProject and linkState == NoLink
+    linkState = if ok then Linked else linkState
+    op = CreateLink
+    outcome = if not sameProject then CrossProjectRejected else if linkState == Linked and not ok then DuplicateRejected else Accepted
+  }
+
+  // SRC: src/services/commands/issue-links.ts
+  @requirement("REQ-PART-002", "Deleting an existing link clears it and deleting a missing link returns NotFound")
+  action deleteLink() {
+    let existed = linkState == Linked
+    linkState = NoLink
+    op = DeleteLink
+    outcome = if existed then Accepted else NotFound
+  }
+
+  // SRC: src/api/routes/share.ts:48
+  @requirement("REQ-PART-003", "Workspace brand logo availability governs public share logo responses")
+  action setLogo(present: Bool) {
+    logoPresent = present
+    op = SetLogo
+    outcome = Accepted
+  }
+
+  // SRC: src/core/web/issue-commands.ts:83-84; src/services/commands/share.ts
+  @requirement("REQ-PART-004", "Creating a share token activates capability access to the issue and workspace logo")
+  action createShare() {
+    shareState = ActiveShare
+    op = CreateShare
+    outcome = Accepted
+  }
+
+  // SRC: src/services/commands/share.ts
+  @requirement("REQ-PART-005", "Reading a shared issue succeeds only while the share token is active")
+  action readShare() {
+    op = ReadShare
+    outcome = if shareState == ActiveShare then Accepted else NotFound
+  }
+
+  // SRC: src/api/routes/share.ts:48
+  @requirement("REQ-PART-006", "Reading a shared workspace logo succeeds only when the token is active and a logo exists")
+  action readShareLogo() {
+    op = ReadLogo
+    outcome = if shareState == ActiveShare and logoPresent then Accepted else NotFound
+  }
+
+  // SRC: src/services/commands/share.ts
+  @requirement("REQ-PART-007", "Revoking a share token immediately invalidates both shared issue and logo reads")
+  action revokeShare() {
+    let wasActive = shareState == ActiveShare
+    shareState = if wasActive then RevokedShare else shareState
+    op = RevokeShare
+    outcome = if wasActive then Accepted else NotFound
+  }
+
+  // SRC: src/services/commands/feedback.ts
+  @requirement("REQ-PART-008", "Bulk feedback conversion succeeds once and rejects duplicate conversion with conflict")
+  action bulkConvert() {
+    let ok = not bulkConverted
+    bulkConverted = true
+    op = BulkConvert
+    outcome = if ok then Accepted else DuplicateRejected
+  }
+
+  // SRC: src/core/api/public-operations.ts:84
+  @requirement("REQ-PART-009", "Realtime snapshot rechecks live workspace membership and token validity on every call")
+  action setRealtimeAuth(nextAuth: AuthState) {
+    realtimeAuth = nextAuth
+    op = SetAuth
+    outcome = Accepted
+  }
+
+  // SRC: src/core/api/public-operations.ts:84
+  @requirement("REQ-PART-009", "Realtime snapshot rechecks live workspace membership and token validity on every call")
+  action realtimeSnapshot() {
+    op = Snapshot
+    outcome = if realtimeAuth == ActiveMember then Accepted else if realtimeAuth == RemovedMember then Forbidden else Unauthorized
+  }
+
+  @requirement("INV-PART-001", "Shared issue and logo reads never succeed without an active share token and present logo")
+  invariant shareAccessRequiresActiveToken {
+    (op != ReadShare or outcome != Accepted or shareState == ActiveShare) and
+    (op != ReadLogo or outcome != Accepted or(shareState == ActiveShare and logoPresent))
+  }
+
+  @requirement("INV-PART-002", "Rejected link or bulk-convert operations never mutate link or conversion state")
+  trans rejectedLinkOrConvertNoWrite {
+    (outcome != CrossProjectRejected and outcome != DuplicateRejected) or(linkState == old(linkState) and bulkConverted == old(bulkConverted))
+  }
+
+  @requirement("INV-PART-003", "Realtime snapshot succeeds only for an active workspace member with a valid token")
+  invariant snapshotRequiresActiveMember {
+    op != Snapshot or outcome != Accepted or realtimeAuth == ActiveMember
+  }
+
+  @requirement("REQ-PART-010", "Cross-project link rejection, logo serving, revoked logo denial, revoked snapshot 401, and duplicate bulk convert are reachable")
+  reachable crossProjectLinkDenied {
+    op == CreateLink and outcome == CrossProjectRejected
+  }
+
+  @requirement("REQ-PART-010", "Cross-project link rejection, logo serving, revoked logo denial, revoked snapshot 401, and duplicate bulk convert are reachable")
+  reachable shareLogoServed {
+    op == ReadLogo and outcome == Accepted
+  }
+
+  @requirement("REQ-PART-010", "Cross-project link rejection, logo serving, revoked logo denial, revoked snapshot 401, and duplicate bulk convert are reachable")
+  reachable revokedShareLogoDenied {
+    op == ReadLogo and shareState == RevokedShare and outcome == NotFound
+  }
+
+  @requirement("REQ-PART-010", "Cross-project link rejection, logo serving, revoked logo denial, revoked snapshot 401, and duplicate bulk convert are reachable")
+  reachable revokedSnapshotDenied {
+    op == Snapshot and realtimeAuth == RevokedToken and outcome == Unauthorized
+  }
+
+  @requirement("REQ-PART-010", "Cross-project link rejection, logo serving, revoked logo denial, revoked snapshot 401, and duplicate bulk convert are reachable")
+  reachable bulkConvertConflict {
+    op == BulkConvert and outcome == DuplicateRejected
+  }
+}

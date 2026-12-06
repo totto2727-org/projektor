@@ -1,0 +1,62 @@
+fsl 5
+// A and B denote distinct stable IDs in one writable project. Only A may be removed.
+spec IssueAggregate {
+  enum Reply {
+    Fixture, Created, Ok, BadRequest, Missing, Conflict
+  }
+
+  state {
+    alive: Bool, edge: Bool, definition: Bool, value: Bool, revised: Bool, reply: Reply
+  }
+
+  init {
+    alive = true edge = false definition = false value = false revised = false reply = Fixture
+  }
+
+  @requirement("REQ-AGG-001", "Adding A blocks B uses one canonical edge. A sequential duplicate leaves the aggregate unchanged")
+  action link() {
+    requires alive edge = true reply = if edge then Conflict else Created
+  }
+
+  @requirement("REQ-AGG-002", "Removing the remembered edge does not change the custom value or the title")
+  action unlink() {
+    edge = false reply = if edge then Ok else Missing
+  }
+
+  @requirement("REQ-AGG-003", "Define one text field in the workspace, independently of whether the issue survives")
+  action define() {
+    definition = true reply = if definition then Conflict else Created
+  }
+
+  @requirement("REQ-AGG-004", "Update the issue title and text field together, independently of incident edges")
+  action write() {
+    let ok = alive and definition
+    value = value or ok revised = if ok then not revised else revised
+    reply = if not alive then Missing else if not definition then BadRequest else Ok
+  }
+
+  @requirement("REQ-AGG-005", "An in-use value prevents deleting the definition. No edge reserves it")
+  action forget() {
+    definition = value reply = if not definition then Missing else if value then Conflict else Ok
+  }
+
+  @requirement("REQ-AGG-006", "One deletion removes the issue, field value and all touching edges, but retains the workspace field definition and the other issue")
+  action erase() {
+    requires alive alive = false revised = false edge = false value = false reply = Ok
+  }
+
+  @requirement("INV-AGG-001", "An edge/title/value needs its live endpoint; a value also needs a definition")
+  invariant references {
+    (alive or(not edge and not revised and not value)) and(not value or definition)
+  }
+
+  @requirement("INV-AGG-002", "Rejections leave every persistent projection unchanged")
+  trans rejection {
+    (reply != Missing and reply != Conflict and reply != BadRequest) or(alive == old(alive) and edge == old(edge) and definition == old(definition) and value == old(value) and revised == old(revised))
+  }
+
+  @requirement("REQ-AGG-007", "Conflicts can occur while a value, revised title, workspace definition and directed edge coexist")
+  reachable populated {
+    edge and value and revised and reply == Conflict
+  }
+}

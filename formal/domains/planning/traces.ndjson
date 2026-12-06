@@ -1,0 +1,13 @@
+{"action":{"name":"reset","params":{}},"expect":{"assigned":false,"count":0,"phase":"Missing","result":"Init"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"complete","params":{}},"expect":{"assigned":false,"count":0,"phase":"Missing","result":"NotFound"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"create","params":{}},"expect":{"assigned":false,"count":0,"phase":"Planned","result":"Created"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"complete","params":{}},"expect":{"assigned":false,"count":0,"phase":"Planned","result":"Invalid"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"move","params":{"ids":"UnknownOnly"}},"expect":{"assigned":false,"count":1,"phase":"Planned","result":"Ok"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"move","params":{"ids":"LocalAndForeign"}},"expect":{"assigned":false,"count":0,"phase":"Planned","result":"NotFound"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"move","params":{"ids":"LocalAndUnknown"}},"expect":{"assigned":true,"count":2,"phase":"Planned","result":"Ok"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"patch","params":{"to":"Active"}},"expect":{"assigned":true,"count":0,"phase":"Active","result":"Ok"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"complete","params":{}},"expect":{"assigned":true,"count":0,"phase":"Completed","result":"Ok"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"complete","params":{}},"expect":{"assigned":true,"count":0,"phase":"Completed","result":"Invalid"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"patch","params":{"to":"Planned"}},"expect":{"assigned":true,"count":0,"phase":"Planned","result":"Ok"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"remove","params":{"deleteOK":true}},"expect":{"assigned":false,"count":0,"phase":"Missing","result":"Ok"},"scenario":"api-sprint-lifecycle"}
+{"action":{"name":"remove","params":{"deleteOK":true}},"expect":{"assigned":false,"count":0,"phase":"Missing","result":"NotFound"},"scenario":"api-sprint-lifecycle"}

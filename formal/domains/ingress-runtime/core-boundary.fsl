@@ -1,0 +1,118 @@
+fsl 5
+
+// Core API ingress boundary: principal authentication, consent workspace lookup,
+// workspace audience confinement, project key vs visible-project resolution,
+// rate-limit counter exhaustion/reset, and personal connector grant lifecycle.
+spec CoreIngressBoundary {
+  enum Credential {
+    Anonymous, HumanOwner, HumanMember, TokenWorkspaceA
+  }
+
+  enum WorkspaceTarget {
+    WorkspaceA, WorkspaceB
+  }
+
+  enum ProjectTarget {
+    GrantedProject, HiddenProject
+  }
+
+  enum GrantState {
+    Absent, Active, Revoked
+  }
+
+  enum Outcome {
+    Init, Allowed, Authenticated, ConsentFound, ConsentMissing, WorkspaceResolved, ProjectResolved, ProjectHiddenObfuscated, GrantListed, GrantRevoked, RateLimited, Unauthorized, Forbidden, NotFound
+  }
+
+  state {
+    rateCount: Int,
+    grantState: GrantState,
+    outcome: Outcome,
+    lastCred: Credential
+  }
+
+  init {
+    rateCount = 0
+    grantState = Active
+    outcome = Init
+    lastCred = HumanOwner
+  }
+
+  def isAuthenticated(c: Credential) = c != Anonymous
+  def isHuman(c: Credential) = c == HumanOwner or c == HumanMember
+  def canAccessWorkspace(c: Credential, w: WorkspaceTarget) = if c == Anonymous then false else if c == TokenWorkspaceA then w == WorkspaceA else true
+  def canSeeProject(c: Credential, p: ProjectTarget) = if c == Anonymous then false else if p == GrantedProject then true else c != HumanMember
+
+  @requirement("REQ-CIB-001", "apiAuthenticate resolves any valid human or workspace token credential and rejects anonymous credentials with Unauthorized")
+  action authenticate(cred: Credential) {
+    outcome = if isAuthenticated(cred) then Authenticated else Unauthorized
+    lastCred = cred
+  }
+
+  @requirement("REQ-CIB-002", "apiConsentWorkspace requires a human browser session; API tokens get Forbidden, anonymous gets Unauthorized, and valid humans observe workspace membership")
+  action consentWorkspace(cred: Credential, target: WorkspaceTarget, isMember: Bool) {
+    outcome = if not isAuthenticated(cred) then Unauthorized else if not isHuman(cred) then Forbidden else if isMember then ConsentFound else ConsentMissing
+    lastCred = cred
+  }
+
+  @requirement("REQ-CIB-003", "apiResolveWorkspace enforces credential audience confinement so a workspace-scoped API token never resolves another workspace")
+  action resolveWorkspace(cred: Credential, target: WorkspaceTarget) {
+    outcome = if not isAuthenticated(cred) then Unauthorized else if canAccessWorkspace(cred, target) then WorkspaceResolved else Forbidden
+    lastCred = cred
+  }
+
+  @requirement("REQ-CIB-004", "apiResolveProjectIdParam resolves any workspace project key, while apiResolveVisibleProjectIdParam obfuscates ungranted projects for non-admin members with a fresh synthetic UUID")
+  action resolveProject(cred: Credential, target: ProjectTarget, visibleOnly: Bool) {
+    let visible = not visibleOnly or canSeeProject(cred, target)
+    outcome = if not isAuthenticated(cred) then Unauthorized else if visible then ProjectResolved else ProjectHiddenObfuscated
+    lastCred = cred
+  }
+
+  @requirement("REQ-CIB-005", "apiCheckRateLimit and apiBumpRateCounter enforce a bounded window budget (cap 2), rejecting requests once exhausted until the window resets")
+  action checkRateLimit(resetWindow: Bool) {
+    let nextCount = if resetWindow then 0 else rateCount
+    let blocked = nextCount >= 2
+    rateCount = if blocked then nextCount else nextCount + 1
+    outcome = if blocked then RateLimited else Allowed
+    lastCred = HumanOwner
+  }
+
+  @requirement("REQ-CIB-006", "apiListConnectorGrants and apiRevokeConnectorGrant require a personal human session; revoking an active grant transitions it to Revoked and repeating revoke returns NotFound")
+  action connectorGrant(cred: Credential, revoke: Bool) {
+    let permitted = isHuman(cred)
+    let canRevoke = permitted and revoke and grantState == Active
+    grantState = if canRevoke then Revoked else grantState
+    outcome = if not isAuthenticated(cred) then Unauthorized else if not permitted then Forbidden else if not revoke then GrantListed else if canRevoke then GrantRevoked else NotFound
+    lastCred = cred
+  }
+
+  @requirement("INV-CIB-001", "Anonymous credentials never succeed on any Core API ingress operation")
+  invariant anonymousRejected {
+    lastCred != Anonymous or outcome == Unauthorized
+  }
+
+  @requirement("INV-CIB-002", "A workspace-scoped API token never accesses consent or personal connector grant operations")
+  invariant tokenCannotManagePersonalGrants {
+    lastCred != TokenWorkspaceA or(outcome != ConsentFound and outcome != ConsentMissing and outcome != GrantListed and outcome != GrantRevoked)
+  }
+
+  @requirement("INV-CIB-003", "Rate-limit counter stays within [0, 2] and RateLimited occurs only when the window budget is exhausted")
+  invariant rateLimitBounds {
+    rateCount >= 0 and rateCount <= 2 and(outcome != RateLimited or rateCount == 2)
+  }
+
+  @requirement("INV-CIB-004", "A rejected or read-only connector grant operation never mutates grantState")
+  trans preserveGrantOnRejection {
+    (outcome == GrantRevoked) or grantState == old(grantState)
+  }
+
+  @requirement("REQ-CIB-007", "Rate limit reaches exhaustion and rejects a subsequent request")
+  reachable rateLimitTriggered {
+    rateCount == 2 and outcome == RateLimited
+  }
+
+  @requirement("REQ-CIB-008", "An active connector grant is revoked by a human principal")
+  reachable connectorGrantRevoked {
+    grantState == Revoked and outcome == GrantRevoked
+  }
+}
