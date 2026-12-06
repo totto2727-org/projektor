@@ -1,6 +1,7 @@
 """Own a fresh local acceptance host for the duration of the public HTTP replay."""
 from contextlib import ExitStack, contextmanager
 from http.client import HTTPConnection, HTTPException
+import json
 import os
 from pathlib import Path
 import signal
@@ -67,6 +68,20 @@ def check():
             observed = subprocess.check_output([sys.executable, str(library/'public_adapter.py'), '--disposable-origin', 'http://127.0.0.1:4392', '--workspace', 'projektor'], input=wire)
             (directory/f'library-{port}.ndjson').write_bytes(observed)
             subprocess.run([sys.executable, str(library/'packets.py'), 'compare', '--port', port], input=observed, check=True)
+        binary = Path('formal/domains/binary')
+        requests = subprocess.check_output([sys.executable,str(binary/'packets.py'),'requests'])
+        with (directory/'binary.ndjson').open('wb') as result:
+            subprocess.run([sys.executable,str(binary/'driver.py'),'--disposable-api','http://127.0.0.1:4392','--disposable-web','http://127.0.0.1:4393','--workspace','projektor'],input=requests,stdout=result,check=True)
+        with (directory/'binary.ndjson').open('rb') as observations:
+            subprocess.run([sys.executable,str(binary/'packets.py'),'compare'],stdin=observations,check=True)
+        rows=list(map(json.loads,(directory/'binary.ndjson').read_text().splitlines()))
+        drained=next(row for row in rows if row['reply'].get('length',0)>257)
+        drained['reply']['sha256']='0'*64  # Retain length and headers, corrupt only the full-content commitment.
+        altered=b'\n'.join(json.dumps(row).encode() for row in rows)
+        negative=subprocess.run([sys.executable,str(binary/'packets.py'),'compare'],input=altered,capture_output=True)
+        (directory/'binary-negative.log').write_bytes(negative.stderr)
+        if negative.returncode==0 or b'Binary mismatch' not in negative.stderr:
+            raise ValueError('Binary oracle did not distinguish corrupted content')
         identifiers=subprocess.check_output([*restart,'seed'])
         before=subprocess.check_output([*restart,'observe'],input=identifiers)
     # The original process has exited. Only read that fixture and perform writes in a fresh copy.

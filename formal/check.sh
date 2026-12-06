@@ -61,5 +61,11 @@ PYTHONDONTWRITEBYTECODE=1 python3 formal/domains/persistence/check.py "$log"
 sh formal/domains/library/check.sh "$log"
 sh formal/domains/scope/check.sh "$log"
 sh formal/domains/maintenance/check.sh "$log"
+"$FSL" conformance --depth 7 formal/domains/binary/stream.fsl > "$log/binary-vectors.json"
+python3 formal/domains/binary/packets.py generate < "$log/binary-vectors.json" > "$log/binary-streams.ndjson"
+cmp formal/domains/binary/streams.ndjson "$log/binary-streams.ndjson"
+if ! nix develop --command vp test run src/core/files.test.ts src/web/core-binary.test.ts src/web/file-download.test.ts src/services/tests/file-transfers.test.ts > "$log/binary-adapters.log" 2>&1; then
+  tail -80 "$log/binary-adapters.log" >&2; exit 1
+fi
 python3 formal/readiness.py
 printf '%s\n' 'Model checks, vector regeneration, native replay, and interface drift check passed.'

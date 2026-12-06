@@ -1,0 +1,78 @@
+fsl 5
+
+// A stable interactive owner, one issue attachment, two independent client streams.
+// Archive affects discovery but not authorized reads. Deletion during a read is out of scope.
+spec BinaryReaders {
+  enum Port {
+    Api, Browser
+  }
+
+  enum Outcome {
+    Initial, Prefix, HeadersOnly, EndOfFile, Disconnected, NotFound, Removed, Archived
+  }
+
+  state {
+    stored: Bool, archived: Bool, apiReader: Bool, webReader: Bool, out: Outcome
+  }
+
+  init {
+    stored = true archived = false apiReader = false webReader = false out = Initial
+  }
+
+  @requirement("REQ-BYTES-001", "A successful GET supplies a new request-owned reader even when the other adapter is already reading")
+  action open(port: Port) {
+    requires if port == Api then not apiReader else not webReader
+    apiReader = apiReader or(stored and port == Api)
+    webReader = webReader or(stored and port == Browser)
+    out = if stored then Prefix else NotFound
+  }
+
+  @requirement("REQ-BYTES-002", "HEAD on the browser route reveals the same delivery metadata without opening or consuming either reader")
+  action head() {
+    out = if stored then HeadersOnly else NotFound
+  }
+
+  @requirement("REQ-BYTES-003", "Draining produces the exact uploaded bytes; early disconnect ends just the selected consumer")
+  action close(port: Port, drain: Bool) {
+    requires if port == Api then apiReader else webReader
+    apiReader = apiReader and port != Api
+    webReader = webReader and port != Browser
+    out = if drain then EndOfFile else Disconnected
+  }
+
+  @requirement("REQ-BYTES-004", "An archived parent retains the owner's authorized access to the same attachment and does not revoke an admitted stream")
+  action archive() {
+    archived = true out = Archived
+  }
+
+  @requirement("REQ-BYTES-005", "After a committed deletion a new GET or HEAD must not expose data from the old object")
+  action remove() {
+    requires stored and not apiReader and not webReader
+    stored = false out = Removed
+  }
+
+  @requirement("INV-BYTES-001", "A new reader only opens for a visible stored entity")
+  invariant visible {
+    stored or(not apiReader and not webReader)
+  }
+
+  @requirement("INV-BYTES-002", "Metadata probes and archival do not change either request's reader")
+  trans independent {
+    (out != HeadersOnly and out != Archived and out != NotFound) or(apiReader == old(apiReader) and webReader == old(webReader))
+  }
+
+  @requirement("INV-BYTES-003", "A disconnect closes exactly one active reader without erasing metadata")
+  trans disconnect {
+    out != Disconnected or(stored == old(stored) and(apiReader != old(apiReader)) !=(webReader != old(webReader)))
+  }
+
+  @requirement("REQ-BYTES-006", "An archived object can have readers on both public adapters at once")
+  reachable shared {
+    archived and apiReader and webReader
+  }
+
+  @requirement("REQ-BYTES-007", "One read can remain open after the other consumer disconnects")
+  reachable retained {
+    out == Disconnected and(apiReader or webReader)
+  }
+}

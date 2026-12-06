@@ -215,5 +215,18 @@
       "system": ["cron-and-recovery"],
       "core-api": ["apiMaintenance"]
     }
+  },
+  "binary-readers": {
+    "model": "formal/domains/binary/stream.fsl",
+    "requirements": ["REQ-BYTES-001", "REQ-BYTES-002", "REQ-BYTES-003", "REQ-BYTES-005", "INV-BYTES-003"],
+    "reference": "formal/domains/binary/driver.py",
+    "oracle": "formal/domains/binary/packets.py",
+    "targetEvidence": "model-selected-http",
+    "meaning": "Public API and Web expose the same two actual R2 byte sequences, independent readers, metadata and archived-owner access across a client disconnect. Independent instrumented tests observe R2 calls. TCP reader state is not a measurement of server buffering or R2 cancellation.",
+    "interfaces": {
+      "system": ["binary-streams-and-cancellation"],
+      "web": ["* /api/files/:id"],
+      "api": ["GET /api/files/:id", "GET /api/files/:id/metadata", "DELETE /api/files/:id", "POST /api/files"]
+    }
   }
 }
