@@ -1,10 +1,10 @@
-import { Schema, Array, Predicate } from 'effect'
+import { Schema, Array, Effect, Predicate } from 'effect'
 import { beforeAll, describe, expect, test, assert } from 'vite-plus/test'
 
 import { validateToolArgs } from '#api/mcp/validate-args.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
-import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { authHeaders, seedFixture, toolError } from './helpers.ts'
 import { raiseCatalogRateLimit, inputSchema, rpc } from './mcp/arg-validation-scenario-fixture.ts'
@@ -106,12 +106,18 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     expect(tools.length).toBeGreaterThan(50)
     const cases = tools.flatMap((tool) => invalidArgumentCase(tool))
 
-    const observations: { name: string; target: string; code: string | undefined; fieldReported: boolean }[] = []
-    await runInOrder(cases, async ({ name, target, args }): Promise<void> => {
-      const res = await rpc(testFixture.workspace.id, headers, { name, arguments: args })
-      const err = toolError(res)
-      observations.push({ name, target, code: err?.code, fieldReported: Predicate.hasProperty(err?.fields, target) })
-    })
+    // Every request is rejected before its handler runs, so these checks do not depend on call order.
+    const calls = Effect.forEach(
+      cases,
+      ({ name, target, args }) =>
+        Effect.promise(async () => {
+          const res = await rpc(testFixture.workspace.id, headers, { name, arguments: args })
+          const err = toolError(res)
+          return { name, target, code: err?.code, fieldReported: Predicate.hasProperty(err?.fields, target) }
+        }),
+      { concurrency: 8 },
+    )
+    const observations = await runTestEffect(calls)
     expect(cases.length).toBeGreaterThan(50)
     expect(observations).toStrictEqual(
       cases.map(({ name, target }) => ({ name, target, code: 'validation', fieldReported: true })),
