@@ -40,7 +40,8 @@ export class ValidationError extends Data.TaggedError('ValidationError')<{
     const formErrors: string[] = []
     const fieldErrors = new Map<string, string[]>()
     Iterable.forEach(formatSchemaIssues(error.issue).issues, ({ path, message }) => {
-      const key = path?.[0]
+      const segment = path?.[0]
+      const key = Predicate.isObject(segment) ? segment.key : segment
       if (Predicate.isString(key)) {
         const previous = fieldErrors.get(key) ?? []
         previous.push(message)
