@@ -203,5 +203,17 @@
     "interfaces": {
       "core-web": ["browserScope"]
     }
+  },
+  "scheduled-maintenance": {
+    "model": "formal/domains/maintenance/daily.fsl",
+    "requirements": ["REQ-CRON-004", "INV-CRON-002", "INV-CRON-003", "INV-CRON-004"],
+    "reference": "formal/domains/maintenance/retention.py",
+    "oracle": "formal/domains/maintenance/packets.py",
+    "targetEvidence": "model-selected-native",
+    "meaning": "Native scheduled events use the private Core binding. Bounded retention, historical references, OAuth/Wiki checkpoints and independent repair are sampled after every action in a fault/recovery schedule. This does not certify concurrent ticks or live cron delivery.",
+    "interfaces": {
+      "system": ["cron-and-recovery"],
+      "core-api": ["apiMaintenance"]
+    }
   }
 }

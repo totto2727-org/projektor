@@ -1,0 +1,11 @@
+INSERT INTO users(id,email,name,created_at) VALUES('cron-user','cron-fixture@example.invalid','Cron fixture',1);
+INSERT INTO workspaces(id,name,slug,created_at) VALUES('cron-w','Cron fixture','cron-fixture',1);
+INSERT INTO projects(id,workspace_id,name,key,created_at,updated_at) VALUES('cron-p','cron-w','Maintenance','MAINT',1,2);
+INSERT INTO issues(id,workspace_id,project_id,number,title,created_by_id,created_at,updated_at) VALUES('cron-i','cron-w','cron-p',1,'History','cron-user',1,2);
+INSERT INTO agent_sessions(id,workspace_id,name,kind,status,started_at,last_heartbeat_at,ended_at) VALUES('cron-ended','cron-w','Expired','agent','ended',1,1,2),('cron-lease','cron-w','Historical','agent','ended',1,1,2),('cron-live','cron-w','Active','agent','active',1,1,NULL);
+INSERT INTO issue_leases(id,workspace_id,issue_id,agent_session_id,claimed_at,released_at) VALUES('cron-l','cron-w','cron-i','cron-lease',1,2);
+INSERT INTO agent_messages(id,workspace_id,scope,agent_id,body,created_at) VALUES('cron-msg','cron-w','workspace','cron-ended','retain this message',1);
+INSERT INTO wiki_notifications(id,workspace_id,user_id,page_id,page_slug,page_title,action,summary,created_at) VALUES('cron-old','cron-w','cron-user','fiction','fixture','Fixture','updated','old',1),('cron-future','cron-w','cron-user','fiction','fixture','Fixture','updated','future',4000000000);
+WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<10001) INSERT INTO activity(id,workspace_id,entity_type,entity_id,action,created_at) SELECT 'cron-old-'||n,'cron-w','issue','cron-i','updated',1 FROM seq;
+INSERT INTO activity(id,workspace_id,entity_type,entity_id,action,created_at) VALUES('cron-safe','cron-w','issue','cron-i','updated',4000000000);
+INSERT INTO wiki_fts(rowid,title,content) VALUES(900000001,'fixture-stray','initial');

@@ -1,0 +1,73 @@
+fsl 5
+
+// Sample completed maintenance invocations, not a global transaction. Defective Wiki enumeration is outside this projection.
+spec ScheduledMaintenance {
+  enum Backlog {
+    Empty, One, MoreThanOneDay
+  }
+
+  enum Checkpoint {
+    Absent, Invalid, Grants, Tokens
+  }
+
+  state {
+    activities: Backlog, blockDelete: Bool, oauth: Checkpoint, mark: Bool, stray: Bool, wikiCursor: Bool, complete: Bool
+  }
+
+  init {
+    activities = MoreThanOneDay blockDelete = false oauth = Absent mark = false stray = true wikiCursor = true complete = false
+  }
+
+  @requirement("REQ-CRON-001", "Fixture clock and fault injection are external; the native tick cleans at most one bounded batch series and never consumes the future-dated sentinel")
+  action retentionFault(on: Bool) {
+    blockDelete = on complete = false
+  }
+
+  @requirement("REQ-CRON-002", "Replace only the isolated fixture continuation to test failure and recovery of the official provider sweep")
+  action continuation(to: Checkpoint) {
+    oauth = to complete = false
+  }
+
+  @requirement("REQ-CRON-003", "A fresh FTS stray after the one-off maintenance marker survives future ticks")
+  action addStray() {
+    stray = true complete = false
+  }
+
+  @requirement("REQ-CRON-004", "An API scheduled invocation forwards to Core; completion does not promise every best-effort category or provider page succeeded")
+  action tick() {
+    activities = if blockDelete then activities else if activities == MoreThanOneDay then One else Empty
+    oauth = if oauth == Invalid then Invalid else if oauth == Tokens then Grants else Tokens
+    stray = if mark then stray else false
+    mark = true wikiCursor = false complete = true
+  }
+
+  @requirement("INV-CRON-001", "Successful empty-queue drain clears the Wiki checkpoint and completed one-off work leaves its marker")
+  invariant ticked {
+    not complete or(mark and not wikiCursor)
+  }
+
+  @requirement("INV-CRON-002", "Under a category failure, that category retains work while other jobs remain independent")
+  trans nonDestructive {
+    not complete or not old(blockDelete) or activities == old(activities)
+  }
+
+  @requirement("INV-CRON-003", "The sweep must not silently advance a malformed current checkpoint")
+  trans noSkip {
+    not complete or old(oauth) != Invalid or oauth == Invalid
+  }
+
+  @requirement("INV-CRON-004", "A committed one-off marker is never lost or used to remove subsequently inserted rows")
+  trans onceOnly {
+    not old(mark) or(mark and(not complete or stray == old(stray)))
+  }
+
+  @requirement("REQ-CRON-005", "A successful overall tick can leave a failed retention category and a bad OAuth checkpoint, without suppressing FTS and Wiki maintenance")
+  reachable partial {
+    complete and blockDelete and activities == MoreThanOneDay and oauth == Invalid and mark and not wikiCursor
+  }
+
+  @requirement("REQ-CRON-006", "Recovery can eventually drain the backlog and return to the grants phase without rerunning FTS repair")
+  reachable recovered {
+    complete and activities == Empty and oauth == Grants and stray and mark
+  }
+}
