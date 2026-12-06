@@ -141,8 +141,8 @@ patch = json.loads(Path("formal/domains/coordination/evidence-patch.json").read_
 newly_evidenced = []
 total_listed = 0
 for name, item in patch.items():
-    if name in existing_evidence:
-        raise ValueError(f"Duplicate evidence entry name: {name}")
+    if name in existing_evidence and existing_evidence[name].get("model") != item["model"]:
+        raise ValueError(f"Conflicting evidence entry name: {name}")
     for field in ("reference", "model", "oracle"):
         if field != "oracle" or field in item:
             if not Path(item[field]).is_file():

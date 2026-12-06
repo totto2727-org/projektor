@@ -94,7 +94,7 @@ def workflow(port, raw):
         error = (f'must be string, got {kind(value)}' if port == 'mcp' and value is not None
                  else f'Invalid input: expected string, received {kind(value)}')
         return invalid(port, 'ifVersion', error)
-    if isinstance(value, str) and (units(value) if port == 'mcp' else len(value)) > 64:
+    if isinstance(value, str) and len(value) > 64:
         return invalid(port, 'ifVersion', 'must be at most 64 characters' if port == 'mcp'
                        else 'Too big: expected string to have <=64 characters')
     return reply(port, 200, {'unchanged': True, 'version': VERSION} if value == VERSION else {**DOC, 'version': VERSION})

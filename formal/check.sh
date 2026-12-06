@@ -77,5 +77,11 @@ sh formal/domains/realtime/check.sh "$log"
 sh formal/domains/composition/check.sh "$log"
 sh formal/domains/provider/check.sh "$log"
 sh formal/domains/forms/check.sh "$log"
+sh formal/domains/workspace-admin/check.sh "$log"
+sh formal/domains/wiki-lifecycle/check.sh "$log"
+sh formal/domains/issue-details/check.sh "$log"
+sh formal/domains/feedback-portal/check.sh "$log"
+sh formal/domains/coordination/check.sh "$log"
+sh formal/domains/discovery-metrics/check.sh "$log"
 python3 formal/readiness.py
 printf '%s\n' 'Model checks, vector regeneration, native replay, and interface drift check passed.'

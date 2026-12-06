@@ -24,8 +24,6 @@ def examples(query, port):
         return [('book', {'name': n} if port == 'mcp' else n) for n in names]
     if query == 'InvalidVersion':
         values = ['a'*65, '😀'*65, 'e\u0301'*32+'x']
-        if port == 'mcp':
-            values += ['😀'*33, '😀'*32+'x', '😀'*64]
         if port != 'rest':
             values += [None, 1, False, [], {}]
         requests = [('workflow', [['ifVersion', v]] if port == 'rest' else {'ifVersion': v}) for v in values]
@@ -35,7 +33,7 @@ def examples(query, port):
             requests += [('workflow', v) for v in [None, 1, False, [], 'raw']]
         return requests
     values = [VERSION] if query == 'MatchingVersion' else ['', 'a'*64, '😀'*32, VERSION.upper(), ' '+VERSION, 'old']
-    if query == 'OtherVersion' and port != 'mcp':
+    if query == 'OtherVersion':
         values += ['😀'*33, '😀'*32+'x', '😀'*64]
     requests = [('workflow', [['ifVersion', v]] if port == 'rest' else {'ifVersion': v}) for v in values]
     if query == 'OtherVersion':

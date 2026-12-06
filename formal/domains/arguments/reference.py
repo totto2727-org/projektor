@@ -73,7 +73,7 @@ def problems(tool,schema,args,order):
             if isinstance(tree.get('items'),dict):
                 for i,elem in enumerate(v):visit(tree['items'],elem,f'{path}[{i}]',node+'/*')
         if isinstance(v,str):
-            length=len(v.encode('utf-16-le','surrogatepass'))//2
+            length=len(v)
             if 'minLength' in tree and length<tree['minLength']:fail(path,f"must be at least {tree['minLength']} characters")
             if 'maxLength' in tree and length>tree['maxLength']:fail(path,f"must be at most {tree['maxLength']} characters")
         n=numeric(v)

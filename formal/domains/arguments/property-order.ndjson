@@ -3,7 +3,7 @@
 {"name":"backfill_wiki_links","order":{"":["cursor","pageBudget","updatedSince"],"/cursor":["updatedAt","id"]}}
 {"name":"claim_files","order":{"":["issueId","agentId","paths","force"]}}
 {"name":"claim_issue","order":{"":["issueId","agentId"]}}
-{"name":"compose_playbook","order":{"":["name","params"],"/params":["epicRef","variant","reviewModel","cadence"]}}
+{"name":"compose_playbook","order":{"":["name","params"],"/params":["epicRef","variant","reviewModel","cadence","checkpointInterval"]}}
 {"name":"create_custom_field_def","order":{"":["key","label","type","options","projectId"]}}
 {"name":"create_feedback_source","order":{"":["projectId","name","description","allowedOrigins"]}}
 {"name":"create_group","order":{"":["name","description"]}}

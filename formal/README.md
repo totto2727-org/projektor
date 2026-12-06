@@ -1,6 +1,6 @@
 # Projektor system contract
 
-**Status: partial specification, not a replacement implementation contract yet.** This branch targets external behavior at `eb5f4fef`, not the TypeScript class hierarchy. The original `4007ae56` baseline and deliberate failure of its unchanged catalog on the newer target are preserved in the [readiness decision](readiness.md). The reviewed change in the new inventory is the whole-input default for listing Wiki trash: missing input means `{limit:50,offset:0}`. The [coverage register](coverage.md) separates specified behavior, example conformance and open obligations. An interface name, schema or passing test does not specify an operation's postconditions.
+**Status: partial specification, not a replacement implementation contract yet.** This branch targets external behavior at `55fc5b85`, not the TypeScript class hierarchy. The original `4007ae56` baseline and deliberate failure of its unchanged catalog on the newer target are preserved in the [readiness decision](readiness.md). The reviewed change in the new inventory is the whole-input default for listing Wiki trash: missing input means `{limit:50,offset:0}`. The [coverage register](coverage.md) separates specified behavior, example conformance and open obligations. An interface name, schema or passing test does not specify an operation's postconditions.
 
 ## Observable boundary
 
