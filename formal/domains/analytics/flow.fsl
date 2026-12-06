@@ -1,0 +1,63 @@
+fsl 5
+
+// One issue entering a moving sample instant plus one already-done baseline
+// issue outside the storage window. Each milestone becomes <= sample once.
+// Raw bands, not cumulative prefixes. Out-of-order timestamps are included.
+spec FlowAnalytics {
+  enum Mark {
+    Create, Claim, Review, Finish
+  }
+
+  enum Band {
+    Excluded, BacklogTodo, InProgress, InReview, Done
+  }
+
+  def classify(c: Bool, w: Bool, r: Bool, d: Bool) = if not c then Excluded else if d then Done else if r then InReview else if w then InProgress else BacklogTodo
+  state {
+    created: Bool, claimed: Bool, reviewed: Bool, finished: Bool, band: Band, backlog: 0..1, progress: 0..1, review: 0..1, done: 1..2
+  }
+
+  init {
+    created = false claimed = false reviewed = false finished = false band = Excluded backlog = 0 progress = 0 review = 0 done = 1
+  }
+
+  @requirement("REQ-METRICS-001", "At each sample classify each created issue exactly once by the furthest reached write-once milestone, adding prior completed issues to done")
+  action advance(mark: Mark) {
+    let c = created or mark == Create
+    let w = claimed or mark == Claim
+    let r = reviewed or mark == Review
+    let d = finished or mark == Finish
+    let classified = classify(c, w, r, d)
+    created = c claimed = w reviewed = r finished = d
+    band = classified
+    backlog = if classified == BacklogTodo then 1 else 0
+    progress = if classified == InProgress then 1 else 0
+    review = if classified == InReview then 1 else 0
+    done = if classified == Done then 2 else 1
+  }
+
+  @requirement("INV-METRICS-001", "The sum of raw bands equals the number of created issues including the baseline, never a sum of cumulative bands")
+  invariant countOnce {
+    backlog + progress + review + done ==(if created then 2 else 1)
+  }
+
+  @requirement("INV-METRICS-004", "Done includes this issue if and only if both its creation and completion have reached the sample")
+  invariant doneProjection {
+    done ==(if created and finished then 2 else 1)
+  }
+
+  @requirement("INV-METRICS-002", "Once in the done band, a sampled issue never leaves it")
+  trans monotone {
+    done >= old(done)
+  }
+
+  @requirement("INV-METRICS-003", "An issue is never counted before creation even if historical stage timestamps are misordered")
+  invariant visible {
+    created or band == Excluded
+  }
+
+  @requirement("REQ-METRICS-002", "An issue that skipped the review stage enters the done band directly")
+  reachable skipReview {
+    band == Done and not reviewed
+  }
+}

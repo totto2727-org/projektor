@@ -1,0 +1,89 @@
+fsl 5
+
+// One previously registered client, interactive user, workspace, consent form,
+// one authorization code and the current access/refresh pair. Token contents,
+// signatures, randomness and S256 are verified by their respective ports.
+spec ConnectorGrant {
+  enum Flow {
+    NoDecision, Displayed, CodeIssued, Redeemed, Revoked
+  }
+
+  enum Decision {
+    Init, Display, LocalRejection, Declined, Issued, Tokens, InvalidGrant, Rotated, Removed, Usable, Unauthenticated, Forbidden
+  }
+
+  state {
+    flow: Flow, member: Bool, writable: Bool, outcome: Decision
+  }
+
+  init {
+    flow = NoDecision member = true writable = false outcome = Init
+  }
+
+  @requirement("REQ-OAUTH-001", "Display a signed decision only to the current interactive member for the chosen workspace")
+  action show(interactive: Bool, writeScope: Bool) {
+    requires flow == NoDecision
+    let accept = interactive and member
+    flow = if accept then Displayed else NoDecision
+    writable = accept and writeScope
+    outcome = if accept then Display else LocalRejection
+  }
+
+  @requirement("REQ-OAUTH-002", "Only the live signed own-session decision may redirect; approval rechecks membership, decline does not issue a code")
+  action decide(verified: Bool, approve: Bool) {
+    requires flow == Displayed
+    let issued = verified and approve and member
+    flow = if issued then CodeIssued else Displayed
+    outcome = if not verified then LocalRejection else if not approve then Declined else if member then Issued else LocalRejection
+  }
+
+  @requirement("REQ-OAUTH-003", "Redeem the current code with its matching PKCE verifier; a redeemed code replay invalidates the grant lineage")
+  action exchangeMatchingCode() {
+    requires flow == CodeIssued or flow == Redeemed or flow == Revoked
+    outcome = if flow == CodeIssued then Tokens else InvalidGrant
+    flow = if flow == CodeIssued then Redeemed else Revoked
+  }
+
+  @requirement("REQ-OAUTH-004", "Refresh issues a new token pair for the same grant without broadening the approved scope or workspace")
+  action rotate() {
+    requires flow == Redeemed
+    outcome = Rotated
+  }
+
+  @requirement("REQ-OAUTH-005", "Revoking the refresh token invalidates its grant's access tokens")
+  action revokeRefresh() {
+    requires flow == Redeemed
+    flow = Revoked
+    outcome = Removed
+  }
+
+  @requirement("REQ-OAUTH-006", "Use of an issued credential checks current membership and workspace/scope confinement after provider admission")
+  action useCurrent(sameWorkspace: Bool, edit: Bool) {
+    outcome = if flow != Redeemed then Unauthenticated else if not member or not sameWorkspace or(edit and not writable) then Forbidden else Usable
+  }
+
+  @requirement("REQ-OAUTH-007", "Removing membership does not require deleting or replacing the stored provider grant")
+  action membership(present: Bool) {
+    member = present outcome = Init
+  }
+
+  @requirement("INV-OAUTH-001", "Successful Core admission needs a redeemed grant and live membership")
+  invariant admission {
+    outcome != Usable or(flow == Redeemed and member)
+  }
+
+  @requirement("INV-OAUTH-002", "A terminal revocation cannot resurrect this same grant")
+  trans finalRevocation {
+    old(flow) != Revoked or flow == Revoked
+  }
+
+  @requirement("INV-OAUTH-003", "The finite approved scope cannot change after display")
+  trans confinement {
+    old(flow) == NoDecision or writable == old(writable)
+  }
+
+  @requirement("REQ-OAUTH-008", "Membership can be withdrawn while the grant remains redeemed")
+  reachable offboard {
+    flow == Redeemed and not member and outcome == Forbidden
+  }
+}

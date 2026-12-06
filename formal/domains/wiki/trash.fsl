@@ -1,0 +1,155 @@
+fsl 5
+
+// A single Wiki page with a stable ID, one potential same-workspace slug holder,
+// and authenticated actors. See trash.md for the projection and exclusions.
+spec WikiTrash {
+  enum Scope {
+    WorkspacePage, ProjectPage
+  }
+
+  enum Actor {
+    Owner, Admin, Member, Viewer, ForeignOwner
+  }
+
+  enum Operation {
+    NoOperation, DeletePage, RestorePage
+  }
+
+  enum Outcome {
+    NoOutcome, Accepted, Missing, Forbidden, NotTrashed, SlugConflict
+  }
+
+  // SRC: src/services/commands/wiki-page-trash-shared.ts:80-92
+  // The fixture gives only Member a changeable project-admin grant.
+  def mayManage(actor: Actor, scope: Scope, grant: Bool) =
+    actor == Owner or actor == Admin or(actor == Member and scope == ProjectPage and grant)
+
+  state {
+    configured: Bool,
+    pageScope: Scope,
+    inTrash: Bool,
+    slugClaimed: Bool,
+    projectGrant: Bool,
+    actor: Actor,
+    operation: Operation,
+    outcome: Outcome,
+  }
+
+  init {
+    configured = false
+    pageScope = WorkspacePage
+    inTrash = false
+    slugClaimed = false
+    projectGrant = false
+    actor = Owner
+    operation = NoOperation
+    outcome = NoOutcome
+  }
+
+  // SRC: src/services/commands/wiki-page-create.ts:282
+  // Fixture setup: start with a fresh, live page with no children.
+  @requirement("REQ-WIKITRASH-001", "Choose a fresh page and its scope")
+  action create(scope: Scope) {
+    requires not configured
+    configured = true
+    pageScope = scope
+  }
+
+  // SRC: src/api/routes/groups.ts:94-109; src/services/commands/access.ts:59-85
+  @requirement("REQ-WIKITRASH-002", "The current project grant controls authority")
+  action changeGrant(enabled: Bool) {
+    requires configured and pageScope == ProjectPage and enabled != projectGrant
+    projectGrant = enabled
+    operation = NoOperation
+    outcome = NoOutcome
+  }
+
+  // SRC: src/services/commands/wiki-page-validation.ts:96-117
+  @requirement("REQ-WIKITRASH-003", "A trashed page does not reserve its slug")
+  action claimSlug() {
+    requires configured and inTrash and not slugClaimed
+    slugClaimed = true
+    operation = NoOperation
+    outcome = NoOutcome
+  }
+
+  // SRC: src/services/commands/wiki-page-trash.ts:182-190
+  @requirement("REQ-WIKITRASH-003", "A trashed page does not reserve its slug")
+  action releaseSlug() {
+    requires configured and slugClaimed
+    slugClaimed = false
+    operation = NoOperation
+    outcome = NoOutcome
+  }
+
+  // SRC: src/services/commands/wiki-page-resolve.ts:118-129
+  // SRC: src/services/commands/wiki-page-trash.ts:217-228,244-248,182-190
+  @requirement("REQ-WIKITRASH-004", "Only an authorized caller can trash a live in-scope page")
+  action delete(requester: Actor) {
+    requires configured
+    actor = requester
+    operation = DeletePage
+    outcome = if requester == ForeignOwner or inTrash then Missing else
+    if mayManage(requester, pageScope, projectGrant) then Accepted else Forbidden
+    inTrash = inTrash or(requester != ForeignOwner and mayManage(requester, pageScope, projectGrant))
+  }
+
+  // SRC: src/services/commands/wiki-page-restore.ts:125-148,184-196,232-255
+  @requirement("REQ-WIKITRASH-005", "Restore requires the trashed ID, current authority and a free slug")
+  action restore(requester: Actor) {
+    requires configured
+    actor = requester
+    operation = RestorePage
+    outcome = if requester == ForeignOwner then Missing else
+    if not inTrash then NotTrashed else
+    if not mayManage(requester, pageScope, projectGrant) then Forbidden else
+    if slugClaimed then SlugConflict else Accepted
+    inTrash = inTrash and(slugClaimed or not mayManage(requester, pageScope, projectGrant))
+  }
+
+  // SRC: src/services/commands/wiki-page-trash-shared.ts:80-92
+  @requirement("INV-WIKITRASH-006", "An accepted mutation uses authority in the target workspace")
+  invariant scopedAuthority {
+    outcome != Accepted or(actor != ForeignOwner and mayManage(actor, pageScope, projectGrant))
+  }
+
+  // SRC: src/services/commands/wiki-page-trash.ts:217-228; src/services/commands/wiki-page-restore.ts:194-196,240-255
+  @requirement("INV-WIKITRASH-007", "A rejected mutation does not change page visibility")
+  trans rejectWithoutWrite {
+    outcome == NoOutcome or outcome == Accepted or inTrash == old(inTrash)
+  }
+
+  // SRC: src/services/commands/wiki-page-restore.ts:240-255
+  @requirement("INV-WIKITRASH-008", "No live target shares a slug with a live replacement")
+  invariant liveSlugUnique {
+    inTrash or not slugClaimed
+  }
+
+  // The fixture creates its target once, before any request or scope change.
+  @requirement("INV-WIKITRASH-011", "No operation precedes creation of the fixture page")
+  invariant beforeCreation {
+    configured or(not inTrash and not slugClaimed and not projectGrant and operation == NoOperation and outcome == NoOutcome)
+  }
+
+  // SRC: src/services/commands/wiki-page-trash.ts:182-190; src/services/commands/wiki-page-restore.ts:243-255
+  @requirement("INV-WIKITRASH-009", "A successful request changes visibility in the requested direction")
+  trans successfulMutationChangesVisibility {
+    outcome != Accepted or(inTrash != old(inTrash) and inTrash ==(operation == DeletePage))
+  }
+
+  // SRC: src/services/commands/wiki-page-restore.ts:194-196,240-255
+  @requirement("REQ-WIKITRASH-010", "Restore, conflict, and grant rejection are reachable")
+  reachable restored {
+    operation == RestorePage and outcome == Accepted
+  }
+
+  @requirement("REQ-WIKITRASH-010", "Restore, conflict, and grant rejection are reachable")
+  reachable conflict {
+    outcome == SlugConflict
+  }
+
+  @requirement("REQ-WIKITRASH-010", "Restore, conflict, and grant rejection are reachable")
+  reachable grantRequired {
+    pageScope == ProjectPage and actor == Member and operation == RestorePage and outcome == Forbidden
+  }
+}

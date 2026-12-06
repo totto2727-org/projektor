@@ -1,0 +1,78 @@
+fsl 5
+
+// One sprint, one existing local issue in its project, a second issue in a
+// different project of the same workspace and one unresolvable ID. Caller is
+// authorized to edit the sprint. Operations end at distinct store calls when
+// deletion failure is represented, not as an atomic cross-row transaction.
+spec SprintPlanning {
+  enum Phase {
+    Missing, Planned, Active, Completed
+  }
+
+  enum Selection {
+    Local, LocalAndUnknown, UnknownOnly, LocalAndForeign
+  }
+
+  enum Result {
+    Init, Created, Ok, NotFound, Invalid, StoreError
+  }
+
+  state {
+    phase: Phase, assigned: Bool, count: 0..2, result: Result
+  }
+
+  init {
+    phase = Missing assigned = false count = 0 result = Init
+  }
+
+  @requirement("REQ-SPRINT-001", "Create starts planned with no assigned issues")
+  action create() {
+    requires phase == Missing phase = Planned count = 0 result = Created
+  }
+
+  @requirement("REQ-SPRINT-002", "PATCH can select any of the three valid statuses")
+  action patch(to: Phase) {
+    requires to != Missing
+    phase = if phase == Missing then Missing else to
+    count = 0
+    result = if phase == Missing then NotFound else Ok
+  }
+
+  @requirement("REQ-SPRINT-003", "The separate complete endpoint accepts only an active sprint")
+  action complete() {
+    phase = if phase == Active then Completed else phase
+    count = 0
+    result = if phase == Missing then NotFound else if phase == Active then Ok else Invalid
+  }
+
+  @requirement("REQ-SPRINT-004", "Reject foreign-project issues before any update; otherwise return requested count, not changed-row count")
+  action move(ids: Selection) {
+    let permit = phase != Missing and ids != LocalAndForeign
+    assigned = assigned or(permit and ids != UnknownOnly)
+    count = if not permit then 0 else if ids == LocalAndUnknown then 2 else 1
+    result = if permit then Ok else NotFound
+  }
+
+  @requirement("REQ-SPRINT-005", "Clear issue references before deleting their sprint; a later failed delete can leave a detached live sprint")
+  action remove(deleteOK: Bool) {
+    assigned = false
+    phase = if deleteOK then Missing else phase
+    count = 0
+    result = if phase == Missing then NotFound else if deleteOK then Ok else StoreError
+  }
+
+  @requirement("INV-SPRINT-001", "A deleted sprint never retains the local issue")
+  invariant noDangling {
+    phase != Missing or not assigned
+  }
+
+  @requirement("INV-SPRINT-002", "A validation or hidden-target rejection leaves membership and status alone")
+  trans rejection {
+    (result != Invalid and result != NotFound) or(phase == old(phase) and assigned == old(assigned))
+  }
+
+  @requirement("REQ-SPRINT-006", "An unknown issue ID can count as one requested move while attaching nothing")
+  reachable requestCount {
+    result == Ok and count == 1 and not assigned
+  }
+}

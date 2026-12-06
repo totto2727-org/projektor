@@ -1,0 +1,73 @@
+"""Project reachable FSL transitions into language-neutral JSON Lines examples."""
+import json
+import sys
+
+
+def action(name, **params):
+    return {"name": name, "params": params}
+
+
+PLANS = {
+    "confinement-and-retention": [
+        action("start", caller="Away"), action("removeObject", caller="Away"),
+        action("start", caller="Home"), action("start", caller="Home"),
+        action("finish"), action("setArchive", enabled=True), action("download", caller="Home"),
+        action("download", caller="Away"), action("setArchive", enabled=False),
+        action("removeObject", caller="Home"), action("download", caller="Home"),
+        action("removeObject", caller="Home"),
+    ],
+    "public-private-visibility": [
+        action("getPublic"), action("mintShare"), action("getPublic"), action("start", caller="Home"),
+        action("finish"), action("setArchive", enabled=True), action("getPublic"), action("download", caller="Home"),
+        action("setArchive", enabled=False), action("getPublic"), action("expireShare"), action("getPublic"),
+        action("revokeShare"), action("mintShare"), action("revokeShare"), action("getPublic"),
+    ],
+    "concurrent-start-and-expiry": [
+        action("raceStart"), action("expire"), action("removeObject", caller="Home"),
+        action("heartbeat"), action("finish"),
+    ],
+}
+
+
+SCENARIOS = {
+    'ProjektorSystem': PLANS,
+    'ToolDiscovery': {'discovery-and-version': [
+        action('list', filter='Everything'), action('list', filter='OneDomain'), action('list', filter='TwoDomains'),
+        action('workflow', surface='Rest', version='Absent', filter='Everything'),
+        action('workflow', surface='Mcp', version='Same', filter='OneDomain'), action('list',filter='Unrecognized'),
+        action('workflow', surface='Mcp',version='Different',filter='OneDomain'),
+        action('workflow', surface='Rest',version='Same',filter='Everything'),
+    ]},
+    'SprintPlanning': {'api-sprint-lifecycle': [
+        action('complete'), action('create'), action('complete'), action('move',ids='UnknownOnly'),
+        action('move',ids='LocalAndForeign'), action('move',ids='LocalAndUnknown'),
+        action('patch',to='Active'), action('complete'), action('complete'), action('patch',to='Planned'),
+        action('remove', deleteOK=True), action('remove',deleteOK=True),
+    ]},
+}
+
+
+def key(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def project(source):
+    if source["spec"] not in SCENARIOS or source["result"] != "conformance":
+        raise ValueError("Unexpected FSL model or artifact")
+    ids = {key(s["state"]): s["id"] for s in source["states"]}
+    vectors = {(v["state"], key(v["action"])): v["outcome"] for v in source["vectors"]}
+    initial, = [s["state"] for s in source["states"] if s["depth"] == 0]
+    for scenario, commands in SCENARIOS[source["spec"]].items():
+        state = initial
+        yield {"scenario": scenario, "action": action("reset"), "expect": state}
+        for command in commands:
+            result = vectors[ids[key(state)], key(command)]
+            if result["kind"] != "ok":
+                raise ValueError(f"Disabled transition in {scenario}: {command}")
+            state = result["state"]
+            yield {"scenario": scenario, "action": command, "expect": state}
+
+
+if __name__ == "__main__":
+    for row in project(json.load(sys.stdin)):
+        print(key(row))

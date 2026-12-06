@@ -1,0 +1,144 @@
+{
+  "system": {
+    "model": "formal/system.fsl",
+    "requirements": ["INV-SYS-003", "REQ-WORK-003", "INV-SHARE-001"],
+    "meaning": "Same scoped project and issue across coordinated session, claim, attachment, archive and public capability lifecycle.",
+    "reference": "formal/native.replay.ts",
+    "oracle": "formal/traces.ndjson",
+    "targetEvidence": "model-selected-native",
+    "interfaces": {
+      "api": [
+        "POST /api/agents/start-work",
+        "POST /api/agents/finish-work",
+        "POST /api/agents/:id/heartbeat",
+        "GET /api/agents",
+        "GET /api/issue-leases",
+        "GET /api/file-claims",
+        "GET /api/projects",
+        "PATCH /api/projects/:id",
+        "GET /api/files",
+        "GET /api/files/:id",
+        "DELETE /api/files/:id",
+        "POST /api/files",
+        "POST /api/issues/:id/share",
+        "GET /api/share/:token",
+        "DELETE /api/issues/:id/share"
+      ],
+      "mcp": ["get_issue"]
+    }
+  },
+  "sprint": {
+    "model": "formal/domains/planning/sprint.fsl",
+    "requirements": ["REQ-SPRINT-003", "REQ-SPRINT-004", "REQ-SPRINT-005"],
+    "meaning": "Requested vs changed row count, cross-project rejection, status and deletion observed through sprint/issue reads.",
+    "reference": "formal/domains/planning/driver.py",
+    "oracle": "formal/domains/planning/traces.ndjson",
+    "targetEvidence": "model-selected-http",
+    "interfaces": {
+      "api": [
+        "POST /api/sprints",
+        "PATCH /api/sprints/:id",
+        "POST /api/sprints/:id/complete",
+        "POST /api/sprints/:id/move-issues",
+        "GET /api/sprints/:id",
+        "DELETE /api/sprints/:id"
+      ]
+    }
+  },
+  "session": {
+    "model": "formal/domains/browser/session.fsl",
+    "requirements": ["REQ-BROWSER-001", "INV-BROWSER-002"],
+    "meaning": "HTTP native document session navigation, including precedence and local redirect behavior, not full browser identity handoff.",
+    "reference": "formal/domains/browser/replay.py",
+    "oracle": "formal/domains/browser/packets.ndjson",
+    "targetEvidence": "model-selected-http",
+    "interfaces": {
+      "web": ["* /auth/session"]
+    }
+  },
+  "trash": {
+    "model": "formal/domains/wiki/trash.fsl",
+    "requirements": ["REQ-WIKITRASH-004"],
+    "meaning": "One page, foreign workspace, administrative grant, live slug collision, successful restore, identity readback.",
+    "reference": "formal/domains/wiki/trash.replay.ts",
+    "targetEvidence": "model-selected-native",
+    "interfaces": {
+      "api": ["DELETE /api/wiki/:slug", "POST /api/wiki/trash/:id/undelete", "GET /api/wiki/:slug"]
+    }
+  },
+  "draft": {
+    "model": "formal/domains/wiki/draft.fsl",
+    "requirements": ["REQ-DRAFT-002", "REQ-DRAFT-005"],
+    "meaning": "Private versioned draft mutation and conditional cleanup. Some operations have independent regression coverage, not a model-driven RPC proof.",
+    "reference": "src/api/test/wiki-draft-lifecycle.test.ts",
+    "targetEvidence": "independent-examples",
+    "interfaces": {
+      "api": ["PUT /api/wiki/:slug/draft", "DELETE /api/wiki/:slug/draft"]
+    }
+  },
+  "feedback": {
+    "model": "formal/domains/feedback/conversion.fsl",
+    "requirements": ["REQ-FEEDBACK-002", "INV-FEEDBACK-001"],
+    "meaning": "A guarded database commit across feedback, issue, FTS, activity and project-local issue number.",
+    "reference": "src/api/test/feedback-conversion-atomic.test.ts",
+    "targetEvidence": "independent-examples",
+    "interfaces": {
+      "api": [
+        "POST /api/projects/:id/feedback/:feedbackId/convert-to-issue",
+        "POST /api/projects/:id/feedback/bulk-convert-to-issue"
+      ]
+    }
+  },
+  "fileStore": {
+    "model": "formal/domains/storage/attachment.fsl",
+    "requirements": ["REQ-STORAGE-004", "REQ-STORAGE-006", "INV-STORAGE-002"],
+    "meaning": "D1 quota is committed after R2 bytes; compensation and retry keys are not cross-store transactions.",
+    "reference": "src/services/tests/file-transfers.test.ts",
+    "targetEvidence": "independent-examples",
+    "interfaces": {
+      "api": ["GET /api/files/:id", "POST /api/files", "DELETE /api/files/:id"]
+    }
+  },
+  "grant": {
+    "model": "formal/domains/identity/grant.fsl",
+    "requirements": ["REQ-OAUTH-002", "REQ-OAUTH-003", "REQ-OAUTH-006"],
+    "meaning": "Displayed decision and current membership; redeemed grant remains provider-owned across exchanges and current authorization.",
+    "reference": "src/api/test/oauth-token-endpoint.test.ts",
+    "targetEvidence": "independent-examples",
+    "interfaces": {
+      "api": ["GET /oauth/authorize", "POST /oauth/authorize", "POST /oauth/token"]
+    }
+  },
+  "cfd": {
+    "model": "formal/domains/analytics/flow.fsl",
+    "requirements": ["REQ-METRICS-001", "INV-METRICS-001"],
+    "meaning": "Cumulative-flow raw bucket counts only, not the full flow metrics response.",
+    "reference": "src/api/test/flow-metrics-cumulative.test.ts",
+    "targetEvidence": "independent-examples",
+    "interfaces": {
+      "api": ["GET /api/projects/:id/flow-metrics"]
+    }
+  },
+  "projectAuthority": {
+    "model": "formal/domains/access/project.fsl",
+    "requirements": ["REQ-AUTH-003", "INV-AUTH-003"],
+    "meaning": "Shared Core read/edit preconditions; association with a particular external command does not prove that adapter.",
+    "reference": "src/api/test/access-enforcement.test.ts",
+    "targetEvidence": "independent-examples",
+    "interfaces": {
+      "core-api": ["apiCreateSprint", "apiStartWork", "apiCreateShareToken"]
+    }
+  },
+  "discovery": {
+    "model": "formal/domains/identity/catalog.fsl",
+    "requirements": ["REQ-MCP-001", "REQ-MCP-002"],
+    "reference": "formal/domains/identity/discover.py",
+    "oracle": "formal/domains/identity/traces.ndjson",
+    "meaning": "Actual published descriptor for each built-in tool and domain-filtered discovery, not execution of each tool. Oracles also check identical workflow results and conditional version on both transports.",
+    "targetEvidence": "model-selected-http",
+    "interfaces": {
+      "api": ["* /mcp/:workspaceId", "GET /api/workflow"],
+      "mcp": ["get_workflow"]
+    }
+  }
+}

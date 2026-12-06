@@ -1,0 +1,61 @@
+fsl 5
+
+// Effect HTTP /auth/session. This route does not authenticate in Core. It
+// returns a local document redirect to the identity provider entry point.
+spec SessionNavigation {
+  enum Method {
+    Get, Post, Other
+  }
+
+  enum Origin {
+    Same, Foreign, Omitted
+  }
+
+  enum Body {
+    Encoded, WrongMedia, Oversize
+  }
+
+  enum Intent {
+    Login, LoginDefault, ExternalLogin, Logout, Invalid
+  }
+
+  enum Outcome {
+    Ready, MethodDenied, OriginDenied, InvalidForm, LoginScoped, LoginRoot, LogoutAccess
+  }
+
+  state {
+    result: Outcome, crossedOriginGuard: Bool
+  }
+
+  init {
+    result = Ready crossedOriginGuard = false
+  }
+
+  @requirement("REQ-BROWSER-001", "Check POST method, exact origin and fetch site, then media type, byte ceiling and form destination in order")
+  action navigate(method: Method, origin: Origin, crossSite: Bool, body: Body, intent: Intent) {
+    crossedOriginGuard = method == Post and origin == Same and not crossSite
+    result = if method != Post then MethodDenied else if origin != Same or crossSite then OriginDenied else
+    if body != Encoded or intent == Invalid or intent == ExternalLogin then InvalidForm else
+    if intent == Logout then LogoutAccess else if intent == LoginDefault then LoginRoot else LoginScoped
+  }
+
+  @requirement("INV-BROWSER-001", "No document redirect or semantic form decoding precedes origin admission")
+  invariant admitted {
+    not crossedOriginGuard or(result != Ready and result != MethodDenied and result != OriginDenied)
+  }
+
+  @requirement("INV-BROWSER-002", "All successful session navigations passed the explicit origin check")
+  invariant localRedirect {
+    (result != LoginScoped and result != LoginRoot and result != LogoutAccess) or crossedOriginGuard
+  }
+
+  @requirement("REQ-BROWSER-002", "A same-origin native login form can retain the caller's query and fragment")
+  reachable scopedLogin {
+    result == LoginScoped
+  }
+
+  @requirement("REQ-BROWSER-003", "Logout always targets the Access document endpoint")
+  reachable logout {
+    result == LogoutAccess
+  }
+}

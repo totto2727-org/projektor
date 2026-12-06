@@ -1,0 +1,54 @@
+#!/bin/sh
+# Run from the repository root. No Cloudflare account is used.
+set -eu
+: "${FSL:?Set FSL to a trusted fslc 5.3.0 executable}"
+test "$("$FSL" --version)" = 'fslc 5.3.0'
+mkdir -p tmp/formal
+log=$(mktemp -d tmp/formal/run.XXXXXX)
+suite=$(mktemp -d tests/native-workers/formal-run.XXXXXX)
+trap 'rm -f "$suite/catalog.test.ts" "$suite/system.test.ts" "$suite/requests.tmp.ndjson" "$suite/wiki-trash-model.tmp.json" "$suite/trash.test.ts" "$suite/sharing.replay.ts"; rmdir "$suite"' EXIT
+printf 'Evidence: %s\n' "$log"
+for model in formal/system.fsl formal/domains/*/*.fsl; do
+  "$FSL" fmt --check "$model"
+  "$FSL" check "$model"
+  "$FSL" lint --strict-names "$model"
+  for engine in bmc induction explicit; do
+    depth=8
+    if test "$engine" = explicit; then depth=40; fi
+    result="$log/$(basename "$model" .fsl)-$engine.json"
+    "$FSL" verify --engine "$engine" --depth "$depth" --vacuity error --strict-tags --deadlock error --no-cache "$model" >"$result"
+    if test "$engine" = explicit; then
+      python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if (d["result"],d["completeness"]) == ("proved","unbounded") else "Explicit exploration did not close")' "$result"
+    fi
+  done
+done
+"$FSL" conformance --depth 1 formal/domains/browser/session.fsl >"$log/browser.json"
+python3 formal/domains/browser/packets.py <"$log/browser.json" >"$log/packets.ndjson"
+cmp formal/domains/browser/packets.ndjson "$log/packets.ndjson"
+"$FSL" conformance --depth 3 formal/domains/identity/catalog.fsl >"$log/catalog.json"
+python3 formal/traces.py <"$log/catalog.json" >"$log/catalog.ndjson"
+cmp formal/domains/identity/traces.ndjson "$log/catalog.ndjson"
+"$FSL" conformance --depth 8 formal/domains/planning/sprint.fsl >"$log/sprint.json"
+python3 formal/traces.py <"$log/sprint.json" >"$log/sprint.ndjson"
+cmp formal/domains/planning/traces.ndjson "$log/sprint.ndjson"
+"$FSL" conformance --depth 8 formal/system.fsl >"$log/vectors.json"
+python3 formal/traces.py <"$log/vectors.json" >"$log/traces.ndjson"
+cmp formal/traces.ndjson "$log/traces.ndjson"
+python3 formal/replay.py requests >"$suite/requests.tmp.ndjson"
+"$FSL" conformance --depth 6 formal/domains/wiki/trash.fsl >"$suite/wiki-trash-model.tmp.json"
+cp formal/domains/wiki/trash.replay.ts "$suite/trash.test.ts"
+cp formal/catalog.replay.ts "$suite/catalog.test.ts"
+cp formal/native.replay.ts "$suite/system.test.ts"
+cp formal/sharing.replay.ts "$suite/sharing.replay.ts"
+nix develop --command vp lint --type-aware formal/*.ts formal/domains/wiki/trash.replay.ts "$suite"/*.test.ts
+if ! nix develop --command vp test run --project workers "$suite"/*.test.ts src/api/test/access-enforcement.test.ts src/api/test/credential-confinement.test.ts src/api/test/oauth-grant-confinement.test.ts src/api/test/access-admin-bypass.test.ts src/api/test/feedback-conversion-atomic.test.ts src/api/test/feedback-bulk.test.ts src/api/test/wiki-draft-lifecycle.test.ts src/api/test/share.test.ts src/api/test/oauth-token-endpoint.test.ts src/api/test/oauth-consent-hardening.test.ts src/api/test/sprints.test.ts src/api/test/flow-metrics-cumulative.test.ts >"$log/workers.log" 2>&1; then
+  grep -v 'PROJEKTOR_INTERFACE' "$log/workers.log" | tail -80 >&2
+  exit 1
+fi
+sed -n 's/^.*PROJEKTOR_OBSERVED //p' "$log/workers.log" >"$log/observed.ndjson"
+python3 formal/replay.py compare <"$log/observed.ndjson"
+python3 formal/controls.py "$log"
+python3 formal/inventory.py <"$log/workers.log" >"$log/interfaces.ndjson"
+cmp formal/interfaces.ndjson "$log/interfaces.ndjson"
+python3 formal/readiness.py
+printf '%s\n' 'Model checks, vector regeneration, native replay, and interface drift check passed.'
