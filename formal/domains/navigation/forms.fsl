@@ -1,0 +1,95 @@
+fsl 5
+
+// One authenticated interactive writer, a fresh workspace, one new project and one
+// issue. Stable key + issue number survive a rename; the trailing slug is cosmetic.
+spec ColdNavigation {
+  enum Page {
+    Home, Project, Listing, FirstUrl, RevisedUrl, ById, RejectedEdit
+  }
+
+  enum Record {
+    Absent, Original, Revised
+  }
+
+  enum Exchange {
+    Read, SeeOther, BadRequest
+  }
+
+  state {
+    screen: Page, project: Bool, issue: Record, exchange: Exchange, retained: Bool
+  }
+
+  init {
+    screen = Home project = false issue = Absent exchange = Read retained = false
+  }
+
+  @requirement("REQ-NAV-001", "Home is a fresh read; only durable records survive navigation")
+  action home() {
+    screen = Home exchange = Read retained = false
+  }
+
+  @requirement("REQ-NAV-002", "A project form redirects to the workspace and opaque project identity")
+  action createProject() {
+    requires screen == Home and not project project = true screen = Project exchange = SeeOther retained = false
+  }
+
+  @requirement("REQ-NAV-003", "A project in the home catalog links back to its canonical identity")
+  action followProject() {
+    requires screen == Home and project screen = Project exchange = Read retained = false
+  }
+
+  @requirement("REQ-NAV-004", "Issue collection links retain the selected project and workspace")
+  action listIssues() {
+    requires screen == Project screen = Listing exchange = Read retained = false
+  }
+
+  @requirement("REQ-NAV-005", "Creating the first issue redirects to its numbered title URL")
+  action createIssue() {
+    requires screen == Listing and issue == Absent issue = Original screen = FirstUrl exchange = SeeOther retained = false
+  }
+
+  @requirement("REQ-NAV-006", "The list and edit-cancellation link use the current stored title")
+  action followIssue() {
+    requires issue != Absent and(screen == Listing or screen == RejectedEdit) screen = if issue == Original then FirstUrl else RevisedUrl exchange = Read retained = false
+  }
+
+  @requirement("REQ-NAV-007", "A rejected whitespace title presents the submitted draft without changing the stored record")
+  action rejectTitle() {
+    requires issue != Absent and(screen == FirstUrl or screen == RevisedUrl or screen == ById or screen == RejectedEdit) screen = RejectedEdit exchange = BadRequest retained = true
+  }
+
+  @requirement("REQ-NAV-008", "A valid edit redirects to the new canonical URL without changing issue identity")
+  action revise() {
+    requires issue != Absent and(screen == FirstUrl or screen == RevisedUrl or screen == ById or screen == RejectedEdit) issue = Revised screen = RevisedUrl exchange = SeeOther retained = false
+  }
+
+  @requirement("REQ-NAV-009", "The old titled URL remains readable after rename; it need not redirect")
+  action savedLink() {
+    requires issue != Absent screen = FirstUrl exchange = Read retained = false
+  }
+
+  @requirement("REQ-NAV-010", "The id-based address resolves the same durable issue")
+  action byId() {
+    requires issue != Absent screen = ById exchange = Read retained = false
+  }
+
+  @requirement("INV-NAV-001", "A non-home page requires a persisted project and issue routes require the issue")
+  invariant identity {
+    (project or(screen == Home and issue == Absent)) and(issue != Absent or(screen == Home or screen == Project or screen == Listing))
+  }
+
+  @requirement("INV-NAV-002", "Draft recovery is not a redirect or a durable save")
+  invariant recovery {
+    (screen == RejectedEdit) == retained and(exchange == BadRequest) == retained
+  }
+
+  @requirement("INV-NAV-003", "A rejected edit cannot persist or remove an issue")
+  trans failedWrite {
+    exchange != BadRequest or(issue == old(issue) and project == old(project))
+  }
+
+  @requirement("REQ-NAV-011", "A stale address can display the new durable title")
+  reachable staleTitle {
+    screen == FirstUrl and issue == Revised
+  }
+}

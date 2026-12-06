@@ -22,6 +22,9 @@ for model in formal/system.fsl formal/domains/*/*.fsl; do
     fi
   done
 done
+"$FSL" conformance --depth 10 formal/domains/navigation/forms.fsl >"$log/forms-navigation.json"
+python3 formal/traces.py <"$log/forms-navigation.json" >"$log/forms-navigation.ndjson"
+cmp formal/domains/navigation/traces.ndjson "$log/forms-navigation.ndjson"
 "$FSL" conformance --depth 1 formal/domains/browser/session.fsl >"$log/browser.json"
 python3 formal/domains/browser/packets.py <"$log/browser.json" >"$log/packets.ndjson"
 cmp formal/domains/browser/packets.ndjson "$log/packets.ndjson"

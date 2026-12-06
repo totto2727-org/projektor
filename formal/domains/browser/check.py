@@ -78,6 +78,19 @@ def check():
                 (directory/'fields-negative.log').write_bytes(negative.stderr)
                 if negative.returncode==0 or b'expected' not in negative.stderr: raise ValueError('Missed absent vs empty stored field')
             print(f'{family}: API port replay passed',flush=True)
+        navigation = Path('formal/domains/navigation')
+        vector = ['--vectors', str(navigation/'traces.ndjson')]
+        wire = subprocess.check_output([*checks, 'requests', *vector])
+        observed = subprocess.check_output([sys.executable, str(navigation/'public.py'), '--disposable-web', 'http://127.0.0.1:4393', '--disposable-api', 'http://127.0.0.1:4392', '--workspace', 'projektor'], input=wire)
+        (directory/'navigation.ndjson').write_bytes(observed)
+        subprocess.run([*checks,'compare',*vector],input=observed,check=True)
+        rows = list(map(json.loads, observed.splitlines()))
+        stale = next(r for r in rows if r['action']['name']=='savedLink' and r['actual']['issue']=='Revised')
+        stale['actual']['issue']='Original'  # Same address, but a cached old record would be stale.
+        negative = subprocess.run([*checks,'compare',*vector], input=b'\n'.join(json.dumps(r).encode() for r in rows), capture_output=True)
+        (directory/'navigation-negative.log').write_bytes(negative.stderr)
+        if negative.returncode==0 or b'expected' not in negative.stderr: raise ValueError('Did not detect stale bookmarked content')
+        print(f'{len(rows)} cold navigation observations matched', flush=True)
         library = Path('formal/domains/library')
         for port in ('rest', 'mcp'):
             wire = subprocess.check_output([sys.executable, str(library/'packets.py'), 'requests', '--port', port])

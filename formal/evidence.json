@@ -1,4 +1,25 @@
 {
+  "cold-navigation": {
+    "model": "formal/domains/navigation/forms.fsl",
+    "requirements": ["REQ-NAV-002", "REQ-NAV-006", "REQ-NAV-007", "REQ-NAV-009", "INV-NAV-003"],
+    "reference": "formal/domains/navigation/public.py",
+    "oracle": "formal/domains/navigation/traces.ndjson",
+    "targetEvidence": "model-selected-http",
+    "meaning": "One interactive writer, a new project and numbered issue: native forms, private 303s, validation/draft recovery, same-identity bookmarks, by-ID reads, canonical project/list links and fresh storage readback. A separate Chromium check distinguishes browser constraint validation from a server rejection. Not every browser workflow or role.",
+    "interfaces": {
+      "web": [
+        "GET /",
+        "GET /projects/view/:projectSlug",
+        "GET /issues",
+        "GET /projects/:projectSlug/issues/:issueNumber/:titleSlug",
+        "GET /issues/view",
+        "POST /projects/new",
+        "POST /issues/create",
+        "POST /issues/edit"
+      ],
+      "system": ["browser-workflows-and-accessibility"]
+    }
+  },
   "relations": {
     "model": "formal/domains/relations/links.fsl",
     "requirements": ["REQ-REL-001", "REQ-REL-002", "REQ-REL-003", "INV-REL-002"],

@@ -31,6 +31,17 @@ PLANS = {
 
 SCENARIOS = {
     'ProjektorSystem': PLANS,
+    'ColdNavigation': {
+        'draft-recovery-and-bookmarks': list(map(action, [
+            'createProject','home','followProject','listIssues','createIssue',
+            'rejectTitle','followIssue','rejectTitle','revise','savedLink','byId',
+            'home','followProject','listIssues','followIssue','rejectTitle','followIssue',
+        ])),
+        'id-edit-and-retry': list(map(action, [
+            'createProject','listIssues','createIssue','byId','rejectTitle','rejectTitle',
+            'savedLink','revise','byId','revise','home','followProject','listIssues','followIssue',
+        ])),
+    },
     'IssueRelations': {'two-issue-graph': [
         action('add',kind='Blocks',reverse=False,shape='ExtraSource'),
         action('add',kind='RelatesTo',reverse=True,shape='SelfTarget'),
