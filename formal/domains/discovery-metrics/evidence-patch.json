@@ -53,25 +53,9 @@
           "apiListProjectActivity",
           "apiListSprints"
         ],
-        "core-web": [
-          "webCodeHeatmap",
-          "webFlowMetrics",
-          "webSharedIssue"
-        ],
-        "mcp": [
-          "compose_playbook",
-          "get_code_heatmap",
-          "get_flow_metrics",
-          "list_project_activity",
-          "list_sprints"
-        ],
-        "web": [
-          "GET /help",
-          "GET /share",
-          "GET /share/:token",
-          "* /api/share/:token/logo",
-          "GET /metrics"
-        ]
+        "core-web": ["webCodeHeatmap", "webFlowMetrics", "webSharedIssue"],
+        "mcp": ["compose_playbook", "get_code_heatmap", "get_flow_metrics", "list_project_activity", "list_sprints"],
+        "web": ["GET /help", "GET /share", "GET /share/:token", "* /api/share/:token/logo", "GET /metrics"]
       }
     }
   }

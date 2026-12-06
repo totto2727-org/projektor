@@ -49,12 +49,7 @@
           "rotate_feedback_source_token",
           "revoke_feedback_source"
         ],
-        "web": [
-          "GET /feedback",
-          "GET /feedback/:sourceId",
-          "POST /feedback/new",
-          "POST /feedback/:sourceId/manage"
-        ],
+        "web": ["GET /feedback", "GET /feedback/:sourceId", "POST /feedback/new", "POST /feedback/:sourceId/manage"],
         "core-web": [
           "webFeedbackIndex",
           "webFeedbackDetail",
@@ -94,23 +89,14 @@
           "apiUpdateFeedbackStatus",
           "apiConvertFeedbackToIssue"
         ],
-        "mcp": [
-          "list_feedback",
-          "update_feedback_status",
-          "convert_feedback_to_issue"
-        ],
+        "mcp": ["list_feedback", "update_feedback_status", "convert_feedback_to_issue"],
         "web": [
           "POST /feedback/:sourceId/review",
           "POST /feedback/:sourceId/review-selected",
           "POST /feedback/:sourceId/convert",
           "POST /feedback/:sourceId/convert-selected"
         ],
-        "core-web": [
-          "webUpdateFeedbackStatus",
-          "webBulkReviewFeedback",
-          "webConvertFeedback",
-          "webBulkConvertFeedback"
-        ]
+        "core-web": ["webUpdateFeedbackStatus", "webBulkReviewFeedback", "webConvertFeedback", "webBulkConvertFeedback"]
       }
     }
   }

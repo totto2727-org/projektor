@@ -1,13 +1,7 @@
 {
   "form-admission": {
     "model": "formal/domains/forms/submission.fsl",
-    "requirements": [
-      "REQ-FORM-001",
-      "REQ-FORM-002",
-      "REQ-FORM-003",
-      "INV-FORM-001",
-      "INV-FORM-002"
-    ],
+    "requirements": ["REQ-FORM-001", "REQ-FORM-002", "REQ-FORM-003", "INV-FORM-001", "INV-FORM-002"],
     "reference": "formal/domains/forms/public.py",
     "oracle": "formal/domains/forms/packets.ndjson",
     "targetEvidence": "model-selected-http",
@@ -17,33 +11,19 @@
   },
   "external-issuer-keyset": {
     "model": "formal/domains/provider/keys.fsl",
-    "requirements": [
-      "REQ-JWKS-002",
-      "REQ-JWKS-005",
-      "REQ-JWKS-006",
-      "INV-JWKS-001"
-    ],
+    "requirements": ["REQ-JWKS-002", "REQ-JWKS-005", "REQ-JWKS-006", "INV-JWKS-001"],
     "reference": "formal/domains/provider/reference.py",
     "oracle": "formal/domains/provider/traces.ndjson",
     "targetEvidence": "model-selected-native",
     "meaning": "One configured issuer and an outstanding valid identity through key publication, two cache tiers, provider transport outages and recovery. Local native fixture substitutes the key distributor while routing real signed requests through API and private Core. Not the complete authentication, OAuth-provider or platform contract.",
     "interfaces": {
-      "api": [
-        "GET /auth/me"
-      ],
-      "system": [
-        "external-provider-ports"
-      ]
+      "api": ["GET /auth/me"],
+      "system": ["external-provider-ports"]
     }
   },
   "issue-aggregate": {
     "model": "formal/domains/composition/aggregate.fsl",
-    "requirements": [
-      "REQ-AGG-002",
-      "REQ-AGG-004",
-      "REQ-AGG-006",
-      "INV-AGG-001"
-    ],
+    "requirements": ["REQ-AGG-002", "REQ-AGG-004", "REQ-AGG-006", "INV-AGG-001"],
     "reference": "formal/domains/composition/product.py",
     "oracle": "formal/domains/composition/traces.ndjson",
     "targetEvidence": "model-selected-http",
@@ -58,44 +38,24 @@
         "POST /api/custom-fields",
         "DELETE /api/custom-fields/:id"
       ],
-      "mcp": [
-        "get_issue"
-      ]
+      "mcp": ["get_issue"]
     }
   },
   "optional-realtime": {
     "model": "formal/domains/realtime/notifications.fsl",
-    "requirements": [
-      "REQ-HUB-002",
-      "REQ-HUB-003",
-      "REQ-HUB-005",
-      "REQ-HUB-006",
-      "INV-HUB-003"
-    ],
+    "requirements": ["REQ-HUB-002", "REQ-HUB-003", "REQ-HUB-005", "REQ-HUB-006", "INV-HUB-003"],
     "reference": "formal/domains/realtime/reference.py",
     "oracle": "formal/domains/realtime/traces.ndjson",
     "targetEvidence": "model-selected-native",
     "meaning": "Optional binding selection, one authorized live subscriber, topic replacement, silent delivery failure after a durable issue write, native socket frames and reconnect without replay. Public concurrent creation checks frames against D1 without assuming ordering. Other event families, provider availability and all authorization transitions are not claimed.",
     "interfaces": {
-      "api": [
-        "GET /api/realtime",
-        "GET /api/workspaces/:slug/realtime",
-        "POST /api/issues"
-      ],
-      "system": [
-        "conditional-integrations"
-      ]
+      "api": ["GET /api/realtime", "GET /api/workspaces/:slug/realtime", "POST /api/issues"],
+      "system": ["conditional-integrations"]
     }
   },
   "cold-navigation": {
     "model": "formal/domains/navigation/forms.fsl",
-    "requirements": [
-      "REQ-NAV-002",
-      "REQ-NAV-006",
-      "REQ-NAV-007",
-      "REQ-NAV-009",
-      "INV-NAV-003"
-    ],
+    "requirements": ["REQ-NAV-002", "REQ-NAV-006", "REQ-NAV-007", "REQ-NAV-009", "INV-NAV-003"],
     "reference": "formal/domains/navigation/public.py",
     "oracle": "formal/domains/navigation/traces.ndjson",
     "targetEvidence": "model-selected-http",
@@ -111,19 +71,12 @@
         "POST /issues/create",
         "POST /issues/edit"
       ],
-      "system": [
-        "browser-workflows-and-accessibility"
-      ]
+      "system": ["browser-workflows-and-accessibility"]
     }
   },
   "relations": {
     "model": "formal/domains/relations/links.fsl",
-    "requirements": [
-      "REQ-REL-001",
-      "REQ-REL-002",
-      "REQ-REL-003",
-      "INV-REL-002"
-    ],
+    "requirements": ["REQ-REL-001", "REQ-REL-002", "REQ-REL-003", "INV-REL-002"],
     "reference": "formal/domains/relations/driver.py",
     "oracle": "formal/domains/relations/traces.ndjson",
     "targetEvidence": "model-selected-http",
@@ -140,11 +93,7 @@
   },
   "system": {
     "model": "formal/system.fsl",
-    "requirements": [
-      "INV-SYS-003",
-      "REQ-WORK-003",
-      "INV-SHARE-001"
-    ],
+    "requirements": ["INV-SYS-003", "REQ-WORK-003", "INV-SHARE-001"],
     "meaning": "Same scoped project and issue across coordinated session, claim, attachment, archive and public capability lifecycle.",
     "reference": "formal/native.replay.ts",
     "oracle": "formal/traces.ndjson",
@@ -167,18 +116,12 @@
         "GET /api/share/:token",
         "DELETE /api/issues/:id/share"
       ],
-      "mcp": [
-        "get_issue"
-      ]
+      "mcp": ["get_issue"]
     }
   },
   "sprint": {
     "model": "formal/domains/planning/sprint.fsl",
-    "requirements": [
-      "REQ-SPRINT-003",
-      "REQ-SPRINT-004",
-      "REQ-SPRINT-005"
-    ],
+    "requirements": ["REQ-SPRINT-003", "REQ-SPRINT-004", "REQ-SPRINT-005"],
     "meaning": "Requested vs changed row count, cross-project rejection, status and deletion observed through sprint/issue reads.",
     "reference": "formal/domains/planning/driver.py",
     "oracle": "formal/domains/planning/traces.ndjson",
@@ -196,58 +139,38 @@
   },
   "session": {
     "model": "formal/domains/browser/session.fsl",
-    "requirements": [
-      "REQ-BROWSER-001",
-      "INV-BROWSER-002"
-    ],
+    "requirements": ["REQ-BROWSER-001", "INV-BROWSER-002"],
     "meaning": "HTTP native document session navigation, including precedence and local redirect behavior, not full browser identity handoff.",
     "reference": "formal/domains/browser/replay.py",
     "oracle": "formal/domains/browser/packets.ndjson",
     "targetEvidence": "model-selected-http",
     "interfaces": {
-      "web": [
-        "* /auth/session"
-      ]
+      "web": ["* /auth/session"]
     }
   },
   "trash": {
     "model": "formal/domains/wiki/trash.fsl",
-    "requirements": [
-      "REQ-WIKITRASH-004"
-    ],
+    "requirements": ["REQ-WIKITRASH-004"],
     "meaning": "One page, foreign workspace, administrative grant, live slug collision, successful restore, identity readback.",
     "reference": "formal/domains/wiki/trash.replay.ts",
     "targetEvidence": "model-selected-native",
     "interfaces": {
-      "api": [
-        "DELETE /api/wiki/:slug",
-        "POST /api/wiki/trash/:id/undelete",
-        "GET /api/wiki/:slug"
-      ]
+      "api": ["DELETE /api/wiki/:slug", "POST /api/wiki/trash/:id/undelete", "GET /api/wiki/:slug"]
     }
   },
   "draft": {
     "model": "formal/domains/wiki/draft.fsl",
-    "requirements": [
-      "REQ-DRAFT-002",
-      "REQ-DRAFT-005"
-    ],
+    "requirements": ["REQ-DRAFT-002", "REQ-DRAFT-005"],
     "meaning": "Private versioned draft mutation and conditional cleanup. Some operations have independent regression coverage, not a model-driven RPC proof.",
     "reference": "src/api/test/wiki-draft-lifecycle.test.ts",
     "targetEvidence": "independent-examples",
     "interfaces": {
-      "api": [
-        "PUT /api/wiki/:slug/draft",
-        "DELETE /api/wiki/:slug/draft"
-      ]
+      "api": ["PUT /api/wiki/:slug/draft", "DELETE /api/wiki/:slug/draft"]
     }
   },
   "feedback": {
     "model": "formal/domains/feedback/conversion.fsl",
-    "requirements": [
-      "REQ-FEEDBACK-002",
-      "INV-FEEDBACK-001"
-    ],
+    "requirements": ["REQ-FEEDBACK-002", "INV-FEEDBACK-001"],
     "meaning": "A guarded database commit across feedback, issue, FTS, activity and project-local issue number.",
     "reference": "src/api/test/feedback-conversion-atomic.test.ts",
     "targetEvidence": "independent-examples",
@@ -260,256 +183,142 @@
   },
   "fileStore": {
     "model": "formal/domains/storage/attachment.fsl",
-    "requirements": [
-      "REQ-STORAGE-004",
-      "REQ-STORAGE-006",
-      "INV-STORAGE-002"
-    ],
+    "requirements": ["REQ-STORAGE-004", "REQ-STORAGE-006", "INV-STORAGE-002"],
     "meaning": "D1 quota is committed after R2 bytes; compensation and retry keys are not cross-store transactions.",
     "reference": "src/services/tests/file-transfers.test.ts",
     "targetEvidence": "independent-examples",
     "interfaces": {
-      "api": [
-        "GET /api/files/:id",
-        "POST /api/files",
-        "DELETE /api/files/:id"
-      ]
+      "api": ["GET /api/files/:id", "POST /api/files", "DELETE /api/files/:id"]
     }
   },
   "grant": {
     "model": "formal/domains/identity/grant.fsl",
-    "requirements": [
-      "REQ-OAUTH-002",
-      "REQ-OAUTH-003",
-      "REQ-OAUTH-006"
-    ],
+    "requirements": ["REQ-OAUTH-002", "REQ-OAUTH-003", "REQ-OAUTH-006"],
     "meaning": "Displayed decision and current membership; redeemed grant remains provider-owned across exchanges and current authorization.",
     "reference": "src/api/test/oauth-token-endpoint.test.ts",
     "targetEvidence": "independent-examples",
     "interfaces": {
-      "api": [
-        "GET /oauth/authorize",
-        "POST /oauth/authorize",
-        "POST /oauth/token"
-      ]
+      "api": ["GET /oauth/authorize", "POST /oauth/authorize", "POST /oauth/token"]
     }
   },
   "cfd": {
     "model": "formal/domains/analytics/flow.fsl",
-    "requirements": [
-      "REQ-METRICS-001",
-      "INV-METRICS-001"
-    ],
+    "requirements": ["REQ-METRICS-001", "INV-METRICS-001"],
     "meaning": "Cumulative-flow raw bucket counts only, not the full flow metrics response.",
     "reference": "src/api/test/flow-metrics-cumulative.test.ts",
     "targetEvidence": "independent-examples",
     "interfaces": {
-      "api": [
-        "GET /api/projects/:id/flow-metrics"
-      ]
+      "api": ["GET /api/projects/:id/flow-metrics"]
     }
   },
   "projectAuthority": {
     "model": "formal/domains/access/project.fsl",
-    "requirements": [
-      "REQ-AUTH-003",
-      "INV-AUTH-003"
-    ],
+    "requirements": ["REQ-AUTH-003", "INV-AUTH-003"],
     "meaning": "Shared Core read/edit preconditions; association with a particular external command does not prove that adapter.",
     "reference": "src/api/test/access-enforcement.test.ts",
     "targetEvidence": "independent-examples",
     "interfaces": {
-      "core-api": [
-        "apiCreateSprint",
-        "apiStartWork",
-        "apiCreateShareToken"
-      ]
+      "core-api": ["apiCreateSprint", "apiStartWork", "apiCreateShareToken"]
     }
   },
   "discovery": {
     "model": "formal/domains/identity/catalog.fsl",
-    "requirements": [
-      "REQ-MCP-001",
-      "REQ-MCP-002"
-    ],
+    "requirements": ["REQ-MCP-001", "REQ-MCP-002"],
     "reference": "formal/domains/identity/discover.py",
     "oracle": "formal/domains/identity/traces.ndjson",
     "meaning": "Actual published descriptor for each built-in tool and domain-filtered discovery, not execution of each tool. Oracles also check identical workflow results and conditional version on both transports.",
     "targetEvidence": "model-selected-http",
     "interfaces": {
-      "api": [
-        "* /mcp/:workspaceId",
-        "GET /api/workflow"
-      ],
-      "mcp": [
-        "get_workflow"
-      ]
+      "api": ["* /mcp/:workspaceId", "GET /api/workflow"],
+      "mcp": ["get_workflow"]
     }
   },
   "invocation": {
     "model": "formal/domains/rpc/invocation.fsl",
-    "requirements": [
-      "REQ-RPC-001",
-      "REQ-RPC-002",
-      "REQ-RPC-003",
-      "INV-RPC-002",
-      "INV-RPC-003"
-    ],
+    "requirements": ["REQ-RPC-001", "REQ-RPC-002", "REQ-RPC-003", "INV-RPC-002", "INV-RPC-003"],
     "reference": "formal/domains/rpc/errors.replay.ts",
     "oracle": "formal/domains/rpc/packets.ndjson",
     "targetEvidence": "model-selected-codec",
     "meaning": "Codec and client outcomes under injected faults, together with independent native request-binding examples. Not a deployed network fault test or a business method proof. The portable IDL covers argument shapes and selected successes for every named Core method.",
     "interfaces": {
-      "system": [
-        "native-bindings-and-failure-transports"
-      ]
+      "system": ["native-bindings-and-failure-transports"]
     }
   },
   "persistence": {
     "model": "formal/domains/persistence/references.fsl",
-    "requirements": [
-      "REQ-STORE-002",
-      "REQ-STORE-003",
-      "REQ-STORE-004",
-      "INV-STORE-003",
-      "INV-STORE-004"
-    ],
+    "requirements": ["REQ-STORE-002", "REQ-STORE-003", "REQ-STORE-004", "INV-STORE-003", "INV-STORE-004"],
     "reference": "formal/domains/persistence/driver.py",
     "oracle": "formal/domains/persistence/outcomes.ndjson",
     "targetEvidence": "model-selected-storage",
     "meaning": "All declared FK edges and one polymorphic non-key across fresh and populated offline SQLite. Commit, rollback, reopen with a second reader; new three-Worker processes read D1-only restored public identities. Not production migration or full command/delete conformance.",
     "interfaces": {
-      "system": [
-        "identity-and-storage-compatibility",
-        "migrations-and-populated-restart"
-      ]
+      "system": ["identity-and-storage-compatibility", "migrations-and-populated-restart"]
     }
   },
   "release-library": {
     "model": "formal/domains/library/reads.fsl",
-    "requirements": [
-      "REQ-LIB-001",
-      "REQ-LIB-002",
-      "REQ-LIB-003",
-      "INV-LIB-001",
-      "INV-LIB-003"
-    ],
+    "requirements": ["REQ-LIB-001", "REQ-LIB-002", "REQ-LIB-003", "INV-LIB-001", "INV-LIB-003"],
     "meaning": "Immutable library query semantics from resolved authority through exact document, ordering, conditional results and port-specific validation. Includes cold digest sharing and retry, with a separate controlled external digest test. Gateway admission and other application domains remain open.",
     "reference": "formal/domains/library/reference.py",
     "oracle": "formal/domains/library/cases.ndjson",
     "targetEvidence": "model-selected-native",
     "interfaces": {
-      "api": [
-        "GET /api/playbooks",
-        "GET /api/playbooks/:name",
-        "GET /api/workflow"
-      ],
-      "mcp": [
-        "list_playbooks",
-        "get_playbook",
-        "get_workflow"
-      ],
-      "core-api": [
-        "apiListPlaybooks",
-        "apiGetPlaybook",
-        "apiGetWorkflow"
-      ]
+      "api": ["GET /api/playbooks", "GET /api/playbooks/:name", "GET /api/workflow"],
+      "mcp": ["list_playbooks", "get_playbook", "get_workflow"],
+      "core-api": ["apiListPlaybooks", "apiGetPlaybook", "apiGetWorkflow"]
     }
   },
   "browser-selection": {
     "model": "formal/domains/scope/selection.fsl",
-    "requirements": [
-      "REQ-SELECT-001",
-      "REQ-SELECT-002",
-      "INV-SELECT-001",
-      "INV-SELECT-002"
-    ],
+    "requirements": ["REQ-SELECT-001", "REQ-SELECT-002", "INV-SELECT-001", "INV-SELECT-002"],
     "reference": "formal/domains/scope/reference.py",
     "oracle": "formal/domains/scope/packets.py",
     "targetEvidence": "model-selected-native",
     "meaning": "Current membership and project catalog projection, archive fallback, and full request-local browser scope selection in a two-workspace fixture. Five policy snapshots and URL/option edge cases checked through a real private binding. Individual page/mutation semantics and mixed storage snapshots are not certified.",
     "interfaces": {
-      "core-web": [
-        "browserScope"
-      ]
+      "core-web": ["browserScope"]
     }
   },
   "scheduled-maintenance": {
     "model": "formal/domains/maintenance/daily.fsl",
-    "requirements": [
-      "REQ-CRON-004",
-      "INV-CRON-002",
-      "INV-CRON-003",
-      "INV-CRON-004"
-    ],
+    "requirements": ["REQ-CRON-004", "INV-CRON-002", "INV-CRON-003", "INV-CRON-004"],
     "reference": "formal/domains/maintenance/retention.py",
     "oracle": "formal/domains/maintenance/packets.py",
     "targetEvidence": "model-selected-native",
     "meaning": "Native scheduled events use the private Core binding. Bounded retention, historical references, OAuth/Wiki checkpoints and independent repair are sampled after every action in a fault/recovery schedule. This does not certify concurrent ticks or live cron delivery.",
     "interfaces": {
-      "system": [
-        "cron-and-recovery"
-      ],
-      "core-api": [
-        "apiMaintenance"
-      ]
+      "system": ["cron-and-recovery"],
+      "core-api": ["apiMaintenance"]
     }
   },
   "binary-readers": {
     "model": "formal/domains/binary/stream.fsl",
-    "requirements": [
-      "REQ-BYTES-001",
-      "REQ-BYTES-002",
-      "REQ-BYTES-003",
-      "REQ-BYTES-005",
-      "INV-BYTES-003"
-    ],
+    "requirements": ["REQ-BYTES-001", "REQ-BYTES-002", "REQ-BYTES-003", "REQ-BYTES-005", "INV-BYTES-003"],
     "reference": "formal/domains/binary/driver.py",
     "oracle": "formal/domains/binary/packets.py",
     "targetEvidence": "model-selected-http",
     "meaning": "Public API and Web expose the same two actual R2 byte sequences, independent readers, metadata and archived-owner access across a client disconnect. Independent instrumented tests observe R2 calls. TCP reader state is not a measurement of server buffering or R2 cancellation.",
     "interfaces": {
-      "system": [
-        "binary-streams-and-cancellation"
-      ],
-      "web": [
-        "* /api/files/:id"
-      ],
-      "api": [
-        "GET /api/files/:id",
-        "GET /api/files/:id/metadata",
-        "DELETE /api/files/:id",
-        "POST /api/files"
-      ]
+      "system": ["binary-streams-and-cancellation"],
+      "web": ["* /api/files/:id"],
+      "api": ["GET /api/files/:id", "GET /api/files/:id/metadata", "DELETE /api/files/:id", "POST /api/files"]
     }
   },
   "tool-admission": {
     "model": "formal/domains/arguments/admission.fsl",
-    "requirements": [
-      "REQ-ARGS-001",
-      "REQ-ARGS-002",
-      "INV-ARGS-001"
-    ],
+    "requirements": ["REQ-ARGS-001", "REQ-ARGS-002", "INV-ARGS-001"],
     "reference": "formal/domains/arguments/reference.py",
     "oracle": "formal/domains/arguments/packets.py",
     "targetEvidence": "model-selected-codec",
     "predicateManifest": "formal/domains/arguments/coverage.ndjson",
     "meaning": "The preliminary argument validator and capability predicates over every registered tool. Marked ingress-only when no other semantic model exists. Passing admission is never evidence of actual mutation, domain authorization or returned business fields. Selected wire observations separately exercise the real MCP middleware.",
     "interfaces": {
-      "api": [
-        "* /mcp/:workspaceId"
-      ]
+      "api": ["* /mcp/:workspaceId"]
     }
   },
   "shared-task-taxonomy": {
     "model": "formal/domains/taxonomy/catalogs.fsl",
-    "requirements": [
-      "REQ-CAT-002",
-      "REQ-CAT-003",
-      "REQ-CAT-006",
-      "REQ-CAT-007",
-      "INV-CAT-002"
-    ],
+    "requirements": ["REQ-CAT-002", "REQ-CAT-003", "REQ-CAT-006", "REQ-CAT-007", "INV-CAT-002"],
     "reference": "formal/domains/taxonomy/reference.py",
     "oracle": "formal/domains/taxonomy/traces.ndjson",
     "targetEvidence": "model-selected-http",
@@ -535,10 +344,7 @@
         "apiUpdateTaskType",
         "apiDeleteTaskType"
       ],
-      "mcp": [
-        "list_task_statuses",
-        "list_task_types"
-      ]
+      "mcp": ["list_task_statuses", "list_task_types"]
     }
   },
   "issue-field-values": {
@@ -578,9 +384,7 @@
         "apiUpdateIssue",
         "apiDeleteIssue"
       ],
-      "mcp": [
-        "list_custom_field_defs"
-      ]
+      "mcp": ["list_custom_field_defs"]
     }
   },
   "workspace-admin": {
@@ -822,25 +626,10 @@
     "targetEvidence": "model-selected-native",
     "meaning": "Three-node Wiki page forest verifying deep parent moves, self-parent rejection, 2- and 3-node ancestor-cycle rejection, and trashed-parent rejection across native D1, REST, MCP, and Web move forms.",
     "interfaces": {
-      "api": [
-        "GET /api/wiki/tree",
-        "GET /api/wiki/trash"
-      ],
-      "core-api": [
-        "apiGetWikiTree",
-        "apiDeleteWikiPage",
-        "apiUndeleteWikiPage",
-        "apiListWikiTrash"
-      ],
-      "mcp": [
-        "wiki_tree",
-        "delete_wiki_page",
-        "undelete_wiki_page",
-        "list_wiki_trash"
-      ],
-      "web": [
-        "POST /wiki/:id/move"
-      ]
+      "api": ["GET /api/wiki/tree", "GET /api/wiki/trash"],
+      "core-api": ["apiGetWikiTree", "apiDeleteWikiPage", "apiUndeleteWikiPage", "apiListWikiTrash"],
+      "mcp": ["wiki_tree", "delete_wiki_page", "undelete_wiki_page", "list_wiki_trash"],
+      "web": ["POST /wiki/:id/move"]
     }
   },
   "wiki-graph": {
@@ -944,18 +733,8 @@
         "apiDeleteComment",
         "apiResolveIssueIdParam"
       ],
-      "core-web": [
-        "webAddComment",
-        "webUpdateComment",
-        "webDeleteComment",
-        "webIssueComments"
-      ],
-      "mcp": [
-        "list_comments",
-        "add_comment",
-        "update_comment",
-        "delete_comment"
-      ]
+      "core-web": ["webAddComment", "webUpdateComment", "webDeleteComment", "webIssueComments"],
+      "mcp": ["list_comments", "add_comment", "update_comment", "delete_comment"]
     }
   },
   "issue-attachments-review": {
@@ -976,30 +755,16 @@
     "targetEvidence": "model-selected-native",
     "meaning": "URL link and wiki-ref attachment lifecycle, review-status transitions (fixing, in_review, changes_requested, done, clear), wiki-ref ineligibility, wrong-issue and archived-project rejection, and issue-close review-status cascade verified across 3-Worker REST, MCP, and Web form/Core SQLite paths. Binary R2 streaming is covered separately by formal/domains/binary/.",
     "interfaces": {
-      "api": [
-        "POST /api/files/links",
-        "PATCH /api/files/:id/review-status"
-      ],
-      "web": [
-        "POST /issues/attachments/url",
-        "POST /issues/attachments/remove",
-        "POST /issues/review/status"
-      ],
-      "core-api": [
-        "apiCreateLinkAttachment",
-        "apiSetAttachmentReviewStatus",
-        "apiDeleteAttachment"
-      ],
+      "api": ["POST /api/files/links", "PATCH /api/files/:id/review-status"],
+      "web": ["POST /issues/attachments/url", "POST /issues/attachments/remove", "POST /issues/review/status"],
+      "core-api": ["apiCreateLinkAttachment", "apiSetAttachmentReviewStatus", "apiDeleteAttachment"],
       "core-web": [
         "webCreateLinkAttachment",
         "webDeleteStoredAttachment",
         "webSetAttachmentReviewStatus",
         "webIssueAttachments"
       ],
-      "mcp": [
-        "create_link_attachment",
-        "set_attachment_review_status"
-      ]
+      "mcp": ["create_link_attachment", "set_attachment_review_status"]
     }
   },
   "issue-queries-leases": {
@@ -1113,12 +878,7 @@
         "rotate_feedback_source_token",
         "revoke_feedback_source"
       ],
-      "web": [
-        "GET /feedback",
-        "GET /feedback/:sourceId",
-        "POST /feedback/new",
-        "POST /feedback/:sourceId/manage"
-      ],
+      "web": ["GET /feedback", "GET /feedback/:sourceId", "POST /feedback/new", "POST /feedback/:sourceId/manage"],
       "core-web": [
         "webFeedbackIndex",
         "webFeedbackDetail",
@@ -1152,29 +912,15 @@
         "PATCH /api/projects/:id/feedback/:feedbackId",
         "POST /api/projects/:id/feedback/bulk-mark-reviewed"
       ],
-      "core-api": [
-        "apiListFeedback",
-        "apiGetFeedbackSummary",
-        "apiUpdateFeedbackStatus",
-        "apiConvertFeedbackToIssue"
-      ],
-      "mcp": [
-        "list_feedback",
-        "update_feedback_status",
-        "convert_feedback_to_issue"
-      ],
+      "core-api": ["apiListFeedback", "apiGetFeedbackSummary", "apiUpdateFeedbackStatus", "apiConvertFeedbackToIssue"],
+      "mcp": ["list_feedback", "update_feedback_status", "convert_feedback_to_issue"],
       "web": [
         "POST /feedback/:sourceId/review",
         "POST /feedback/:sourceId/review-selected",
         "POST /feedback/:sourceId/convert",
         "POST /feedback/:sourceId/convert-selected"
       ],
-      "core-web": [
-        "webUpdateFeedbackStatus",
-        "webBulkReviewFeedback",
-        "webConvertFeedback",
-        "webBulkConvertFeedback"
-      ]
+      "core-web": ["webUpdateFeedbackStatus", "webBulkReviewFeedback", "webConvertFeedback", "webBulkConvertFeedback"]
     }
   },
   "agent-coordination": {
@@ -1299,25 +1045,9 @@
         "apiListProjectActivity",
         "apiListSprints"
       ],
-      "core-web": [
-        "webCodeHeatmap",
-        "webFlowMetrics",
-        "webSharedIssue"
-      ],
-      "mcp": [
-        "compose_playbook",
-        "get_code_heatmap",
-        "get_flow_metrics",
-        "list_project_activity",
-        "list_sprints"
-      ],
-      "web": [
-        "GET /help",
-        "GET /share",
-        "GET /share/:token",
-        "* /api/share/:token/logo",
-        "GET /metrics"
-      ]
+      "core-web": ["webCodeHeatmap", "webFlowMetrics", "webSharedIssue"],
+      "mcp": ["compose_playbook", "get_code_heatmap", "get_flow_metrics", "list_project_activity", "list_sprints"],
+      "web": ["GET /help", "GET /share", "GET /share/:token", "* /api/share/:token/logo", "GET /metrics"]
     }
   }
 }

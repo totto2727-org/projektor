@@ -109,25 +109,10 @@
       "targetEvidence": "model-selected-native",
       "meaning": "Three-node Wiki page forest verifying deep parent moves, self-parent rejection, 2- and 3-node ancestor-cycle rejection, and trashed-parent rejection across native D1, REST, MCP, and Web move forms.",
       "interfaces": {
-        "api": [
-          "GET /api/wiki/tree",
-          "GET /api/wiki/trash"
-        ],
-        "core-api": [
-          "apiGetWikiTree",
-          "apiDeleteWikiPage",
-          "apiUndeleteWikiPage",
-          "apiListWikiTrash"
-        ],
-        "mcp": [
-          "wiki_tree",
-          "delete_wiki_page",
-          "undelete_wiki_page",
-          "list_wiki_trash"
-        ],
-        "web": [
-          "POST /wiki/:id/move"
-        ]
+        "api": ["GET /api/wiki/tree", "GET /api/wiki/trash"],
+        "core-api": ["apiGetWikiTree", "apiDeleteWikiPage", "apiUndeleteWikiPage", "apiListWikiTrash"],
+        "mcp": ["wiki_tree", "delete_wiki_page", "undelete_wiki_page", "list_wiki_trash"],
+        "web": ["POST /wiki/:id/move"]
       }
     },
     "wiki-graph": {

@@ -38,18 +38,8 @@
           "apiDeleteComment",
           "apiResolveIssueIdParam"
         ],
-        "core-web": [
-          "webAddComment",
-          "webUpdateComment",
-          "webDeleteComment",
-          "webIssueComments"
-        ],
-        "mcp": [
-          "list_comments",
-          "add_comment",
-          "update_comment",
-          "delete_comment"
-        ]
+        "core-web": ["webAddComment", "webUpdateComment", "webDeleteComment", "webIssueComments"],
+        "mcp": ["list_comments", "add_comment", "update_comment", "delete_comment"]
       }
     },
     "issue-attachments-review": {
@@ -70,30 +60,16 @@
       "targetEvidence": "model-selected-native",
       "meaning": "URL link and wiki-ref attachment lifecycle, review-status transitions (fixing, in_review, changes_requested, done, clear), wiki-ref ineligibility, wrong-issue and archived-project rejection, and issue-close review-status cascade verified across 3-Worker REST, MCP, and Web form/Core SQLite paths. Binary R2 streaming is covered separately by formal/domains/binary/.",
       "interfaces": {
-        "api": [
-          "POST /api/files/links",
-          "PATCH /api/files/:id/review-status"
-        ],
-        "web": [
-          "POST /issues/attachments/url",
-          "POST /issues/attachments/remove",
-          "POST /issues/review/status"
-        ],
-        "core-api": [
-          "apiCreateLinkAttachment",
-          "apiSetAttachmentReviewStatus",
-          "apiDeleteAttachment"
-        ],
+        "api": ["POST /api/files/links", "PATCH /api/files/:id/review-status"],
+        "web": ["POST /issues/attachments/url", "POST /issues/attachments/remove", "POST /issues/review/status"],
+        "core-api": ["apiCreateLinkAttachment", "apiSetAttachmentReviewStatus", "apiDeleteAttachment"],
         "core-web": [
           "webCreateLinkAttachment",
           "webDeleteStoredAttachment",
           "webSetAttachmentReviewStatus",
           "webIssueAttachments"
         ],
-        "mcp": [
-          "create_link_attachment",
-          "set_attachment_review_status"
-        ]
+        "mcp": ["create_link_attachment", "set_attachment_review_status"]
       }
     },
     "issue-queries-leases": {
