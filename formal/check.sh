@@ -59,5 +59,6 @@ python3 formal/domains/persistence/packets.py generate <"$log/persistence-vector
 cmp formal/domains/persistence/outcomes.ndjson "$log/persistence-outcomes.ndjson"
 PYTHONDONTWRITEBYTECODE=1 python3 formal/domains/persistence/check.py "$log"
 sh formal/domains/library/check.sh "$log"
+sh formal/domains/scope/check.sh "$log"
 python3 formal/readiness.py
 printf '%s\n' 'Model checks, vector regeneration, native replay, and interface drift check passed.'

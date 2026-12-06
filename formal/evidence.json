@@ -192,5 +192,16 @@
       "mcp": ["list_playbooks", "get_playbook", "get_workflow"],
       "core-api": ["apiListPlaybooks", "apiGetPlaybook", "apiGetWorkflow"]
     }
+  },
+  "browser-selection": {
+    "model": "formal/domains/scope/selection.fsl",
+    "requirements": ["REQ-SELECT-001", "REQ-SELECT-002", "INV-SELECT-001", "INV-SELECT-002"],
+    "reference": "formal/domains/scope/reference.py",
+    "oracle": "formal/domains/scope/packets.py",
+    "targetEvidence": "model-selected-native",
+    "meaning": "Current membership and project catalog projection, archive fallback, and full request-local browser scope selection in a two-workspace fixture. Five policy snapshots and URL/option edge cases checked through a real private binding. Individual page/mutation semantics and mixed storage snapshots are not certified.",
+    "interfaces": {
+      "core-web": ["browserScope"]
+    }
   }
 }

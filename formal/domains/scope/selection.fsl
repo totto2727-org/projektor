@@ -1,0 +1,79 @@
+fsl 5
+
+// Two workspaces: A with granted active X and archived H, and B with active Y visible to its admin.
+// X and Y have a common project key. Current policy is updated independently of each request.
+spec BrowserSelection {
+  enum Policy {
+    Both, OnlyA, OnlyB, Neither, NoGrantX
+  }
+
+  enum W {
+    AllSpaces, A, B, WUnknown, WConflict
+  }
+
+  enum P {
+    NoHint, X, H, Y, Shared, PUnknown, PConflict
+  }
+
+  enum Need {
+    Optional, Workspace, Project
+  }
+
+  enum Result {
+    Setup, Global, WorkspaceA, WorkspaceB, ProjectX, ProjectH, ProjectY, NoWorkspace, AmbiguousWorkspace, NoProject, AmbiguousProject, ProjectParamError, WorkspaceParamError, DeniedWorkspace, MissingProject
+  }
+
+  def memberA(pol: Policy) = pol == Both or pol == OnlyA or pol == NoGrantX
+  def memberB(pol: Policy) = pol == Both or pol == OnlyB or pol == NoGrantX
+  def xAllowed(pol: Policy, w: W) =(pol == Both or pol == OnlyA) and w != B
+  def yAllowed(pol: Policy, w: W) = memberB(pol) and w != A
+  def hAllowed(pol: Policy, w: W) = memberA(pol) and w != B
+  def usable(pol: Policy, w: W) = w == AllSpaces or(w == A and memberA(pol)) or(w == B and memberB(pol))
+  def active(pol: Policy, w: W, p: P) =(xAllowed(pol, w) and(p == X or p == Shared)) or(yAllowed(pol, w) and(p == Y or p == Shared))
+  def pickProject(pol: Policy, w: W, p: P) =
+    if p == H and hAllowed(pol, w) then ProjectH else
+    if (p == NoHint or p == Shared) and xAllowed(pol, w) and yAllowed(pol, w) then AmbiguousProject else
+    if (p == NoHint or p == X or p == Shared) and xAllowed(pol, w) then ProjectX else
+    if (p == NoHint or p == Y or p == Shared) and yAllowed(pol, w) then ProjectY else if p == NoHint then NoProject else MissingProject
+  def pickWorkspace(pol: Policy, w: W, need: Need) =
+    if w == A then WorkspaceA else if w == B then WorkspaceB else if need == Optional then Global else
+    if memberA(pol) and memberB(pol) then AmbiguousWorkspace else if memberA(pol) then WorkspaceA else if memberB(pol) then WorkspaceB else NoWorkspace
+  state {
+    policy: Policy, result: Result, widened: Bool
+  }
+
+  init {
+    policy = Both result = Setup widened = false
+  }
+
+  @requirement("REQ-SELECT-001", "Current membership and grants, not last request or URL, determine the next selection")
+  action configure(pol: Policy) {
+    policy = pol result = Setup widened = false
+  }
+
+  @requirement("REQ-SELECT-002", "Read project hint first, then workspace hint, deny inaccessible workspace, and select project before workspace if either hint or requirement demands it")
+  action query(w: W, p: P, need: Need) {
+    result = if p == PConflict then ProjectParamError else if w == WConflict then WorkspaceParamError else if not usable(policy, w) then DeniedWorkspace else if p != NoHint or need == Project then pickProject(policy, w, p) else pickWorkspace(policy, w, need)
+    widened = p != PConflict and usable(policy, w) and p != NoHint and not active(policy, w, p)
+  }
+
+  @requirement("INV-SELECT-001", "Project selection implies current membership and an applicable project grant or workspace admin role")
+  invariant authorized {
+    (result != ProjectX or xAllowed(policy, AllSpaces)) and(result != ProjectY or memberB(policy)) and(result != ProjectH or memberA(policy))
+  }
+
+  @requirement("INV-SELECT-002", "An archived project is selected only through the expanded catalog; a missing named project was looked for there too")
+  invariant archived {
+    (result != ProjectH and result != MissingProject) or widened
+  }
+
+  @requirement("REQ-SELECT-003", "A valid cross-workspace key may be ambiguous rather than selecting the first returned row")
+  reachable ambiguous {
+    result == AmbiguousProject and policy == Both and not widened
+  }
+
+  @requirement("REQ-SELECT-004", "Revoking the active project's grant does not change an explicitly selected and separately granted archived project")
+  reachable archivedStillGranted {
+    policy == NoGrantX and result == ProjectH and widened
+  }
+}
