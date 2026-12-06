@@ -1,0 +1,164 @@
+fsl 5
+
+// Finite model of discovery, OAuth dynamic client registration, playbook
+// composition, project activity/code-heatmap/sprint metrics, fail-closed
+// bootstrap, and Web metrics/share/static-asset admission boundaries.
+spec DiscoveryMetrics {
+  enum DiscoveryPath {
+    ProtectedResourceMcp, AuthServer, BareProtectedResource, OpenIdConfig
+  }
+
+  enum RedirectKind {
+    LoopbackOnly, ExternalUri, MixedUris
+  }
+
+  enum RecipeKind {
+    EpicGoal, NonComposable, UnknownRecipe
+  }
+
+  enum MetricQuery {
+    ActivityFeed, CodeHeatmap, SprintList, FlowMetrics
+  }
+
+  enum AccessLevel {
+    Anonymous, NoGrant, ViewerGrant, AdminAccess
+  }
+
+  enum PublicProbe {
+    HealthProbe, ApiHealthProbe, BrandConfig, BootstrapSetup
+  }
+
+  enum WebSurface {
+    StaticAsset, HelpPage, PublicShare, SignedInPage
+  }
+
+  enum Outcome {
+    Idle,
+    MetadataOk,
+    Created,
+    InvalidMetadata,
+    Composed,
+    MetricOk,
+    PublicOk,
+    BootstrapOk,
+    WebOk,
+    Unauthorized,
+    Forbidden,
+    NotFound,
+    MethodNotAllowed
+  }
+
+  state {
+    dcrRegistered: Bool,
+    composed: Bool,
+    bootstrapped: Bool,
+    shareActive: Bool,
+    outcome: Outcome
+  }
+
+  init {
+    dcrRegistered = false
+    composed = false
+    bootstrapped = false
+    shareActive = false
+    outcome = Idle
+  }
+
+  @requirement("REQ-DISC-001", "Well-known OAuth PRM for /mcp/:workspaceId and RFC 8414 metadata return 200 JSON; unsupported OAuth/OIDC discovery paths return 404 JSON")
+  action discoverMetadata(path: DiscoveryPath) {
+    outcome = if path == ProtectedResourceMcp or path == AuthServer then MetadataOk else NotFound
+  }
+
+  @requirement("REQ-DISC-002", "Dynamic client registration accepts only public loopback redirect URIs with token_endpoint_auth_method=none")
+  action registerClient(redirect: RedirectKind, authMethodNone: Bool) {
+    let ok = redirect == LoopbackOnly and authMethodNone
+    dcrRegistered = if ok then true else dcrRegistered
+    outcome = if ok then Created else InvalidMetadata
+  }
+
+  @requirement("REQ-DISC-003", "Playbook composition requires authentication, the composable epic-goal recipe, and an accessible epic")
+  action composePlaybook(recipe: RecipeKind, epicExists: Bool, authorized: Bool) {
+    let ok = authorized and recipe == EpicGoal and epicExists
+    composed = if ok then true else composed
+    outcome = if not authorized then Unauthorized else if ok then Composed else NotFound
+  }
+
+  @requirement("REQ-DISC-004", "Project activity, code heatmap, sprint list, and flow metrics require authentication and project visibility")
+  action queryProjectMetric(query: MetricQuery, access: AccessLevel) {
+    outcome = if access == Anonymous then Unauthorized else
+    if access == NoGrant then NotFound else
+    if query == ActivityFeed or query == CodeHeatmap or query == SprintList or query == FlowMetrics then MetricOk else NotFound
+  }
+
+  @requirement("REQ-DISC-005", "Health and deployment brand endpoints are public while /bootstrap fails closed without the setup secret")
+  action probePublic(endpoint: PublicProbe, secretValid: Bool) {
+    let isBootstrap = endpoint == BootstrapSetup
+    let bootOk = isBootstrap and secretValid
+    bootstrapped = if bootOk then true else bootstrapped
+    outcome = if not isBootstrap then PublicOk else if bootOk then BootstrapOk else Forbidden
+  }
+
+  @requirement("REQ-DISC-006", "Public share capability state controls whether /share/:token renders or returns 404")
+  action setShareActive(active: Bool) {
+    shareActive = active
+    outcome = PublicOk
+  }
+
+  @requirement("REQ-DISC-007", "Web static assets and help are public on safe methods; /share/:token requires an active token; /metrics, /my-issues, and /epics require a signed-in session")
+  action requestWebSurface(surface: WebSurface, signedIn: Bool, methodSafe: Bool) {
+    outcome = if not methodSafe then MethodNotAllowed else
+    if surface == StaticAsset or surface == HelpPage then WebOk else
+    if surface == PublicShare then(if shareActive then WebOk else NotFound) else
+    if signedIn then WebOk else Unauthorized
+  }
+
+  @requirement("INV-DISC-001", "A Created outcome always reflects a registered DCR client")
+  invariant createdImpliesRegistered {
+    outcome != Created or dcrRegistered
+  }
+
+  @requirement("INV-DISC-002", "A Composed outcome always reflects a valid playbook composition")
+  invariant composedImpliesValidRecipe {
+    outcome != Composed or composed
+  }
+
+  @requirement("INV-DISC-003", "A BootstrapOk outcome always reflects a valid bootstrap secret")
+  invariant bootstrapImpliesSecret {
+    outcome != BootstrapOk or bootstrapped
+  }
+
+  @requirement("INV-DISC-004", "DCR registration state only changes on a Created outcome")
+  trans dcrRegistrationIsolation {
+    dcrRegistered == old(dcrRegistered) or outcome == Created
+  }
+
+  @requirement("INV-DISC-005", "Bootstrap state only changes on a BootstrapOk outcome")
+  trans bootstrapIsolation {
+    bootstrapped == old(bootstrapped) or outcome == BootstrapOk
+  }
+
+  @requirement("INV-DISC-006", "Playbook composition state only changes on a Composed outcome")
+  trans composeIsolation {
+    composed == old(composed) or outcome == Composed
+  }
+
+  @requirement("REQ-DISC-008", "Loopback DCR client registration succeeds")
+  reachable dcrLoopbackRegistered {
+    dcrRegistered and outcome == Created
+  }
+
+  @requirement("REQ-DISC-009", "Valid epic-goal playbook composition succeeds")
+  reachable playbookComposed {
+    composed and outcome == Composed
+  }
+
+  @requirement("REQ-DISC-010", "Valid bootstrap secret initializes workspace")
+  reachable bootstrapSucceeded {
+    bootstrapped and outcome == BootstrapOk
+  }
+
+  @requirement("REQ-DISC-011", "Active share token serves public Web share view")
+  reachable publicShareServed {
+    shareActive and outcome == WebOk
+  }
+}

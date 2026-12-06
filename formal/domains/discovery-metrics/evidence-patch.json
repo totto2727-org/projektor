@@ -1,0 +1,78 @@
+{
+  "invocation": "sh formal/domains/discovery-metrics/check.sh \"$log\"",
+  "evidence": {
+    "discovery-metrics": {
+      "model": "formal/domains/discovery-metrics/discovery.fsl",
+      "requirements": [
+        "REQ-DISC-001",
+        "REQ-DISC-002",
+        "REQ-DISC-003",
+        "REQ-DISC-004",
+        "REQ-DISC-005",
+        "REQ-DISC-006",
+        "REQ-DISC-007",
+        "REQ-DISC-008",
+        "REQ-DISC-009",
+        "REQ-DISC-010",
+        "REQ-DISC-011",
+        "INV-DISC-001",
+        "INV-DISC-002",
+        "INV-DISC-003",
+        "INV-DISC-004",
+        "INV-DISC-005",
+        "INV-DISC-006"
+      ],
+      "reference": "formal/domains/discovery-metrics/discovery.replay.ts",
+      "oracle": "formal/domains/discovery-metrics/traces.ndjson",
+      "targetEvidence": "model-selected-native",
+      "meaning": "OAuth discovery (/.well-known/*) and public loopback Dynamic Client Registration (/oauth/register), playbook composition (/api/playbooks/:name/compose), project activity/code-heatmap/sprint/flow-metrics queries and MCP tools, public health/brand probes, fail-closed /bootstrap, and Web /help, /share/*, and Core-Web metrics/share admission boundaries. Includes live and oracle negative controls for invalid DCR redirect URIs and unknown playbook recipes.",
+      "interfaces": {
+        "api": [
+          "* /.well-known/oauth-authorization-server/*",
+          "* /.well-known/oauth-protected-resource/*",
+          "* /.well-known/openid-configuration/*",
+          "GET /.well-known/oauth-authorization-server",
+          "GET /.well-known/oauth-protected-resource/mcp/:workspaceId",
+          "POST /oauth/register",
+          "POST /api/playbooks/:name/compose",
+          "GET /api/projects/:id/activity",
+          "GET /api/projects/:id/code-heatmap",
+          "GET /api/sprints",
+          "GET /api/health",
+          "GET /health",
+          "GET /bootstrap",
+          "GET /api/config/brand",
+          "GET /auth/login"
+        ],
+        "core-api": [
+          "apiBootstrap",
+          "apiUserBootstrap",
+          "apiComposePlaybook",
+          "apiGetCodeHeatmap",
+          "apiGetFlowMetrics",
+          "apiListProjectActivity",
+          "apiListSprints"
+        ],
+        "core-web": [
+          "webCodeHeatmap",
+          "webFlowMetrics",
+          "webSharedIssue"
+        ],
+        "mcp": [
+          "compose_playbook",
+          "get_code_heatmap",
+          "get_flow_metrics",
+          "list_project_activity",
+          "list_sprints"
+        ],
+        "web": [
+          "GET /help",
+          "GET /share",
+          "GET /share/:token",
+          "* /api/share/:token/logo",
+          "GET /metrics"
+        ]
+      }
+    }
+  }
+}
