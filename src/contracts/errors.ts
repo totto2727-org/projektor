@@ -1,82 +1,120 @@
 // oxlint-disable-next-line eslint/max-classes-per-file -- Domain dispatch uses the distinct constructors in this shared error hierarchy.
-import { Predicate, Data, Redacted, Option } from 'effect'
+import { Array, Data, Iterable, Option, Predicate, Redacted, SchemaIssue } from 'effect'
+import type { Schema } from 'effect'
 
 import { HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
 import type { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 
 export interface ZodFlattenOutput {
   formErrors: string[]
-  fieldErrors: Record<string, string[] | undefined>
+  fieldErrors?: Record<string, string[]>
+}
+
+interface ZodFlattenInput {
+  formErrors: string[]
+  fieldErrors?: Record<string, string[] | undefined>
 }
 
 export const validationIssues = function validationIssues(
-  formErrors: ZodFlattenOutput['formErrors'],
-  fieldErrors: ZodFlattenOutput['fieldErrors'],
+  formErrors: ZodFlattenInput['formErrors'],
+  fieldErrors?: ZodFlattenInput['fieldErrors'],
 ): ZodFlattenOutput {
-  return { formErrors, fieldErrors }
+  if (Predicate.isNullish(fieldErrors)) {
+    return { formErrors }
+  }
+  const fields = Object.entries(fieldErrors).flatMap(([field, messages]) =>
+    Predicate.isNotNullish(messages) && Array.isArrayNonEmpty(messages) ? [[field, messages] as const] : [],
+  )
+  return Array.isArrayNonEmpty(fields) ? { formErrors, fieldErrors: Object.fromEntries(fields) } : { formErrors }
 }
 
-// oxlint-disable-next-line rules/require-tagged-error, unicorn/custom-error-definition -- HTTP and MCP dispatch on this superclass and its subclasses; native Error keeps the inherited name and non-enumerable message.
-export abstract class ServiceError extends Error {
-  public abstract get kind(): string
-}
+const formatSchemaIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
-export class ValidationError extends ServiceError {
-  // oxlint-disable-next-line rules/no-readonly -- HTTP and MCP validation adapters read the original issues object; keep its binding readonly and enumerable.
-  public readonly issues: ZodFlattenOutput
+export class ValidationError extends Data.TaggedError('ValidationError')<{
+  message: string
+  issues: ZodFlattenOutput
+}> {
   public kind = 'validation' as const
-  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
-  public constructor(issues: ZodFlattenOutput) {
-    super('Validation failed')
-    this.issues = issues
+
+  public static fromSchemaError = (error: Schema.SchemaError): ValidationError => {
+    const formErrors: string[] = []
+    const fieldErrors = new Map<string, string[]>()
+    Iterable.forEach(formatSchemaIssues(error.issue).issues, ({ path, message }) => {
+      const segment = path?.[0]
+      const key = Predicate.isObject(segment) ? segment.key : segment
+      if (Predicate.isString(key)) {
+        const previous = fieldErrors.get(key) ?? []
+        previous.push(message)
+        fieldErrors.set(key, previous)
+      } else {
+        formErrors.push(message)
+      }
+    })
+    return new ValidationError({ formErrors, fieldErrors: Object.fromEntries(fieldErrors) })
+  }
+
+  public constructor(issues: ZodFlattenInput) {
+    super({ message: 'Validation failed', issues: validationIssues(issues.formErrors, issues.fieldErrors) })
   }
 }
 
-export class NotFoundError extends ServiceError {
-  // oxlint-disable-next-line rules/no-readonly -- HTTP 404 responses spread these details; keep the error's own enumerable details binding readonly.
-  public readonly details?: Record<string, unknown>
+type DetailedErrorPayload = Readonly<{ message: string; details?: Record<string, unknown> }>
+
+export class NotFoundError extends Data.TaggedError('NotFoundError')<DetailedErrorPayload> {
   public kind = 'not_found' as const
-  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
+
   public constructor(message = 'Not found', details?: Record<string, unknown>) {
-    super(message)
-    this.details = details
+    super({ message, ...(Predicate.isNotNullish(details) ? { details } : undefined) })
   }
 }
 
-export class ForbiddenError extends ServiceError {
+export class ForbiddenError extends Data.TaggedError('ForbiddenError')<{ message: string }> {
   public kind = 'forbidden' as const
-  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
+
   public constructor(message = 'Forbidden') {
-    super(message)
+    super({ message })
   }
 }
 
-export class ConflictError extends ServiceError {
-  // oxlint-disable-next-line rules/no-readonly -- MCP conflict hints read revision details from this error; keep its own enumerable details binding readonly.
-  public readonly details?: Record<string, unknown>
+export class ConflictError extends Data.TaggedError('ConflictError')<DetailedErrorPayload> {
   public kind = 'conflict' as const
-  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
+
   public constructor(message = 'Conflict', details?: Record<string, unknown>) {
-    super(message)
-    this.details = details
+    super({ message, ...(Predicate.isNotNullish(details) ? { details } : undefined) })
   }
 }
 
-export class PayloadTooLargeError extends ServiceError {
+export class PayloadTooLargeError extends Data.TaggedError('PayloadTooLargeError')<{ message: string }> {
   public kind = 'payload_too_large' as const
-  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
+
   public constructor(message = 'Payload too large') {
-    super(message)
+    super({ message })
   }
 }
 
-export class UnsupportedMediaTypeError extends ServiceError {
+export class UnsupportedMediaTypeError extends Data.TaggedError('UnsupportedMediaTypeError')<{ message: string }> {
   public kind = 'unsupported_media_type' as const
-  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
+
   public constructor(message = 'Unsupported media type') {
-    super(message)
+    super({ message })
   }
 }
+
+export type ServiceError =
+  | ValidationError
+  | NotFoundError
+  | ForbiddenError
+  | ConflictError
+  | PayloadTooLargeError
+  | UnsupportedMediaTypeError
+
+export const isServiceError: Predicate.Refinement<unknown, ServiceError> = (error) =>
+  error instanceof ValidationError ||
+  error instanceof NotFoundError ||
+  error instanceof ForbiddenError ||
+  error instanceof ConflictError ||
+  error instanceof PayloadTooLargeError ||
+  error instanceof UnsupportedMediaTypeError
 
 export type ApiFailureKind = 'configuration' | 'request' | 'network' | 'http' | 'redirect' | 'json' | 'schema'
 
@@ -108,8 +146,8 @@ export class ApiError extends Data.TaggedError('ApiError')<
       kind,
       status,
       message,
-      ...(Option.isSome(suppliedCause) ? { cause: Redacted.make(suppliedCause.value) } : {}),
-      ...(Predicate.isNullish(details) ? {} : { details }),
+      ...(Option.isSome(suppliedCause) ? { cause: Redacted.make(suppliedCause.value) } : undefined),
+      ...(Predicate.isNullish(details) ? undefined : { details }),
     })
   }
 }

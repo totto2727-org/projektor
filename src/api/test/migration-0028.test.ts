@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0028 from '#migrations/0028_downgrade_viewer_grants.sql?raw'

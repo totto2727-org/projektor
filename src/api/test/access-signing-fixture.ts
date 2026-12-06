@@ -1,43 +1,37 @@
+import { Effect } from 'effect'
+import { Digest, KeyFormat, Signature } from 'effect/crypto'
+import { Base64Url } from 'effect/encoding'
+
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { FieldEntries } from '#contracts/ordered-fields.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
-import { stringifyOrderedFields } from './native-fetch.ts'
+const accessRsa = Signature.rsaPkcs1v15({ hash: Digest.sha256, modulusLength: 2048 })
 
-// oxlint-disable-next-line eslint/no-magic-numbers -- Web Crypto takes the standard RSA exponent 65537 as unsigned big-endian octets.
-const RSA_F4_BIG_ENDIAN = [1, 0, 1] as const
+export type AccessSigningKey = Signature.PrivateKey<Signature.RsaPkcs1v15>
 
-export const generateAccessSigningKeys = async function generateAccessSigningKeys(): Promise<{
-  privateKey: CryptoKey
+export interface AccessSigningKeys {
+  privateKey: AccessSigningKey
   publicJwk: JsonWebKey
-}> {
-  // oxlint-disable-next-line rules/no-raw-crypto -- Each Access issuer needs a distinct extractable RSA pair for signing and publishing its JWKS.
-  const pair = await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array(RSA_F4_BIG_ENDIAN),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify'],
-  )
-  // oxlint-disable-next-line rules/no-raw-crypto -- The verifier receives the public JWK through KV or HTTP while the test issuer retains the private key.
-  const publicJwk = await crypto.subtle.exportKey('jwk', pair.publicKey)
-  return { privateKey: pair.privateKey, publicJwk }
 }
 
-export const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
-  return btoa(globalThis.String.fromCodePoint(...bytes))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '')
-}
+const makeAccessSigningKeys = Effect.fn('makeAccessSigningKeys')(function* () {
+  const signer = yield* Signature.Signature
+  const { privateKey, publicKey } = yield* signer.generateKeyPair(accessRsa)
+  const jwk = yield* KeyFormat.encode(KeyFormat.jwk, publicKey)
+  const publicJwk: JsonWebKey = { ...jwk, alg: 'RS256', ext: true, key_ops: ['verify'] }
+  return { privateKey, publicJwk }
+})
+
+export const generateAccessSigningKeys = async (): Promise<AccessSigningKeys> => runTestEffect(makeAccessSigningKeys())
 
 export const encodeJwtPart = function encodeJwtPart(fields: FieldEntries): string {
-  return b64urlEncode(new TextEncoder().encode(stringifyOrderedFields(fields)))
+  const ordered = fieldsInOrder(fields)
+  return Base64Url.encode(JSON.stringify(ordered))
 }
 
 export const signTestJwt = async function signTestJwt(
-  privateKey: CryptoKey,
+  privateKey: AccessSigningKey,
   payload: FieldEntries,
   headerAlgorithm = 'RS256',
 ): Promise<string> {
@@ -47,7 +41,7 @@ export const signTestJwt = async function signTestJwt(
   ])
   const body = encodeJwtPart(payload)
   const input = new TextEncoder().encode(`${header}.${body}`)
-  // oxlint-disable-next-line rules/no-raw-crypto -- Worker authentication must verify a real RS256 signature, including when a test deliberately mislabels the header.
-  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, input)
-  return `${header}.${body}.${b64urlEncode(new Uint8Array(sig))}`
+  const sign = Signature.Signature.use((signer) => signer.sign(privateKey, input))
+  const sig = await runTestEffect(sign)
+  return `${header}.${body}.${Base64Url.encode(sig)}`
 }

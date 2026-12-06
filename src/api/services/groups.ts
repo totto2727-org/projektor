@@ -1,26 +1,33 @@
+import type { Effect } from 'effect'
+import { decodeCoreReply } from 'projektor/core-client'
+import type { CorePublicError } from 'projektor/core-client'
+
 import { ApiResults } from '#contracts/api-results.ts'
 import type { CoreRpcShape } from '#core/contract.ts'
 
 import { apiReply } from './reply.ts'
 import type { ApiOperationArgs, ApiServiceCtx } from './types.ts'
 
-export const listGroups = async function listGroups(
+export const listGroups = function listGroups(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiListGroups']>
-): Promise<typeof ApiResults.apiListGroups.Type> {
-  return apiReply(ApiResults.apiListGroups, ctx.core.apiListGroups(ctx.actor, ctx.workspaceId, ...args))
+): Effect.Effect<typeof ApiResults.apiListGroups.Type, CorePublicError> {
+  return decodeCoreReply(ApiResults.apiListGroups, ctx.core.apiListGroups(ctx.actor, ctx.workspaceId, ...args))
 }
-export const getGroup = async function getGroup(
+export const getGroup = function getGroup(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiGetGroup']>
-): Promise<typeof ApiResults.apiGetGroup.Type> {
-  return apiReply(ApiResults.apiGetGroup, ctx.core.apiGetGroup(ctx.actor, ctx.workspaceId, ...args))
+): Effect.Effect<typeof ApiResults.apiGetGroup.Type, CorePublicError> {
+  return decodeCoreReply(ApiResults.apiGetGroup, ctx.core.apiGetGroup(ctx.actor, ctx.workspaceId, ...args))
 }
-export const listMemberGroups = async function listMemberGroups(
+export const listMemberGroups = function listMemberGroups(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiListMemberGroups']>
-): Promise<typeof ApiResults.apiListMemberGroups.Type> {
-  return apiReply(ApiResults.apiListMemberGroups, ctx.core.apiListMemberGroups(ctx.actor, ctx.workspaceId, ...args))
+): Effect.Effect<typeof ApiResults.apiListMemberGroups.Type, CorePublicError> {
+  return decodeCoreReply(
+    ApiResults.apiListMemberGroups,
+    ctx.core.apiListMemberGroups(ctx.actor, ctx.workspaceId, ...args),
+  )
 }
 export const createGroup = async function createGroup(
   ctx: ApiServiceCtx,

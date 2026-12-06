@@ -5,7 +5,14 @@ import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 import { READ } from './annotations.ts'
-import { fieldsInOrder, objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
+import {
+  fieldsInOrder,
+  objectInputSchema,
+  requiredObjectInputSchema,
+  describedInputProperty,
+  requireStringArgument,
+  optionalStringArgument,
+} from './input-schema.ts'
 import { capPage, toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
 import { TYPE_FILTER_DESCRIPTION, INCLUDE_WORKSPACE_PAGES_PROPERTY } from './wiki-tool-fields.ts'
@@ -56,25 +63,26 @@ export const wikiReadTools: MCPTool[] = [
     description:
       'Full-text search over wiki pages (FTS5, BM25-ranked, title weighted above body). ' +
       'Returns match-anchored snippets highlighted with ** markers, plus a computed ' +
-      '`freshness` ({state, staleSince} or null if the page has no verify_interval/status ' +
-      'signal) per result. type/status/tags filter on the denormalised frontmatter columns ' +
+      '`freshness` ({state, staleSince?}) per result when the page has a verify_interval/status ' +
+      'signal; otherwise the field is omitted. type/status/tags filter on the denormalised frontmatter columns ' +
       '(R6). Results are demoted (ranked below everything else, ties broken by bm25 within ' +
       'each tier) when the page is computed-stale/unverified OR has an explicit ' +
       'status: stale|deprecated (R7). Returns `{items, next?}` — pass `next` back as `cursor`. ' +
       'See /projektor/agents/response-conventions/.',
     async handler(input, ctx) {
-      const { cursor, ...rest } = Predicate.isObject(input) ? input : {}
-      if (Predicate.isNotNullish(cursor)) {
-        const offset = Number(cursor)
-        if (!Number.isInteger(offset) || offset < DEFAULT_WIKI_SEARCH_OFFSET) {
-          throw new ValidationError(validationIssues([], { cursor: ['invalid cursor'] }))
-        }
-        rest.offset = offset
+      const { cursor, ...rest } = input
+      const cursorOffset = Predicate.isNullish(cursor) ? undefined : Number(cursor)
+      if (
+        Predicate.isNotNullish(cursorOffset) &&
+        (!Number.isInteger(cursorOffset) || cursorOffset < DEFAULT_WIKI_SEARCH_OFFSET)
+      ) {
+        throw new ValidationError(validationIssues([], { cursor: ['invalid cursor'] }))
       }
-      const items = await wikiService.searchWiki(ctx, rest)
+      const filters = Predicate.isNullish(cursorOffset) ? rest : { ...rest, offset: cursorOffset }
+      const items = await wikiService.searchWiki(ctx, filters)
       // A full page means there may be more: the cursor is the next offset.
-      const limit = Predicate.isNumber(rest.limit) ? rest.limit : DEFAULT_WIKI_SEARCH_LIMIT
-      const offset = Predicate.isNumber(rest.offset) ? rest.offset : DEFAULT_WIKI_SEARCH_OFFSET
+      const limit = Predicate.isNumber(filters.limit) ? filters.limit : DEFAULT_WIKI_SEARCH_LIMIT
+      const offset = Predicate.isNumber(filters.offset) ? filters.offset : DEFAULT_WIKI_SEARCH_OFFSET
       const page = toPage(items, items.length >= limit ? offset + limit : undefined)
       // A cut page resumes at the first dropped result.
       return capPage(page, { cursorOf: (index) => globalThis.String(offset + index + CURSOR_OFFSET_STEP) })
@@ -108,20 +116,17 @@ export const wikiReadTools: MCPTool[] = [
       'Get a wiki page by slug. Long pages are windowed: `content` is at most `maxChars` ' +
       '(default 8000, max 20000) and `totalChars` is the full length; when `next` is present pass it ' +
       "back as `cursor` for the following window. `outline` lists the page's headings — pass " +
-      "`section` (a heading's text or slug) to read just that section. Pass the returned " +
-      '`revisionId` as `baseRevisionId` when you update or patch the page. ' +
+      "`section` (a heading's text or slug) to read just that section. For updates and patches, use " +
+      '`baseRevision: {kind:"matches", revisionId}` with the returned ID, or ' +
+      '`baseRevision: {kind:"no-revision"}` if the response omits the ID. ' +
       '`contentTruncated:true` means `content` is only part of the page: NEVER pass it back to ' +
       'update_wiki_page (that would overwrite the page with the fragment) — use patch_wiki_page. ' +
       'See /projektor/agents/response-conventions/.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP route validates the required string slug and non-null cursor/section strings; direct calls retain their original destructuring behavior.
-      const { slug, maxChars, cursor, section } = input as {
-        slug: string
-        maxChars?: unknown
-        cursor?: string | null
-        section?: string | null
-      }
-      const max = maxChars ?? WIKI_DEFAULT_MAX_CHARS
+      const slug = requireStringArgument(input.slug, 'slug')
+      const cursor = optionalStringArgument(input.cursor, 'cursor')
+      const section = optionalStringArgument(input.section, 'section')
+      const max = input.maxChars ?? WIKI_DEFAULT_MAX_CHARS
       if (!Predicate.isNumber(max) || !Number.isInteger(max) || max < MIN_WIKI_WINDOW_CHARS || max > WIKI_MAX_CHARS) {
         throw new ValidationError(
           validationIssues([], { maxChars: [`must be an integer from ${MIN_WIKI_WINDOW_CHARS} to ${WIKI_MAX_CHARS}`] }),
@@ -136,7 +141,7 @@ export const wikiReadTools: MCPTool[] = [
         if (Predicate.isNullish(body)) {
           return { ...rest, outline, section, sectionFound: false }
         }
-        const sectionWindow = windowText(body, { cursor: cursor ?? undefined, max })
+        const sectionWindow = windowText(body, { cursor, max })
         return {
           ...rest,
           ...fieldsInOrder([
@@ -146,10 +151,10 @@ export const wikiReadTools: MCPTool[] = [
             ['totalChars', sectionWindow.totalChars],
             ['contentTruncated', true],
           ]),
-          ...(isNonEmptyText(sectionWindow.next) ? { next: sectionWindow.next } : {}),
+          ...(isNonEmptyText(sectionWindow.next) ? { next: sectionWindow.next } : undefined),
         }
       }
-      const contentWindow = windowText(full, { cursor: cursor ?? undefined, max })
+      const contentWindow = windowText(full, { cursor, max })
       return {
         ...rest,
         ...fieldsInOrder([
@@ -157,8 +162,10 @@ export const wikiReadTools: MCPTool[] = [
           ['content', contentWindow.text],
           ['totalChars', contentWindow.totalChars],
         ]),
-        ...(isNonEmptyText(contentWindow.next) || Predicate.isNotNullish(cursor) ? { contentTruncated: true } : {}),
-        ...(isNonEmptyText(contentWindow.next) ? { next: contentWindow.next } : {}),
+        ...(isNonEmptyText(contentWindow.next) || Predicate.isNotNullish(cursor)
+          ? { contentTruncated: true }
+          : undefined),
+        ...(isNonEmptyText(contentWindow.next) ? { next: contentWindow.next } : undefined),
       }
     },
     inputSchema: requiredObjectInputSchema(['slug'], {

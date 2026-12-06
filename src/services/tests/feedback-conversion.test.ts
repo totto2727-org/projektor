@@ -1,10 +1,11 @@
+import { assert, afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Array, Iterable, Predicate } from 'effect'
-import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import type { Effect } from 'effect'
 
 import { bulkConvertToIssue, convertFeedbackToIssue } from '#commands/feedback.ts'
 import { createIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -101,7 +102,6 @@ const fixture = function fixture(concurrentBatches = 1): ReturnType<typeof creat
     workspaceId: 'w',
     userId: 'u',
     role: 'owner',
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The workerd namespace supplies branded stubs; this SQLite fixture records the post-commit broadcast fetch.
     workspaceHub: namespace as unknown as DurableObjectNamespace,
   }
   const seed = (id: string): void => {
@@ -124,6 +124,14 @@ const singleFeedbackFixture = (concurrentBatches = 1): ReturnType<typeof fixture
   return testFixture
 }
 
+const convertOne = async (ctx: ServiceCtx): Promise<Effect.Success<ReturnType<typeof convertFeedbackToIssue>>> =>
+  runTestEffect(convertFeedbackToIssue(ctx, { feedbackId: 'f' }))
+const convertMany = async (
+  ctx: ServiceCtx,
+  feedbackIds: string[],
+): Promise<Effect.Success<ReturnType<typeof bulkConvertToIssue>>> =>
+  runTestEffect(bulkConvertToIssue(ctx, { projectId: 'p', feedbackIds }))
+
 describe('feedback conversion transaction', () => {
   afterEach(() => {
     Iterable.forEach(databases.splice(0), (database) => {
@@ -134,10 +142,7 @@ describe('feedback conversion transaction', () => {
   test('permits exactly one concurrent single conversion without orphan issues, mirrors, activity or events', async () => {
     expect.hasAssertions()
     const testFixture = singleFeedbackFixture(2)
-    const results = await Promise.allSettled([
-      convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' }),
-      convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' }),
-    ])
+    const results = await Promise.allSettled([convertOne(testFixture.ctx), convertOne(testFixture.ctx)])
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
     Iterable.forEach(['issues', 'issues_fts', 'activity'], (table) => {
@@ -158,8 +163,8 @@ describe('feedback conversion transaction', () => {
       testFixture.seed(id)
     })
     const results = await Promise.allSettled([
-      bulkConvertToIssue(testFixture.ctx, { projectId: 'p', feedbackIds: ['a', 'b'] }),
-      bulkConvertToIssue(testFixture.ctx, { projectId: 'p', feedbackIds: ['b', 'c'] }),
+      convertMany(testFixture.ctx, ['a', 'b']),
+      convertMany(testFixture.ctx, ['b', 'c']),
     ])
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
@@ -178,7 +183,7 @@ describe('feedback conversion transaction', () => {
     const testFixture = singleFeedbackFixture()
     testFixture.sqlite.exec(`CREATE TRIGGER fail_link BEFORE UPDATE OF linked_issue_id ON feedback
       BEGIN SELECT RAISE(ABORT,'link failure'); END;`)
-    await expect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' })).rejects.toThrow('link failure')
+    await expect(convertOne(testFixture.ctx)).rejects.toThrow('link failure')
     Iterable.forEach(['issues', 'issues_fts', 'activity'], (table) => {
       expect(testFixture.count(table)).toBe(0)
     })
@@ -189,7 +194,7 @@ describe('feedback conversion transaction', () => {
       status: 'new',
     })
     testFixture.sqlite.exec('DROP TRIGGER fail_link')
-    await expect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' })).resolves.toMatchObject({ number: 1 })
+    await expect(convertOne(testFixture.ctx)).resolves.toMatchObject({ number: 1 })
   })
 
   test('converts the 500-ID maximum without crossing the D1 bind cap', async () => {
@@ -198,7 +203,7 @@ describe('feedback conversion transaction', () => {
     Iterable.forEach(ids, (id) => {
       testFixture.seed(id)
     })
-    await expect(bulkConvertToIssue(testFixture.ctx, { projectId: 'p', feedbackIds: ids })).resolves.toMatchObject({
+    await expect(convertMany(testFixture.ctx, ids)).resolves.toMatchObject({
       convertedCount: 500,
       number: 1,
     })
@@ -211,12 +216,12 @@ describe('feedback conversion transaction', () => {
   test('preserves ordinary issue creation and sequential number allocation', async () => {
     const testFixture = fixture()
     await expect(
-      runTestCrypto(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal' })),
+      runTestEffect(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal' })),
     ).resolves.toMatchObject({
       number: 1,
     })
     await expect(
-      runTestCrypto(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal two' })),
+      runTestEffect(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal two' })),
     ).resolves.toMatchObject({
       number: 2,
     })

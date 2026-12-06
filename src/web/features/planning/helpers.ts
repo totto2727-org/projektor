@@ -11,30 +11,18 @@ import {
   formatUtcDatePrefix,
   utcMidnightMilliseconds,
 } from '#contracts/time.ts'
-import { parseStoryPoints } from '@/features/issues/lib/story-points.ts'
 import { formatTimestampDate } from '@/features/timestamp.ts'
 
 import type { RangeState, SprintIssue } from './types.ts'
 
 export { dateInputToUnix, unixToDateInput } from '@/features/issues/utils/date-input.ts'
 
-const DEFAULT_STORY_POINTS = 0
 const DISPLAY_DECIMAL_PLACES = 1
 const PERCENT_SCALE = 100
 
 export const formatUnixDate = function formatUnixDate(ts: number | null): string {
   return Predicate.isNullish(ts) ? '\u2013' : formatTimestampDate(ts)
 }
-export const getStoryPoints = function getStoryPoints(issue: SprintIssue): number {
-  const field = issue.customFields.find((entry) => entry.key === 'story_points')
-  if (!field) {
-    return DEFAULT_STORY_POINTS
-  }
-  return parseStoryPoints(field.value) ?? DEFAULT_STORY_POINTS
-}
-export const sumStoryPoints = (issues: Readonly<SprintIssue[]>): number =>
-  issues.reduce((sum, issue) => sum + getStoryPoints(issue), DEFAULT_STORY_POINTS)
-
 export const issueHref = function issueHref(issue: SprintIssue, workspaceSlug: string): string {
   const query = new URLSearchParams({ id: issue.id, workspace: workspaceSlug })
   if (!isNonEmptyText(issue.project_key)) {
@@ -79,7 +67,7 @@ export const rangeFromUrl = function rangeFromUrl(url: URL, now = DateTime.nowUn
     granularity: url.searchParams.get('granularity') === 'day' ? 'day' : 'week',
   }
 }
-export const formatDuration = function formatDuration(seconds: number | null): string {
+export const formatDuration = function formatDuration(seconds: number | undefined): string {
   if (Predicate.isNullish(seconds)) {
     return '\u2013'
   }
@@ -95,7 +83,7 @@ export const formatDuration = function formatDuration(seconds: number | null): s
   }
   return `${(seconds / SECONDS_PER_DAY).toFixed(DISPLAY_DECIMAL_PLACES)}d`
 }
-export const formatPercent = (value: number | null): string =>
+export const formatPercent = (value: number | undefined): string =>
   Predicate.isNullish(value) ? '\u2013' : `${Math.round(value * PERCENT_SCALE)}%`
-export const formatCount = (value: number | null): string =>
+export const formatCount = (value: number | undefined): string =>
   Predicate.isNullish(value) ? '\u2013' : value.toFixed(DISPLAY_DECIMAL_PLACES)

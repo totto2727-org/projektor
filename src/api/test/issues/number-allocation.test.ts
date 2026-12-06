@@ -1,5 +1,5 @@
+import { describe, expect, test, assert } from '@effect/vitest'
 import { Schema, Effect, Iterable } from 'effect'
-import { describe, expect, test, assert } from 'vite-plus/test'
 
 import { issuesTools } from '#api/mcp/issues.ts'
 import { env } from '#api/test/fixture-api.ts'
@@ -246,12 +246,12 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     expect(titles).toStrictEqual(['Batch A', 'Batch B'])
   })
 
-  test('fields:[...] always returns every named key: real value, or null when unset', async () => {
+  test('fields:[...] keeps requested values and omits unset fields', async () => {
     const issueMcpFixture = await seedProjectFixture({
       role: 'owner',
     })
     const { projectId, userId, workspaceId } = issueMcpFixture
-    const { id } = await seedIssue(workspaceId, projectId, userId, { title: 'Null fields test' })
+    const { id } = await seedIssue(workspaceId, projectId, userId, { title: 'Optional fields test' })
     const res = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { fields: ['id', 'assignee_id', 'sprint_id', 'links', 'rollup'], id },
       name: 'get_issue',
@@ -259,9 +259,8 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     expect(res.error).toBeUndefined()
     const issue = parseNativeMcpText(readNativeMcpResultText(res.result), JsonRecordResponse)
     // Requested fields retain their values and unrequested fields stay absent.
-    expect(Object.keys(issue).toSorted()).toStrictEqual(['assignee_id', 'id', 'links', 'rollup', 'sprint_id'])
-    // oxlint-disable-next-line unicorn/no-null -- Selected unset assignee and sprint keys must both survive the MCP fields projection.
-    expect(issue).toMatchObject({ id, assignee_id: null, sprint_id: null, links: [], rollup: { total: 0 } })
+    expect(Object.keys(issue).toSorted()).toStrictEqual(['id', 'links', 'rollup'])
+    expect(issue).toMatchObject({ id, links: [], rollup: { total: 0 } })
   })
 
   test('get_issues rejects more than 50 combined ids', async () => {
@@ -310,7 +309,9 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     })
     Iterable.forEach(['get_issue', 'list_issues', 'get_issues'], (name) => {
       const tool = issuesTools.find((candidate) => candidate.name === name)
-      expect(tool?.description).toContain('Omitted keys are null/empty/false; pass verbose:true for the raw shape.')
+      expect(tool?.description).toContain(
+        'Missing values are omitted. Pass verbose:true to include present empty/default/internal fields.',
+      )
     })
   })
 })

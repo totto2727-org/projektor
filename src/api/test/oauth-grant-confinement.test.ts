@@ -1,12 +1,13 @@
+import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
+import { HTTP_OK } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
-import { seedMember, seedToken, seedUser, seedWorkspace } from './helpers.ts'
+import { seedMember, seedProject, seedToken, seedUser, seedWorkspace } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import {
   HOST,
@@ -19,6 +20,7 @@ import {
   createOAuthBrowser,
 } from './oauth-flow-fixture.ts'
 import type { TokenResponse, OAuthTestContext } from './oauth-flow-fixture.ts'
+import { IdListResponse, McpRpcResponse, parseNativeMcpText, readNativeJson } from './response-json.ts'
 
 type GrantAdminData = Readonly<{
   email: string
@@ -34,14 +36,24 @@ const seedGrantAdmin = async function seedGrantAdmin(): Promise<GrantAdminData> 
   return { email, workspaceId }
 }
 
+const expectListedProject = async (response: Response, projectId: string): Promise<void> => {
+  expect(response.status).toBe(HTTP_OK)
+  const { error, result } = await readNativeJson(response, McpRpcResponse)
+  expect(error).toBeUndefined()
+  expect(result?.isError).not.toBe(true)
+  const text = result?.content?.[0]?.text
+  assert.isDefined(text)
+  const projects = parseNativeMcpText(text, IdListResponse)
+  expect(projects.map(({ id }) => id)).toStrictEqual([projectId])
+}
+
 const enforceGrantedScopes = async ({ browser }: OAuthTestContext): Promise<void> => {
   const { email, workspaceId } = await seedGrantAdmin()
+  const project = await seedProject(workspaceId)
   const { tokens } = await connect(browser, { email, scope: 'projektor:read', workspaceId })
 
-  await expect(mcpCall(workspaceId, tokens.access_token, { name: 'list_projects' })).resolves.toHaveProperty(
-    'status',
-    200,
-  )
+  const read = await mcpCall(workspaceId, tokens.access_token, { name: 'list_projects' })
+  await expectListedProject(read, project.id)
 
   const write = await mcpCall(workspaceId, tokens.access_token, {
     name: 'create_project',
@@ -49,6 +61,10 @@ const enforceGrantedScopes = async ({ browser }: OAuthTestContext): Promise<void
   })
   expect(write.status).toBe(403)
   expect(write.headers.get('WWW-Authenticate')).toContain('insufficient_scope')
+  const { results } = await env.DB.prepare('SELECT id, key FROM projects WHERE workspace_id = ?')
+    .bind(workspaceId)
+    .all()
+  expect(results).toStrictEqual([project])
 }
 
 const rotateRefreshToken = async ({ browser }: OAuthTestContext): Promise<void> => {
@@ -185,6 +201,7 @@ describe('oauth authorization and grant lifecycle', () => {
       browser,
     }) => {
       const { email, workspaceId } = await seedGrantAdmin()
+      const project = await seedProject(workspaceId)
       const response = await registerClient(browser)
       expect(response.status).toBe(201)
       const client = await response.json<{ client_id: string }>()
@@ -197,13 +214,9 @@ describe('oauth authorization and grant lifecycle', () => {
         redirectUri: ORCA_REDIRECT,
       })
 
-      expect({ type: tokens.token_type, segments: tokens.access_token.split(':').length }).toStrictEqual({
-        type: 'bearer',
-        segments: 3,
-      })
+      expect(tokens.token_type).toBe('bearer')
       const res = await mcpCall(workspaceId, tokens.access_token, { name: 'list_projects' })
-      const reply = await res.json<{ error?: unknown }>()
-      expect({ status: res.status, hasError: 'error' in reply }).toStrictEqual({ status: 200, hasError: false })
+      await expectListedProject(res, project.id)
     })
 
     test<OAuthTestContext>("refuses the same token against another workspace's MCP endpoint", async ({ browser }) => {

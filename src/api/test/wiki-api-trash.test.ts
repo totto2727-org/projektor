@@ -1,5 +1,5 @@
+import { expect, assert, describe, test } from '@effect/vitest'
 import { Predicate, Schema } from 'effect'
-import { expect, assert, describe, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { runInOrder } from '#tests/run-effect.ts'
@@ -202,7 +202,7 @@ const trashLifecycleCases: WikiCase[] = [
     'covers MCP list_wiki_trash / undelete_wiki_page / purge_wiki_trash mirror the REST behavior',
     async (): Promise<void> => {
       const { prepareExpiredTrash, createPage, slug, token, trashPage, workspaceId } = await seedAdminWikiTrashFixture()
-      const mcp = async function mcp<T>(name: string, args: unknown): Promise<JsonRpcError | JsonRpcResult<T>> {
+      const mcp = async function mcp<T>(name: string, args?: unknown): Promise<JsonRpcError | JsonRpcResult<T>> {
         await resetRateLimits()
         return mcpCall<T>(workspaceId, { arguments: args, name }, authHeaders(token, slug))
       }
@@ -210,7 +210,7 @@ const trashLifecycleCases: WikiCase[] = [
       await trashPage(page.slug)
 
       const trashList = mcpData(
-        await mcp('list_wiki_trash', {}),
+        await mcp('list_wiki_trash'),
         Schema.Array(Schema.Struct({ id: Schema.String, purgeAfter: Schema.Number })).pipe(Schema.mutable),
       )
       expect(trashList.some((trashedPage) => trashedPage.id === page.id)).toBe(true)
@@ -224,7 +224,7 @@ const trashLifecycleCases: WikiCase[] = [
       await trashPage(page.slug)
       await prepareExpiredTrash().run()
       const purged = mcpData(
-        await mcp('purge_wiki_trash', {}),
+        await mcp('purge_wiki_trash'),
         Schema.Struct({ purgedCount: Schema.Number, purgedIds: Schema.Array(Schema.String).pipe(Schema.mutable) }),
       )
       expect(purged.purgedIds).toContain(page.id)

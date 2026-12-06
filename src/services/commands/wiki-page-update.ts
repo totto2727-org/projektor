@@ -1,11 +1,14 @@
 import { and, eq } from 'drizzle-orm'
-import { Effect, Array, Option, Predicate } from 'effect'
+import { Effect, Array, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
-import { UpdatePageSchema } from '#contracts/inputs/wiki.ts'
+import { UpdatePageSchema, wikiRevisionAt } from '#contracts/inputs/wiki.ts'
+import type { ParentMove } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
+import type { WikiFreshness } from '#contracts/wiki-freshness.ts'
 import { drizzle, schema } from '#db'
 import { isUniqueConstraintError } from '#services/errors.ts'
 
@@ -14,7 +17,6 @@ import { ConflictError, NotFoundError, ValidationError } from './errors.ts'
 import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { computeFreshness } from './wiki-freshness.ts'
-import type { WikiFreshness } from './wiki-freshness.ts'
 import { parseWikiFrontmatter, stampWikiFrontmatterVerification } from './wiki-frontmatter.ts'
 import type { WikiFrontmatterMeta } from './wiki-frontmatter.ts'
 import {
@@ -73,7 +75,7 @@ const buildWikiRedirectStatement = Effect.fn('buildWikiRedirectStatement')(funct
     now: number
     page: Pick<Awaited<ReturnType<typeof resolvePageByIdOrSlug>>, 'id' | 'slug'>
   }>,
-): Effect.fn.Return<D1PreparedStatement, unknown> {
+): Effect.fn.Return<D1PreparedStatement, unknown, SecureRandom.SecureRandom> {
   const insertRedirect = orm.insert(schema.wikiRedirects)
   const redirectValues = fieldsInOrder([
     ['id', yield* wikiWriteUuid],
@@ -117,12 +119,12 @@ const buildUpdateWikiPageStatements = Effect.fn('buildUpdateWikiPageStatements')
   fields: Readonly<{
     title?: string
     content?: string
-    parentId?: string | null
+    parent?: ParentMove
     slug?: string
     summary?: string
   }>,
-): Effect.fn.Return<D1PreparedStatement[], unknown> {
-  const { title, content, parentId, slug, summary } = fields
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
+  const { title, content, parent, slug, summary } = fields
   const statements: D1PreparedStatement[] = []
 
   if (Predicate.isNotNullish(content)) {
@@ -134,7 +136,7 @@ const buildUpdateWikiPageStatements = Effect.fn('buildUpdateWikiPageStatements')
     statements.push(yield* buildWikiRevisionStatement(ctx, orm, { now, page, readSummary: () => summary }))
   }
 
-  const setData = buildWikiPageUpdateSet(now, ctx.userId, { content, meta, parentId, slug, title })
+  const setData = buildWikiPageUpdateSet(now, ctx.userId, { content, meta, parent, slug, title })
   const pageUpdate = orm.update(schema.wikiPages).set(setData).where(eq(schema.wikiPages.id, page.id))
   statements.push(prepareQuery(ctx.db, pageUpdate.toSQL()))
 
@@ -178,7 +180,7 @@ const buildUpdateWikiPageReindexStatements = async function buildUpdateWikiPageR
     statements.push(...buildFtsReindexStatements(ctx, page.id, { title: finalTitle, content: finalContent, tags }))
   }
   if (Predicate.isNotNullish(content)) {
-    statements.push(...(await buildWikiLinksReindexStatements(ctx, orm, page.id, content)))
+    statements.push(...(await buildWikiLinksReindexStatements(ctx, orm, { id: page.id, content })))
   }
   return statements
 }
@@ -217,12 +219,12 @@ const finalizeWikiPageUpdate = async function finalizeWikiPageUpdate(
   fields: Readonly<{
     title: string | undefined
     content: string | undefined
-    parentId: string | null | undefined
+    parent?: ParentMove
     slug: string | undefined
     meta: ReturnType<typeof parseWikiFrontmatter> | undefined
   }>,
 ): Promise<void> {
-  const { title, content, parentId, slug, meta } = fields
+  const { title, content, parent, slug, meta } = fields
   await recordActivity(ctx, {
     entityType: 'wiki_page',
     entityId: page.id,
@@ -232,7 +234,7 @@ const finalizeWikiPageUpdate = async function finalizeWikiPageUpdate(
 
   const isTemplate = meta?.isTemplate ?? page.isTemplate
   if (!isTemplate) {
-    const watcherParentId = Option.getOrElse(Option.fromUndefinedOr(parentId), () => page.parentId)
+    const watcherParentId = parent?.kind === 'root' ? undefined : (parent?.parentId ?? page.parentId)
     await notifyWikiWatchers(ctx, {
       pageId: page.id,
       parentId: watcherParentId,
@@ -288,12 +290,12 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
-): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
+): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
   const parsed = UpdatePageSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
-  const { title, content, parentId, slug, summary } = parsed.data
+  const { title, content, parent, slug, summary } = parsed.data
   const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
   const { now, orm } = yield* Effect.promise(async () => authorizeWikiPageUpdate(ctx, page, parsed.data))
 
@@ -322,12 +324,12 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
    * than stored somewhere with no corresponding snapshot.
    *
    * PROJ-520 / PROJ-919: the revision pointer only advances on a content edit, so
-   * baseRevisionId (the check above) says nothing about metadata. What stops a
+   * baseRevision (the check above) says nothing about metadata. What stops a
    * title/slug/parent-only write from being silently overwritten is the write guard:
    * it compares the page's `version`, which every write bumps, so a write that lands
    * between this call's read and its batch → 409, whatever it changed. Callers that
-   * hold no base at all — moves (parentId only) and renames from the web UI, and any
-   * MCP caller that omits baseRevisionId — are last-write-wins against writes that
+   * hold no base at all — moves (parent only) and renames from the web UI, and any
+   * MCP caller that omits baseRevision — are last-write-wins against writes that
    * finished before their request arrived; that's documented on update_wiki_page.
    * PROJ-511: every statement below is collected, not awaited, and executed as one
    * ctx.db.batch() call — the content write, its revision snapshot, its wiki_fts
@@ -337,7 +339,7 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
    * longer leave the page updated with a stale/wiped links or FTS row.
    */
   const edit = { orm, page, now, isRename, meta, slug }
-  const statements = yield* buildUpdateWikiPageStatements(ctx, edit, { content, parentId, slug, summary, title })
+  const statements = yield* buildUpdateWikiPageStatements(ctx, edit, { content, parent, slug, summary, title })
   statements.push(
     ...(yield* Effect.promise(async () => buildUpdateWikiPageReindexStatements(ctx, edit, { content, title }))),
   )
@@ -350,13 +352,13 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
   yield* Effect.promise(async () => appendWikiIncomingLinkUpdates(ctx, page, { title, slug, isRename, statements }))
 
   yield* Effect.promise(async () => writeUpdateWikiPageBatch(ctx, edit, statements))
-  yield* Effect.promise(async () => finalizeWikiPageUpdate(ctx, page, { content, meta, parentId, slug, title }))
+  yield* Effect.promise(async () => finalizeWikiPageUpdate(ctx, page, { content, meta, parent, slug, title }))
 
   return { ok: true, url: wikiPagePath(slug ?? page.slug) }
 }, Effect.uninterruptible)
 
 interface WikiVerificationReply {
-  freshness: WikiFreshness | null
+  freshness?: WikiFreshness
   ok: true
   url: string
   verifiedAt: WikiFrontmatterMeta['verifiedAt']
@@ -368,15 +370,18 @@ const wikiVerificationReply = function wikiVerificationReply(
   page: Pick<Awaited<ReturnType<typeof resolvePageByIdOrSlug>>, 'slug'>,
   now: number,
 ): WikiVerificationReply {
+  const freshness = computeFreshness({
+    verifiedAt: meta.verifiedAt,
+    verifyInterval: meta.verifyInterval,
+    status: meta.status,
+    now,
+  })
   return fieldsInOrder([
     ['ok', true],
     ['verifiedAt', meta.verifiedAt],
     ['verifiedBy', meta.verifiedBy],
     ['url', wikiPagePath(page.slug)],
-    [
-      'freshness',
-      computeFreshness({ verifiedAt: meta.verifiedAt, verifyInterval: meta.verifyInterval, status: meta.status, now }),
-    ],
+    ['freshness', freshness],
   ])
 }
 
@@ -394,7 +399,7 @@ const wikiVerificationReply = function wikiVerificationReply(
 export const verifyWikiPage = Effect.fn('verifyWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
-): Effect.fn.Return<WikiVerificationReply, unknown> {
+): Effect.fn.Return<WikiVerificationReply, unknown, SecureRandom.SecureRandom> {
   const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
   yield* Effect.promise(async () => requireWikiWrite(ctx, page.projectId))
 
@@ -425,7 +430,7 @@ export const verifyWikiPage = Effect.fn('verifyWikiPage')(function* (
     fieldsInOrder([
       ['content', newContent],
       ['summary', 'Verified'],
-      ['baseRevisionId', baseRevisionId],
+      ['baseRevision', wikiRevisionAt(baseRevisionId)],
     ]),
   )
 

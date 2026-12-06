@@ -1,10 +1,10 @@
-import { makeWorkerBridge } from 'alchemy/Cloudflare/Bridge'
+import { makeWorkerBridge } from '@alchemy.run/cloudflare/Bridge'
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import { Data, Iterable, Predicate } from 'effect'
 import migrations from 'virtual:fixture-migrations'
 import entrypoint from 'virtual:production-core-entrypoint'
 
-import type { CoreEnvironment } from '#core/environment.ts'
+import { isCoreEnvironment } from '#core/environment.ts'
 import { FixtureInitialization } from '#tests/fixture-initialization.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
@@ -19,10 +19,7 @@ const NativeCore = makeWorkerBridge(WorkerEntrypoint, {
 const migrationsReady = new FixtureInitialization<{ migrations: number }>()
 
 /** Acceptance-only entrypoint. Production Core never imports or applies migrations. */
-// oxlint-disable-next-line import/no-default-export -- Workerd loads the test Core service class from the default export.
 export default class FixtureCore extends NativeCore {
-  // oxlint-disable-next-line rules/no-readonly -- Workerd owns the inherited read-only environment binding.
-  declare public readonly env: CoreEnvironment
   public async initializeFixture(): Promise<{ migrations: number }> {
     return migrationsReady.run(async () => this.applyFixtureMigrations())
   }
@@ -38,7 +35,11 @@ export default class FixtureCore extends NativeCore {
   }
 
   private async applyFixtureMigrations(): Promise<{ migrations: number }> {
-    const db = this.env.DB
+    const environment: unknown = this.env
+    if (!isCoreEnvironment(environment)) {
+      throw new MigrationHistoryError({ message: 'Invalid fixture Core bindings' })
+    }
+    const { DB: db } = environment
     await db
       .prepare('CREATE TABLE IF NOT EXISTS __projektor_fixture_migrations (name TEXT PRIMARY KEY, hash TEXT NOT NULL)')
       .run()

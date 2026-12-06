@@ -1,4 +1,4 @@
-import { Predicate, Effect, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import { HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
 import { CORE_ACTOR_HEADER } from '#core/contract.ts'
@@ -19,11 +19,11 @@ const decodeBinaryFailure = Schema.decodeEffect(Schema.fromJsonString(BinaryFail
  */
 export const transferCoreBinary = function transferCoreBinary(
   path: string,
-  options: Readonly<{ method?: string; body?: BodyInit; headers?: HeadersInit }> = {},
+  options?: Readonly<{ method?: string; body?: BodyInit; headers?: HeadersInit }>,
 ): Effect.Effect<Response, ApiError, RequestServices> {
   return Effect.gen(function* () {
     const services = yield* RequestServices
-    const headers = new Headers(options.headers)
+    const headers = new Headers(options?.headers)
     const accessJwt =
       services.request.headers.get('cf-access-jwt-assertion') ??
       services.request.headers
@@ -37,16 +37,16 @@ export const transferCoreBinary = function transferCoreBinary(
       JSON.stringify({
         requestUrl: services.request.url,
         method: services.request.method,
-        ...(Predicate.isNotNullish(accessJwt) && Predicate.isNotNullish(accessJwt) ? { accessJwt } : {}),
+        accessJwt,
       }),
     )
     const response = yield* Effect.tryPromise({
       try: async (signal) =>
         services.env.CORE.fetch(
           new Request(`https://core.internal${path}`, {
-            method: options.method ?? 'GET',
+            method: options?.method ?? 'GET',
             headers,
-            body: options.body,
+            body: options?.body,
             signal: AbortSignal.any([services.request.signal, signal]),
           }),
         ),

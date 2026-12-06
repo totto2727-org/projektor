@@ -1,25 +1,58 @@
-// oxlint-disable-next-line rules/no-node-imports -- The parity visitor enumerates directories synchronously and reads source only after checking its cache and in-memory override.
-import { readdirSync, readFileSync } from 'node:fs'
-// oxlint-disable-next-line rules/no-node-imports -- Resolve relative imports to native paths so disk modules and in-memory fixtures share the same keys.
-import nodePath from 'node:path'
-// oxlint-disable-next-line rules/no-node-imports -- Decode resolved package file URLs to exact native filenames, including escaped spaces, hashes and percent signs.
-import { fileURLToPath } from 'node:url'
-
-import { Iterable, String, Predicate } from 'effect'
+import { assert } from '@effect/vitest'
+import { Effect, FileSystem, Iterable, String, Predicate } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
-import { assert } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
-export const SRC = nodePath.join(import.meta.dirname, '../..')
-export const SERVICES = nodePath.join(SRC, '..', 'services')
-export const COMMANDS = nodePath.join(SERVICES, 'commands')
+import { paths, readSourceText, runSourceEffect, sourceTree } from './source-files.ts'
 
-const tsFiles = function tsFiles(dir: string): string[] {
-  // oxlint-disable-next-line node/no-sync -- The synchronous parity visitor expands each directory when visited so it sees current files and reports missing roots immediately.
-  return readdirSync(dir).filter((file) => file.endsWith('.ts'))
+export const SRC = paths.join(import.meta.dirname, '../..')
+export const SERVICES = paths.join(SRC, '..', 'services')
+export const COMMANDS = paths.join(SERVICES, 'commands')
+const CORE = paths.join(SRC, '..', 'core')
+export const CORE_API = paths.join(CORE, 'api')
+export const MCP = paths.join(SRC, 'mcp')
+export const ROUTES = paths.join(SRC, 'routes')
+
+const isTsFile = (path: string): boolean => path.endsWith('.ts')
+const directorySources = new Map<string, string[]>()
+const diskSources = new Map<string, string>()
+
+export const snapshotParitySources = async function snapshotParitySources(): Promise<void> {
+  await runSourceEffect(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      yield* Effect.forEach([COMMANDS, CORE_API, MCP, ROUTES], (directory) =>
+        Effect.map(fs.readDirectory(directory), (names) => {
+          directorySources.set(
+            directory,
+            names.filter((name) => isTsFile(name)).map((name) => paths.join(directory, name)),
+          )
+        }),
+      )
+      const groups = yield* Effect.forEach(
+        [SERVICES, paths.join(SRC, 'services'), CORE_API, MCP, ROUTES],
+        (directory) => sourceTree(directory, isTsFile),
+      )
+      const files = [
+        ...groups.flat(),
+        paths.join(SRC, 'worker.ts'),
+        paths.join(CORE, 'worker.ts'),
+        paths.join(CORE, 'files.ts'),
+        paths.join(CORE, 'shared-logo.ts'),
+      ]
+      yield* Effect.forEach(
+        files,
+        (path) =>
+          Effect.map(readSourceText(path), (text) => {
+            diskSources.set(path, text)
+          }),
+        { concurrency: 16, discard: true },
+      )
+    }),
+  )
 }
 
 /**
@@ -29,7 +62,14 @@ const tsFiles = function tsFiles(dir: string): string[] {
  * @returns {string[]} The source paths to scan for MCP parity.
  */
 export const expandToFiles = function expandToFiles(path: string): string[] {
-  return path.endsWith('.ts') ? [path] : tsFiles(path).map((fileName) => nodePath.join(path, fileName))
+  if (isTsFile(path)) {
+    return [path]
+  }
+  const files = directorySources.get(path)
+  if (!files) {
+    assert.fail(`Missing parity source directory: ${path}`)
+  }
+  return files
 }
 
 /** Qualified import bindings keep facade names distinct from their canonical domain operations. */
@@ -72,8 +112,10 @@ export const sourceModule = function sourceModule(path: string, sourceOverride?:
   if (cached) {
     return cached
   }
-  // oxlint-disable-next-line node/no-sync -- The AST visitor needs the module immediately and reads disk only when neither the cache nor an in-memory fixture supplies it.
-  const source = sourceOverride ?? readFileSync(path, 'utf8')
+  const source = sourceOverride ?? diskSources.get(path)
+  if (Predicate.isNullish(source)) {
+    assert.fail(`Missing parity source: ${path}`)
+  }
   const ast = parseSource(path, source)
   const imports: SourceModule['imports'] = new Map()
   const reexports: SourceModule['reexports'] = new Map()
@@ -87,9 +129,11 @@ export const sourceModule = function sourceModule(path: string, sourceOverride?:
     const specifier = declaration.moduleSpecifier.text
     const resolveTarget = (): string | undefined => {
       if (specifier.startsWith('#')) {
-        return fileURLToPath(import.meta.resolve(specifier))
+        const url = new URL(import.meta.resolve(specifier))
+        // oxlint-disable-next-line rules/no-effect-runtime-run -- NodePath converts the resolved file URL synchronously at the compiler's import boundary.
+        return Effect.runSync(paths.fromFileUrl(url))
       }
-      return specifier.startsWith('.') ? nodePath.join(path, '..', `${specifier.replace(/\.ts$/u, '')}.ts`) : undefined
+      return specifier.startsWith('.') ? paths.join(path, '..', `${specifier.replace(/\.ts$/u, '')}.ts`) : undefined
     }
     const target = resolveTarget()
     if (Predicate.isNullish(target) || String.isEmpty(target)) {
@@ -163,14 +207,30 @@ const recordCoreMethod = function recordCoreMethod(module: SourceModule, name: s
 
 export const usesOrderedFields = function usesOrderedFields(module: SourceModule, expression: ts.Node): boolean {
   const factory = importedSymbol(module, expression)
-  return (
-    factory?.path === nodePath.join(SRC, '..', 'contracts', 'ordered-fields.ts') && factory.name === 'fieldsInOrder'
-  )
+  return factory?.path === paths.join(SRC, '..', 'contracts', 'ordered-fields.ts') && factory.name === 'fieldsInOrder'
 }
 
 interface OrderedFieldEntry {
   name: string
   value: ts.Node
+}
+
+const CORE_OPERATION_NAME_ARGUMENT = 0
+const coreDescriptorFactories = new Set(['operation', 'effectOperation', 'personalCredential', 'globalRead'])
+
+const coreDescriptorEntry = function coreDescriptorEntry(
+  module: SourceModule,
+  entry: ts.CallExpression,
+): OrderedFieldEntry[] {
+  const factory = importedSymbol(module, entry.expression)
+  if (factory?.path !== paths.join(CORE_API, 'domain-bindings.ts') || !coreDescriptorFactories.has(factory.name)) {
+    return []
+  }
+  const name = entry.arguments.at(CORE_OPERATION_NAME_ARGUMENT)
+  if (Predicate.isNullish(name) || !ts.isStringLiteral(name) || !coreMethodName.test(name.text)) {
+    assert.fail(`Unresolved Core operation name in ${module.path}`)
+  }
+  return [{ name: name.text, value: entry }]
 }
 
 export const orderedFieldEntries = function orderedFieldEntries(
@@ -186,6 +246,9 @@ export const orderedFieldEntries = function orderedFieldEntries(
     return []
   }
   return entries.elements.flatMap((entry): OrderedFieldEntry[] => {
+    if (ts.isCallExpression(entry)) {
+      return coreDescriptorEntry(module, entry)
+    }
     if (!ts.isArrayLiteralExpression(entry)) {
       return []
     }
@@ -198,7 +261,7 @@ export const orderedFieldEntries = function orderedFieldEntries(
 
 export const indexCoreMethods = (): void => {
   Iterable.forEach(
-    expandToFiles(nodePath.join(SRC, '..', 'core', 'api')).filter((path) => !path.endsWith('.test.ts')),
+    expandToFiles(CORE_API).filter((path) => !path.endsWith('.test.ts')),
     (path): void => {
       const module = sourceModule(path)
       const visit = function visit(node: ts.Node): void {

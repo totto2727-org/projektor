@@ -1,7 +1,7 @@
 import * as RuntimeServices from '@alchemy.run/cloudflare-runtime/core/RuntimeServices'
 import * as Credentials from '@distilled.cloud/cloudflare/Credentials'
 import { NodeServices } from '@effect/platform-node'
-import { Data, String, Predicate, Effect, Exit, Layer, Scope } from 'effect'
+import { Data, String, Predicate, Effect, Layer, ManagedRuntime } from 'effect'
 import type { Context } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import type { Plugin } from 'vite-plus'
@@ -22,7 +22,6 @@ const openPreviewRuntime = async function openPreviewRuntime(): Promise<{
         'Run previews through the E2E config so all three Workers use one isolated runtime and storage directory.',
     })
   }
-  const scope = Scope.makeUnsafe()
   /*
    * Use the supported public runtime factory, not private Paths/services.
    * It includes the remote-binding layer, but credentials cannot resolve and
@@ -49,29 +48,34 @@ const openPreviewRuntime = async function openPreviewRuntime(): Promise<{
             )
       })
     }),
+    // oxlint-disable-next-line rules/no-effect-provide -- Wrap the real preview transport before permitting only loopback requests.
   ).pipe(Layer.provide(FetchHttpClient.layer))
-  const inlineApi = await makeInlineApiLayer(directory)
-  const runtime = Layer.merge(
+  const networkServices = Layer.merge(noCredentials, localHttp)
+  const previewServices = Layer.merge(
     RuntimeServices.layerRuntime({
       api: { accountId: 'local-e2e-no-remote' },
       storage: { directory },
     }),
-    inlineApi,
-  ).pipe(Layer.provideMerge(NodeServices.layer), Layer.provide(Layer.merge(noCredentials, localHttp)))
-  const context = await runtime.pipe(Layer.buildWithScope(scope), Effect.runPromise)
-  const lifecycle: Plugin = {
-    name: 'projektor-e2e-local-runtime-lifecycle',
-    configurePreviewServer(server) {
-      server.httpServer.once('close', () => {
-        const close = Scope.closeUnsafe(scope, Exit.void)
-        if (close) {
-          // oxlint-disable-next-line rules/no-effect-runtime-run -- The Vite server close event starts the preview scope finalizers.
-          Effect.runFork(close)
-        }
-      })
-    },
+    makeInlineApiLayer(directory),
+  ).pipe(
+    // oxlint-disable-next-line rules/no-effect-provide -- The isolated preview runtime and artifact reader both need local Node services.
+    Layer.provideMerge(NodeServices.layer),
+    // oxlint-disable-next-line rules/no-effect-provide -- Prevent the local preview runtime from using remote HTTP or real Cloudflare credentials.
+    Layer.provide(networkServices),
+  )
+  const runtime = ManagedRuntime.make(previewServices)
+  try {
+    return {
+      context: await runtime.context(),
+      lifecycle: {
+        name: 'projektor-e2e-local-runtime-lifecycle',
+        closePreviewServer: runtime.dispose,
+      },
+    }
+  } catch (error) {
+    await runtime.dispose()
+    throw error
   }
-  return { context, lifecycle }
 }
 
 /**

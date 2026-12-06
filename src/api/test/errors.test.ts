@@ -1,10 +1,11 @@
-import { Context } from 'hono'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
+import { Data } from 'effect'
+import { HttpServerResponse } from 'effect/http'
 
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { toMcpError } from '#api/mcp/error-adapter.ts'
-import { ConflictError, ForbiddenError, NotFoundError, ServiceError, ValidationError } from '#commands/errors.ts'
-import type { HonoEnv } from '#types'
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '#commands/errors.ts'
+import { isServiceError } from '#contracts/errors.ts'
 
 describe('covers ValidationError', () => {
   test('carries the zod-flattened issues and a fixed message', () => {
@@ -12,8 +13,8 @@ describe('covers ValidationError', () => {
     const err = new ValidationError(issues)
     expect(err.kind).toBe('validation')
     expect(err.message).toBe('Validation failed')
-    expect(err.issues).toBe(issues)
-    expect(err).toBeInstanceOf(ServiceError)
+    expect(err.issues).toStrictEqual(issues)
+    expect(isServiceError(err)).toBe(true)
   })
 })
 
@@ -62,36 +63,34 @@ describe('covers ConflictError', () => {
  * wrong HTTP/JSON-RPC status. Cover both surfaces directly here.
  */
 describe('http/error-adapter: serviceErrToResponse', () => {
-  const httpContext = new Context<HonoEnv>(new Request('http://localhost/'))
-
   test('maps ValidationError to 400 with the issues payload', async () => {
     const issues = { formErrors: [], fieldErrors: { name: ['required'] } }
-    const res = serviceErrToResponse(httpContext, new ValidationError(issues))
+    const res = HttpServerResponse.toWeb(serviceErrToResponse(new ValidationError(issues)))
     expect(res.status).toBe(400)
     await expect(res.json()).resolves.toStrictEqual({ error: issues })
   })
 
   test('maps NotFoundError to 404 with the message', async () => {
-    const res = serviceErrToResponse(httpContext, new NotFoundError('Issue not found'))
+    const res = HttpServerResponse.toWeb(serviceErrToResponse(new NotFoundError('Issue not found')))
     expect(res.status).toBe(404)
     await expect(res.json()).resolves.toStrictEqual({ error: 'Issue not found' })
   })
 
   test('maps ForbiddenError to 403 with the message', async () => {
-    const res = serviceErrToResponse(httpContext, new ForbiddenError('nope'))
+    const res = HttpServerResponse.toWeb(serviceErrToResponse(new ForbiddenError('nope')))
     expect(res.status).toBe(403)
     await expect(res.json()).resolves.toStrictEqual({ error: 'nope' })
   })
 
   test('maps ConflictError to 409 with the message', async () => {
-    const res = serviceErrToResponse(httpContext, new ConflictError('taken'))
+    const res = HttpServerResponse.toWeb(serviceErrToResponse(new ConflictError('taken')))
     expect(res.status).toBe(409)
     await expect(res.json()).resolves.toStrictEqual({ error: 'taken' })
   })
 
-  test("rethrows anything that isn't a ServiceError", () => {
-    // oxlint-disable-next-line rules/require-tagged-error -- Exercise the HTTP adapter's rethrow path for a plain upstream Error.
-    expect(() => serviceErrToResponse(httpContext, new Error('boom'))).toThrow('boom')
+  test("rethrows anything that isn't a ServiceError", async () => {
+    const failure = { message: 'boom', details: 'private driver diagnostic' }
+    await expect(Promise.try(() => serviceErrToResponse(failure))).rejects.toBe(failure)
   })
 })
 
@@ -103,7 +102,7 @@ describe('mcp/error-adapter: toMcpError', () => {
    * JSON-RPC 2.0 `error.data` member instead.
    */
   test('maps ValidationError to -32602 with the issues in error.data and a message summary', () => {
-    const issues = { formErrors: ['ambiguous heading'], fieldErrors: {} }
+    const issues = { formErrors: ['ambiguous heading'] }
     const result = toMcpError(new ValidationError(issues), 'req-1')
     expect(result).toStrictEqual({
       code: -32_602,
@@ -142,6 +141,7 @@ describe('mcp/error-adapter: toMcpError', () => {
    * omit `data` (per the JSON-RPC 2.0 contract) rather than sending `data: {}`.
    */
   test('treats an empty NotFoundError.details object as no details', () => {
+    // oxlint-disable-next-line rules/no-empty-object -- An explicitly empty details record is the legacy NotFoundError shape under test.
     expect(toMcpError(new NotFoundError('Issue not found', {}), 'req-1')).toStrictEqual({
       code: -32_000,
       message: 'Issue not found',
@@ -157,6 +157,12 @@ describe('mcp/error-adapter: toMcpError', () => {
 })
 
 describe('conflicts and internal MCP errors', () => {
+  const ConflictLookalike = Data.TaggedClass('ConflictError')<{
+    kind: 'conflict'
+    message: string
+    details: string
+  }>
+
   test('maps ConflictError to -32000 with its client-facing message', () => {
     expect(toMcpError(new ConflictError('Slug taken'), 'req-1')).toStrictEqual({
       code: -32_000,
@@ -199,6 +205,7 @@ describe('conflicts and internal MCP errors', () => {
    * omit `data` (per the JSON-RPC 2.0 contract) rather than sending `data: {}`.
    */
   test('treats an empty ConflictError.details object as no details', () => {
+    // oxlint-disable-next-line rules/no-empty-object -- An explicitly empty details record is the legacy ConflictError shape under test.
     expect(toMcpError(new ConflictError('Slug taken', {}), 'req-1')).toStrictEqual({
       code: -32_000,
       message: 'Slug taken',
@@ -206,8 +213,12 @@ describe('conflicts and internal MCP errors', () => {
   })
 
   test('maps a non-ServiceError to a generic internal error carrying the request id, not the raw message', () => {
-    // oxlint-disable-next-line rules/require-tagged-error -- The MCP adapter must redact a plain upstream Error's private message.
-    const result = toMcpError(new Error('stack trace with secrets'), 'req-42')
+    const lookalike = new ConflictLookalike({
+      kind: 'conflict',
+      message: 'stack trace with secrets',
+      details: 'private driver diagnostic',
+    })
+    const result = toMcpError(lookalike, 'req-42')
     expect(result.code).toBe(-32_000)
     expect(result.message).toBe('Internal error (request: req-42)')
     expect(result.message).not.toContain('stack trace with secrets')

@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { seedFixture, seedMember } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'

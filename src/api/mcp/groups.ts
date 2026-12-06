@@ -12,7 +12,12 @@ import {
 } from '#api/services/groups.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
+import {
+  objectInputSchema,
+  requiredObjectInputSchema,
+  describedInputProperty,
+  requireStringArgument,
+} from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 
 export const groupsTools: MCPTool[] = [
@@ -20,19 +25,17 @@ export const groupsTools: MCPTool[] = [
     annotations: READ,
     description:
       'List access groups. Owner/admin see all groups in the workspace; other members see only groups they belong to.',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return listGroups(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_groups',
   },
   {
     annotations: READ,
     description: 'Get an access group with its members and project grants',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string group id; direct calls still forward their supplied id.
-      const { id } = input as { id: string }
-      return getGroup(ctx, id)
+    handler(input, ctx) {
+      return getGroup(ctx, requireStringArgument(input.id, 'id'))
     },
     inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Group ID') }),
     name: 'get_group',
@@ -42,10 +45,10 @@ export const groupsTools: MCPTool[] = [
     description:
       'List every workspace member with the access groups they belong to (owner/admin only). ' +
       'Members with no groups appear with an empty list — the pending/default-deny state.',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return listMemberGroups(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_member_groups',
   },
   {
@@ -57,11 +60,7 @@ export const groupsTools: MCPTool[] = [
     },
     inputSchema: requiredObjectInputSchema(['name'], {
       name: describedInputProperty('string', 'Group name, unique per workspace (max 100)'),
-      description: {
-        type: 'string',
-        nullable: true,
-        description: 'Optional description (max 500; null means no description)',
-      },
+      description: describedInputProperty('string', 'Optional description (max 500 characters)'),
     }),
     name: 'create_group',
   },
@@ -69,14 +68,20 @@ export const groupsTools: MCPTool[] = [
     annotations: IDEMPOTENT_WRITE,
     description: 'Rename an access group or change its description (owner/admin only)',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string group id; remaining fields are passed unmodified for service validation.
-      const { id, ...fields } = input as { id: string; [k: string]: unknown }
-      return updateGroup(ctx, id, fields)
+      const { id, ...fields } = input
+      return updateGroup(ctx, requireStringArgument(id, 'id'), fields)
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: describedInputProperty('string', 'Group ID'),
       name: describedInputProperty('string', 'New group name'),
-      description: { type: 'string', nullable: true, description: 'New description; null clears it' },
+      description: describedInputProperty('string', 'New description'),
+      clear: {
+        type: 'array',
+        items: { type: 'string', enum: ['description'] },
+        minItems: 1,
+        maxItems: 1,
+        description: 'Clear the existing description instead of setting a new one',
+      },
     }),
     name: 'update_group',
   },
@@ -84,9 +89,7 @@ export const groupsTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Delete an access group; its memberships and project grants cascade (owner/admin only)',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string group id; direct calls still forward their supplied id.
-      const { id } = input as { id: string }
-      return deleteGroup(ctx, id)
+      return deleteGroup(ctx, requireStringArgument(input.id, 'id'))
     },
     inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Group ID') }),
     name: 'delete_group',
@@ -95,9 +98,8 @@ export const groupsTools: MCPTool[] = [
     annotations: PLAIN_WRITE,
     description: 'Add a workspace member to an access group (owner/admin only)',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string groupId; remaining member or grant fields reach service validation.
-      const { groupId, ...fields } = input as { groupId: string; [k: string]: unknown }
-      return addGroupMember(ctx, groupId, fields)
+      const { groupId, ...fields } = input
+      return addGroupMember(ctx, requireStringArgument(groupId, 'groupId'), fields)
     },
     inputSchema: requiredObjectInputSchema(['groupId', 'userId'], {
       groupId: describedInputProperty('string', 'Group ID'),
@@ -109,8 +111,8 @@ export const groupsTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Remove a member from an access group (owner/admin only)',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires groupId and userId strings; direct calls still reach the service unchanged.
-      const { groupId, userId } = input as { groupId: string; userId: string }
+      const groupId = requireStringArgument(input.groupId, 'groupId')
+      const userId = requireStringArgument(input.userId, 'userId')
       return removeGroupMember(ctx, groupId, userId)
     },
     inputSchema: requiredObjectInputSchema(['groupId', 'userId'], {
@@ -124,9 +126,8 @@ export const groupsTools: MCPTool[] = [
     description:
       'Grant an access group a role on a project (upsert — changes the role if a grant already exists). Owner/admin only.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string groupId; remaining member or grant fields reach service validation.
-      const { groupId, ...fields } = input as { groupId: string; [k: string]: unknown }
-      return setGroupGrant(ctx, groupId, fields)
+      const { groupId, ...fields } = input
+      return setGroupGrant(ctx, requireStringArgument(groupId, 'groupId'), fields)
     },
     inputSchema: requiredObjectInputSchema(['groupId', 'projectId', 'role'], {
       groupId: describedInputProperty('string', 'Group ID'),
@@ -143,8 +144,8 @@ export const groupsTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: "Remove an access group's grant on a project (owner/admin only)",
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires groupId and projectId strings; direct calls still reach the service unchanged.
-      const { groupId, projectId } = input as { groupId: string; projectId: string }
+      const groupId = requireStringArgument(input.groupId, 'groupId')
+      const projectId = requireStringArgument(input.projectId, 'projectId')
       return removeGroupGrant(ctx, groupId, projectId)
     },
     inputSchema: requiredObjectInputSchema(['groupId', 'projectId'], {

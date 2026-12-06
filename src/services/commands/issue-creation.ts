@@ -1,7 +1,8 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { and, eq } from 'drizzle-orm'
-import type { Crypto } from 'effect'
+import { and, eq, sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
+import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { Effect, Array, Iterable, Number, Option, Predicate, String } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
@@ -25,6 +26,7 @@ import {
 } from './issue-write-context.ts'
 import { resolveProjectKey } from './projects.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
+import { prepareQuery } from './sql.ts'
 import { resolveStatus } from './task-statuses.ts'
 import type { ServiceCtx } from './types.ts'
 
@@ -38,7 +40,7 @@ export const validateParent = async function validateParent(
   issueId?: string,
 ): Promise<void> {
   if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId) && parentId === issueId) {
-    throw new ValidationError(validationIssues(['An issue cannot be its own parent'], {}))
+    throw new ValidationError(validationIssues(['An issue cannot be its own parent']))
   }
 
   /*
@@ -79,12 +81,12 @@ export const validateParent = async function validateParent(
    */
   Iterable.forEach(chain.slice(FIRST_ANCESTOR_INDEX), ({ id: ancestorId }, index) => {
     if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId) && ancestorId === issueId) {
-      throw new ValidationError(validationIssues(['Setting this parent would create a cycle'], {}))
+      throw new ValidationError(validationIssues(['Setting this parent would create a cycle']))
     }
 
     const ancestorCount = Number.increment(index)
     if (ancestorCount >= MAX_ISSUE_NESTING_DEPTH) {
-      throw new ValidationError(validationIssues(['Maximum nesting depth (5) exceeded'], {}))
+      throw new ValidationError(validationIssues(['Maximum nesting depth (5) exceeded']))
     }
   })
 }
@@ -94,26 +96,26 @@ interface CreatedIssue {
   number: number | undefined
 }
 
-export const resolveTypeId = async function resolveTypeId(
+export const resolveTypeId = async function resolveTypeId(ctx: ServiceCtx, typeId: string): Promise<string> {
+  const found = await drizzle(ctx.db, { schema })
+    .select({ id: schema.taskTypes.id })
+    .from(schema.taskTypes)
+    .where(and(eq(schema.taskTypes.id, typeId), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
+    .get()
+  if (!found) {
+    throw new ValidationError(validationIssues(['Task type not found in this workspace']))
+  }
+  return found.id
+}
+
+const resolveCreateTypeId = async function resolveCreateTypeId(
   ctx: ServiceCtx,
-  typeId: string | null | undefined,
+  typeId: string | undefined,
 ): Promise<string | undefined> {
-  if (Option.isNone(Option.fromNullOr(typeId))) {
-    return undefined
+  if (isNonEmptyText(typeId)) {
+    return resolveTypeId(ctx, typeId)
   }
-  const orm = drizzle(ctx.db, { schema })
-  if (Predicate.isNotNullish(typeId) && String.isNonEmpty(typeId)) {
-    const found = await orm
-      .select({ id: schema.taskTypes.id })
-      .from(schema.taskTypes)
-      .where(and(eq(schema.taskTypes.id, typeId), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
-      .get()
-    if (!found) {
-      throw new ValidationError(validationIssues(['Task type not found in this workspace'], {}))
-    }
-    return typeId
-  }
-  const def = await orm
+  const def = await drizzle(ctx.db, { schema })
     .select({ id: schema.taskTypes.id })
     .from(schema.taskTypes)
     .where(and(eq(schema.taskTypes.workspaceId, ctx.workspaceId), eq(schema.taskTypes.isDefault, SQLITE_TRUE)))
@@ -129,7 +131,7 @@ type IssueInsertValues = Readonly<{
   title: string
   resolvedBody: string
   resolvedStatusKey: string
-  resolvedStatusId: string | null
+  resolvedStatusId: string | undefined
   resolvedStatusCategory: string | undefined
   priority: CreateIssueData['priority']
   assigneeId: CreateIssueData['assigneeId']
@@ -142,77 +144,64 @@ type IssueInsertValues = Readonly<{
   feedbackIds?: Readonly<string[]>
 }>
 
-/*
- * PROJ-870: build (without executing) the single INSERT that creates the issue row.
- * status_category is bound directly from the category resolveStatus already read (no
- * separate post-insert UPDATE re-looking it up), and RETURNING number hands back the
- * atomically-allocated number without a follow-up SELECT. Kept as a raw ctx.db.prepare
- * (like the pre-PROJ-870 version) since the number subquery isn't expressible through
- * drizzle's insert builder.
- */
 const buildInsertIssueStatement = function buildInsertIssueStatement(
   ctx: ServiceCtx,
   params: IssueInsertValues,
 ): D1PreparedStatement {
+  const { issues } = schema
   /*
-   * Atomic number allocation: the subquery for MAX(number) and the INSERT run as
-   * a single SQLite statement, eliminating the read-then-write race that existed
-   * when they were two separate operations. The UNIQUE index on (project_id, number)
-   * is a hard safety net — see migration 0002_issue_number_unique.sql.
-   * The feedback guard runs at the write boundary, not at the earlier display-data read.
-   * json_each keeps a 500-item selection to one bound parameter under D1's 100-bind cap.
+   * Drizzle's SQLite INSERT SELECT requires every column. List only the columns we write
+   * so absent optional fields retain their implicit SQL NULL, while allocating the issue
+   * number and checking feedback eligibility in the same statement.
    */
-  return ctx.db
-    .prepare(
-      `INSERT INTO issues
-			   (id, workspace_id, project_id, number, title, body, status, status_id,
-			    status_category, priority, assignee_id, labels, parent_id, type_id,
-			    created_by_id, author_kind, created_at, updated_at, dor_ready, dor_missing, ready_at)
-			 SELECT
-			   ?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE project_id = ?),
-			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-       ${
-         params.feedbackIds
-           ? `WHERE (SELECT COUNT(*) FROM feedback WHERE workspace_id = ? AND project_id = ?
-         AND linked_issue_id IS NULL AND id IN (SELECT value FROM json_each(?))) = ?`
-           : ''
-       }
-			 RETURNING number`,
-    )
-    .bind(
-      params.id,
-      ctx.workspaceId,
-      params.projectId,
-      params.projectId,
-      params.title,
-      params.resolvedBody,
-      params.resolvedStatusKey,
-      params.resolvedStatusId,
-      params.resolvedStatusCategory ?? '',
-      params.priority ?? 'none',
-      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
-      params.assigneeId ?? null,
-      JSON.stringify(params.labels),
-      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
-      params.parentId ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
-      params.resolvedTypeId ?? null,
-      ctx.userId,
-      /*
-       * PROJ-396: stamped from the authenticated principal type, not a caller-supplied
-       * field — see ServiceCtx.authKind and the issueComments.authorKind precedent (PROJ-328).
-       */
-      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
-      ctx.authKind ?? null,
-      params.now,
-      params.now,
-      ...dorColumns(params.resolvedBody),
-      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
-      params.readyAt ?? null,
-      ...(params.feedbackIds
-        ? [ctx.workspaceId, params.projectId, JSON.stringify(params.feedbackIds), params.feedbackIds.length]
-        : []),
-    )
+  const [dorReady, dorMissing] = dorColumns(params.resolvedBody)
+  const entries: [column: string, value: SQL | string | number | null | undefined][] = [
+    [issues.id.name, params.id],
+    [issues.workspaceId.name, ctx.workspaceId],
+    [issues.projectId.name, params.projectId],
+    [
+      issues.number.name,
+      sql`(SELECT COALESCE(MAX(number), 0) + 1 FROM ${issues} WHERE project_id = ${params.projectId})`,
+    ],
+    [issues.title.name, params.title],
+    [issues.body.name, params.resolvedBody],
+    [issues.status.name, params.resolvedStatusKey],
+    [issues.statusId.name, params.resolvedStatusId],
+    [issues.statusCategory.name, params.resolvedStatusCategory ?? ''],
+    [issues.priority.name, params.priority ?? 'none'],
+    [issues.assigneeId.name, params.assigneeId],
+    [issues.labels.name, JSON.stringify(params.labels)],
+    [issues.parentId.name, params.parentId],
+    [issues.typeId.name, params.resolvedTypeId],
+    [issues.createdById.name, ctx.userId],
+    [issues.authorKind.name, ctx.authKind],
+    [issues.createdAt.name, params.now],
+    [issues.updatedAt.name, params.now],
+    [issues.dorReady.name, dorReady],
+    [issues.dorMissing.name, dorMissing],
+    [issues.readyAt.name, params.readyAt],
+  ]
+  const present = entries.filter(([, value]) => Predicate.isNotNullish(value))
+  const columns = sql.join(
+    present.map(([column]) => sql.identifier(column)),
+    sql`, `,
+  )
+  const values = sql.join(
+    present.map(([, value]) => sql`${value}`),
+    sql`, `,
+  )
+  const { feedbackIds } = params
+  const guard = feedbackIds
+    ? sql`WHERE (SELECT COUNT(*) FROM feedback WHERE workspace_id = ${ctx.workspaceId} AND project_id = ${params.projectId}
+      AND linked_issue_id IS NULL AND id IN (SELECT value FROM json_each(${JSON.stringify(feedbackIds)}))) = ${feedbackIds.length}`
+    : undefined
+
+  return prepareQuery(
+    ctx.db,
+    new SQLiteSyncDialect().sqlToQuery(
+      sql`INSERT INTO ${issues} (${columns}) SELECT ${values} ${guard} RETURNING number`,
+    ),
+  )
 }
 
 const buildFtsInsertStatement = function buildFtsInsertStatement(
@@ -234,7 +223,7 @@ const buildFtsInsertStatement = function buildFtsInsertStatement(
 
 interface IssueCreationDependencies {
   resolvedTypeId: string | undefined
-  resolvedStatusId: string | null
+  resolvedStatusId: string | undefined
   resolvedStatusKey: string
   resolvedStatusCategory: string | undefined
   cfWrites: Awaited<ReturnType<typeof validateCustomFields>>
@@ -248,12 +237,12 @@ const resolveCreateIssueDeps = async function resolveCreateIssueDeps(
     await validateParent(ctx, data.parentId)
   }
 
-  const resolvedTypeId = await resolveTypeId(ctx, data.typeId)
+  const resolvedTypeId = await resolveCreateTypeId(ctx, data.typeId)
   const {
     id: resolvedStatusId,
     key: resolvedStatusKey,
     category: resolvedStatusCategory,
-  } = await resolveStatus(ctx, data.statusId, data.status)
+  } = await resolveStatus(ctx, { statusId: data.statusId, legacyStatus: data.status })
   const cfWrites = data.customFields ? await validateCustomFields(ctx.db, ctx.workspaceId, data.customFields) : []
 
   return fieldsInOrder([
@@ -309,14 +298,13 @@ const buildIssueCreationStatements = Effect.fn('buildIssueCreationStatements')(f
     issueValues,
     cfWrites,
   }: { issueValues: IssueInsertValues; cfWrites: Awaited<ReturnType<typeof validateCustomFields>> },
-): Effect.fn.Return<D1PreparedStatement[], unknown, Crypto.Crypto> {
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
   const { id, projectId, feedbackIds } = issueValues
   const statements: D1PreparedStatement[] = [
     buildInsertIssueStatement(ctx, issueValues),
     buildFtsInsertStatement(ctx, issueValues),
     ...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites),
     yield* buildActivityInsertStatement(ctx, orm, {
-      entityType: 'issue',
       entityId: id,
       action: 'created',
       requireExistingIssue: Predicate.isNotNullish(feedbackIds),
@@ -342,7 +330,7 @@ const createIssueInternal = Effect.fn('createIssueInternal')(function* (
   ctx: ServiceCtx,
   raw: unknown,
   feedbackIds?: Readonly<string[]>,
-): Effect.fn.Return<CreatedIssue, unknown, Crypto.Crypto> {
+): Effect.fn.Return<CreatedIssue, unknown, SecureRandom.SecureRandom> {
   const data = yield* parseIssueCreation(ctx, raw)
   const { projectId, parentId } = data
   const { title, body, priority, assigneeId, labels } = data
@@ -417,23 +405,18 @@ export const createIssue = function createIssue(ctx: ServiceCtx, raw: unknown): 
  * @param {Readonly<string[]>} feedbackIds Distinct feedback records to associate with the issue.
  * @returns {ReturnType<typeof createIssueInternal>} The issue created for the selected feedback.
  */
-export const createIssueFromFeedback = async function createIssueFromFeedback(
+export const createIssueFromFeedback = function createIssueFromFeedback(
   ctx: ServiceCtx,
   input: Readonly<{ projectId: string; title: string; body: string; priority: 'medium' }>,
   feedbackIds: Readonly<string[]>,
-): Promise<CreatedIssue> {
+): Effect.Effect<CreatedIssue, unknown, SecureRandom.SecureRandom> {
   if (
     !feedbackIds.length ||
     feedbackIds.length > MAX_BULK_FEEDBACK_COUNT ||
     new Set(feedbackIds).size !== feedbackIds.length
   ) {
-    throw new ValidationError(validationIssues(['Invalid feedback selection'], {}))
+    return Effect.fail(new ValidationError(validationIssues(['Invalid feedback selection'])))
   }
   const { projectId, title, body, priority } = input
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The feedback conversion service awaits the guarded issue and feedback transaction before assembling its result.
-  return Effect.runPromise(
-    createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds).pipe(
-      Effect.provide(BrowserCrypto.layer),
-    ),
-  )
+  return createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds)
 }

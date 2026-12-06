@@ -1,4 +1,4 @@
-import { Array, Iterable, Predicate, Number } from 'effect'
+import { Array, Iterable, Option, Predicate, Number } from 'effect'
 import { Zip, ZipDeflate } from 'fflate'
 import { stringify as stringifyYaml } from 'yaml'
 import { flattenError } from 'zod'
@@ -28,7 +28,7 @@ const MAX_EXPORT_ATTACHMENT_BYTES = MAX_EXPORT_ATTACHMENT_MEBIBYTES * BYTES_PER_
 const assertPageCountAllowed = function assertPageCountAllowed(pageCount: number): void {
   if (pageCount > MAX_EXPORT_PAGES) {
     throw new ValidationError(
-      validationIssues([`Export exceeds the ${MAX_EXPORT_PAGES}-page limit (${pageCount} pages)`], {}),
+      validationIssues([`Export exceeds the ${MAX_EXPORT_PAGES}-page limit (${pageCount} pages)`]),
     )
   }
 }
@@ -40,10 +40,9 @@ const assertExportSizeAllowed = function assertExportSizeAllowed(
   assertPageCountAllowed(pageCount)
   if (totalAttachmentBytes > MAX_EXPORT_ATTACHMENT_BYTES) {
     throw new ValidationError(
-      validationIssues(
-        [`Export attachments exceed the ${MAX_EXPORT_ATTACHMENT_BYTES}-byte limit (${totalAttachmentBytes} bytes)`],
-        {},
-      ),
+      validationIssues([
+        `Export attachments exceed the ${MAX_EXPORT_ATTACHMENT_BYTES}-byte limit (${totalAttachmentBytes} bytes)`,
+      ]),
     )
   }
 }
@@ -81,21 +80,23 @@ const collectDescendantIds = async function collectDescendantIds(
 ): Promise<string[]> {
   const childrenOfPages = childPageLookup(ctx)
   const descendants: string[] = []
-  // oxlint-disable-next-line rules/no-let -- Each breadth-first read supplies the next frontier in discovery order.
-  let frontier = [rootId]
-  while (Array.isArrayNonEmpty(frontier)) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Each frontier supplies the next IDs and must pass the 500-page limit including the root.
+  const visit = async (frontier: string[]): Promise<void> => {
+    if (Array.isArrayEmpty(frontier)) {
+      return
+    }
     const children = await childrenOfPages(frontier)
     const inScope = children.filter((child) => child.projectId === rootProjectId)
-    frontier = inScope.map((child) => child.id)
-    descendants.push(...frontier)
+    const next = inScope.map((child) => child.id)
+    descendants.push(...next)
     /*
      * Bail out as soon as the walk itself proves the subtree is oversized, rather than
      * continuing to accumulate ids and only rejecting after pagesByIds fetches every body.
      * +1 accounts for the root page, which isn't in `descendants`.
      */
     assertPageCountAllowed(Number.increment(descendants.length))
+    await visit(next)
   }
+  await visit([rootId])
   return descendants
 }
 
@@ -135,18 +136,13 @@ const reserveUniqueName = function reserveUniqueName(
   candidate: string,
   altFor: (suffix: number) => string,
 ): string {
-  // oxlint-disable-next-line rules/no-let -- The collision counter advances until an unused archive name is reserved.
-  let suffix = reservedNames.get(candidate)
-  if (Predicate.isNullish(suffix)) {
+  const nextSuffix = reservedNames.get(candidate)
+  if (Predicate.isNullish(nextSuffix)) {
     reservedNames.set(candidate, INITIAL_COLLISION_SUFFIX)
     return candidate
   }
-  // oxlint-disable-next-line rules/no-let -- The candidate follows the advancing suffix while existing names are checked.
-  let alt = altFor(suffix)
-  while (Predicate.isNotNullish(reservedNames.get(alt))) {
-    suffix = Number.increment(suffix)
-    alt = altFor(suffix)
-  }
+  const alternatives = Iterable.map(Iterable.range(nextSuffix), (suffix) => ({ suffix, alt: altFor(suffix) }))
+  const { suffix, alt } = Option.getOrThrow(Iterable.findFirst(alternatives, (entry) => !reservedNames.has(entry.alt)))
   reservedNames.set(candidate, Number.increment(suffix))
   reservedNames.set(alt, INITIAL_COLLISION_SUFFIX)
   return alt
@@ -190,9 +186,7 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
           entry.push(new TextEncoder().encode(ensureFrontmatter(page)), true)
         })
 
-        // oxlint-disable-next-line rules/no-for-loops -- Visit attachments in archive order so matching filenames receive stable suffixes.
-        for (const att of attachments) {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- Check for an R2 object before reserving its ZIP name so an orphan consumes no suffix.
+        await globalThis.Array.fromAsync(attachments, async (att) => {
           const obj = await ctx.r2.get(att.r2Key)
           // Orphaned rows have no object to export.
           if (obj) {
@@ -205,11 +199,10 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
             )
             const entry = new ZipDeflate(name)
             zip.add(entry)
-            // oxlint-disable-next-line eslint/no-await-in-loop -- Finish this ZIP entry before fetching the next object so a read failure stops later requests.
             const bytes = new Uint8Array(await obj.arrayBuffer())
             entry.push(bytes, true)
           }
-        }
+        })
 
         zip.end()
       } catch (error) {

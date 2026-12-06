@@ -1,5 +1,5 @@
+import { describe, test, expect } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, test, expect } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -15,9 +15,11 @@ import { readNativeJson, IdResponse, ErrorMessageResponse } from './response-jso
 const makeUploadRequest = async function makeUploadRequest(
   token: string,
   slug: string,
-  { content = 'hello world', filename = 'test.txt' }: { content?: string; filename?: string } = {},
+  options?: { content?: string; filename?: string },
 ): Promise<Response> {
   const form = new FormData()
+  const content = options?.content ?? 'hello world'
+  const filename = options?.filename ?? 'test.txt'
   form.append('file', new File([content], filename, { type: 'text/plain' }))
   form.append('entityType', 'issue')
   form.append('entityId', ENTITY_ID)

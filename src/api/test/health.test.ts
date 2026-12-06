@@ -1,4 +1,10 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
+import { Effect } from 'effect'
+import { FetchHttpClient } from 'effect/http'
+import { HttpApiClient } from 'effect/http-api'
+
+import { PublicApi } from '#api/routes/config.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { fetchNativeApi } from './native-fetch.ts'
 
@@ -15,6 +21,21 @@ describe('handles GET /health', () => {
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body).toStrictEqual({ ok: true })
+  })
+
+  test('decodes the public status and brand through the generated client', async () => {
+    const readStatus = Effect.gen(function* () {
+      const client = yield* HttpApiClient.make(PublicApi, { baseUrl: 'http://localhost' })
+      const health = yield* client.status.apiHealth()
+      const brand = yield* client.status.brand()
+      return { health, brand }
+    }).pipe(
+      // oxlint-disable-next-line rules/no-effect-provide -- Route the generated HTTP client to the native API test binding.
+      Effect.provideService(FetchHttpClient.Fetch, fetchNativeApi),
+    )
+    const { health, brand } = await runTestEffect(readStatus)
+    expect(health).toStrictEqual({ ok: true })
+    expect(brand.name).not.toBe('')
   })
 })
 

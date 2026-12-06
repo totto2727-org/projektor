@@ -1,5 +1,5 @@
+import { assert, afterEach, beforeEach, describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { assert, afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import {
   capabilityForMcpTool,
@@ -192,7 +192,7 @@ describe('covers PROJ-17: MCP scope enforcement', () => {
     const token = await seedToken(workspaceId, userId, { scopes: ['read'] })
     const headers = authHeaders(token, slug)
 
-    const listed = await mcpCall(workspaceId, { name: 'list_issues', arguments: {} }, headers)
+    const listed = await mcpCall(workspaceId, { name: 'list_issues' }, headers)
     expect(isMcpError(listed)).toBe(false)
 
     const created = await mcpCall(
@@ -304,7 +304,7 @@ describe('covers OAuth wire scope names (PROJ-655)', () => {
      * client that guesses them gets nothing rather than accidental read access.
      */
     Iterable.forEach(['read', 'write', '*', 'offline_access', 'projektor:admin', ''], (scope) => {
-      expect(capabilityForOAuthScope(scope)).toBeNull()
+      expect(capabilityForOAuthScope(scope)).toBeUndefined()
     })
   })
 })

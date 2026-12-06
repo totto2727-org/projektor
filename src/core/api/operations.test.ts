@@ -1,9 +1,10 @@
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Iterable, Effect, Schema } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ApiUserBootstrap } from '#contracts/api-auth.ts'
 import { ApiConsentWorkspace, ApiRealtimeSnapshot } from '#contracts/api-public.ts'
 import { ApiResults } from '#contracts/api-results.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { decodeCoreReply } from '#core/client.ts'
@@ -57,18 +58,20 @@ const fixture = async function fixture(): Promise<
 }
 const reply = async function reply<S extends Schema.Top & Readonly<{ DecodingServices: never }>>(
   schema: S,
-  invocation: Effect.Effect<string>,
+  invocation: Effect.Effect<string, never, CorePlatformServices>,
 ): Promise<S['Type']> {
   return runTestEffect(decodeCoreReply(schema, invocation))
 }
 
-describe('covers API Core authorization and presentation boundaries', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
-    resetAuthCachesForTests()
+const resetFixture = (): void => {
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
   })
+  resetAuthCachesForTests()
+}
+
+describe('covers API Core authorization and presentation boundaries', () => {
+  afterEach(resetFixture)
 
   test('filters both workspace catalogs and auth bootstrap by the original credential audience', async () => {
     const testFixture = await fixture()
@@ -154,5 +157,25 @@ describe('covers API Core authorization and presentation boundaries', () => {
     ).rejects.toMatchObject({
       status: 401,
     })
+  })
+})
+
+describe('membership at OAuth consent', () => {
+  afterEach(resetFixture)
+
+  test('encodes missing membership without disclosing whether a workspace exists', async () => {
+    const testFixture = await fixture()
+    testFixture.env.ENVIRONMENT = 'development'
+    testFixture.env.DEV_USER_EMAIL = 'u@example.test'
+    testFixture.sqlite.exec("INSERT INTO workspaces(id,name,slug,created_at) VALUES('private','Private','private',1)")
+    const actor: CoreActor = { requestUrl: 'https://api.test/oauth/authorize', method: 'GET' }
+    const lookup = async (id: string): Promise<unknown> =>
+      reply(Schema.Unknown, testFixture.handlers.apiConsentWorkspace(actor, id))
+    const membership = await lookup('w')
+    expect(membership).toHaveProperty('_tag', 'Some')
+    expect(membership).toHaveProperty('value', expect.objectContaining({ name: 'Workspace', role: 'owner' }))
+    const unavailable = await lookup('private')
+    expect(unavailable).toHaveProperty('_tag', 'None')
+    await expect(lookup('missing')).resolves.toStrictEqual(unavailable)
   })
 })

@@ -1,6 +1,6 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq, isNull } from 'drizzle-orm'
-import { Effect, Crypto, String, Array, Iterable, Predicate } from 'effect'
+import { Effect, String, Array, Iterable, Predicate } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { MAX_MESSAGE_LENGTH } from '#contracts/inputs/agent-messages.ts'
@@ -9,7 +9,7 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 import { listFileClaimsQuery, loadActiveClaimsByPath } from '#services/file-claim-queries.ts'
-import type { ActiveClaim } from '#services/file-claim-queries.ts'
+import type { ActiveClaim, FileClaim, ReleasedClaim } from '#services/file-claim-queries.ts'
 
 import { assertIssueAccess } from './access.ts'
 import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-identity.ts'
@@ -22,20 +22,9 @@ import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 /*
- * PROJ-928: an agentless claim (agentId null — see loadActiveClaimsByPath) has no
- * heartbeat to judge staleness by, so it used to be treated as live forever, reclaimable
- * only via `force`. This TTL bounds that: after it elapses since claimedAt, the claim is
- * reclaimed by the next claimer the same way a dead agent's claim is. Configurable via
- * FILE_CLAIM_TTL_SECONDS (default 24h); invalid/non-positive values fall back to it.
- *
- * Fix-up: the raw env value is parsed once, in ctxFromHono, into ctx.config —
- * never carried on ServiceCtx as a whole, which (PluginContext being shared by every
- * service and MCP/plugin handler) would otherwise hand every tool every secret and
- * binding. This function is exported so ctxFromHono can reuse the same parsing/default
- * without duplicating it.
+ * Without a session heartbeat, a claim expires based on its age (PROJ-928).
+ * FILE_CLAIM_TTL_SECONDS overrides the 24-hour default with a positive duration.
  */
-export { SECONDS_PER_DAY as DEFAULT_FILE_CLAIM_TTL_SECONDS } from '#contracts/time.ts'
-
 const EXCLUSIVE_MINIMUM_TTL_SECONDS = 0
 
 export const parseFileClaimTtlSeconds = function parseFileClaimTtlSeconds(raw: string | undefined): number {
@@ -43,15 +32,12 @@ export const parseFileClaimTtlSeconds = function parseFileClaimTtlSeconds(raw: s
   return Number.isFinite(duration) && duration > EXCLUSIVE_MINIMUM_TTL_SECONDS ? duration : SECONDS_PER_DAY
 }
 
-type FileClaimRow = typeof schema.issueFileClaims.$inferSelect
-type CreatedClaim = Omit<FileClaimRow, 'id' | 'releasedAt' | 'releaseReason'> & {
-  id: string
-  releasedAt: null
-}
+type DisplacedClaim = ReleasedClaim & { live: boolean }
+
 interface FileClaimResult {
-  created: CreatedClaim[]
-  overridden: ActiveClaim[]
-  reclaimed: (FileClaimRow & { releaseReason: string; releasedAt: number; live: boolean })[]
+  created: FileClaim[]
+  overridden: DisplacedClaim[]
+  reclaimed: DisplacedClaim[]
 }
 
 /*
@@ -118,10 +104,10 @@ const buildConflictInsertStatements = Effect.fn('buildConflictInsertStatements')
     now: number
     forced: boolean
   },
-): Effect.fn.Return<D1PreparedStatement[], unknown> {
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
+  const cryptoService = yield* SecureRandom.SecureRandom
   const rows = yield* Effect.forEach(contended, ({ path, existing }) =>
-    cryptoService.randomUUIDv4().pipe(
+    cryptoService.uuidV4().pipe(
       Effect.map((id) => ({
         id,
         workspaceId: ctx.workspaceId,
@@ -155,11 +141,9 @@ const authorizeClaimHolders = async function authorizeClaimHolders(
   claimsByPath: Map<string, ActiveClaim>,
   force: boolean | undefined,
 ): Promise<void> {
-  // oxlint-disable-next-line rules/no-for-loops -- Check distinct holders in first-seen order before recording conflicts or changing claims.
-  for (const issue of new Set([...claimsByPath.values()].map((claim) => claim.issueId))) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- A denied holder must stop later permission queries and claim writes.
-    await assertIssueAccess(ctx, issue, force === true ? 'edit' : 'read')
-  }
+  await globalThis.Array.fromAsync(new Set(claimsByPath.values().map((claim) => claim.issueId)), async (issue) =>
+    assertIssueAccess(ctx, issue, force === true ? 'edit' : 'read'),
+  )
 }
 
 const rejectContendedClaims = Effect.fn('rejectContendedClaims')(function* (
@@ -180,7 +164,7 @@ const rejectContendedClaims = Effect.fn('rejectContendedClaims')(function* (
     agentId: string | undefined
     now: number
   },
-): Effect.fn.Return<void, unknown> {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   if (force !== true && Array.isArrayNonEmpty(contended)) {
     /*
      * Record every contended path (rejection is all-or-nothing, but each simultaneously
@@ -218,8 +202,8 @@ const buildOverrides = Effect.fn('buildOverrides')(function* (
     agentId: string | undefined
     now: number
   },
-): Effect.fn.Return<ActiveClaim[], unknown> {
-  const overridden: ActiveClaim[] = []
+): Effect.fn.Return<DisplacedClaim[], unknown, SecureRandom.SecureRandom> {
+  const overridden: DisplacedClaim[] = []
   if (force === true && Array.isArrayNonEmpty(contended)) {
     const displacedPaths = new Map<string, string[]>()
     Iterable.forEach(contended, ({ path, existing }) => {
@@ -243,12 +227,12 @@ const buildOverrides = Effect.fn('buildOverrides')(function* (
       messages.push(
         {
           scope: `issue:${issueId}`,
-          agentId: agentId ?? undefined,
+          agentId,
           body: formatClaimOverrideMessage(displacedIssuePaths, toHolder),
         },
         {
           scope: `issue:${displacedIssueId}`,
-          agentId: agentId ?? undefined,
+          agentId,
           body: formatClaimOverrideMessage(displacedIssuePaths, toDisplaced),
         },
       )
@@ -308,19 +292,16 @@ const createClaimRows = Effect.fn('createClaimRows')(function* (
   paths: Readonly<string[]>,
   { issueId, agentId, now }: { issueId: string; agentId: string | undefined; now: number },
 ) {
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const cryptoService = yield* SecureRandom.SecureRandom
   return yield* Effect.forEach(paths, (path) =>
-    cryptoService.randomUUIDv4().pipe(
+    cryptoService.uuidV4().pipe(
       Effect.map((id) => ({
         id,
         workspaceId,
         issueId,
-        // oxlint-disable-next-line unicorn/no-null -- Created claim records include nullable agent and release fields in the response.
-        agentId: agentId ?? null,
+        ...(Predicate.isNotNullish(agentId) && { agentId }),
         path,
         claimedAt: now,
-        // oxlint-disable-next-line unicorn/no-null -- Created claim records include nullable agent and release fields in the response.
-        releasedAt: null,
       })),
     ),
   )
@@ -329,7 +310,7 @@ const createClaimRows = Effect.fn('createClaimRows')(function* (
 export const claimFiles = Effect.fn('claimFiles')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<FileClaimResult, unknown> {
+): Effect.fn.Return<FileClaimResult, unknown, SecureRandom.SecureRandom> {
   const result = ClaimFilesSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(flattenError(result.error)))

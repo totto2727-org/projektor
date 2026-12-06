@@ -1,3 +1,6 @@
+import { Predicate } from 'effect'
+
+import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import type { MCPTool } from './types.ts'
@@ -6,9 +9,22 @@ export { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 type InputSchema = MCPTool['inputSchema']
 
+export const requireStringArgument = (value: unknown, name: string): string => {
+  if (!Predicate.isString(value)) {
+    throw new ValidationError(validationIssues([], { [name]: ['must be a string'] }))
+  }
+  return value
+}
+
+export const optionalStringArgument = (value: unknown, name: string): string | undefined =>
+  Predicate.isNullish(value) ? undefined : requireStringArgument(value, name)
+
 export const objectInputSchema = function objectInputSchema(
-  properties: Readonly<Record<string, unknown>>,
+  properties?: Readonly<Record<string, unknown>>,
 ): InputSchema {
+  if (Predicate.isNullish(properties)) {
+    return { type: 'object' }
+  }
   return fieldsInOrder([
     ['type', 'object'],
     ['properties', properties],

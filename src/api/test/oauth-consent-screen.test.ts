@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -11,7 +11,7 @@ import {
   browserHeaders,
   accessJwt,
   seedOAuthClientId,
-  pkce,
+  PKCE,
   authorizeUrl,
   consentTokenFrom,
   redirectLocation,
@@ -55,7 +55,7 @@ const acceptEphemeralLoopbackPort = async ({ browser }: OAuthTestContext): Promi
   // Claude Code registers one port and calls back on whatever it managed to bind.
   // Without the library's port-ignoring comparison this is where it breaks.
   const clientId = await seedOAuthClientId(['http://127.0.0.1:1/callback'])
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
 
   const res = await fetchNativeApi(
     authorizeUrl({
@@ -73,7 +73,7 @@ const acceptEphemeralLoopbackPort = async ({ browser }: OAuthTestContext): Promi
 const rejectUnregisteredRedirect = async ({ browser }: OAuthTestContext): Promise<void> => {
   const { jwt, workspaceId } = await seedConsentMember(browser)
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
 
   const res = await fetchNativeApi(
     authorizeUrl({
@@ -96,7 +96,7 @@ const rejectUnregisteredRedirect = async ({ browser }: OAuthTestContext): Promis
 const returnDenialToClient = async ({ browser }: OAuthTestContext): Promise<void> => {
   const { jwt, workspaceId } = await seedConsentMember(browser)
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
   const consentPage = await fetchNativeApi(
     authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }),
     { headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }) },
@@ -118,7 +118,7 @@ const rejectTamperedConsentToken = async ({ browser }: OAuthTestContext): Promis
   const { email, workspaceId } = await seedCsrfMember()
   const jwt = await accessJwt(browser, email)
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
   const consentPage = await fetchNativeApi(
     authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }),
     { headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }) },
@@ -141,7 +141,7 @@ const rejectOtherUsersConsentToken = async ({ browser }: OAuthTestContext): Prom
   const { email, workspaceId } = await seedCsrfMember()
   const jwt = await accessJwt(browser, email)
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
   const consentPage = await fetchNativeApi(
     authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }),
     { headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }) },
@@ -163,7 +163,7 @@ const rejectOtherUsersConsentToken = async ({ browser }: OAuthTestContext): Prom
 
 const openConsentScreen = async (browser: OAuthBrowser, jwt: string, workspaceId: string): Promise<Response> => {
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
 
   return fetchNativeApi(authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }), {
     headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }),
@@ -213,7 +213,7 @@ describe('oauth authorization and grant lifecycle', () => {
       // Claude Code's callback. Any local process can bind that port, so the
       // "application" is not something projektor can vouch for.
       const clientId = await seedOAuthClientId(['http://127.0.0.1:8976/callback'])
-      const { challenge } = await pkce()
+      const { challenge } = PKCE
 
       const res = await fetchNativeApi(
         authorizeUrl({

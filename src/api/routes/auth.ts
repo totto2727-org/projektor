@@ -1,75 +1,67 @@
-import { Schema } from 'effect'
-import { Hono } from 'hono'
-import { makeCoreClient } from 'projektor/core-client'
+import { Effect, Schema } from 'effect'
+import { HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 
-import { jsonBody } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
-import { authMiddleware, requireInteractiveHuman } from '#api/middleware/auth.ts'
+import { publicRoute, authenticatedRoute, pathParam, jsonResponse, payloadError } from '#api/http/route.ts'
+import { requireInteractiveHuman } from '#api/middleware/auth.ts'
 import { apiReply } from '#api/services/reply.ts'
 import { ApiUserBootstrap } from '#contracts/api-auth.ts'
 import { HTTP_CREATED, HTTP_FOUND } from '#contracts/http-status.ts'
-import type { HonoEnv } from '#types'
-
-export const authRouter = new Hono<HonoEnv>()
 
 const isSafeRedirectPath = function isSafeRedirectPath(url: string): boolean {
   return url.startsWith('/') && !url.startsWith('//')
 }
 
-authRouter.get('/login', (httpContext) => {
-  const requested = httpContext.req.query('redirect_url') ?? '/'
-  return httpContext.redirect(isSafeRedirectPath(requested) ? requested : '/', HTTP_FOUND)
-})
-
-authRouter.get('/me', authMiddleware, async (httpContext) => {
-  try {
-    const result = await apiReply(
-      ApiUserBootstrap,
-      makeCoreClient(httpContext.env.CORE).apiUserBootstrap(httpContext.get('coreActor')),
-    )
-    return httpContext.json(result)
-  } catch (error) {
-    return serviceErrToResponse(httpContext, error)
-  }
-})
-
 const HUMAN_SESSION_REQUIRED =
   'Personal access tokens can only be created or revoked from a signed-in browser session, not with an API token or connected app.'
 
-authRouter.post('/tokens', authMiddleware, async (httpContext) => {
-  const denied = requireInteractiveHuman(httpContext, HUMAN_SESSION_REQUIRED)
-  if (denied) {
-    return denied
-  }
-  try {
-    const result = await apiReply(
-      Schema.Struct({ token: Schema.String }),
-      makeCoreClient(httpContext.env.CORE).apiCreateUserToken(
-        httpContext.get('coreActor'),
-        await jsonBody(httpContext),
-      ),
-    )
-    return httpContext.json(result, HTTP_CREATED)
-  } catch (error) {
-    return serviceErrToResponse(httpContext, error)
-  }
-})
-
-authRouter.delete('/tokens/:id', authMiddleware, async (httpContext) => {
-  const denied = requireInteractiveHuman(httpContext, HUMAN_SESSION_REQUIRED)
-  if (denied) {
-    return denied
-  }
-  try {
-    const result = await apiReply(
-      Schema.Struct({ ok: Schema.Boolean }),
-      makeCoreClient(httpContext.env.CORE).apiDeleteUserToken(
-        httpContext.get('coreActor'),
-        httpContext.req.param('id') ?? '',
-      ),
-    )
-    return httpContext.json(result)
-  } catch (error) {
-    return serviceErrToResponse(httpContext, error)
-  }
-})
+export const authRoutes = [
+  publicRoute('GET', '/auth/login', (httpContext) => {
+    const requested = httpContext.url.searchParams.get('redirect_url') ?? '/'
+    return HttpServerResponse.redirect(isSafeRedirectPath(requested) ? requested : '/', { status: HTTP_FOUND })
+  }),
+  authenticatedRoute('GET', '/auth/me', async (httpContext) => {
+    try {
+      const result = await apiReply(
+        ApiUserBootstrap,
+        makeCoreClient(httpContext.env.CORE).apiUserBootstrap(httpContext.identity.actor),
+      )
+      return jsonResponse(result)
+    } catch (error) {
+      return serviceErrToResponse(error)
+    }
+  }),
+  authenticatedRoute('POST', '/auth/tokens', (httpContext) =>
+    Effect.gen(function* () {
+      const denied = requireInteractiveHuman(httpContext.identity.principal.auth, HUMAN_SESSION_REQUIRED)
+      if (denied) {
+        return denied
+      }
+      const body = yield* HttpServerRequest.schemaBodyJson(Schema.JsonObject).pipe(Effect.mapError(payloadError))
+      const result = yield* decodeCoreReply(
+        Schema.Struct({ token: Schema.String }),
+        makeCoreClient(httpContext.env.CORE).apiCreateUserToken(httpContext.identity.actor, body),
+      )
+      return jsonResponse(result, HTTP_CREATED)
+    }),
+  ),
+  authenticatedRoute('DELETE', '/auth/tokens/:id', async (httpContext) => {
+    const denied = requireInteractiveHuman(httpContext.identity.principal.auth, HUMAN_SESSION_REQUIRED)
+    if (denied) {
+      return denied
+    }
+    try {
+      const result = await apiReply(
+        Schema.Struct({ ok: Schema.Boolean }),
+        makeCoreClient(httpContext.env.CORE).apiDeleteUserToken(
+          httpContext.identity.actor,
+          pathParam(httpContext, 'id'),
+        ),
+      )
+      return jsonResponse(result)
+    } catch (error) {
+      return serviceErrToResponse(error)
+    }
+  }),
+]

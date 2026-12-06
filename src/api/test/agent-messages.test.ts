@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Predicate, Schema } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -16,7 +16,7 @@ import {
   seedToken,
   toolError,
 } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody, nativeMcpRequest } from './native-fetch.ts'
 import { resetRateLimits } from './rate-limit-reset.ts'
 import {
   JsonRecordResponse,
@@ -37,19 +37,8 @@ type AgentMessagesFixture = Awaited<ReturnType<typeof seedIssueFixture>> &
 
 const MessagePageResponse = Schema.Struct({
   ...MessageBodiesResponse.fields,
-  nextCursor: Schema.Union([Schema.String, Schema.Null]),
+  nextCursor: Schema.optionalKey(Schema.String),
 })
-
-const OptionalMessageResult = Schema.Struct({
-  error: Schema.optional(Schema.Struct({ message: Schema.String })),
-  result: Schema.optional(RpcTextResponse.fields.result),
-})
-
-const readOptionalMessageResult = function readOptionalMessageResult(
-  body: typeof OptionalMessageResult.Type,
-): typeof MessageBodiesResponse.Type {
-  return parseNativeMcpText(body.result?.content[0].text ?? '{}', MessageBodiesResponse)
-}
 
 const seedAgentMessagesFixture = async function seedAgentMessagesFixture(): Promise<AgentMessagesFixture> {
   const fixture = await seedIssueFixture()
@@ -68,7 +57,7 @@ const seedAgentMessagesFixture = async function seedAgentMessagesFixture(): Prom
   }
 
   const listMessages = async function listMessages(
-    params: Record<string, string> = {},
+    params?: Record<string, string>,
     bearerToken = token,
     workspaceSlug = slug,
   ): Promise<Response> {
@@ -85,19 +74,14 @@ const seedAgentMessagesFixture = async function seedAgentMessagesFixture(): Prom
   ): Promise<Response> {
     return fetchNativeApi(
       `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
+      nativeMcpRequest(
+        'tools/call',
+        { arguments: args, name: method },
         {
           Authorization: `Bearer ${bearerToken}`,
           'X-Workspace-Slug': slug,
           'Content-Type': 'application/json',
         },
-        JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: args, name: method },
-        }),
       ),
     )
   }
@@ -158,18 +142,13 @@ const verifyMcpPagination = async function verifyMcpPagination(
   const token5 = await seedToken(workspaceId, userId)
   const p1Res = await mcpCall('list_messages', { scope, limit: 2 }, token5)
   const p1Body = await readNativeJson(p1Res, RpcTextResponse)
-  const p1 = parseNativeMcpText(
-    p1Body.result.content[0].text,
-    Schema.Struct({ nextCursor: Schema.Union([Schema.String, Schema.Null]) }),
-  )
+  const p1 = parseNativeMcpText(p1Body.result.content[0].text, Schema.Struct({ nextCursor: Schema.String }))
   expect(p1.nextCursor).toSatisfy(Predicate.isString)
   const p2Res = await mcpCall('list_messages', { scope, limit: 2, cursor: p1.nextCursor }, token5)
-  const p2Body = await readNativeJson(p2Res, OptionalMessageResult)
-  const p2 = readOptionalMessageResult(p2Body)
-  expect({ rpcError: p2Body.error, messages: p2.items.map((item) => item.body) }).toStrictEqual({
-    rpcError: undefined,
-    messages: ['message three'],
-  })
+  const p2Body = await readNativeJson(p2Res, RpcTextResponse)
+  const p2 = parseNativeMcpText(p2Body.result.content[0].text, MessagePageResponse)
+  expect(p2.items.map((item) => item.body)).toStrictEqual(['message three'])
+  expect(p2).not.toHaveProperty('nextCursor')
 }
 const startContendedClaim = async function startContendedClaim(
   { mcpCall }: AgentMessagesFixture,
@@ -305,7 +284,7 @@ describe('agent Messages API', () => {
       status: page2Res.status,
       messages: page2.items.map((item) => item.body),
     }).toStrictEqual({ status: 200, messages: ['message three'] })
-    expect(page2.nextCursor).toBeNull()
+    expect(page2).not.toHaveProperty('nextCursor')
 
     await verifyMcpPagination(fixture, scope)
   })
@@ -321,6 +300,7 @@ describe('message visibility', () => {
     const res = await postMessage({ scope: wsScope, body: 'workspace-wide notice' })
     const msg = await readNativeJson(res, Schema.Struct({ body: Schema.String, scope: Schema.String }))
     expect({ status: res.status, scope: msg.scope }).toStrictEqual({ status: 201, scope: wsScope })
+    expect(msg).not.toHaveProperty('agentId')
 
     const token2 = await seedToken(workspaceId, userId)
 
@@ -334,6 +314,7 @@ describe('message visibility', () => {
       status: wsListRes.status,
       containsNotice: wsBody.items.some((item) => item.body === 'workspace-wide notice'),
     }).toStrictEqual({ status: 200, containsNotice: true })
+    expect(wsBody.items.find((item) => item.body === msg.body)).not.toHaveProperty('agentId')
 
     // Should NOT appear in issue channel
     const issueListRes = await listMessages({ scope: issueScope }, token2, slug)

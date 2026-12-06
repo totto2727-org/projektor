@@ -1,5 +1,5 @@
+import { expect, describe, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect, describe, test } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -254,7 +254,7 @@ const revisionComparisonsCases: WikiCase[] = [
           authHeaders(token, slug),
           JSON.stringify({
             content: oldRevision.content,
-            baseRevisionId: latest.id,
+            baseRevision: { kind: 'matches', revisionId: latest.id },
             summary: `Restored from revision ${latest.id}`,
           }),
         ),
@@ -312,7 +312,7 @@ const revisionComparisonsCases: WikiCase[] = [
           authHeaders(token, slug),
           JSON.stringify({
             content: 'original content',
-            baseRevisionId: staleLatest.id,
+            baseRevision: { kind: 'matches', revisionId: staleLatest.id },
             summary: 'Restored from an old revision',
           }),
         ),
@@ -377,7 +377,7 @@ const revisionComparisonsCases: WikiCase[] = [
           authHeaders(token, slug),
           JSON.stringify({
             content: oldRevision.content,
-            baseRevisionId: latest.id,
+            baseRevision: { kind: 'matches', revisionId: latest.id },
             summary: 'Restored from a legacy revision',
           }),
         ),

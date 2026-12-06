@@ -11,13 +11,13 @@ import type { ServiceCtx } from './types.ts'
 import { idFirst, idOrSlugMatch } from './wiki-lookup.ts'
 
 /*
- * PROJ-311: a wiki page is either workspace-level (projectId null — every member
+ * PROJ-311: a wiki page is either workspace-level (no project ID, every member
  * sees it) or project-scoped (visible only when the project is granted). Writes to
  * a project-scoped page need a member/admin grant; deletes need admin.
  */
 export const assertWikiPageVisible = async function assertWikiPageVisible(
   ctx: ServiceCtx,
-  projectId: string | null,
+  projectId: string | null | undefined,
 ): Promise<void> {
   if (Predicate.isNullish(projectId)) {
     return

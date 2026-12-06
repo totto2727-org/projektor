@@ -9,10 +9,6 @@ export const NumberSchema = Schema.Number
 
 export const BooleanSchema = Schema.Boolean
 
-export const NS = Schema.NullOr(StringSchema)
-
-export const NN = Schema.NullOr(NumberSchema)
-
 export const Id = Schema.Struct({ id: StringSchema })
 
 export const Ok = Schema.Struct({ ok: BooleanSchema })

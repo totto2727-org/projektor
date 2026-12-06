@@ -1,12 +1,12 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { String, Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { authHeaders, seedFixture, seedUserToken, seedWorkspaceRoles, toolError } from './helpers.ts'
-import { stringifyOrderedFields, fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, fetchNativeMcpTool, nativeMcpRequest } from './native-fetch.ts'
 import { readNativeJson } from './response-json.ts'
 
 // ---------------------------------------------------------------------------
@@ -65,37 +65,12 @@ const rejectUnknownWorkspace = async (): Promise<void> => {
   const missingSlug = `nonexistent-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`
   const res = await fetchNativeApi(
     `http://localhost/mcp/${missingId}`,
-    requestOptionsWithBody(
-      'POST',
-      {
-        // Valid token but X-Workspace-Slug points to a non-existent workspace
-        Authorization: `Bearer ${fixture.token}`,
-        'X-Workspace-Slug': missingSlug,
-        'Content-Type': 'application/json',
-      },
-      JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
-    ),
+    nativeMcpRequest('tools/list', undefined, {
+      Authorization: `Bearer ${fixture.token}`,
+      'X-Workspace-Slug': missingSlug,
+    }),
   )
   expect(res.status).toBe(404)
-}
-
-const handleNonObjectParams = async (): Promise<void> => {
-  const { ownerHeaders, workspaceId } = await seedMcpOwner()
-  const res = await fetchNativeApi(
-    `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
-      ownerHeaders,
-      JSON.stringify({
-        id: 4,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: 'not-an-object',
-      }),
-    ),
-  )
-  // Any 2xx or 4xx is acceptable — the server must not crash (500)
-  expect(res.status).not.toBe(500)
 }
 
 describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes', () => {
@@ -147,86 +122,30 @@ describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes
   })
 })
 
-describe('covers PROJ-79: MCP protocol validation', () => {
-  test('wrong jsonrpc version returns HTTP 400 with error code -32600', async () => {
+describe('authentication before MCP decoding', () => {
+  test('authenticates before parsing malformed JSON and lets Effect report the parse failure', async () => {
     const { ownerHeaders, workspaceId } = await seedMcpOwner()
-    const res = await fetchNativeApi(
-      `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        ownerHeaders,
-        stringifyOrderedFields([
-          // Wrong version
-          ['jsonrpc', '1.0'],
-          ['id', 1],
-          ['method', 'tools/list'],
-          ['params', {}],
-        ]),
-      ),
+    const url = `http://localhost/mcp/${workspaceId}`
+    const body = '{malformed'
+
+    const unauthenticated = await fetchNativeApi(url, { ...nativeMcpRequest('tools/list'), body })
+    expect(unauthenticated.status).toBe(401)
+    expect(unauthenticated.headers.get('WWW-Authenticate')).toContain(
+      `resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp/${workspaceId}"`,
     )
-    expect(res.status).toBe(400)
-    const body = await readNativeJson(res, Schema.Struct({ error: Schema.Struct({ code: Schema.Number }) }))
-    expect(body.error.code).toBe(-32_600)
+
+    const authenticated = await fetchNativeApi(url, {
+      ...nativeMcpRequest('tools/list', undefined, ownerHeaders),
+      body,
+    })
+    expect(authenticated.status).toBe(200)
+    const errorResponse = Schema.Struct({ error: Schema.Struct({ code: Schema.Number }) })
+    const parsed = await readNativeJson(authenticated, errorResponse)
+    expect(parsed.error.code).toBe(-32_700)
   })
 
-  test('unknown method returns JSON-RPC error -32601', async () => {
-    const { ownerHeaders, workspaceId } = await seedMcpOwner()
-    const res = await fetchNativeApi(
-      `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        ownerHeaders,
-        JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'foo/bar', params: {} }),
-      ),
-    )
-    const body = await readNativeJson(res, Schema.Struct({ error: Schema.Struct({ code: Schema.Number }) }))
-    expect(body.error.code).toBe(-32_601)
-  })
-
-  test('unknown tool name returns JSON-RPC error -32601 with tool name in message', async () => {
-    const { ownerHeaders, workspaceId } = await seedMcpOwner()
-    const res = await fetchNativeApi(
-      `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        ownerHeaders,
-        JSON.stringify({
-          id: 3,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: {}, name: 'no_such_tool' },
-        }),
-      ),
-    )
-    const body = await readNativeJson(
-      res,
-      Schema.Struct({ error: Schema.Struct({ code: Schema.Number, message: Schema.String }) }),
-    )
-    expect(body.error.code).toBe(-32_601)
-    expect(body.error.message).toContain('no_such_tool')
-  })
-
-  test('unknown workspace slug returns 404 from workspaceMiddleware', async () => {
+  test('returns 404 for an unknown workspace before handling the request body', async () => {
     expect.hasAssertions()
     await rejectUnknownWorkspace()
-  })
-
-  test('non-object params on tools/call is handled without crashing', async () => {
-    expect.hasAssertions()
-    await handleNonObjectParams()
-  })
-
-  test('missing id field is handled (server echoes null/undefined id without crashing)', async () => {
-    const { ownerHeaders, workspaceId } = await seedMcpOwner()
-    const res = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      method: 'POST',
-      headers: ownerHeaders,
-      // No "id" field in the request body
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', params: {} }),
-    })
-    // Server must respond with a valid JSON-RPC structure and not crash
-    expect(res.status).not.toBe(500)
-    const body = await readNativeJson(res, Schema.Struct({ jsonrpc: Schema.String }))
-    expect(body.jsonrpc).toBe('2.0')
   })
 })

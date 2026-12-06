@@ -1,8 +1,9 @@
 import { Schema } from 'effect'
 
-import { BooleanSchema, Id, Keyed, NN, NS, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
-import { Brand, TaskStatus, TaskType } from './api-workspace-results.ts'
+import { BooleanSchema, Id, Keyed, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
+import { TaskStatus, TaskType } from './api-workspace-results.ts'
 import { extendStructInOrder, structInOrder } from './ordered-schema.ts'
+import { WorkspaceBrandOverridesSchema } from './workspace-brand.ts'
 
 const IssueLink = structInOrder([
   ['id', StringSchema],
@@ -25,6 +26,9 @@ const Rollup = structInOrder([
 
 const FieldValue = Schema.Struct({ key: StringSchema, label: StringSchema, type: StringSchema, value: StringSchema })
 
+const IssueOptionalText = Schema.optionalKey(StringSchema)
+const IssueOptionalNumber = Schema.optionalKey(NumberSchema)
+
 const IssueFields = {
   id: StringSchema,
   workspace_id: StringSchema,
@@ -33,33 +37,33 @@ const IssueFields = {
   title: StringSchema,
   status: StringSchema,
   priority: StringSchema,
-  assignee_id: NS,
+  assignee_id: IssueOptionalText,
   labels: StringSchema,
-  parent_id: NS,
-  type_id: NS,
-  status_id: NS,
-  status_category: NS,
-  sprint_id: NS,
+  parent_id: IssueOptionalText,
+  type_id: IssueOptionalText,
+  status_id: IssueOptionalText,
+  status_category: IssueOptionalText,
+  sprint_id: IssueOptionalText,
   created_by_id: StringSchema,
-  author_kind: NS,
+  author_kind: IssueOptionalText,
   created_at: NumberSchema,
   updated_at: NumberSchema,
-  completed_at: NN,
+  completed_at: IssueOptionalNumber,
   needs_audit: BooleanSchema,
-  project_key: NS,
-  project_name: NS,
-  type_key: NS,
-  type_name: NS,
-  status_key: NS,
-  status_name: NS,
+  project_key: IssueOptionalText,
+  project_name: IssueOptionalText,
+  type_key: IssueOptionalText,
+  type_name: IssueOptionalText,
+  status_key: IssueOptionalText,
+  status_name: IssueOptionalText,
 }
 
 const IssueListItem = extendStructInOrder(IssueFields, [
   ['body', Schema.optional(StringSchema)],
-  ['assignee_name', NS],
+  ['assignee_name', IssueOptionalText],
   ['customFields', array(FieldValue)],
   ['rollup', Schema.optional(Rollup)],
-  ['url', StringSchema],
+  ['url', IssueOptionalText],
 ])
 
 const IssueDetail = extendStructInOrder(IssueFields, [
@@ -67,7 +71,7 @@ const IssueDetail = extendStructInOrder(IssueFields, [
   ['rollup', Rollup],
   ['links', array(IssueLink)],
   ['customFields', array(FieldValue)],
-  ['url', StringSchema],
+  ['url', IssueOptionalText],
 ])
 
 const PrioritizedIssue = structInOrder([
@@ -77,8 +81,8 @@ const PrioritizedIssue = structInOrder([
   ['priority', StringSchema],
   ['project_id', StringSchema],
   ['number', NumberSchema],
-  ['status_id', NS],
-  ['status_category', NS],
+  ['status_id', IssueOptionalText],
+  ['status_category', IssueOptionalText],
   ['_score', NumberSchema],
   ['_score_breakdown', Schema.Struct({ centrality: NumberSchema, priority: NumberSchema, story_points: NumberSchema })],
   ['needsGrooming', Schema.optional(Schema.Literal(true))],
@@ -90,10 +94,10 @@ const Sprint = structInOrder([
   ['workspaceId', StringSchema],
   ['projectId', StringSchema],
   ['name', StringSchema],
-  ['goal', NS],
+  ['goal', Schema.optionalKey(StringSchema)],
   ['status', Schema.Literals(['planned', 'active', 'completed'])],
-  ['startDate', NN],
-  ['endDate', NN],
+  ['startDate', Schema.optionalKey(NumberSchema)],
+  ['endDate', Schema.optionalKey(NumberSchema)],
   ['createdAt', NumberSchema],
   ['updatedAt', NumberSchema],
 ])
@@ -102,8 +106,17 @@ const BatchIssue = Schema.Struct({
   ...IssueFields,
   body: Schema.optional(StringSchema),
   customFields: array(FieldValue),
-  url: StringSchema,
+  url: IssueOptionalText,
 })
+
+const WorkspaceMember = structInOrder([
+  ['id', StringSchema],
+  ['name', StringSchema],
+  ['email', StringSchema],
+  ['avatarUrl', Schema.optionalKey(StringSchema)],
+  ['role', StringSchema],
+  ['joinedAt', NumberSchema],
+])
 
 export const sprintResults = [
   ['apiListSprints', Schema.Struct({ items: array(Sprint) })],
@@ -131,8 +144,8 @@ export const issueResults = [
     'apiListIssues',
     structInOrder([
       ['items', array(IssueListItem)],
-      ['total', NN],
-      ['nextCursor', NS],
+      ['total', IssueOptionalNumber],
+      ['nextCursor', IssueOptionalText],
     ]),
   ],
   ['apiResolveIssueIdParam', StringSchema],
@@ -164,9 +177,9 @@ export const issueResults = [
         ['title', StringSchema],
         ['status', StringSchema],
         ['priority', StringSchema],
-        ['project_id', NS],
-        ['project_key', NS],
-        ['project_name', NS],
+        ['project_id', IssueOptionalText],
+        ['project_key', IssueOptionalText],
+        ['project_name', IssueOptionalText],
       ]),
     ),
   ],
@@ -188,19 +201,7 @@ export const issueResults = [
       ['name', StringSchema],
       ['slug', StringSchema],
       ['currentUserRole', Schema.optional(StringSchema)],
-      [
-        'members',
-        array(
-          structInOrder([
-            ['id', StringSchema],
-            ['name', StringSchema],
-            ['email', StringSchema],
-            ['avatarUrl', NS],
-            ['role', StringSchema],
-            ['joinedAt', NumberSchema],
-          ]),
-        ),
-      ],
+      ['members', array(WorkspaceMember)],
     ]),
   ],
   [
@@ -210,8 +211,8 @@ export const issueResults = [
         ['id', StringSchema],
         ['name', StringSchema],
         ['scopes', array(StringSchema)],
-        ['lastUsedAt', NN],
-        ['expiresAt', NN],
+        ['lastUsedAt', Schema.optionalKey(NumberSchema)],
+        ['expiresAt', Schema.optionalKey(NumberSchema)],
         ['createdAt', NumberSchema],
       ]),
     ),
@@ -229,7 +230,7 @@ export const issueResults = [
       ['mcpAddCommandTemplate', StringSchema],
     ]),
   ],
-  ['apiGetWorkspaceBrand', Brand],
-  ['apiUpdateWorkspaceBrand', Brand],
+  ['apiGetWorkspaceBrand', WorkspaceBrandOverridesSchema],
+  ['apiUpdateWorkspaceBrand', WorkspaceBrandOverridesSchema],
   ['apiDeleteWorkspaceLogo', Ok],
 ] as const

@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { MetricsQuerySchema } from '#core/web/planning.ts'
 import type { MetricsQuery } from '#core/web/planning.ts'

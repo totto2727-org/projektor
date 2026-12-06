@@ -1,23 +1,23 @@
-import { String, Predicate } from 'effect'
 /*
  * PROJ-892: windowed reads — bodyChars previews on lists, get_wiki_page maxChars/cursor/
  * section/outline, and get_issue's long-body cursor.
  */
-import { assert, afterAll, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, afterAll, beforeAll, beforeEach, describe, expect, test } from '@effect/vitest'
+import { String, Predicate } from 'effect'
 import { z } from 'zod'
 
 import { outlineOf, sectionOf, windowText } from '#api/mcp/windowing.ts'
 
 import { env } from './fixture-api.ts'
 import { seedProjectFixture } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 
 const wikiOutlineWindow = z.object({
   content: z.string(),
   totalChars: z.number(),
   outline: z.array(z.string()),
   next: z.string().optional(),
-  revisionId: z.string().nullable(),
+  revisionId: z.string().optional(),
 })
 const missingSection = z.object({
   sectionFound: z.boolean(),
@@ -80,19 +80,14 @@ interface McpWindowFixture {
 const call = async function call(
   scenario: McpWindowFixture,
   name: string,
-  args: Record<string, unknown> = {},
+  args?: Record<string, unknown>,
 ): Promise<Rpc> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${scenario.fixture.workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      { arguments: args, name },
       { Authorization: `Bearer ${scenario.fixture.token}`, 'Content-Type': 'application/json' },
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: args, name },
-      }),
     ),
   )
   const result: Rpc = await res.json()
@@ -100,7 +95,7 @@ const call = async function call(
 }
 const tool = async function tool<S extends z.ZodType>(
   scenario: McpWindowFixture,
-  request: { name: string; args: Record<string, unknown> },
+  request: { name: string; args?: Record<string, unknown> },
   schema: S,
 ): Promise<z.output<S>> {
   const body = await call(scenario, request.name, request.args)
@@ -144,7 +139,7 @@ describe('covers PROJ-892: MCP tools', () => {
       recordResult,
     )
 
-    const none = await tool(scenario, { name: 'list_issues', args: {} }, z.object({ items: z.array(recordResult) }))
+    const none = await tool(scenario, { name: 'list_issues' }, z.object({ items: z.array(recordResult) }))
     expect(none.items.every((item) => !('body' in item))).toBe(true)
 
     const page = await tool(
@@ -297,7 +292,7 @@ describe('wiki MCP windows', () => {
     expect(first.content).toHaveLength(40)
     expect(first.totalChars).toBe(content.length)
     expect(first.outline).toStrictEqual(['# Intro', '## Details'])
-    expect(first).toHaveProperty('revisionId')
+    expect(first).not.toHaveProperty('revisionId')
 
     await expect(readWikiTail(scenario, slug, first)).resolves.toBe(content)
   })

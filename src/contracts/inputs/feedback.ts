@@ -1,4 +1,4 @@
-import { Predicate, Option } from 'effect'
+import { Predicate } from 'effect'
 import { z } from 'zod'
 
 import {
@@ -74,17 +74,19 @@ export const UpdateFeedbackSourceSchema = objectInOrder([
    */
   ['projectId', z.string().nonempty().optional()],
   ['name', z.string().nonempty().max(MAX_SOURCE_NAME_LENGTH).optional()],
-  ['description', z.string().max(MAX_SOURCE_DESCRIPTION_LENGTH).nullable().optional()],
+  ['description', z.string().max(MAX_SOURCE_DESCRIPTION_LENGTH).optional()],
+  ['clearDescription', z.literal(true).optional()],
   ['isActive', z.boolean().optional()],
-]).refine(
-  (input) =>
-    Predicate.isNotNullish(input.name) ||
-    Option.isSome(Option.fromUndefinedOr(input.description)) ||
-    Predicate.isNotNullish(input.isActive),
-  {
-    message: 'At least one of name, description, or isActive must be provided',
-  },
-)
+])
+  .refine(
+    ({ name, description, clearDescription, isActive }) =>
+      clearDescription === true || [name, description, isActive].some((value) => Predicate.isNotNullish(value)),
+    { message: 'Nothing to update' },
+  )
+  .refine(({ clearDescription, description }) => !clearDescription || Predicate.isNullish(description), {
+    message: 'Description cannot be set and cleared in the same update',
+    path: ['clearDescription'],
+  })
 
 export const RotateFeedbackSourceSchema = objectInOrder([
   ['sourceId', z.string()],

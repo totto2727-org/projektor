@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { checkDefinitionOfReady } from '#commands/definition-of-ready.ts'
 

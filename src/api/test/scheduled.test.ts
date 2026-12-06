@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { MutableRef, Predicate, String } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import {
@@ -99,17 +99,21 @@ const runBudgetedWikiPurge = async function runBudgetedWikiPurge(
   initialPages: number,
   countRemainingPages: () => Promise<number>,
 ): Promise<{ iterations: number; remainingPages: number }> {
-  const progress = { iterations: 0, remainingPages: initialPages }
-  while (progress.remainingPages > 0 && progress.iterations < 20) {
+  const MAX_PURGE_ITERATIONS = 20
+  const MAX_SUBREQUESTS_PER_FIRE = 100
+  const fire = async (
+    iterations: number,
+    remainingPages: number,
+  ): Promise<{ iterations: number; remainingPages: number }> => {
+    if (remainingPages <= 0 || iterations >= MAX_PURGE_ITERATIONS) {
+      return { iterations, remainingPages }
+    }
     const { env: countedEnv, count } = countSubrequests(env)
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Await this cron fire before checking its subrequest budget and querying outstanding pages.
     await runTestEffect(purgeAllWorkspacesExpiredWikiPages(countedEnv))
-    expect(count()).toBeLessThanOrEqual(100)
-    progress.iterations += 1
-    // oxlint-disable-next-line eslint/no-await-in-loop -- The count after this fire determines whether another fire is needed.
-    progress.remainingPages = await countRemainingPages()
+    expect(count()).toBeLessThanOrEqual(MAX_SUBREQUESTS_PER_FIRE)
+    return fire(iterations + 1, await countRemainingPages())
   }
-  return progress
+  return fire(0, initialPages)
 }
 
 const fetchAfterRateLimitReset = async function fetchAfterRateLimitReset(

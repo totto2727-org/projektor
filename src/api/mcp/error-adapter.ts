@@ -1,15 +1,15 @@
-import { String, Array, Iterable, Predicate } from 'effect'
+import { Array, Predicate, String } from 'effect'
+import { McpSchema } from 'effect/ai'
+import { SecureRandom } from 'effect/crypto'
 import { CorePublicError } from 'projektor/core-client'
 import { z } from 'zod'
 
-import { ConflictError, NotFoundError, ServiceError, ValidationError } from '#contracts/errors.ts'
-import type { ZodFlattenOutput } from '#contracts/errors.ts'
+import { ConflictError, NotFoundError, ValidationError, isServiceError, validationIssues } from '#contracts/errors.ts'
+import type { ServiceError, ZodFlattenOutput } from '#contracts/errors.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-
-import { JSON_RPC_INVALID_PARAMS } from './json-rpc.ts'
 
 const MCP_SERVER_ERROR_CODE = -32_000
 
@@ -17,10 +17,15 @@ const ValidationMessages = z.array(z.string())
 
 const validationIssueFields = fieldsInOrder([
   ['formErrors', ValidationMessages],
-  ['fieldErrors', z.record(z.string(), ValidationMessages.optional())],
+  ['fieldErrors', z.record(z.string(), ValidationMessages).optional()],
 ])
 
 const ValidationIssues = z.object(validationIssueFields)
+
+const readValidationIssues = (details: unknown): ZodFlattenOutput | undefined => {
+  const parsed = ValidationIssues.safeParse(details)
+  return parsed.success ? validationIssues(parsed.data.formErrors, parsed.data.fieldErrors) : undefined
+}
 
 const rpcErrorWithData = function rpcErrorWithData(
   code: number,
@@ -79,20 +84,13 @@ const summarizeIssues = function summarizeIssues(issues: ZodFlattenOutput): stri
     ...(Array.isArrayNonEmpty(issues.formErrors)
       ? [truncate(issues.formErrors.join(', '), MAX_DETAIL_VALUE_CHARS)]
       : []),
-    ...Object.entries(issues.fieldErrors)
-      .filter(([, messages]) => Predicate.isNotNullish(messages) && Array.isArrayNonEmpty(messages))
-      .map(([field, messages]) => `${field}: ${truncate(messages?.join(', ') ?? '', MAX_DETAIL_VALUE_CHARS)}`),
+    ...(Predicate.isNullish(issues.fieldErrors)
+      ? []
+      : Object.entries(issues.fieldErrors).map(
+          ([field, messages]) => `${field}: ${truncate(messages.join(', '), MAX_DETAIL_VALUE_CHARS)}`,
+        )),
   ]
   return truncate(parts.join('; '), MAX_DETAIL_SUMMARY_CHARS)
-}
-
-const hasIssues = function hasIssues(issues: ZodFlattenOutput): boolean {
-  return (
-    Array.isArrayNonEmpty(issues.formErrors) ||
-    Object.values(issues.fieldErrors).some(
-      (messages) => Predicate.isNotNullish(messages) && Array.isArrayNonEmpty(messages),
-    )
-  )
 }
 
 /*
@@ -104,15 +102,15 @@ const hasIssues = function hasIssues(issues: ZodFlattenOutput): boolean {
  * folded into `message` — same fallback as NotFoundError/ConflictError below — for MCP
  * hosts that don't surface `data`.
  */
-const toMcpValidationError = function toMcpValidationError(err: { issues: ZodFlattenOutput }): {
+const toMcpValidationError = function toMcpValidationError(issues: ZodFlattenOutput): {
   code: number
   message: string
   data?: unknown
 } {
-  if (!hasIssues(err.issues)) {
-    return rpcErrorWithData(JSON_RPC_INVALID_PARAMS, 'Invalid params', err.issues)
+  if (!Array.isArrayNonEmpty(issues.formErrors) && Predicate.isNullish(issues.fieldErrors)) {
+    return rpcErrorWithData(McpSchema.INVALID_PARAMS_ERROR_CODE, 'Invalid params', issues)
   }
-  return rpcErrorWithData(JSON_RPC_INVALID_PARAMS, `Invalid params (${summarizeIssues(err.issues)})`, err.issues)
+  return rpcErrorWithData(McpSchema.INVALID_PARAMS_ERROR_CODE, `Invalid params (${summarizeIssues(issues)})`, issues)
 }
 
 /*
@@ -123,9 +121,9 @@ const toMcpValidationError = function toMcpValidationError(err: { issues: ZodFla
  */
 const toMcpServiceErrorWithDetails = function toMcpServiceErrorWithDetails(
   message: string,
-  details: Record<string, unknown> = {},
+  details?: Record<string, unknown>,
 ): { code: number; message: string; data?: unknown } {
-  if (!hasDetails(details)) {
+  if (Predicate.isNullish(details) || !Array.isArrayNonEmpty(Object.keys(details))) {
     return { code: -32_000, message }
   }
   return rpcErrorWithData(MCP_SERVER_ERROR_CODE, `${message} (${summarizeDetails(details)})`, details)
@@ -137,43 +135,32 @@ export const toMcpError = function toMcpError(
 ): { code: number; message: string; data?: unknown } {
   if (err instanceof CorePublicError && err.status < HTTP_INTERNAL_SERVER_ERROR) {
     if (err.kind === 'validation') {
-      const parsed = ValidationIssues.safeParse(err.details)
-      if (parsed.success) {
-        return toMcpValidationError({ issues: parsed.data })
+      const issues = readValidationIssues(err.details)
+      if (Predicate.isNotNullish(issues)) {
+        return toMcpValidationError(issues)
       }
     }
     return toMcpServiceErrorWithDetails(err.message, err.details)
   }
-  if (err instanceof ValidationError) {
-    return toMcpValidationError(err)
-  }
-  if (err instanceof ServiceError) {
-    /*
-     * Only the kinds whose messages are deliberately client-facing are
-     * surfaced (audited 2026-06-30: not_found / forbidden / conflict messages
-     * are controlled domain strings — "Issue not found", "Slug already taken",
-     * or the caller's own key echoed back — never internals). Any other
-     * ServiceError kind is treated as internal so a future subclass can't
-     * leak its message to clients by default. (PROJ-204)
-     */
-    switch (err.kind) {
-      case 'not_found': {
-        return toMcpServiceErrorWithDetails(err.message, err instanceof NotFoundError ? err.details : undefined)
-      }
-      case 'forbidden': {
-        return { code: -32_000, message: err.message }
-      }
-      case 'conflict': {
-        return toMcpServiceErrorWithDetails(err.message, err instanceof ConflictError ? err.details : undefined)
-      }
-      default: {
-        hostDiagnostics.error(`[mcp] unhandled ServiceError kind (request ${requestId}):`, err.kind, err)
-        return rpcErrorWithData(MCP_SERVER_ERROR_CODE, `Internal error (request: ${requestId})`, { requestId })
-      }
+  if (isServiceError(err)) {
+    if (err.kind === 'validation') {
+      return toMcpValidationError(err.issues)
     }
+    if (err.kind === 'not_found' || err.kind === 'conflict') {
+      return toMcpServiceErrorWithDetails(err.message, err.details)
+    }
+    if (err.kind === 'forbidden') {
+      return { code: -32_000, message: err.message }
+    }
+    hostDiagnostics.error(`[mcp] unhandled ServiceError kind (request ${requestId}):`, err.kind, err)
+  } else {
+    hostDiagnostics.error(`[mcp] unhandled error in tools/call (request ${requestId}):`, err)
   }
-  hostDiagnostics.error(`[mcp] unhandled error in tools/call (request ${requestId}):`, err)
   return rpcErrorWithData(MCP_SERVER_ERROR_CODE, `Internal error (request: ${requestId})`, { requestId })
+}
+
+export const publicMcpFailure = function publicMcpFailure(error: unknown): ReturnType<typeof toMcpError> {
+  return toMcpError(error, SecureRandom.uuidV4Unsafe())
 }
 
 /*
@@ -229,18 +216,6 @@ export const toolErrorResult = function toolErrorResult(error: ToolErrorBody): T
   }
 }
 
-const definedFields = function definedFields(
-  fieldErrors: ZodFlattenOutput['fieldErrors'],
-): Record<string, string[]> | undefined {
-  const out: Record<string, string[]> = {}
-  Iterable.forEach(Object.entries(fieldErrors), ([field, messages]) => {
-    if (messages && Array.isArrayNonEmpty(messages)) {
-      out[field] = messages
-    }
-  })
-  return Array.isArrayNonEmpty(Object.keys(out)) ? out : undefined
-}
-
 const pickNotFoundHint = function pickNotFoundHint(subject: string): string | undefined {
   if (subject.includes('wiki') || subject.includes('page')) {
     return 'Wiki pages are addressed by slug. Use search_wiki or wiki_tree to find one.'
@@ -280,6 +255,15 @@ const conflictHint = function conflictHint(message: string, details: Record<stri
   return "Someone else's change got there first. Re-read the current state and retry."
 }
 
+const validationToolError = (message: string, fields: ZodFlattenOutput['fieldErrors']): ToolErrorResult =>
+  toolErrorResult({
+    code: 'validation',
+    message,
+    ...(Predicate.isNotNullish(fields)
+      ? { fields, hint: `Fix ${Object.keys(fields).join(', ')} and retry.` }
+      : undefined),
+  })
+
 /**
  * Convert a known validation failure into an MCP tool error result.
  *
@@ -287,19 +271,14 @@ const conflictHint = function conflictHint(message: string, details: Record<stri
  * @returns {ToolErrorResult} The validation error and available recovery details.
  */
 export const toValidationToolError = function toValidationToolError(err: ValidationError): ToolErrorResult {
-  const fields = definedFields(err.issues.fieldErrors)
-  const message = Array.isArrayNonEmpty(err.issues.formErrors) ? err.issues.formErrors.join('; ') : 'Invalid arguments'
-  return toolErrorResult({
-    code: 'validation',
-    message,
-    ...(fields ? { fields } : {}),
-    ...(fields ? { hint: `Fix ${Object.keys(fields).join(', ')} and retry.` } : {}),
-  })
+  const { formErrors, fieldErrors } = err.issues
+  const message = Array.isArrayNonEmpty(formErrors) ? formErrors.join('; ') : 'Invalid arguments'
+  return validationToolError(message, fieldErrors)
 }
 
 const serviceToolError = function serviceToolError(
   err: CorePublicError | ServiceError,
-  ctx: ToolErrorContext,
+  ctx: ToolErrorContext | undefined,
 ): ToolErrorResult | undefined {
   switch (err.kind) {
     case undefined: {
@@ -311,9 +290,9 @@ const serviceToolError = function serviceToolError(
         ...fieldsInOrder([
           ['code', 'not_found'],
           ['message', err.message],
-          ['hint', notFoundHint(err.message, ctx.toolName)],
+          ['hint', notFoundHint(err.message, ctx?.toolName)],
         ]),
-        ...(hasDetails(details) ? { details } : {}),
+        ...(hasDetails(details) ? { details } : undefined),
       })
     }
     case 'forbidden': {
@@ -323,7 +302,7 @@ const serviceToolError = function serviceToolError(
           ['message', err.message],
           [
             'hint',
-            isNonEmptyText(ctx.role)
+            isNonEmptyText(ctx?.role)
               ? `Your workspace role is ${ctx.role}; this may need a higher workspace or project role (members write, admins and owners manage).`
               : 'Your role does not allow this; members write, admins and owners manage.',
           ],
@@ -338,7 +317,7 @@ const serviceToolError = function serviceToolError(
           ['message', err.message],
           ['hint', conflictHint(err.message, details)],
         ]),
-        ...(hasDetails(details) ? { details } : {}),
+        ...(hasDetails(details) ? { details } : undefined),
       })
     }
     case 'payload_too_large': {
@@ -356,38 +335,36 @@ const serviceToolError = function serviceToolError(
   }
 }
 
-const coreToolError = function coreToolError(err: CorePublicError, ctx: ToolErrorContext): ToolErrorResult | undefined {
+const coreToolError = function coreToolError(
+  err: CorePublicError,
+  ctx: ToolErrorContext | undefined,
+): ToolErrorResult | undefined {
   if (err.status >= HTTP_INTERNAL_SERVER_ERROR) {
     return undefined
   }
   if (err.kind !== 'validation') {
     return serviceToolError(err, ctx)
   }
-  const parsed = ValidationIssues.safeParse(err.details)
-  if (!parsed.success) {
+  const issues = readValidationIssues(err.details)
+  if (Predicate.isNullish(issues)) {
     return undefined
   }
-  const fields = definedFields(parsed.data.fieldErrors)
-  return toolErrorResult({
-    code: 'validation',
-    message: parsed.data.formErrors.join('; ') || 'Invalid arguments',
-    ...(fields ? { fields, hint: `Fix ${Object.keys(fields).join(', ')} and retry.` } : {}),
-  })
+  return validationToolError(issues.formErrors.join('; ') || 'Invalid arguments', issues.fieldErrors)
 }
 
 /**
  * Convert an actionable tool failure to an MCP tool result.
  *
  * @param {unknown} err The failure reported by the tool or Core.
- * @param {ToolErrorContext} ctx The tool context used to select a recovery hint.
+ * @param {ToolErrorContext} [ctx] The tool context used to select a recovery hint.
  * @returns {ToolErrorResult | undefined} The tool result, or undefined when the route should send a JSON-RPC error.
  */
-export const toToolError = function toToolError(err: unknown, ctx: ToolErrorContext = {}): ToolErrorResult | undefined {
+export const toToolError = function toToolError(err: unknown, ctx?: ToolErrorContext): ToolErrorResult | undefined {
   if (err instanceof CorePublicError) {
     return coreToolError(err, ctx)
   }
   if (err instanceof ValidationError) {
     return toValidationToolError(err)
   }
-  return err instanceof ServiceError ? serviceToolError(err, ctx) : undefined
+  return isServiceError(err) ? serviceToolError(err, ctx) : undefined
 }

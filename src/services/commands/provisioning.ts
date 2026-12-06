@@ -1,7 +1,6 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
-import type { Crypto } from 'effect'
-import { Effect, String, Iterable, Predicate, Result } from 'effect'
+import { Effect, Function, String, Iterable, Predicate, Result } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { trimNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -12,7 +11,7 @@ import type { Env } from '#types'
 
 import { commandUuid } from './command-uuid.ts'
 import { ConflictError } from './errors.ts'
-import { createWorkspace } from './workspaces.ts'
+import { initializeWorkspace } from './workspaces.ts'
 
 /** Provisioning never needs the API's signing secret or file/OAuth bindings. */
 export type ProvisioningEnvironment = Pick<
@@ -185,11 +184,11 @@ const defaultWorkspaceSlug = (env: ProvisioningEnvironment): string =>
  * @param {ProvisioningEnvironment} env The provisioning configuration and storage bindings.
  * @param {string} userId The signed-in instance administrator ID.
  */
-const provisionAdmin = async function provisionAdmin(
+const provisionAdmin = Effect.fn('provisionAdmin')(function* (
   orm: ReturnType<typeof drizzle>,
   env: ProvisioningEnvironment,
   userId: string,
-): Promise<void> {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   const slug = defaultWorkspaceSlug(env)
   /*
    * PROJ-433: every workspace plus this admin's role in each, in one query. The previous
@@ -197,46 +196,49 @@ const provisionAdmin = async function provisionAdmin(
    * the cost of an already-provisioned admin grew with the number of workspaces. Steady
    * state is now this single read and no writes.
    */
-  const rows = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.workspaces.id],
-        ['slug', schema.workspaces.slug],
-        ['role', schema.workspaceMembers.role],
-      ]),
-    )
-    .from(schema.workspaces)
-    .leftJoin(
-      schema.workspaceMembers,
-      and(eq(schema.workspaceMembers.workspaceId, schema.workspaces.id), eq(schema.workspaceMembers.userId, userId)),
-    )
-    .all()
+  const rows = yield* Effect.tryPromise({
+    try: async () =>
+      orm
+        .select(
+          fieldsInOrder([
+            ['id', schema.workspaces.id],
+            ['slug', schema.workspaces.slug],
+            ['role', schema.workspaceMembers.role],
+          ]),
+        )
+        .from(schema.workspaces)
+        .leftJoin(
+          schema.workspaceMembers,
+          and(
+            eq(schema.workspaceMembers.workspaceId, schema.workspaces.id),
+            eq(schema.workspaceMembers.userId, userId),
+          ),
+        )
+        .all(),
+    catch: Function.identity,
+  })
 
   /*
-   * First-run bootstrap: createWorkspace inserts the caller as `owner` and seeds default
+   * First-run bootstrap: initializeWorkspace inserts the caller as `owner` and seeds default
    * task types/statuses. Only reachable once per instance, so the extra read it costs
    * never lands on the warm path.
    */
   if (!rows.some((row) => row.slug === slug)) {
-    try {
-      const name = trimNonEmptyText(env.DEFAULT_WORKSPACE_NAME) ?? 'Projektor'
-      await createWorkspace(env.DB, userId, { name, slug })
-    } catch (caughtError) {
-      /*
-       * Lost a race with another admin's concurrent login — they created it, so we are
-       * not its owner and the join above never saw it. Ensure membership explicitly.
-       */
-      if (!(caughtError instanceof ConflictError)) {
-        throw caughtError
-      }
-    }
-    const created = await orm
-      .select({ id: schema.workspaces.id })
-      .from(schema.workspaces)
-      .where(eq(schema.workspaces.slug, slug))
-      .get()
+    const name = trimNonEmptyText(env.DEFAULT_WORKSPACE_NAME) ?? 'Projektor'
+    // Another admin may have created the workspace since the last query.
+    yield* initializeWorkspace(env.DB, userId, { name, slug }).pipe(
+      Effect.catchIf(
+        (error) => error instanceof ConflictError,
+        () => Effect.void,
+      ),
+    )
+    const created = yield* Effect.tryPromise({
+      try: async () =>
+        orm.select({ id: schema.workspaces.id }).from(schema.workspaces).where(eq(schema.workspaces.slug, slug)).get(),
+      catch: Function.identity,
+    })
     if (created) {
-      await grantOwner(orm, created.id, userId)
+      yield* Effect.tryPromise({ try: async () => grantOwner(orm, created.id, userId), catch: Function.identity })
     }
   }
 
@@ -244,16 +246,12 @@ const provisionAdmin = async function provisionAdmin(
    * Admins own every workspace, including migrated ones they didn't create. The role here
    * only decides whether a write is worth issuing; grantOwner is correct either way.
    */
-  const missingOwnership = rows.values().filter((row) => row.role !== 'owner')
-  const grantNextOwner = async (): Promise<void> => {
-    const next = missingOwnership.next()
-    if (next.done !== true) {
-      await grantOwner(orm, next.value.id, userId)
-      await grantNextOwner()
-    }
-  }
-  await grantNextOwner()
-}
+  yield* Effect.forEach(
+    rows.filter((row) => row.role !== 'owner'),
+    (row) => Effect.tryPromise({ try: async () => grantOwner(orm, row.id, userId), catch: Function.identity }),
+    { discard: true },
+  )
+})
 
 /*
  * PROJ-433: this is reached on every authenticated request, not on a login event —
@@ -364,17 +362,17 @@ const joinWorkspaceIfEligible = async function joinWorkspaceIfEligible(
   return true
 }
 
-const runProvisioning = async function runProvisioning(
+const runProvisioning = Effect.fn('runProvisioning')(function* (
   env: ProvisioningEnvironment,
   user: { id: string; email: string },
-): Promise<boolean> {
+): Effect.fn.Return<boolean, unknown, SecureRandom.SecureRandom> {
   const isAdmin = parseEmailSet(env.ADMIN_EMAILS).has(user.email.toLowerCase())
 
   const orm = drizzle(env.DB, { schema })
 
   // Admins own everything — bootstrap the default workspace if needed, then own all workspaces.
   if (isAdmin) {
-    await provisionAdmin(orm, env, user.id)
+    yield* provisionAdmin(orm, env, user.id)
     return true
   }
 
@@ -384,7 +382,10 @@ const runProvisioning = async function runProvisioning(
    */
   const mapped = resolveDomainMapping(env.WORKSPACE_DOMAIN_MAP, user.email)
   if (mapped) {
-    return joinWorkspaceIfEligible(orm, user.id, mapped)
+    return yield* Effect.tryPromise({
+      try: async () => joinWorkspaceIfEligible(orm, user.id, mapped),
+      catch: Function.identity,
+    })
   }
 
   // Plain non-admin: auto-join the default workspace at AUTO_JOIN_ROLE, if it exists.
@@ -394,8 +395,11 @@ const runProvisioning = async function runProvisioning(
     return true
   }
 
-  return joinWorkspaceIfEligible(orm, user.id, { slug: defaultWorkspaceSlug(env), role })
-}
+  return yield* Effect.tryPromise({
+    try: async () => joinWorkspaceIfEligible(orm, user.id, { slug: defaultWorkspaceSlug(env), role }),
+    catch: Function.identity,
+  })
+})
 
 /**
  * Idempotent, config-driven provisioning for a Cloudflare Access (browser) identity.
@@ -419,7 +423,7 @@ const runProvisioning = async function runProvisioning(
  * since a KV hit re-extends the isolate-local marker. An admin therefore picks up ownership
  * of a workspace someone *else* created within that window rather than on their very next
  * request; a workspace they create themselves makes them owner immediately, via
- * createWorkspace. Changing AUTO_JOIN_ROLE or WORKSPACE_DOMAIN_MAP likewise takes up to
+ * initializeWorkspace. Changing AUTO_JOIN_ROLE or WORKSPACE_DOMAIN_MAP likewise takes up to
  * that long to affect an already-marked user — the KV marker outlives a redeploy.
  *
  * PROJ-436: removeMember (services/workspaces.ts) tombstones the removal in
@@ -430,11 +434,11 @@ const runProvisioning = async function runProvisioning(
  * @param {ProvisioningEnvironment} env The provisioning configuration and storage bindings.
  * @param { {id: string, email: string} } user The authenticated user eligible for provisioning.
  */
-export const ensureUserProvisioned = async function ensureUserProvisioned(
+export const ensureUserProvisioned = Effect.fn('ensureUserProvisioned')(function* (
   env: ProvisioningEnvironment,
   user: { id: string; email: string },
-): Promise<void> {
-  if (await alreadyProvisioned(env, user.id)) {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
+  if (yield* Effect.promise(async () => alreadyProvisioned(env, user.id))) {
     return
   }
   /*
@@ -442,10 +446,10 @@ export const ensureUserProvisioned = async function ensureUserProvisioned(
    * been bootstrapped yet is transient — caching it would leave that user unprovisioned
    * for the whole TTL after an admin finally creates it.
    */
-  if (await runProvisioning(env, user)) {
-    await markProvisioned(env, user.id)
+  if (yield* runProvisioning(env, user)) {
+    yield* Effect.promise(async () => markProvisioned(env, user.id))
   }
-}
+}, Effect.uninterruptible)
 
 /**
  * PROJ-373: idempotently join the shared anonymous "public viewer" user (see
@@ -468,10 +472,10 @@ export const ensureUserProvisioned = async function ensureUserProvisioned(
 export const PUBLIC_VIEWERS_GROUP_NAME = 'Public viewers'
 const PUBLIC_VIEWER_MARKER_SUFFIX = ':public-v2'
 
-const addPublicViewer = Effect.fn('addPublicViewer')(function* (
+export const provisionPublicViewer = Effect.fn('provisionPublicViewer')(function* (
   env: ProvisioningEnvironment,
   user: Readonly<{ id: string }>,
-): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   const marker = `${user.id}${PUBLIC_VIEWER_MARKER_SUFFIX}`
   if (yield* Effect.promise(async () => alreadyProvisioned(env, marker))) {
     return
@@ -539,11 +543,3 @@ const addPublicViewer = Effect.fn('addPublicViewer')(function* (
   }
   yield* Effect.promise(async () => markProvisioned(env, marker))
 }, Effect.uninterruptible)
-
-export const provisionPublicViewer = async function provisionPublicViewer(
-  env: ProvisioningEnvironment,
-  user: Readonly<{ id: string }>,
-): Promise<void> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based principal resolution waits for the viewer membership, group grant and provisioning marker.
-  return Effect.runPromise(addPublicViewer(env, user).pipe(Effect.provide(BrowserCrypto.layer)))
-}

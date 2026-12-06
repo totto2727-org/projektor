@@ -1,6 +1,6 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
+import { describe, expect, test } from '@effect/vitest'
 import { Data, Iterable, Predicate } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { providerOptions } from '#contracts/oauth-provider.ts'
@@ -24,50 +24,55 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
   const scans: { prefix: string; cursor?: string }[] = []
   const faults: { readKey?: string; put: boolean } = { put: false }
   const namespace = {
-    // oxlint-disable-next-line typescript/require-await -- read faults must reject the KV promise.
     async get(key: string, options?: string | { type?: string }) {
-      if (key === faults.readKey) {
-        throw new KvFault({ message: 'Injected KV read failure' })
-      }
-      const value = values.get(key)
-      if (Predicate.isNullish(value)) {
-        // oxlint-disable-next-line unicorn/no-null -- KVNamespace.get resolves to null for a missing key.
-        return null
-      }
-      const type = Predicate.isString(options) ? options : options?.type
-      return type === 'json' ? parseStoredJson(value) : value
+      const result = await Promise.try(() => {
+        if (key === faults.readKey) {
+          throw new KvFault({ message: 'Injected KV read failure' })
+        }
+        const value = values.get(key)
+        if (Predicate.isNullish(value)) {
+          // oxlint-disable-next-line unicorn/no-null -- KVNamespace.get resolves to null for a missing key.
+          return null
+        }
+        const type = Predicate.isString(options) ? options : options?.type
+        return type === 'json' ? parseStoredJson(value) : value
+      })
+      return result
     },
-    // oxlint-disable-next-line typescript/require-await -- checkpoint faults must reject the KV promise.
     async put(key: string, value: string) {
-      if (faults.put) {
-        throw new KvFault({ message: 'Injected KV checkpoint failure' })
-      }
-      values.set(key, value)
+      await Promise.try(() => {
+        if (faults.put) {
+          throw new KvFault({ message: 'Injected KV checkpoint failure' })
+        }
+        values.set(key, value)
+      })
     },
-    // oxlint-disable-next-line typescript/require-await -- native KV returns a promise after deleting the key.
     async delete(key: string) {
-      values.delete(key)
+      await Promise.try(() => {
+        values.delete(key)
+      })
     },
-    // oxlint-disable-next-line typescript/require-await -- the SDK consumes a promised KV cursor page.
     async list(options?: KVNamespaceListOptions) {
-      const prefix = options?.prefix ?? ''
-      scans.push({ prefix, cursor: options?.cursor ?? undefined })
-      const cursor = options?.cursor ?? ''
-      const names = [...values.keys()]
-        .filter((key) => key.startsWith(prefix) && (!isNonEmptyText(cursor) || key > cursor))
-        .toSorted()
-      const selected = names.slice(0, options?.limit ?? 1000)
-      const complete = selected.length === names.length
-      return {
-        keys: selected.map((name) => ({ name })),
-        list_complete: complete,
-        cursor: complete ? '' : selected.at(-1),
-        // oxlint-disable-next-line unicorn/no-null -- KV listing has no cache status for this in-memory namespace.
-        cacheStatus: null,
-      }
+      const page = await Promise.try(() => {
+        const prefix = options?.prefix ?? ''
+        scans.push({ prefix, cursor: options?.cursor ?? undefined })
+        const cursor = options?.cursor ?? ''
+        const names = [...values.keys()]
+          .filter((key) => key.startsWith(prefix) && (!isNonEmptyText(cursor) || key > cursor))
+          .toSorted()
+        const selected = names.slice(0, options?.limit ?? 1000)
+        const complete = selected.length === names.length
+        return {
+          keys: selected.map((name) => ({ name })),
+          list_complete: complete,
+          cursor: complete ? '' : selected.at(-1),
+          // oxlint-disable-next-line unicorn/no-null -- KV listing has no cache status for this in-memory namespace.
+          cacheStatus: null,
+        }
+      })
+      return page
     },
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The provider requires KVNamespace including streams and bulk reads; purge uses only these four text/JSON operations.
   const providerNamespace = namespace as unknown as KVNamespace
   return {
     values,
@@ -99,7 +104,7 @@ const fixture = function fixture(): PurgeFixture {
   const purgeEnv = { OAUTH_KV: storage.namespace, KV: checkpoints.namespace }
   const put = (key: string, value: unknown): Map<string, string> => storage.values.set(key, JSON.stringify(value))
   put('client:client', { clientId: 'client' })
-  const grant = (id: string, userId = 'u', extra: Record<string, unknown> = {}): Map<string, string> =>
+  const grant = (id: string, userId = 'u', extra?: Record<string, unknown>): Map<string, string> =>
     put(`grant:${userId}:${id}`, { id, userId, clientId: 'client', ...extra })
   const state = (): ReturnType<typeof parseStoredJson> =>
     parseStoredJson(checkpoints.values.get(OAUTH_PURGE_STATE_KEY) ?? 'null')
@@ -145,13 +150,16 @@ const seedNativeGrantPages = async function seedNativeGrantPages(
     const id = String(index).padStart(3, '0')
     const key = `grant:${userId}:${id}`
     keys.push(key)
-    await env.OAUTH_KV.put(key, JSON.stringify({ id, userId, clientId, ...(index === 201 ? { expiresAt: 1 } : {}) }))
+    await env.OAUTH_KV.put(
+      key,
+      JSON.stringify({ id, userId, clientId, ...(index === 201 ? { expiresAt: 1 } : undefined) }),
+    )
   })
 }
 
 const seedRetryGrantPage = function seedRetryGrantPage(testFixture: PurgeFixture): void {
   Iterable.forEach(Iterable.range(0, 204), (index) => {
-    testFixture.grant(String(index).padStart(3, '0'), 'u', index === 201 ? { expiresAt: 1 } : {})
+    testFixture.grant(String(index).padStart(3, '0'), 'u', index === 201 ? { expiresAt: 1 } : undefined)
   })
 }
 describe('official OAuth cleanup durable pagination — native cursors and phase progression', () => {

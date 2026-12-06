@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  static:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -20,10 +20,44 @@ jobs:
         with:
           dev-shell: ci
       - uses: totto2727-org/monorepo/.github/actions/setup-typescript@main
-      - name: Verify Vite+ project
+      - name: Verify formatting, lint and types
         run: |
           eval "$(nix print-dev-env "$GITHUB_WORKSPACE#ci")"
-          vp run ci
+          vp run check
+  tests:
+    name: Vitest (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: totto2727-org/monorepo/.github/actions/setup-nix@main
+        with:
+          dev-shell: ci
+      - uses: totto2727-org/monorepo/.github/actions/setup-typescript@main
+      - name: Verify native Workers, Web and Node tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          eval "$(nix print-dev-env "$GITHUB_WORKSPACE#ci")"
+          vp test run --shard="$SHARD/3"
+  check:
+    # Preserve the required check and fail it even when a prerequisite failed or was cancelled.
+    if: ${{ always() }}
+    needs: [static, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require every static and test check to pass
+        env:
+          STATIC_RESULT: ${{ needs.static.result }}
+          TEST_RESULT: ${{ needs.tests.result }}
+        run: test "$STATIC_RESULT" = success && test "$TEST_RESULT" = success
   acceptance:
     runs-on: ubuntu-latest
     timeout-minutes: 15

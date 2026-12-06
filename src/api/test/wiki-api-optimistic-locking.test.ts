@@ -1,5 +1,5 @@
+import { expect, assert, describe, test } from '@effect/vitest'
 import { Schema, Predicate } from 'effect'
-import { expect, assert, describe, test } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -24,14 +24,12 @@ import {
  * point, not just get_wiki_page (PROJ-484's optimistic-locking workflow fetches
  * baseRevisionId via list_wiki_revisions using whatever reference the caller holds).
  */
-const RevisionSummary = Schema.Union([Schema.String, Schema.Null])
+const RevisionSummary = Schema.optional(Schema.String)
 
 // PROJ-484: optimistic locking (baseRevisionId + conflict diff) on wiki writes
 const seedOptimisticLockFixture = async function seedOptimisticLockFixture(): Promise<
   WikiWorkspaceFixture & {
-    getRevisions: (
-      pageSlug: string,
-    ) => Promise<{ id: string; title: string; summary: string | null; created_at: number }[]>
+    getRevisions: (pageSlug: string) => Promise<{ id: string; title: string; summary?: string; created_at: number }[]>
     mcp: <T>(name: string, args: unknown) => Promise<JsonRpcError | JsonRpcResult<T>>
   }
 > {
@@ -43,7 +41,7 @@ const seedOptimisticLockFixture = async function seedOptimisticLockFixture(): Pr
 
   const getRevisions = async function getRevisions(
     pageSlug: string,
-  ): Promise<{ id: string; title: string; summary: string | null; created_at: number }[]> {
+  ): Promise<{ id: string; title: string; summary?: string; created_at: number }[]> {
     const res = await resetRateLimitAndFetch(`http://localhost/api/wiki/${pageSlug}/revisions`, {
       headers: authHeaders(token, slug),
     })
@@ -118,7 +116,7 @@ const optimisticUpdatesCases: WikiCase[] = [
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          JSON.stringify({ content: 'v3', baseRevisionId: latest.id }),
+          JSON.stringify({ content: 'v3', baseRevision: { kind: 'matches', revisionId: latest.id } }),
         ),
       )
       expect(res.status).toBe(200)
@@ -163,7 +161,10 @@ const optimisticUpdatesCases: WikiCase[] = [
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          JSON.stringify({ content: 'v4 (stale attempt)', baseRevisionId: staleRevision.id }),
+          JSON.stringify({
+            content: 'v4 (stale attempt)',
+            baseRevision: { kind: 'matches', revisionId: staleRevision.id },
+          }),
         ),
       )
       expect(res.status).toBe(409)
@@ -254,7 +255,7 @@ const optimisticUpdatesCases: WikiCase[] = [
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          JSON.stringify({ content: 'v2', baseRevisionId: unknownRevisionId }),
+          JSON.stringify({ content: 'v2', baseRevision: { kind: 'matches', revisionId: unknownRevisionId } }),
         ),
       )
       expect(res.status).toBe(400)
@@ -274,7 +275,7 @@ const optimisticUpdatesCases: WikiCase[] = [
       const okResult = await mcp('update_wiki_page', {
         slug: created.slug,
         content: 'v3',
-        baseRevisionId: staleRevision.id,
+        baseRevision: { kind: 'matches', revisionId: staleRevision.id },
         summary: 'v3 edit',
       })
       expect(isMcpError(okResult)).toBe(false)
@@ -291,7 +292,7 @@ const optimisticUpdatesCases: WikiCase[] = [
       const conflictResult = await mcp('update_wiki_page', {
         slug: created.slug,
         content: 'v4 (stale attempt)',
-        baseRevisionId: staleRevision.id,
+        baseRevision: { kind: 'matches', revisionId: staleRevision.id },
       })
       const conflictErr = toolError(conflictResult)
       // The stale revision contains v1. The caller edited v2, so compare the caller's v2 with the latest v3.

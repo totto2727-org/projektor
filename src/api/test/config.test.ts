@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { deriveBrandMark } from '#api/routes/config.ts'
 
@@ -8,10 +8,11 @@ describe('handles GET /api/config/brand', () => {
   test('reflects configured BRAND_* vars, deriving the mark and defaulting unset fields (open, no auth)', async () => {
     const res = await fetchNativeApi('http://localhost/api/config/brand')
     expect(res.status).toBe(200)
-    const { logoUrl, onAccent, ...brand } = await res.json<Record<string, unknown>>()
-    expect(logoUrl).toBeNull()
-    expect(onAccent).toBeNull()
-    expect(brand).toStrictEqual({ accent: '#123456', mark: 'T', name: 'Test Brand' })
+    await expect(res.json<Record<string, unknown>>()).resolves.toStrictEqual({
+      accent: '#123456',
+      mark: 'T',
+      name: 'Test Brand',
+    })
   })
 })
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 
 import { runIndexedInOrder } from '#tests/run-effect.ts'
 
@@ -12,7 +12,7 @@ import {
   browserHeaders,
   accessJwt,
   seedOAuthClientId,
-  pkce,
+  PKCE,
   authorizeUrl,
   redirectLocation,
   exchange,
@@ -29,7 +29,7 @@ const rejectPublicViewerConsent = async ({ browser }: OAuthTestContext): Promise
    */
   env.PUBLIC_READ_ONLY = 'true'
   try {
-    const { challenge } = await pkce()
+    const { challenge } = PKCE
     const clientId = await seedOAuthClientId()
     const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
       headers: browserHeaders(browser),
@@ -45,7 +45,7 @@ const rejectPublicViewerConsent = async ({ browser }: OAuthTestContext): Promise
 const requireResource = async ({ browser }: OAuthTestContext): Promise<void> => {
   const jwt = await accessJwt(browser, 'resource-less@example.com')
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
 
   const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
     headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }),
@@ -68,7 +68,7 @@ const requireResource = async ({ browser }: OAuthTestContext): Promise<void> => 
 const rejectNonMcpResource = async ({ browser }: OAuthTestContext): Promise<void> => {
   const jwt = await accessJwt(browser, 'wrong-shape@example.com')
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
 
   const res = await fetchNativeApi(authorizeUrl({ clientId, challenge, resource: `${HOST}/api/projects` }), {
     headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }),
@@ -84,7 +84,7 @@ const requireWorkspaceMembership = async ({ browser }: OAuthTestContext): Promis
   const other = await seedWorkspace()
   const jwt = await accessJwt(browser, outsider)
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
 
   const res = await fetchNativeApi(authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${other.id}` }), {
     headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }),
@@ -137,7 +137,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
   describe('only a signed-in human reaches the consent screen', () => {
     test<OAuthTestContext>('401s an anonymous request', async ({ browser }) => {
-      const { challenge } = await pkce()
+      const { challenge } = PKCE
       const clientId = await seedOAuthClientId()
       const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
         headers: browserHeaders(browser),
@@ -153,7 +153,7 @@ describe('oauth authorization and grant lifecycle', () => {
        */
       const fixture = await seedFixture()
       const token = await seedToken(fixture.workspace.id, fixture.user.id)
-      const { challenge } = await pkce()
+      const { challenge } = PKCE
       const clientId = await seedOAuthClientId()
 
       const res = await fetchNativeApi(

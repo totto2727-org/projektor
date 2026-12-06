@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Effect, Result, Schema } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import {
   ConflictError,
@@ -27,10 +27,10 @@ const failure = async function failure(cause: unknown): Promise<{ problem: CoreP
 describe('private Core browser command failure boundary', () => {
   test.each([
     {
-      cause: new ValidationError(validationIssues(['Name is required'], {})),
+      cause: new ValidationError(validationIssues(['Name is required'])),
       status: 400,
       message: 'Validation failed',
-      details: { formErrors: ['Name is required'], fieldErrors: {} },
+      details: { formErrors: ['Name is required'] },
     },
     {
       cause: new NotFoundError('Missing', { headings: ['Title'] }),
@@ -59,10 +59,11 @@ describe('private Core browser command failure boundary', () => {
   )
 
   test('redacts unexpected SQL and arbitrary attached details at the origin', async () => {
-    const { problem, encoded } = await failure(
-      // oxlint-disable-next-line rules/require-tagged-error -- Model an untagged SQL driver rejection with arbitrary private metadata.
-      Object.assign(new Error('private SQL/token/binding'), { details: { token: 'private-secret' } }),
-    )
+    const { problem, encoded } = await failure({
+      kind: 'conflict',
+      message: 'private SQL/token/binding',
+      details: { token: 'private-secret' },
+    })
     expect(problem).toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
     expect(problem).not.toHaveProperty('details')
     expect(encoded).not.toContain('private')

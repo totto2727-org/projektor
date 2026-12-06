@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
@@ -117,8 +117,7 @@ describe('feedback source MCP tools — source changes and revocation', () => {
 
     const cleared = await callMcpTool(
       testFixture.workspaceId,
-      // oxlint-disable-next-line unicorn/no-null -- The MCP update explicitly clears the stored description.
-      { arguments: { description: null, sourceId: id }, name: 'update_feedback_source' },
+      { arguments: { clearDescription: true, sourceId: id }, name: 'update_feedback_source' },
       authHeaders(testFixture.token, testFixture.slug),
     )
     expect(cleared.result).toBeDefined()

@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import {
   CreateFeedbackSourceSchema,
@@ -17,6 +17,7 @@ describe('covers SubmitFeedbackSchema', () => {
   })
 
   test('rejects empty submission (neither rating nor body)', () => {
+    // oxlint-disable-next-line rules/no-empty-object -- An empty object specifically exercises submission without either rating or body.
     expect(SubmitFeedbackSchema.safeParse({}).success).toBe(false)
   })
 
@@ -62,5 +63,12 @@ describe('covers UpdateFeedbackSourceSchema', () => {
   test('requires at least one mutable field', () => {
     expect(UpdateFeedbackSourceSchema.safeParse({ sourceId: 's' }).success).toBe(false)
     expect(UpdateFeedbackSourceSchema.safeParse({ sourceId: 's', isActive: false }).success).toBe(true)
+  })
+
+  test('accepts an explicit clear but rejects setting and clearing the description together', () => {
+    expect(UpdateFeedbackSourceSchema.safeParse({ sourceId: 's', clearDescription: true }).success).toBe(true)
+    expect(
+      UpdateFeedbackSourceSchema.safeParse({ sourceId: 's', clearDescription: true, description: '' }).success,
+    ).toBe(false)
   })
 })

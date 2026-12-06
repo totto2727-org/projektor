@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { String, Predicate } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -32,7 +32,7 @@ const get = async function get(
       ...authHeaders(token, slug),
       ...(Predicate.isNotNullish(ifNoneMatch) && String.isNonEmpty(ifNoneMatch)
         ? { 'If-None-Match': ifNoneMatch }
-        : {}),
+        : undefined),
     },
   })
 }

@@ -1,8 +1,10 @@
-@import './shadcn.css';
+@import './theme.css';
 @import './tokens.css';
 @import './global.css';
+@import '../components/markdown/markdown.css';
+@import 'katex/dist/katex.min.css';
 
-/* Include server-rendered component and feature sources in the Effront build. */
+/* Include native server-rendered component classes in the client stylesheet. */
 @source "../";
 
 @font-face {
@@ -24,8 +26,6 @@
   font-display: swap;
 }
 
-/* The root document owns metadata. This stylesheet keeps the shared shell's
-   former inline rules local to the React renderer. */
 .skip-link {
   position: fixed;
   top: 0.5rem;
@@ -56,7 +56,7 @@
   text-align: center;
 }
 
-/* Application composition only. Generated Base UI owns sidebar gaps, drawers and popover positioning. */
+/* Shared page layout. */
 .projektor-topbar {
   position: fixed;
   top: 0;

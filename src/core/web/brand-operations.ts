@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 
 import { getWorkspaceBrand } from '#commands/workspaces.ts'
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { WorkspaceBrand } from '#contracts/web-brand.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreReply } from '#core/contract.ts'
@@ -11,7 +12,10 @@ import { loadBrowserScope } from './authentication.ts'
 import type { WebRequest } from './scope.ts'
 
 interface BrandHandlers<R> {
-  browserWorkspaceBrand: (request: WebRequest, workspaceSlug: string) => CoreReply<R, typeof WorkspaceBrand>
+  browserWorkspaceBrand: (
+    request: WebRequest,
+    workspaceSlug: string,
+  ) => CoreReply<R | CorePlatformServices, typeof WorkspaceBrand>
 }
 
 export const makeBrandHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>): BrandHandlers<R> => ({

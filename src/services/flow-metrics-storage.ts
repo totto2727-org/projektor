@@ -145,11 +145,11 @@ export const createFlowIssueWindow = function createFlowIssueWindow({
   return { createdUntil, doneBefore, inSqlWindow, projectScope, windowOrOpenIssue }
 }
 
-export const selectFlowIssues = function selectFlowIssues(
+export const selectFlowIssues = async function selectFlowIssues(
   orm: ReturnType<typeof drizzle>,
   { projectScope, windowOrOpenIssue }: FlowIssueWindow,
-): PromiseLike<FlowIssueRow[]> {
-  return orm
+): Promise<FlowIssueRow[]> {
+  const rows = await orm
     .select({
       id: schema.issues.id,
       createdAt: schema.issues.createdAt,
@@ -164,6 +164,17 @@ export const selectFlowIssues = function selectFlowIssues(
     .from(schema.issues)
     .leftJoin(schema.taskTypes, eq(schema.issues.typeId, schema.taskTypes.id))
     .where(and(projectScope, windowOrOpenIssue))
+  return rows.map((row) => ({
+    id: row.id,
+    createdAt: row.createdAt,
+    readyAt: row.readyAt ?? undefined,
+    claimedAt: row.claimedAt ?? undefined,
+    doneAt: row.doneAt ?? undefined,
+    inReviewAt: row.inReviewAt ?? undefined,
+    reviewBounceCount: row.reviewBounceCount,
+    status: row.status,
+    typeKey: row.typeKey ?? undefined,
+  }))
 }
 
 const createDoneIssueScope = function createDoneIssueScope(

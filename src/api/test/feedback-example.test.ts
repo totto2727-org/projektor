@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 
 import { submitFeedback } from '#api/examples/feedback-widget-submit.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'

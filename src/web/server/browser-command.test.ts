@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, test } from '@effect/vitest'
 import { Iterable, Effect } from 'effect'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { CommandOkSchema } from '#core/web/command-contract.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -21,13 +21,14 @@ const fixture = function fixture(): {
   const database = issueDataFixture()
   databases.push(database)
   const env = testEnvironment(database.db, 'user@example.test')
-  const request = new Request('https://front.test/_effront/mutation', {
+  const request = new Request('https://front.test/issues', {
     method: 'POST',
     headers: { origin: 'https://front.test' },
   })
   const run = async <A, E>(effect: Effect.Effect<A, E, RequestServices>): Promise<A> =>
     runTestEffect(
       makeRequestServices(request, env).pipe(
+        // oxlint-disable-next-line rules/no-effect-provide -- Run browser commands with services resolved from the test's own request.
         Effect.flatMap((services) => effect.pipe(Effect.provideService(RequestServices, services))),
       ),
     )

@@ -1,10 +1,8 @@
 /*
- * PROJ-856: auth + workspace middleware must run exactly once per request, including on
- * bare collection paths. Hono's `/x/*` also matches `/x`, so registering both `/x` and
- * `/x/*` ran the pair twice. Observe only the middleware's named authenticate
- * dispatch. Domain operations must still independently reauthorize inside Core.
+ * PROJ-856: Count only the middleware's authentication dispatch. Domain operations
+ * also authorize independently inside Core.
  */
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { getCoreObservations, resetCoreObservations } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture } from './helpers.ts'
@@ -15,6 +13,18 @@ const seedObservedFixture = async function seedObservedFixture(): ReturnType<typ
   await resetCoreObservations()
 
   return fixture
+}
+
+const collectionUrl = (path: string, fixture: Awaited<ReturnType<typeof seedIssueFixture>>): URL => {
+  const url = new URL(path, 'http://localhost')
+  if (path === '/api/sprints') {
+    url.searchParams.set('projectId', fixture.projectId)
+  }
+  if (path === '/api/files') {
+    url.searchParams.set('entityType', 'issue')
+    url.searchParams.set('entityId', fixture.issueId)
+  }
+  return url
 }
 
 describe('covers PROJ-856: middleware runs once per request', () => {
@@ -28,11 +38,11 @@ describe('covers PROJ-856: middleware runs once per request', () => {
     ['GET', '/api/files'],
   ])('%s %s authenticates once', async (method, path) => {
     const fixture = await seedObservedFixture()
-    const res = await fetchNativeApi(`http://localhost${path}`, {
+    const res = await fetchNativeApi(collectionUrl(path, fixture), {
       headers: authHeaders(fixture.token, fixture.slug),
       method,
     })
-    expect([401, 403]).not.toContain(res.status)
+    expect(res.status).toBe(200)
     const result = await getCoreObservations()
     expect(result.authenticateCalls).toBe(1)
   })
@@ -52,7 +62,7 @@ describe('covers PROJ-856: middleware runs once per request', () => {
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${fixture.slug}`, {
       headers: authHeaders(fixture.token, fixture.slug),
     })
-    expect([401, 403]).not.toContain(res.status)
+    expect(res.status).toBe(200)
     const observations = await getCoreObservations()
     expect(observations.authenticateCalls).toBe(1)
   })

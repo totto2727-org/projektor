@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'

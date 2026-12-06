@@ -1,6 +1,7 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
-import { Crypto, Predicate, Effect } from 'effect'
+import { Predicate, Effect } from 'effect'
+import { SecureRandom } from 'effect/crypto'
+import type { Digest } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -32,7 +33,7 @@ import { getWorkspaceBrandLogoR2Key } from './workspace-brand.ts'
 
 export const listWorkspaces = Effect.fn('listWorkspaces')(function* (
   db: D1Database,
-  principal: { user: { id: string }; tokenWorkspaceId: string | null | undefined },
+  principal: { user: { id: string }; tokenWorkspaceId?: string },
 ) {
   const memberships = yield* data.listWorkspaces(db, principal.user.id)
   return Predicate.isNotNullish(principal.tokenWorkspaceId)
@@ -47,17 +48,17 @@ interface WorkspaceIdentity {
 }
 
 interface WorkspaceWithMembers extends WorkspaceIdentity {
-  members: data.WorkspaceMember[]
+  members: (Omit<data.WorkspaceMember, 'avatarUrl'> & { avatarUrl?: string })[]
   currentUserRole: ServiceCtx['role']
 }
 
-const workspaceUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+const workspaceUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
 export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
   db: D1Database,
   userId: string,
   input: unknown,
-): Effect.fn.Return<WorkspaceIdentity, unknown, Crypto.Crypto> {
+): Effect.fn.Return<WorkspaceIdentity, unknown, SecureRandom.SecureRandom> {
   const parsed = CreateWorkspaceSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
@@ -90,15 +91,6 @@ export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
   return { id, name, slug }
 }, Effect.uninterruptible)
 
-export const createWorkspace = async function createWorkspace(
-  db: D1Database,
-  userId: string,
-  input: unknown,
-): Promise<WorkspaceIdentity> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Provisioning awaits workspace creation and recovers from a concurrent slug conflict.
-  return Effect.runPromise(initializeWorkspace(db, userId, input).pipe(Effect.provide(BrowserCrypto.layer)))
-}
-
 export const getWorkspaceWithMembers = Effect.fn('getWorkspaceWithMembers')(function* (
   ctx: ServiceCtx,
   workspace: Readonly<WorkspaceIdentity>,
@@ -107,7 +99,16 @@ export const getWorkspaceWithMembers = Effect.fn('getWorkspaceWithMembers')(func
   return {
     ...workspace,
     ...fieldsInOrder([
-      ['members', members],
+      [
+        'members',
+        members.map(({ avatarUrl, ...row }) => {
+          const member: WorkspaceWithMembers['members'][number] = row
+          if (Predicate.isNotNullish(avatarUrl)) {
+            member.avatarUrl = avatarUrl
+          }
+          return member
+        }),
+      ],
       ['currentUserRole', ctx.role],
     ]),
   }
@@ -132,7 +133,7 @@ export const updateWorkspace = async function updateWorkspace(
 export const inviteMember = Effect.fn('inviteMember')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<{ ok: boolean }, unknown> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
@@ -191,13 +192,13 @@ export const removeMember = async function removeMember(
 ): Promise<{ ok: boolean }> {
   const idCheck = IdSchema.safeParse(targetUserId)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors))
   }
   if (ctx.role !== 'owner') {
     throw new ForbiddenError()
   }
   if (ctx.userId === targetUserId) {
-    throw new ValidationError(validationIssues(['Cannot remove yourself as owner'], {}))
+    throw new ValidationError(validationIssues(['Cannot remove yourself as owner']))
   }
   const orm = drizzle(ctx.db, { schema })
   await orm
@@ -253,13 +254,13 @@ interface CreatedWorkspaceToken {
   token: string
   name: string
   scopes: ReturnType<typeof CreateTokenSchema.parse>['scopes']
-  expiresAt: number | null
+  expiresAt?: number
 }
 
 export const createToken = Effect.fn('createToken')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<CreatedWorkspaceToken, unknown> {
+): Effect.fn.Return<CreatedWorkspaceToken, unknown, Digest.Digest | SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
@@ -269,7 +270,7 @@ export const createToken = Effect.fn('createToken')(function* (
   }
   const { name, scopes, expiresInDays } = parsed.data
 
-  const { token, hash } = yield* issueWorkspaceToken().pipe(Effect.provide(BrowserCrypto.layer))
+  const { token, hash } = yield* issueWorkspaceToken()
 
   const id = yield* workspaceUuid
   const now = currentEpochSeconds()
@@ -291,8 +292,7 @@ export const createToken = Effect.fn('createToken')(function* (
     ),
   )
 
-  // oxlint-disable-next-line unicorn/no-null -- Nonexpiring tokens include expiresAt as null in the creation response.
-  return { id, token, name, scopes, expiresAt: expiresAt ?? null }
+  return { id, token, name, scopes, ...(Predicate.isNullish(expiresAt) ? undefined : { expiresAt }) }
 }, Effect.uninterruptible)
 
 export const listTokens = Effect.fn('listTokens')(function* (
@@ -415,7 +415,7 @@ export const deleteWorkspace = async function deleteWorkspace(
   }
 
   if (ws.slug === defaultWorkspaceSlug) {
-    throw new ValidationError(validationIssues(['Cannot delete the default workspace'], {}))
+    throw new ValidationError(validationIssues(['Cannot delete the default workspace']))
   }
 
   const projectCount = await orm.$count(schema.projects, eq(schema.projects.workspaceId, ctx.workspaceId))
@@ -435,6 +435,8 @@ export const deleteWorkspace = async function deleteWorkspace(
   return { ok: true }
 }
 
+export const workspaceMcpUrl = (origin: string, workspaceId: string): string => `${origin}/mcp/${workspaceId}`
+
 export const getWorkspaceMcpInfo = function getWorkspaceMcpInfo(
   _ctx: ServiceCtx,
   workspace: Readonly<{ id: string; slug: string }>,
@@ -445,7 +447,7 @@ export const getWorkspaceMcpInfo = function getWorkspaceMcpInfo(
   workspaceSlug: string
   mcpAddCommandTemplate: string
 } {
-  const mcpUrl = `${origin}/mcp/${workspace.id}`
+  const mcpUrl = workspaceMcpUrl(origin, workspace.id)
   const mcpAddCommandTemplate = buildMcpAddCommand({
     workspaceSlug: workspace.slug,
     mcpUrl,
@@ -459,7 +461,6 @@ export const getWorkspaceMcpInfo = function getWorkspaceMcpInfo(
   ])
 }
 
-export type { WorkspaceBrandDto } from './workspace-brand.ts'
 export {
   deleteWorkspaceLogo,
   getWorkspaceBrand,

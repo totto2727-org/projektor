@@ -1,23 +1,20 @@
-// oxlint-disable-next-line rules/no-node-imports -- Run vp without a shell, in the repository working directory, with explicit arguments and a 16 MiB output limit.
-import { execFile } from 'node:child_process'
-// oxlint-disable-next-line rules/no-node-imports -- After the native build, read the selected files in parallel and pass their original Buffers to the Worker fixture.
-import { readdir, readFile } from 'node:fs/promises'
-// oxlint-disable-next-line rules/no-node-imports -- The native Worker fixture needs an absolute path for each module and the build directory as its modulesRoot.
-import nodePath from 'node:path'
-// oxlint-disable-next-line rules/no-node-imports -- execFile’s custom promisifier preserves the exit code, stdout and stderr on rejected builds.
-import { promisify } from 'node:util'
-
-import { Data } from 'effect'
-import type { Types } from 'effect'
+import { Data, Effect, FileSystem, Match, Path, Stream } from 'effect'
+import type { PlatformError, Types } from 'effect'
+import { ChildProcess } from 'effect/process'
 
 import { FixtureInitialization } from '#tests/fixture-initialization.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 import { deployment } from '#worker-graph'
 
 class NativeArtifactError extends Data.TaggedError('NativeArtifactError')<Readonly<{ message: string }>> {}
 
 interface NativeCoreOptions {
   name: string
-  modules: { type: NonNullable<ReturnType<typeof nativeCoreModuleType>>; path: string; contents: Buffer<ArrayBuffer> }[]
+  modules: {
+    type: NonNullable<ReturnType<typeof nativeCoreModuleType>>
+    path: string
+    contents: Uint8Array<ArrayBuffer>
+  }[]
   modulesRoot: string
   compatibilityDate: typeof deployment.core.compatibility.date
   compatibilityFlags: (typeof deployment.core.compatibility.flags)[number][]
@@ -37,19 +34,80 @@ interface NativeCoreOptions {
   >
 }
 
-// oxlint-disable-next-line typescript/strict-void-return -- Node uses execFile’s custom promisifier to retain the child process, exit code, stdout and stderr.
-const execute = promisify(execFile)
 const BUILD_OUTPUT_LIMIT_BYTES = 16_777_216
-const buildDirectory = nodePath.join(import.meta.dirname, '.build/ssr/')
+const SUCCESS_EXIT_CODE = 0
 // Native suites share one compiler and its successful artifact.
 const artifactBuild = new FixtureInitialization<void>()
 
-const buildCoreArtifact = async (): Promise<void> => {
-  await execute('vp', ['build', '--config', nodePath.join(import.meta.dirname, 'core.vite.config.ts')], {
-    cwd: nodePath.join(import.meta.dirname, '../../'),
-    maxBuffer: BUILD_OUTPUT_LIMIT_BYTES,
+const captureBuildOutput = (
+  stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>,
+  channel: 'stdout' | 'stderr',
+  output: string[],
+): Effect.Effect<void, NativeArtifactError | PlatformError.PlatformError> =>
+  Effect.suspend(() => {
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
+    return Stream.runFoldEffect(
+      stream,
+      () => BUILD_OUTPUT_LIMIT_BYTES,
+      (remaining, chunk) => {
+        const received = Math.min(remaining, chunk.byteLength)
+        const bytes = new Uint8Array(chunk.buffer, chunk.byteOffset, received)
+        output.push(decoder.decode(bytes, { stream: true }))
+        return chunk.byteLength > remaining
+          ? Effect.fail(new NativeArtifactError({ message: `${channel} exceeded ${BUILD_OUTPUT_LIMIT_BYTES} bytes` }))
+          : Effect.succeed(remaining - received)
+      },
+    ).pipe(
+      Effect.asVoid,
+      Effect.ensuring(
+        Effect.sync(() => {
+          output.push(decoder.decode())
+        }),
+      ),
+    )
   })
-}
+
+const buildCoreArtifact = Effect.scoped(
+  Effect.gen(function* () {
+    const paths = yield* Path.Path
+    const child = yield* ChildProcess.make(
+      'vp',
+      ['build', '--config', paths.join(import.meta.dirname, 'core.vite.config.ts')],
+      {
+        cwd: paths.join(import.meta.dirname, '../../'),
+        shell: false,
+      },
+    )
+    const stdout: string[] = []
+    const stderr: string[] = []
+    yield* Effect.all(
+      [
+        child.exitStatus,
+        captureBuildOutput(child.stdout, 'stdout', stdout),
+        captureBuildOutput(child.stderr, 'stderr', stderr),
+      ],
+      { concurrency: 'unbounded' },
+    ).pipe(
+      Effect.flatMap(([status]) =>
+        Match.value(status).pipe(
+          Match.tagsExhaustive({
+            Exited: ({ code }) =>
+              code === SUCCESS_EXIT_CODE
+                ? Effect.void
+                : Effect.fail(new NativeArtifactError({ message: `exited with code ${code}` })),
+            Signaled: ({ signal }) => Effect.fail(new NativeArtifactError({ message: `terminated by ${signal}` })),
+          }),
+        ),
+      ),
+      Effect.mapError(
+        (error) =>
+          new NativeArtifactError({
+            message: `Native Core build ${error.message}\nstdout:\n${stdout.join('')}\nstderr:\n${stderr.join('')}`,
+          }),
+      ),
+    )
+  }),
+)
 
 const nativeCoreModuleType = function nativeCoreModuleType(
   extension: string,
@@ -75,6 +133,49 @@ const nativeCoreModuleType = function nativeCoreModuleType(
   }
 }
 
+const artifactPaths = (
+  directory: string,
+): Effect.Effect<string[], PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const paths = yield* Path.Path
+    const entries = yield* fs.readDirectoryEntries(directory)
+    const groups = yield* Effect.forEach(entries, ({ name, type }) => {
+      const path = paths.join(directory, name)
+      return type === 'Directory'
+        ? artifactPaths(path)
+        : Effect.succeed(type === 'File' && !name.endsWith('.map') ? [path] : [])
+    })
+    return groups.flat()
+  })
+
+const readCoreArtifact = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const paths = yield* Path.Path
+  const buildDirectory = paths.join(import.meta.dirname, '.build/ssr/')
+  const workerEntryPath = paths.join(buildDirectory, 'index.js')
+  const files = yield* artifactPaths(buildDirectory)
+  const modules = yield* Effect.forEach(
+    files,
+    (path) =>
+      Effect.gen(function* () {
+        const type = nativeCoreModuleType(paths.extname(path))
+        if (!type) {
+          return yield* new NativeArtifactError({ message: `Unsupported native Core build artifact: ${path}` })
+        }
+        return { type, path, contents: new Uint8Array(yield* fs.readFile(path)) }
+      }),
+    { concurrency: 'unbounded' },
+  )
+  const entry = modules.find((module) => module.path === workerEntryPath)
+  if (!entry) {
+    return yield* new NativeArtifactError({
+      message: `The official native Core artifact is missing: ${workerEntryPath}`,
+    })
+  }
+  return { modules: [entry, ...modules.filter((module) => module !== entry)], modulesRoot: buildDirectory }
+})
+
 /**
  * Compile the same official native Core bridge used by production and browser acceptance.
  *
@@ -87,31 +188,11 @@ export const nativeCoreWorker = async function nativeCoreWorker(
   if (!runnerName) {
     throw new NativeArtifactError({ message: 'The native API runner must be initialized before its Core service.' })
   }
-  await artifactBuild.run(buildCoreArtifact)
-  const entries = await readdir(buildDirectory, { recursive: true, withFileTypes: true })
-  const modules = await Promise.all(
-    entries
-      .filter((entry) => entry.isFile() && !entry.name.endsWith('.map'))
-      .map(async (entry) => {
-        const path = nodePath.join(entry.parentPath, entry.name)
-        const extension = nodePath.extname(path)
-        const type = nativeCoreModuleType(extension)
-        if (!type) {
-          throw new NativeArtifactError({ message: `Unsupported native Core build artifact: ${path}` })
-        }
-        return { type, path, contents: await readFile(path) }
-      }),
-  )
-  modules.sort(
-    (left, right) => Number(right.path.endsWith('/core.worker.js')) - Number(left.path.endsWith('/core.worker.js')),
-  )
-  if (!modules[0]?.path.endsWith('/core.worker.js')) {
-    throw new NativeArtifactError({ message: 'The official native Core artifact is missing.' })
-  }
+  await artifactBuild.run(async () => runNodeTestEffect(buildCoreArtifact))
+  const artifact = await runNodeTestEffect(readCoreArtifact)
   return {
+    ...artifact,
     name: 'projektor-native-core',
-    modules,
-    modulesRoot: buildDirectory,
     compatibilityDate: deployment.core.compatibility.date,
     compatibilityFlags: [...deployment.core.compatibility.flags],
     d1Databases: { DB: 'projektor-native-db' },

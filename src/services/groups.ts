@@ -9,7 +9,8 @@ import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
 
 export type GroupRow = typeof schema.userGroups.$inferSelect
-type GroupListRow = Pick<GroupRow, 'id' | 'name' | 'description' | 'createdAt'> & {
+export type Group = Omit<GroupRow, 'description'> & { description?: string }
+type GroupListRow = Pick<Group, 'id' | 'name' | 'description' | 'createdAt'> & {
   grantCount: number
   memberCount: number
 }
@@ -24,18 +25,24 @@ interface MemberGroups {
   userId: string
 }
 
+const readDescription = <Row extends Pick<GroupRow, 'description'>>({
+  description,
+  ...row
+}: Row): Omit<Row, 'description'> & Pick<Group, 'description'> =>
+  Predicate.isNullish(description) ? row : { ...row, description }
+
 /**
  * The app decides whether to pass a membership filter or request all workspace groups.
  *
  * @param {D1Database} db Database that stores groups and memberships.
  * @param {string} workspaceId Workspace that owns the groups.
- * @param {{ memberUserId?: string }} [options] Restrict the result to groups that include this user.
+ * @param {string} [memberUserId] Restrict the result to groups that include this user.
  * @returns {Effect.Effect<GroupListRow[], DataQueryError>} Matching groups with membership and grant counts.
  */
 export const listGroups = function listGroups(
   db: D1Database,
   workspaceId: string,
-  options: { memberUserId?: string } = {},
+  memberUserId?: string,
 ): Effect.Effect<GroupListRow[], DataQueryError> {
   return queryEffect('listGroups', async () => {
     const orm = drizzle(db, { schema })
@@ -47,35 +54,34 @@ export const listGroups = function listGroups(
       memberCount: orm.$count(schema.userGroupMembers, eq(schema.userGroupMembers.groupId, schema.userGroups.id)),
       grantCount: orm.$count(schema.groupProjectGrants, eq(schema.groupProjectGrants.groupId, schema.userGroups.id)),
     }
-    if (Predicate.isNotNullish(options.memberUserId)) {
-      return orm
-        .select(columns)
-        .from(schema.userGroups)
-        .innerJoin(schema.userGroupMembers, eq(schema.userGroupMembers.groupId, schema.userGroups.id))
-        .where(
-          and(eq(schema.userGroups.workspaceId, workspaceId), eq(schema.userGroupMembers.userId, options.memberUserId)),
-        )
-        .orderBy(asc(schema.userGroups.name))
-    }
-    return orm
-      .select(columns)
-      .from(schema.userGroups)
-      .where(eq(schema.userGroups.workspaceId, workspaceId))
-      .orderBy(asc(schema.userGroups.name))
+    const rows = Predicate.isNotNullish(memberUserId)
+      ? await orm
+          .select(columns)
+          .from(schema.userGroups)
+          .innerJoin(schema.userGroupMembers, eq(schema.userGroupMembers.groupId, schema.userGroups.id))
+          .where(and(eq(schema.userGroups.workspaceId, workspaceId), eq(schema.userGroupMembers.userId, memberUserId)))
+          .orderBy(asc(schema.userGroups.name))
+      : await orm
+          .select(columns)
+          .from(schema.userGroups)
+          .where(eq(schema.userGroups.workspaceId, workspaceId))
+          .orderBy(asc(schema.userGroups.name))
+    return rows.map((row) => readDescription(row))
   })
 }
 export const findGroup = function findGroup(
   db: D1Database,
   workspaceId: string,
   groupId: string,
-): Effect.Effect<GroupRow | undefined, DataQueryError> {
-  return queryEffect('findGroup', async () =>
-    drizzle(db, { schema })
+): Effect.Effect<Group | undefined, DataQueryError> {
+  return queryEffect('findGroup', async () => {
+    const row = await drizzle(db, { schema })
       .select()
       .from(schema.userGroups)
       .where(and(eq(schema.userGroups.id, groupId), eq(schema.userGroups.workspaceId, workspaceId)))
-      .get(),
-  )
+      .get()
+    return row ? readDescription(row) : undefined
+  })
 }
 export const listGroupMembers = function listGroupMembers(
   db: D1Database,

@@ -1,5 +1,3 @@
-import { Predicate } from 'effect'
-
 import {
   endAgent,
   finishWork,
@@ -8,32 +6,11 @@ import {
   registerAgent,
   startWork,
 } from '#api/services/agents.ts'
-import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
 import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
-
-/**
- * Claim_issue names the session `agentId`; heartbeat/end call it `id`. Accept both.
- *
- * @param {unknown} input The raw agent-session arguments.
- * @returns {unknown} Arguments with the session identifier under id after checking for conflicts.
- */
-const withIdAlias = function withIdAlias(input: unknown): unknown {
-  const { agentId, ...rest } = (input ?? {}) as { agentId?: unknown; id?: unknown }
-  if (Predicate.isNullish(agentId)) {
-    return rest
-  }
-  if (Predicate.isNullish(rest.id)) {
-    return { ...rest, id: agentId }
-  }
-  if (rest.id !== agentId) {
-    throw new ValidationError(validationIssues([], { agentId: ['conflicts with id — pass one of them'] }))
-  }
-  return rest
-}
 
 const COMPLETION_REPORT_PROPERTIES = fieldsInOrder([
   ['summary', { type: 'string' }],
@@ -95,12 +72,6 @@ export const agentsTools: MCPTool[] = [
     inputSchema: requiredObjectInputSchema(['name'], {
       name: describedInputProperty('string', 'Display name for the agent session (max 200)'),
       issueId: describedInputProperty('string', 'Issue UUID to link this session to (optional)'),
-      kind: {
-        type: 'string',
-        enum: ['agent', 'human'],
-        description:
-          'Deprecated, ignored (PROJ-336): self-declared session kind drives no behavior and is not returned.',
-      },
     }),
     name: 'register_agent',
   },
@@ -108,14 +79,13 @@ export const agentsTools: MCPTool[] = [
     annotations: PLAIN_WRITE,
     description: 'Send a heartbeat to keep an agent session active',
     async handler(input, ctx) {
-      return heartbeatAgent(ctx, withIdAlias(input))
+      return heartbeatAgent(ctx, input)
     },
     inputSchema: objectInputSchema({
       id: describedInputProperty(
         'string',
         'Agent session UUID. Optional when this credential has exactly one agent session; fleets sharing a credential must pass it',
       ),
-      agentId: describedInputProperty('string', 'Alias for `id` (the name claim_issue uses)'),
     }),
     name: 'heartbeat_agent',
   },
@@ -123,14 +93,13 @@ export const agentsTools: MCPTool[] = [
     annotations: PLAIN_WRITE,
     description: 'End an agent session',
     async handler(input, ctx) {
-      return endAgent(ctx, withIdAlias(input))
+      return endAgent(ctx, input)
     },
     inputSchema: objectInputSchema({
       id: describedInputProperty(
         'string',
         'Agent session UUID. Optional when this credential has exactly one agent session; fleets sharing a credential must pass it',
       ),
-      agentId: describedInputProperty('string', 'Alias for `id` (the name claim_issue uses)'),
     }),
     name: 'end_agent',
   },

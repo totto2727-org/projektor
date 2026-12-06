@@ -1,6 +1,7 @@
+import { describe, expect, test, beforeAll, beforeEach } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, beforeAll, beforeEach } from 'vite-plus/test'
 
+import { collectCursorPages } from '#api/test/cursor-pages.ts'
 import { seedIssue, seedProject } from '#api/test/helpers.ts'
 import { raiseResponseRateLimit, seedResponseContext, tool } from '#api/test/mcp/response-shaping-scenario-fixture.ts'
 import type { ResponseShapingTestContext } from '#api/test/mcp/response-shaping-scenario-fixture.ts'
@@ -32,23 +33,17 @@ const issuePage = Schema.Struct({
 const fetchIssuePages = async function fetchIssuePages(
   fixture: ResponseShapingTestContext['fixture'],
 ): Promise<{ page: typeof issuePage.Type; length: number }[]> {
-  const args: { limit: number; cursor?: string } = { limit: 60 }
-  const pages: { page: typeof issuePage.Type; length: number }[] = []
-  do {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Send the next issue request only after the preceding page supplies a nonempty cursor.
+  return collectCursorPages(async (cursor) => {
     const res = await fetchNativeMcpTool(
       fixture.workspaceId,
-      { arguments: args, name: 'list_issues' },
+      { arguments: { limit: 60, cursor }, name: 'list_issues' },
       { Authorization: `Bearer ${fixture.token}`, 'Content-Type': 'application/json' },
     )
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Read this response before checking its text budget, parsing its cursor and deciding whether to continue.
     const reply = await readNativeJson(res, RpcTextResponse)
     const text = readNativeMcpResultText(reply.result)
     const page = parseNativeMcpText(text, issuePage)
-    pages.push({ page, length: text.length })
-    args.cursor = page.next
-  } while (isNonEmptyText(args.cursor) && pages.length < 10)
-  return pages
+    return { page: { page, length: text.length }, next: page.next }
+  })
 }
 const seedTwoPageIssueList = async function seedTwoPageIssueList(): Promise<
   Awaited<ReturnType<typeof seedScenarioFixture>>['listIssues']
@@ -75,11 +70,11 @@ describe('issues API', () => {
 
     const { page: first } = await listIssues('http://localhost/api/issues?limit=2')
     expect(first.items).toHaveLength(2)
-    expect(first.nextCursor).not.toBeNull()
+    expect(first.nextCursor).toSatisfy(isNonEmptyText)
 
     const { page: second } = await listIssues(`http://localhost/api/issues?limit=2&cursor=${first.nextCursor}`)
     expect(second.items).toHaveLength(1)
-    expect(second.nextCursor).toBeNull()
+    expect(second).not.toHaveProperty('nextCursor')
   })
 
   // PROJ-248: seeds 35 issues sequentially; full-suite contention pushes this past the 5s default
@@ -89,11 +84,11 @@ describe('issues API', () => {
     // No explicit limit → the service default (30) applies, with a cursor for the rest.
     const { page: first } = await listIssues('http://localhost/api/issues')
     expect(first.items).toHaveLength(30)
-    expect(first.nextCursor).not.toBeNull()
+    expect(first.nextCursor).toSatisfy(isNonEmptyText)
 
     const { page: second } = await listIssues(`http://localhost/api/issues?cursor=${first.nextCursor}`)
     expect(second.items).toHaveLength(5)
-    expect(second.nextCursor).toBeNull()
+    expect(second).not.toHaveProperty('nextCursor')
   }, 15_000)
 
   test('reports the real total match count, not just the loaded page size (PROJ-303)', async () => {
@@ -109,7 +104,7 @@ describe('issues API', () => {
 
     // PROJ-857: later pages skip the COUNT(*) — the client keeps the first page's total.
     const { page: second } = await listIssues(`http://localhost/api/issues?cursor=${first.nextCursor}`)
-    expect(second.total).toBeNull()
+    expect(second).not.toHaveProperty('total')
     expect(second.items).toHaveLength(5)
   })
 

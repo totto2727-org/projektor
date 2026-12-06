@@ -4,6 +4,7 @@ import { flattenError } from 'zod'
 
 import { nativeErrorMessageOr } from '#contracts/error-message.ts'
 import { WikiFrontmatterSchema } from '#contracts/inputs/wiki.ts'
+import type { PatchWikiPageInput } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { MILLISECONDS_PER_SECOND, parseDateMilliseconds } from '#contracts/time.ts'
 
@@ -17,13 +18,13 @@ import { ValidationError, validationIssues } from './errors.ts'
 const FRONTMATTER_RE = /^---\r?\n(?<yaml>[\s\S]*?)\r?\n---\r?\n?/u
 
 export interface WikiFrontmatterMeta {
-  type: string | null
+  type?: string
   tags: string[]
-  status: string | null
-  verifiedAt: number | null
-  verifiedBy: string | null
+  status?: string
+  verifiedAt?: number
+  verifiedBy?: string
   owners: string[]
-  verifyInterval: number | null
+  verifyInterval?: number
   isTemplate: boolean
 }
 
@@ -34,11 +35,9 @@ export interface WikiFrontmatterMeta {
  * already-unix-seconds value (matching this repo's timestamp convention); a string is
  * parsed as an ISO date. The caller reports unsupported values and unparseable strings as validation issues.
  */
-const normalizeVerifiedAt = function normalizeVerifiedAt(
-  value: unknown,
-): number | null | undefined | { issue: string } {
+const normalizeVerifiedAt = function normalizeVerifiedAt(value: unknown): number | undefined | { issue: string } {
   if (Predicate.isNullish(value)) {
-    return value
+    return undefined
   }
   if (value instanceof Date) {
     return Math.floor(value.getTime() / MILLISECONDS_PER_SECOND)
@@ -64,7 +63,7 @@ const parseFrontmatterYaml = function parseFrontmatterYaml(yamlBlock: string): u
      * Never interpolate the third-party YAML parser's own exception message —
      * it can describe internal parser state, not just the caller's input.
      */
-    throw new ValidationError(validationIssues(['Invalid YAML frontmatter'], {}))
+    throw new ValidationError(validationIssues(['Invalid YAML frontmatter']))
   }
 }
 
@@ -75,11 +74,11 @@ const normalizeFrontmatterRecord = function normalizeFrontmatterRecord(raw: obje
       try {
         return normalizeVerifiedAt(normalized.verified_at)
       } catch (caughtError) {
-        throw new ValidationError(validationIssues([nativeErrorMessageOr(caughtError, String)], {}))
+        throw new ValidationError(validationIssues([nativeErrorMessageOr(caughtError, String)]))
       }
     })()
     if (Predicate.isObject(verifiedAt)) {
-      throw new ValidationError(validationIssues([verifiedAt.issue], {}))
+      throw new ValidationError(validationIssues([verifiedAt.issue]))
     }
     normalized.verified_at = verifiedAt
   }
@@ -105,41 +104,36 @@ const requireFrontmatterMapping = function requireFrontmatterMapping(
   }
   if (!Predicate.isObject(raw)) {
     throw new ValidationError(
-      validationIssues(['Frontmatter must be a YAML mapping (key: value pairs), not a list or scalar'], {}),
+      validationIssues(['Frontmatter must be a YAML mapping (key: value pairs), not a list or scalar']),
     )
   }
   return raw
 }
 
 const toFrontmatterMeta = function toFrontmatterMeta(
-  data: ReturnType<typeof WikiFrontmatterSchema.parse>,
+  data?: ReturnType<typeof WikiFrontmatterSchema.parse>,
 ): WikiFrontmatterMeta {
   return fieldsInOrder([
-    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
-    ['type', data.type ?? null],
-    ['tags', data.tags ?? []],
-    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
-    ['status', data.status ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
-    ['verifiedAt', data.verified_at ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
-    ['verifiedBy', data.verified_by ?? null],
-    ['owners', data.owners ?? []],
-    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
-    ['verifyInterval', data.verify_interval ?? null],
-    ['isTemplate', data.template ?? false],
+    ['type', data?.type],
+    ['tags', data?.tags ?? []],
+    ['status', data?.status],
+    ['verifiedAt', data?.verified_at],
+    ['verifiedBy', data?.verified_by],
+    ['owners', data?.owners ?? []],
+    ['verifyInterval', data?.verify_interval],
+    ['isTemplate', data?.template ?? false],
   ])
 }
 
 export const parseWikiFrontmatter = function parseWikiFrontmatter(content: string): WikiFrontmatterMeta {
   const match = FRONTMATTER_RE.exec(content)
   if (!match?.groups) {
-    return toFrontmatterMeta({})
+    return toFrontmatterMeta()
   }
 
   const raw = requireFrontmatterMapping(parseFrontmatterYaml(match.groups.yaml))
   if (Predicate.isNullish(raw)) {
-    return toFrontmatterMeta({})
+    return toFrontmatterMeta()
   }
 
   const normalized = normalizeFrontmatterRecord(raw)
@@ -166,7 +160,7 @@ export const stripTemplateFlag = function stripTemplateFlag(content: string): st
   const rest = content.slice(match[0].length)
 
   const raw: unknown = parseYaml(match.groups.yaml)
-  if (!Predicate.isObject(raw)) {
+  if (!Predicate.isObject(raw) || !('template' in raw)) {
     return content
   }
   const { template: _template, ...remaining } = raw
@@ -179,37 +173,41 @@ export const stripTemplateFlag = function stripTemplateFlag(content: string): st
 }
 
 const editableFrontmatterRecord = function editableFrontmatterRecord(
-  match: RegExpExecArray | null,
-): Record<string, unknown> {
-  if (Predicate.isNullish(match?.groups)) {
-    return {}
+  yamlBlock: string | undefined,
+): Record<string, unknown> | undefined {
+  if (Predicate.isNullish(yamlBlock)) {
+    return undefined
   }
-  const parsed: unknown = parseYaml(match.groups.yaml)
-  return Predicate.isObject(parsed) ? { ...parsed } : {}
+  const parsed: unknown = parseYaml(yamlBlock)
+  return Predicate.isObject(parsed) ? parsed : undefined
 }
 
 export const setWikiFrontmatterFields = function setWikiFrontmatterFields(
   content: string,
-  values: Record<string, unknown>,
+  { values, remove }: Pick<Extract<PatchWikiPageInput, { op: 'set_frontmatter' }>, 'values' | 'remove'>,
 ): string {
   const match = FRONTMATTER_RE.exec(content)
   const rest = match ? content.slice(match[0].length) : content
 
-  const fields = new Map(Object.entries(editableFrontmatterRecord(match)))
-  Iterable.forEach(Object.entries(values), ([key, value]) => {
-    if (Predicate.isNullish(value)) {
-      fields.delete(key)
-    } else {
-      fields.set(key, value)
-    }
+  const raw = editableFrontmatterRecord(match?.groups?.yaml)
+  const entries = raw && Object.entries(raw)
+  const fields = new Map(entries)
+  if (values) {
+    Iterable.forEach(Object.entries(values), ([key, value]) => {
+      if (Predicate.isNotNullish(value)) {
+        fields.set(key, value)
+      }
+    })
+  }
+  Iterable.forEach(remove ?? [], (key) => {
+    fields.delete(key)
   })
 
-  const raw = Object.fromEntries(fields)
-  if (Array.isArrayEmpty(Object.keys(raw))) {
-    return rest
+  if (Iterable.isEmpty(fields)) {
+    return entries && Array.isArrayEmpty(entries) ? content : rest
   }
 
-  const yamlText = stringifyYaml(raw).trimEnd()
+  const yamlText = stringifyYaml(Object.fromEntries(fields)).trimEnd()
   return `---\n${yamlText}\n---\n${rest}`
 }
 
@@ -221,10 +219,11 @@ export const stampWikiFrontmatterVerification = function stampWikiFrontmatterVer
   const match = FRONTMATTER_RE.exec(content)
   const rest = match ? content.slice(match[0].length) : content
 
-  const raw = editableFrontmatterRecord(match)
-  raw.verified_at = DateTime.formatIso(DateTime.fromEpochSeconds(verifiedAtSeconds))
-  raw.verified_by = verifiedBy
-
+  const raw = {
+    ...editableFrontmatterRecord(match?.groups?.yaml),
+    verified_at: DateTime.formatIso(DateTime.fromEpochSeconds(verifiedAtSeconds)),
+    verified_by: verifiedBy,
+  }
   const yamlText = stringifyYaml(raw).trimEnd()
   return `---\n${yamlText}\n---\n${rest}`
 }

@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import {
   authHeaders,
@@ -168,7 +168,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     expect(patchRes.status).toBe(400)
   })
 
-  test('covers REST PATCH null clears the assignee without a membership check', async () => {
+  test('covers REST PATCH explicitly clearing the assignee without a membership check', async () => {
     const { projectId, slug, token, workspaceId } = await seedOwnerMcpFixture()
     const assignee = await seedUser('proj785-clear@example.com')
     await seedMember(workspaceId, assignee.id)
@@ -180,8 +180,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     const { id } = await readNativeJson(createRes, IdResponse)
 
     const patchRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
-      // oxlint-disable-next-line unicorn/no-null -- PATCH clears the assignment without validating a new member.
-      body: JSON.stringify({ assigneeId: null }),
+      body: JSON.stringify({ clear: ['assigneeId'] }),
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
@@ -190,11 +189,8 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
-    const issue = await readNativeJson(
-      getRes,
-      Schema.Struct({ assignee_id: Schema.Union([Schema.String, Schema.Null]) }),
-    )
-    expect(issue.assignee_id).toBeNull()
+    const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.optionalKey(Schema.String) }))
+    expect(issue).not.toHaveProperty('assignee_id')
   })
 
   test('covers MCP create_issue rejects an assigneeId from another workspace', async () => {

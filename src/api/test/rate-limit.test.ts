@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { LIMITER_TIMEOUT_MS } from '#api/middleware/rate-limit.ts'
 import { parseRateLimitSetting } from '#contracts/request-rate-limit.ts'
@@ -20,12 +20,8 @@ const API_LIMIT = 5
 // RATE_LIMIT_WINDOW_SECS in vite.config.ts
 const WINDOW_SECS = 60
 
-// SHA-256 prefix — mirrors the middleware so we can pre-seed the correct key.
-const sha256Prefix = async function sha256Prefix(input: string): Promise<string> {
-  // oxlint-disable-next-line rules/no-raw-crypto -- Independently derive the middleware's SHA-256 bucket key with native Web Crypto.
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
-  return [...new Uint8Array(buf).slice(0, 8)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-}
+const exhaustedToken = { raw: 'tok_fixture_rate_limit_exhausted', bucket: 'tok:520b0b5953b4de59' }
+const isolatedToken = { raw: 'tok_fixture_rate_limit_isolated', bucket: 'tok:351f78dbf8e76d90' }
 
 // Put a key at `count` hits in the current window (RateLimiter Durable Object).
 const seedCounter = async function seedCounter(key: string, count: number): Promise<void> {
@@ -92,9 +88,8 @@ describe('covers PROJ-19: rate limiting', () => {
     })
 
     test('returns 429 with Retry-After when the token limit is exceeded', async () => {
-      const fixture = await seedFixture()
-      const fingerprint = await sha256Prefix(fixture.token)
-      await seedCounter(`tok:${fingerprint}`, API_LIMIT)
+      const fixture = await seedFixture({ rawToken: exhaustedToken.raw })
+      await seedCounter(exhaustedToken.bucket, API_LIMIT)
 
       const res = await fetchNativeApi(ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
@@ -106,12 +101,15 @@ describe('covers PROJ-19: rate limiting', () => {
     })
 
     test('does not share buckets between different tokens', async () => {
-      const fixtureA = await seedFixture()
+      const fixtureA = await seedFixture({ rawToken: isolatedToken.raw })
       const fixtureB = await seedFixture()
 
-      // Exhaust fixtureA's token bucket; fixtureB's should be unaffected
-      const fingerprintA = await sha256Prefix(fixtureA.token)
-      await seedCounter(`tok:${fingerprintA}`, API_LIMIT)
+      await seedCounter(isolatedToken.bucket, API_LIMIT)
+      await expect(
+        fetchNativeApi(ENDPOINT, {
+          headers: authHeaders(fixtureA.token, fixtureA.workspace.slug),
+        }),
+      ).resolves.toHaveProperty('status', 429)
 
       const res = await fetchNativeApi(ENDPOINT, {
         headers: authHeaders(fixtureB.token, fixtureB.workspace.slug),

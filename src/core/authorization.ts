@@ -1,4 +1,4 @@
-import { Predicate, Result, Schema } from 'effect'
+import { Effect, Predicate, Result, Schema, identity } from 'effect'
 
 import { parseFileClaimTtlSeconds } from '#commands/file-claims.ts'
 import { provisionPublicViewer } from '#commands/provisioning.ts'
@@ -24,7 +24,7 @@ import {
   BrowserAuthenticationError,
   upsertUserByEmail,
 } from '#services/authentication.ts'
-import type { AuthUser } from '#services/authentication.ts'
+import type { AuthUser, BrowserAuthServices } from '#services/authentication.ts'
 import type { AuthInfo } from '#types'
 
 import { coreFailure, coreFailureFromStatus, newCoreOccurrenceId } from './contract.ts'
@@ -34,9 +34,9 @@ export { CoreActor, decodeCoreActorHeader } from '#contracts/api-auth.ts'
 
 export interface CorePrincipal {
   user: AuthUser
-  auth: AuthInfo & Readonly<{ workspaceId?: string | null }>
-  tokenWorkspaceId: string | null | undefined
-  tokenScopes: string[] | undefined
+  auth: AuthInfo & Readonly<{ workspaceId?: string }>
+  tokenWorkspaceId?: string
+  tokenScopes?: string[]
 }
 
 export const requireCoreCapability = function requireCoreCapability(
@@ -109,45 +109,23 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
       await audit
     }
   }
-  return fieldsInOrder([
-    ['user', { id: row.user_id, email: row.email, name: row.name }],
-    [
-      'auth',
-      {
-        kind: 'agent',
-        method: token.startsWith('pk_') ? 'pk' : 'pat',
-        credentialId: row.id,
-        scopes,
-        workspaceId: row.workspace_id,
-      },
-    ],
-    ['tokenWorkspaceId', row.workspace_id],
-    ['tokenScopes', scopes],
-  ])
-}
-
-const browserPrincipal = (principal: Pick<CorePrincipal, 'user' | 'auth'>): CorePrincipal => ({
-  ...principal,
-  ...fieldsInOrder([
-    ['tokenWorkspaceId', undefined],
-    ['tokenScopes', undefined],
-  ]),
-})
-
-const authenticateBrowserJwt = async function authenticateBrowserJwt(
-  jwt: string,
-  env: CoreEnvironment,
-): Promise<CorePrincipal> {
-  try {
-    const principal = await authenticateAccessJwt(jwt, env)
-    return browserPrincipal(principal)
-  } catch (error) {
-    if (error instanceof BrowserAuthenticationError) {
-      throw coreFailureFromStatus(error)
-    }
-    throw error
+  const workspaceId = row.workspace_id
+  return {
+    user: { id: row.user_id, email: row.email, name: row.name },
+    auth: {
+      kind: 'agent',
+      method: token.startsWith('pk_') ? 'pk' : 'pat',
+      credentialId: row.id,
+      scopes,
+      ...(Predicate.isNotNullish(workspaceId) ? { workspaceId } : undefined),
+    },
+    ...(Predicate.isNotNullish(workspaceId) ? { tokenWorkspaceId: workspaceId } : undefined),
+    tokenScopes: scopes,
   }
 }
+
+const browserAuthFailure = (failure: unknown): unknown =>
+  failure instanceof BrowserAuthenticationError ? coreFailureFromStatus(failure) : failure
 
 const authenticateVerifiedGrant = async function authenticateVerifiedGrant(
   env: CoreEnvironment,
@@ -181,57 +159,72 @@ const authenticateVerifiedGrant = async function authenticateVerifiedGrant(
   ])
 }
 
+const resolveUnauthenticatedPrincipal = Effect.fn('resolveUnauthenticatedPrincipal')(function* (
+  env: CoreEnvironment,
+  url: URL,
+): Effect.fn.Return<CorePrincipal, unknown, BrowserAuthServices> {
+  // MCP must challenge unauthenticated connectors even when the UI dev bypass is on.
+  if (!/^\/mcp\/[^/]+$/u.test(url.pathname)) {
+    const principal = yield* authenticateDevelopment(env)
+    if (principal) {
+      return principal
+    }
+  }
+  if (['true', '1', 'yes'].includes(env.PUBLIC_READ_ONLY?.trim().toLowerCase() ?? '')) {
+    const user = yield* Effect.tryPromise({
+      try: async () => upsertUserByEmail(PUBLIC_VIEWER_EMAIL, env.DB, env.KV),
+      catch: identity,
+    })
+    yield* provisionPublicViewer(env, user)
+    return fieldsInOrder([
+      ['user', user],
+      ['auth', { kind: 'human', method: 'public' }],
+    ])
+  }
+  return yield* Effect.fail(coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized'))
+})
+
 /**
  * Re-run on every operation. A returned principal is data, not a reusable capability.
  *
  * @param {CoreActor} input Request identity and credentials supplied by the calling adapter.
  * @param {CoreEnvironment} env Core authentication configuration and bindings.
- * @returns {Promise<CorePrincipal>} The authenticated user and their current credential restrictions.
+ * @returns {Effect.Effect<CorePrincipal, unknown, BrowserAuthServices>} The authenticated user and their current credential restrictions.
  */
-export const resolveCorePrincipal = async function resolveCorePrincipal(
+export const resolveCorePrincipal = function resolveCorePrincipal(
   input: CoreActor,
   env: CoreEnvironment,
-): Promise<CorePrincipal> {
-  const request = Result.try(() => {
-    const actor = Result.getOrThrow(decodeActor(input))
-    return { actor, url: new URL(actor.requestUrl) }
-  })
-  if (Result.isFailure(request)) {
-    throw coreFailure(HTTP_BAD_REQUEST, 'Invalid authentication request')
-  }
-  const { actor, url } = request.success
-
-  // Provider admission precedes opaque bearer lookup, as it does in the public API.
-  if (actor.verifiedOauthGrant) {
-    return authenticateVerifiedGrant(env, actor.verifiedOauthGrant, actor)
-  }
-
-  if (Predicate.isNotNullish(actor.accessJwt)) {
-    return authenticateBrowserJwt(actor.accessJwt, env)
-  }
-
-  if (Predicate.isNotNullish(actor.bearer)) {
-    return authenticateOpaqueToken(actor.bearer, env)
-  }
-
-  // MCP must challenge unauthenticated connectors even when the UI dev bypass is on.
-  if (!/^\/mcp\/[^/]+$/u.test(url.pathname)) {
-    const principal = await authenticateDevelopment(env)
-    if (principal) {
-      return browserPrincipal(principal)
+): Effect.Effect<CorePrincipal, unknown, BrowserAuthServices> {
+  return Effect.gen(function* () {
+    const request = Result.try(() => {
+      const actor = Result.getOrThrow(decodeActor(input))
+      return { actor, url: new URL(actor.requestUrl) }
+    })
+    if (Result.isFailure(request)) {
+      return yield* Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'Invalid authentication request'))
     }
-  }
-  if (['true', '1', 'yes'].includes(env.PUBLIC_READ_ONLY?.trim().toLowerCase() ?? '')) {
-    const user = await upsertUserByEmail(PUBLIC_VIEWER_EMAIL, env.DB, env.KV)
-    await provisionPublicViewer(env, user)
-    return fieldsInOrder([
-      ['user', user],
-      ['auth', { kind: 'human', method: 'public' }],
-      ['tokenWorkspaceId', undefined],
-      ['tokenScopes', undefined],
-    ])
-  }
-  throw coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized')
+    const { actor, url } = request.success
+
+    // Provider admission precedes opaque bearer lookup, as it does in the public API.
+    if (actor.verifiedOauthGrant) {
+      const grant = actor.verifiedOauthGrant
+      return yield* Effect.tryPromise({
+        try: async () => authenticateVerifiedGrant(env, grant, actor),
+        catch: identity,
+      })
+    }
+
+    if (Predicate.isNotNullish(actor.accessJwt)) {
+      return yield* authenticateAccessJwt(actor.accessJwt, env).pipe(Effect.mapError(browserAuthFailure))
+    }
+
+    if (Predicate.isNotNullish(actor.bearer)) {
+      const token = actor.bearer
+      return yield* Effect.tryPromise({ try: async () => authenticateOpaqueToken(token, env), catch: identity })
+    }
+
+    return yield* resolveUnauthenticatedPrincipal(env, url)
+  })
 }
 
 /**
@@ -240,43 +233,54 @@ export const resolveCorePrincipal = async function resolveCorePrincipal(
  * @param {CoreActor} actor Request identity and credentials for the operation.
  * @param {{ workspaceId: string; requiredCapability: Capability }} access Workspace and capability required by the operation.
  * @param {CoreEnvironment} env Core configuration and local service bindings.
- * @returns {Promise<ServiceCtx>} The service context for the authorized workspace and current principal.
+ * @returns {Effect.Effect<ServiceCtx, unknown, BrowserAuthServices>} The service context for the authorized workspace and current principal.
  */
-export const resolveCoreServiceCtx = async function resolveCoreServiceCtx(
+export const resolveCoreServiceCtx = function resolveCoreServiceCtx(
   actor: CoreActor,
   access: { workspaceId: string; requiredCapability: Capability },
   env: CoreEnvironment,
-): Promise<ServiceCtx> {
-  const { workspaceId, requiredCapability } = access
-  const principal = await resolveCorePrincipal(actor, env)
-  if (Predicate.isNotNullish(principal.tokenWorkspaceId) && principal.tokenWorkspaceId !== workspaceId) {
-    throw coreFailure(HTTP_FORBIDDEN, 'Forbidden')
-  }
-  requireCoreCapability(principal, requiredCapability)
-  const row = await env.DB.prepare(`SELECT w.id, m.role FROM workspaces w LEFT JOIN workspace_members m
+): Effect.Effect<ServiceCtx, unknown, BrowserAuthServices> {
+  return Effect.gen(function* () {
+    const { workspaceId, requiredCapability } = access
+    const principal = yield* resolveCorePrincipal(actor, env)
+    if (Predicate.isNotNullish(principal.tokenWorkspaceId) && principal.tokenWorkspaceId !== workspaceId) {
+      return yield* Effect.fail(coreFailure(HTTP_FORBIDDEN, 'Forbidden'))
+    }
+    yield* Effect.try({
+      try: () => {
+        requireCoreCapability(principal, requiredCapability)
+      },
+      catch: identity,
+    })
+    const row = yield* Effect.tryPromise({
+      try: async () =>
+        env.DB.prepare(`SELECT w.id, m.role FROM workspaces w LEFT JOIN workspace_members m
     ON m.workspace_id = w.id AND m.user_id = ? WHERE w.id = ?`)
-    .bind(principal.user.id, workspaceId)
-    .first<{ id: string; role: string | null }>()
-  if (!row) {
-    throw coreFailure(HTTP_NOT_FOUND, 'Workspace not found')
-  }
-  const decoded = decodeRole(row.role)
-  if (Result.isFailure(decoded)) {
-    throw coreFailure(HTTP_FORBIDDEN, 'Forbidden')
-  }
-  const role = decoded.success
-  const fileClaimTtlSeconds = parseFileClaimTtlSeconds(env.FILE_CLAIM_TTL_SECONDS)
-  return fieldsInOrder([
-    ['db', env.DB],
-    ['kv', env.KV],
-    ['r2', env.R2],
-    ['userId', principal.user.id],
-    ['workspaceId', workspaceId],
-    ['role', principal.auth.method === 'public' ? 'viewer' : role],
-    ['auth', principal.auth],
-    ['authKind', principal.auth.kind],
-    ['workspaceHub', env.WORKSPACE_HUB],
-    ['waitUntil', env.invocation?.waitUntil],
-    ['config', { fileClaimTtlSeconds }],
-  ])
+          .bind(principal.user.id, workspaceId)
+          .first<{ id: string; role: string | null }>(),
+      catch: identity,
+    })
+    if (!row) {
+      return yield* Effect.fail(coreFailure(HTTP_NOT_FOUND, 'Workspace not found'))
+    }
+    const decoded = decodeRole(row.role)
+    if (Result.isFailure(decoded)) {
+      return yield* Effect.fail(coreFailure(HTTP_FORBIDDEN, 'Forbidden'))
+    }
+    const role = decoded.success
+    const fileClaimTtlSeconds = parseFileClaimTtlSeconds(env.FILE_CLAIM_TTL_SECONDS)
+    return fieldsInOrder([
+      ['db', env.DB],
+      ['kv', env.KV],
+      ['r2', env.R2],
+      ['userId', principal.user.id],
+      ['workspaceId', workspaceId],
+      ['role', principal.auth.method === 'public' ? 'viewer' : role],
+      ['auth', principal.auth],
+      ['authKind', principal.auth.kind],
+      ['workspaceHub', env.WORKSPACE_HUB],
+      ['waitUntil', env.invocation?.waitUntil],
+      ['config', { fileClaimTtlSeconds }],
+    ])
+  })
 }

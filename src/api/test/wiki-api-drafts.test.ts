@@ -1,6 +1,8 @@
+import { expect, describe, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect, describe, test } from 'vite-plus/test'
 
+import { ApiResults } from '#contracts/api-results.ts'
+import { wikiRevisionAt } from '#contracts/inputs/wiki.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -17,14 +19,11 @@ import type { WikiCase, WikiWorkspaceFixture } from './wiki-api-fixture.ts'
 import {
   seedWikiAdminWorkspaceFixture,
   resetRateLimitAndFetch,
-  stringifyDraftWithoutBaseRevision,
   readWikiBaseRevision,
   mcpCall,
   isMcpError,
   mcpData,
 } from './wiki-api-fixture.ts'
-
-const OptionalWikiDraftResponse = Schema.Union([Schema.Struct({ content: Schema.String }), Schema.Null])
 
 const seedAdminWikiDraftFixture = async function seedAdminWikiDraftFixture(): Promise<
   WikiWorkspaceFixture & {
@@ -53,12 +52,12 @@ const seedAdminWikiDraftFixture = async function seedAdminWikiDraftFixture(): Pr
 const expectNoDraft = async function expectNoDraft(url: string, headers: Record<string, string>): Promise<void> {
   const response = await resetRateLimitAndFetch(url, { headers })
   expect(response.status).toBe(200)
-  await expect(response.json()).resolves.toBeNull()
+  await expect(response.json()).resolves.toStrictEqual({ kind: 'missing' })
 }
 
 const serverDraftsCases: WikiCase[] = [
   [
-    'covers REST: no draft returns null, saving upserts, discarding clears it',
+    'covers REST: no draft returns a missing state, saving upserts, discarding clears it',
     async (): Promise<void> => {
       const { createPage, req, slug, token } = await seedAdminWikiDraftFixture()
       const page = await createPage('draft-page', 'Draft Page', 'original content')
@@ -72,7 +71,7 @@ const serverDraftsCases: WikiCase[] = [
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          stringifyDraftWithoutBaseRevision('Draft Page', 'draft v1'),
+          JSON.stringify({ title: 'Draft Page', content: 'draft v1' }),
         ),
       )
       expect(saveRes.status).toBe(200)
@@ -80,7 +79,10 @@ const serverDraftsCases: WikiCase[] = [
       const initialDraft = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
         headers: authHeaders(token, slug),
       })
-      await expect(initialDraft.json()).resolves.toMatchObject({ content: 'draft v1', title: 'Draft Page' })
+      await expect(initialDraft.json()).resolves.toMatchObject({
+        kind: 'found',
+        draft: { content: 'draft v1', title: 'Draft Page' },
+      })
 
       // Saving again upserts in place — no accumulation of draft rows.
       await req(
@@ -88,13 +90,13 @@ const serverDraftsCases: WikiCase[] = [
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          stringifyDraftWithoutBaseRevision('Draft Page', 'draft v2'),
+          JSON.stringify({ title: 'Draft Page', content: 'draft v2' }),
         ),
       )
       const updatedDraft = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
         headers: authHeaders(token, slug),
       })
-      await expect(updatedDraft.json()).resolves.toMatchObject({ content: 'draft v2' })
+      await expect(updatedDraft.json()).resolves.toMatchObject({ kind: 'found', draft: { content: 'draft v2' } })
 
       const discardRes = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
         headers: authHeaders(token, slug),
@@ -119,14 +121,14 @@ const serverDraftsCases: WikiCase[] = [
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          stringifyDraftWithoutBaseRevision('Draft Per User', 'mine'),
+          JSON.stringify({ title: 'Draft Per User', content: 'mine' }),
         ),
       )
 
       const otherGet = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
         headers: authHeaders(otherToken, slug),
       })
-      await expect(otherGet.json()).resolves.toBeNull()
+      await expect(otherGet.json()).resolves.toStrictEqual({ kind: 'missing' })
     },
   ],
   [
@@ -146,7 +148,11 @@ const serverDraftsCases: WikiCase[] = [
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          JSON.stringify({ baseRevisionId, content: 'draft content', title: 'Draft Publish' }),
+          JSON.stringify({
+            baseRevisionId,
+            content: 'draft content',
+            title: 'Draft Publish',
+          }),
         ),
       )
 
@@ -154,12 +160,13 @@ const serverDraftsCases: WikiCase[] = [
        * Publish reuses the EXISTING conflict-checked update path — not a separate
        * draft-publish endpoint — with the draft's own baseRevisionId.
        */
+      const baseRevision = wikiRevisionAt(baseRevisionId)
       const publishRes = await req(
         `http://localhost/api/wiki/${page.slug}`,
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          JSON.stringify({ baseRevisionId, content: 'draft content' }),
+          JSON.stringify({ baseRevision, content: 'draft content' }),
         ),
       )
       expect(publishRes.status).toBe(200)
@@ -173,7 +180,7 @@ const serverDraftsCases: WikiCase[] = [
       const getRes = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
         headers: authHeaders(token, slug),
       })
-      await expect(getRes.json()).resolves.toBeNull()
+      await expect(getRes.json()).resolves.toStrictEqual({ kind: 'missing' })
     },
   ],
   [
@@ -225,12 +232,13 @@ const serverDraftsCases: WikiCase[] = [
        * useWikiEditing's save() sends after a restoreDraft() — and must hit the same
        * 409 conflict path as any other stale edit.
        */
+      const baseRevision = wikiRevisionAt(draftBaseRevisionId)
       const publishRes = await req(
         `http://localhost/api/wiki/${page.slug}`,
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          JSON.stringify({ baseRevisionId: draftBaseRevisionId, content: 'stale draft content' }),
+          JSON.stringify({ baseRevision, content: 'stale draft content' }),
         ),
       )
       expect(publishRes.status).toBe(409)
@@ -256,22 +264,23 @@ const serverDraftsCases: WikiCase[] = [
       )
       const child = await readNativeJson(childResponse, IdAndSlugResponse)
 
-      await req(
+      const parentDraft = await req(
         `http://localhost/api/wiki/${parent.slug}/draft`,
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          stringifyDraftWithoutBaseRevision('Draft Delete Parent', 'draft'),
+          JSON.stringify({ title: 'Draft Delete Parent', content: 'draft' }),
         ),
       )
-      await req(
+      const childDraft = await req(
         `http://localhost/api/wiki/${child.slug}/draft`,
         requestOptionsWithBody(
           'PUT',
           authHeaders(token, slug),
-          stringifyDraftWithoutBaseRevision('Draft Delete Child', 'draft'),
+          JSON.stringify({ title: 'Draft Delete Child', content: 'draft' }),
         ),
       )
+      expect([parentDraft.status, childDraft.status]).toStrictEqual([200, 200])
 
       const rows = await env.DB.prepare('SELECT page_id FROM wiki_drafts WHERE workspace_id = ?')
         .bind(workspaceId)
@@ -282,8 +291,6 @@ const serverDraftsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'DELETE',
       })
-      expect(delRes.status).toBe(200)
-
       /*
        * PROJ-496: draft cleanup moved to purge time — trashing the page (even cascaded)
        * leaves the draft rows untouched.
@@ -291,7 +298,10 @@ const serverDraftsCases: WikiCase[] = [
       const rowsAfterDelete = await env.DB.prepare('SELECT page_id FROM wiki_drafts WHERE workspace_id = ?')
         .bind(workspaceId)
         .all()
-      expect(rowsAfterDelete.results).toHaveLength(2)
+      expect({ status: delRes.status, drafts: rowsAfterDelete.results.length }).toStrictEqual({
+        status: 200,
+        drafts: 2,
+      })
 
       // Backdate past the 30-day retention window and purge.
       await env.DB.prepare('UPDATE wiki_pages SET deleted_at = ? WHERE workspace_id = ? AND deleted_at IS NOT NULL')
@@ -337,20 +347,18 @@ const serverDraftsCases: WikiCase[] = [
           ['slug', page.slug],
           ['title', 'MCP Draft'],
           ['content', 'mcp draft content'],
-          // oxlint-disable-next-line unicorn/no-null -- The draft payload explicitly records that the editor started without a base revision.
-          ['baseRevisionId', null],
         ]),
       )
       expect(isMcpError(saveRes)).toBe(false)
 
-      const draft = mcpData(await mcp('get_wiki_draft', { slug: page.slug }), OptionalWikiDraftResponse)
-      expect(draft).toMatchObject({ content: 'mcp draft content' })
+      const draft = mcpData(await mcp('get_wiki_draft', { slug: page.slug }), ApiResults.apiGetWikiDraft)
+      expect(draft).toMatchObject({ kind: 'found', draft: { content: 'mcp draft content' } })
 
       const discardRes = await mcp('discard_wiki_draft', { slug: page.slug })
       expect(isMcpError(discardRes)).toBe(false)
 
-      const afterDiscard = mcpData(await mcp('get_wiki_draft', { slug: page.slug }), OptionalWikiDraftResponse)
-      expect(afterDiscard).toBeNull()
+      const afterDiscard = mcpData(await mcp('get_wiki_draft', { slug: page.slug }), ApiResults.apiGetWikiDraft)
+      expect(afterDiscard).toStrictEqual({ kind: 'missing' })
     },
   ],
 ]

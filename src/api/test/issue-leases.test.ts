@@ -1,10 +1,10 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { authHeaders, seedFixture, seedIssue, seedProjectFixture } from './helpers.ts'
 import { registerAgent, claim, release, prepareStaleHeartbeat } from './issue-lease-api-fixture.ts'
 import type { LeaseProjectFixture } from './issue-lease-api-fixture.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody, nativeMcpRequest } from './native-fetch.ts'
 import {
   parseNativeMcpText,
   IdListResponse,
@@ -20,15 +20,10 @@ const callPrioritized = async function callPrioritized(
 ): Promise<{ issues: { id: string }[] }> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      { arguments: args, name: 'get_prioritized_issues' },
       { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: args, name: 'get_prioritized_issues' },
-      }),
     ),
   )
   const rpc = await readNativeJson(res, RpcTextResponse)
@@ -46,6 +41,8 @@ describe('acquiring and releasing leases', () => {
     const lease = await readNativeJson(res, Schema.Struct({ agentSessionId: Schema.String, issueId: Schema.String }))
     expect(lease.issueId).toBe(issue.id)
     expect(lease.agentSessionId).toBe(agent)
+    expect(lease).not.toHaveProperty('releasedAt')
+    expect(lease).not.toHaveProperty('releaseReason')
   })
 
   test('rejects a second claim while the first holder is live', async () => {
@@ -90,6 +87,34 @@ describe('acquiring and releasing leases', () => {
     const res = await claim(leaseFixture, issue.id, a1)
     // ValidationError — heartbeat first
     expect(res.status).toBe(400)
+  })
+})
+
+describe('lease release', () => {
+  test('a malformed release leaves the existing lease active', async () => {
+    const leaseFixture = await seedProjectFixture()
+    const { workspaceId, projectId, userId, token, slug } = leaseFixture
+    const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Retain the lease' })
+    const agent = await registerAgent(leaseFixture, 'a1')
+    const headers = authHeaders(token, slug)
+    const leaseUrl = `http://localhost/api/issues/${issue.id}`
+
+    await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
+    const malformedRelease = await fetchNativeApi(`${leaseUrl}/release`, {
+      body: 'null',
+      headers,
+      method: 'POST',
+    })
+    expect(malformedRelease.status).toBe(400)
+    const res = await fetchNativeApi(`${leaseUrl}/leases`, { headers })
+    expect(res.status).toBe(200)
+    const shape = Schema.Struct({
+      items: Schema.Array(Schema.Struct({ agentSessionId: Schema.String, live: Schema.Boolean })),
+    })
+    const { items } = await readNativeJson(res, shape)
+    expect(items.map(({ agentSessionId, live }) => ({ agentSessionId, live }))).toStrictEqual([
+      { agentSessionId: agent, live: true },
+    ])
   })
 
   test('release frees the issue for another agent', async () => {

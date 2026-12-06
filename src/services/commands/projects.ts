@@ -1,7 +1,7 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { Types } from 'effect'
-import { Crypto, Array, Predicate, Effect, Iterable, Option } from 'effect'
+import { Predicate, Effect, Iterable, Option } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -11,10 +11,10 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 import * as data from '#services'
-import type { Project, ProjectSummary } from '#services/projects.ts'
+import type { Project as ProjectRow, ProjectSummary as ProjectSummaryRow } from '#services/projects.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
-import { recordActivity } from './activity.ts'
+import { insertActivity, recordActivity } from './activity.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
 import type { ServiceCtx } from './types.ts'
@@ -27,19 +27,46 @@ interface ProjectIdentity {
   slug: string
 }
 type CreatedProject = Types.Simplify<ProjectIdentity>
+type Project = Omit<ProjectRow, 'description' | 'agentWipLimit' | 'slug' | 'archivedAt'> & {
+  description?: string
+  agentWipLimit?: number
+  slug?: string
+  archivedAt?: number
+}
+type ProjectSummary = Omit<ProjectSummaryRow, 'description' | 'slug' | 'archived_at'> & {
+  description?: string
+  slug?: string
+  archived_at?: number
+}
+
+const readProject = function readProject({
+  description,
+  agentWipLimit,
+  slug,
+  archivedAt,
+  ...row
+}: ProjectRow): Project {
+  return {
+    ...row,
+    ...(Predicate.isNullish(description) ? undefined : { description }),
+    ...(Predicate.isNullish(agentWipLimit) ? undefined : { agentWipLimit }),
+    ...(Predicate.isNullish(slug) ? undefined : { slug }),
+    ...(Predicate.isNullish(archivedAt) ? undefined : { archivedAt }),
+  }
+}
 
 const projectsCache = createWorkspaceCatalogCache('projects', data.listProjects)
 const invalidateProjectsCache = projectsCache.invalidate
 
-const ListProjectsOptionsSchema = z.object({ includeArchived: BooleanQueryParam.optional() })
+const ListProjectsOptionsSchema = z.object({ includeArchived: BooleanQueryParam.optional() }).optional()
 
 const listCachedActiveProjects = projectsCache.list
 
-const projectUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+const projectUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
 export const listProjects = Effect.fn('listProjects')(function* (
   ctx: ServiceCtx,
-  opts: unknown = {},
+  opts?: unknown,
 ): Effect.fn.Return<Project[], unknown> {
   const parsed = ListProjectsOptionsSchema.safeParse(opts)
   if (!parsed.success) {
@@ -47,16 +74,14 @@ export const listProjects = Effect.fn('listProjects')(function* (
   }
   // PROJ-311: owner/admin share the cached workspace list; others get an uncached per-user set.
   const visible = visibleProjectPredicate(ctx, schema.projects.id)
-  const includeArchived = parsed.data.includeArchived ?? false
-  if (!visible && !includeArchived) {
-    return yield* Effect.promise(async () => listCachedActiveProjects(ctx))
-  }
-
+  const includeArchived = parsed.data?.includeArchived ?? false
   const options = visible ? { includeArchived, visibility: visible } : { includeArchived }
-  return yield* data.listProjects(ctx.db, ctx.workspaceId, options)
+  const rows =
+    !visible && !includeArchived
+      ? yield* listCachedActiveProjects(ctx)
+      : yield* data.listProjects(ctx.db, ctx.workspaceId, options)
+  return rows.map((row) => readProject(row))
 })
-
-export type { ProjectSummary } from '#services/projects.ts'
 
 export const listProjectsAcrossWorkspaces = Effect.fn('listProjectsAcrossWorkspaces')(function* (
   userId: string,
@@ -68,7 +93,20 @@ export const listProjectsAcrossWorkspaces = Effect.fn('listProjectsAcrossWorkspa
    * still evaluates it within the user's workspace memberships.
    */
   const visibility = data.projectSummaryVisibility(userId)
-  return yield* data.listProjectSummaries(db, userId, { visibility, includeArchived: includeArchived ?? false })
+  const rows = yield* data.listProjectSummaries(db, userId, { visibility, includeArchived: includeArchived ?? false })
+  return rows.map(({ description, slug, archived_at, ...row }) => {
+    const project: ProjectSummary = row
+    if (Predicate.isNotNullish(description)) {
+      project.description = description
+    }
+    if (Predicate.isNotNullish(slug)) {
+      project.slug = slug
+    }
+    if (Predicate.isNotNullish(archived_at)) {
+      project.archived_at = archived_at
+    }
+    return project
+  })
 })
 
 const PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9]*$/u
@@ -88,14 +126,6 @@ export const resolveProjectKey = Effect.fn('resolveProjectKey')(function* (
   return row.id
 })
 
-export const resolveProjectIdParam = async function resolveProjectIdParam(
-  ctx: ServiceCtx,
-  param: string,
-): Promise<string> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Issue creation awaits project-key resolution before building its write.
-  return Effect.runPromise(resolveProjectKey(ctx, param))
-}
-
 export const resolveVisibleProject = Effect.fn('resolveVisibleProject')(function* (ctx: ServiceCtx, param: string) {
   if (!PROJECT_KEY_PATTERN.test(param)) {
     return param
@@ -111,14 +141,6 @@ export const resolveVisibleProject = Effect.fn('resolveVisibleProject')(function
   }
   return row.id
 })
-
-export const resolveVisibleProjectIdParam = async function resolveVisibleProjectIdParam(
-  ctx: ServiceCtx,
-  param: string,
-): Promise<string> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise commands need the authorized project ID before their work can proceed.
-  return Effect.runPromise(resolveVisibleProject(ctx, param))
-}
 
 export const getProject = Effect.fn('getProject')(function* (
   ctx: ServiceCtx,
@@ -136,7 +158,7 @@ export const getProject = Effect.fn('getProject')(function* (
   ) {
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
-  return project
+  return readProject(project)
 })
 
 /*
@@ -158,7 +180,7 @@ export const getProjectBySlug = Effect.fn('getProjectBySlug')(function* (
   ) {
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
-  return project
+  return readProject(project)
 })
 
 const slugify = function slugify(name: string): string {
@@ -202,7 +224,7 @@ const generateUniqueSlug = Effect.fn('generateUniqueSlug')(function* (
 export const createProject = Effect.fn('createProject')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<CreatedProject, unknown> {
+): Effect.fn.Return<CreatedProject, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
@@ -246,7 +268,7 @@ export const createProject = Effect.fn('createProject')(function* (
     ),
   )
 
-  yield* Effect.promise(async () => recordActivity(ctx, { action: 'created', entityId: id, entityType: 'project' }))
+  yield* insertActivity(ctx, { action: 'created', entityId: id, entityType: 'project' })
   yield* Effect.promise(async () => invalidateProjectsCache(ctx))
   return fieldsInOrder([
     ['id', id],
@@ -255,36 +277,6 @@ export const createProject = Effect.fn('createProject')(function* (
     ['slug', slug],
   ])
 }, Effect.uninterruptible)
-
-const projectChanges = function projectChanges(
-  input: z.infer<typeof UpdateProjectSchema>,
-  now: number,
-): Record<string, unknown> {
-  const changes: Record<string, unknown> = {}
-  if (Predicate.isNotNullish(input.name)) {
-    changes.name = input.name
-  }
-  if (Predicate.isNotNullish(input.key)) {
-    changes.key = input.key
-  }
-  if (Predicate.isNotNullish(input.description)) {
-    changes.description = input.description
-  }
-  const agentWipLimit = Option.fromUndefinedOr(input.agentWipLimit)
-  if (Option.isSome(agentWipLimit)) {
-    changes.agentWipLimit = agentWipLimit.value
-  }
-  if (Predicate.isNotNullish(input.archived)) {
-    // oxlint-disable-next-line unicorn/no-null -- Unarchiving clears the stored archive timestamp.
-    changes.archivedAt = input.archived ? now : null
-  }
-
-  if (Array.isArrayEmpty(Object.keys(changes))) {
-    throw new ValidationError(validationIssues(['Nothing to update'], {}))
-  }
-
-  return changes
-}
 
 export const updateProject = async function updateProject(
   ctx: ServiceCtx,
@@ -302,7 +294,8 @@ export const updateProject = async function updateProject(
 
   const now = currentEpochSeconds()
 
-  const diff = projectChanges(parsed.data, now)
+  const { archived, clear, ...fields } = parsed.data
+  const archivedAt = archived === true ? now : undefined
 
   const orm = drizzle(ctx.db, { schema })
   const existing = await orm
@@ -316,9 +309,15 @@ export const updateProject = async function updateProject(
 
   await orm
     .update(schema.projects)
-    .set({ ...diff, updatedAt: now })
+    .set({
+      ...fields,
+      agentWipLimit: clear ? sql`NULL` : fields.agentWipLimit,
+      archivedAt: Predicate.isNullish(archived) ? undefined : (archivedAt ?? sql`NULL`),
+      updatedAt: now,
+    })
     .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId)))
 
+  const diff = Predicate.isNullish(archivedAt) ? parsed.data : { ...parsed.data, archivedAt }
   await recordActivity(ctx, { action: 'updated', diff, entityId: id, entityType: 'project' })
   await invalidateProjectsCache(ctx)
 
@@ -389,7 +388,7 @@ const PROJECT_CLEANUP_SQL: Readonly<string[]> = [
 export const deleteProject = async function deleteProject(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
   }
   if (ctx.role !== 'owner') {
     throw new ForbiddenError()
@@ -425,8 +424,8 @@ export const deleteProject = async function deleteProject(ctx: ServiceCtx, id: s
   const r2Keys = queryResult.results.map((result) => result.k)
 
   await ctx.db.batch(
-    PROJECT_CLEANUP_SQL.map((sql) =>
-      sql.includes('?2') ? ctx.db.prepare(sql).bind(id, ctx.workspaceId) : ctx.db.prepare(sql).bind(id),
+    PROJECT_CLEANUP_SQL.map((query) =>
+      query.includes('?2') ? ctx.db.prepare(query).bind(id, ctx.workspaceId) : ctx.db.prepare(query).bind(id),
     ),
   )
 

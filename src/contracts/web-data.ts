@@ -92,7 +92,7 @@ export const requireDataProject = function requireDataProject(
   return project
 }
 
-export const authorizeDataEntity = function authorizeDataEntity<T extends Readonly<{ projectId: string | null }>>(
+export const authorizeDataEntity = function authorizeDataEntity<T extends Readonly<{ projectId: string | undefined }>>(
   scope: RequestScope,
   workspaceId: string,
   entity: T | undefined,

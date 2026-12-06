@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Data, Iterable, Predicate, Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -38,7 +38,7 @@ const parseEvents = function parseEvents(res: typeof McpRpcResponse.Type): typeo
 const seedSprint = async function seedSprint(
   workspaceId: string,
   projectId: string,
-  opts: Readonly<{ name?: string; status?: string; startDate?: number; endDate?: number }> = {},
+  opts?: Readonly<{ name?: string; status?: string; startDate?: number; endDate?: number }>,
 ): Promise<{ id: string; name: string }> {
   const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
@@ -50,27 +50,27 @@ const seedSprint = async function seedSprint(
       id,
       workspaceId,
       projectId,
-      opts.name ?? 'Sprint 1',
-      opts.status ?? 'planned',
+      opts?.name ?? 'Sprint 1',
+      opts?.status ?? 'planned',
       // oxlint-disable-next-line unicorn/no-null -- D1 stores an absent startDate timestamp as SQL NULL.
-      opts.startDate ?? null,
+      opts?.startDate ?? null,
       // oxlint-disable-next-line unicorn/no-null -- D1 stores an absent endDate timestamp as SQL NULL.
-      opts.endDate ?? null,
+      opts?.endDate ?? null,
       now,
       now,
     )
     .run()
-  return { id, name: opts.name ?? 'Sprint 1' }
+  return { id, name: opts?.name ?? 'Sprint 1' }
 }
 
 const seedWikiPage = async function seedWikiPage(
   { workspaceId, projectId, userId: authorId }: Readonly<{ workspaceId: string; projectId: string; userId: string }>,
-  opts: Readonly<{ title?: string; slug?: string; updatedAt?: number; deletedAt?: number }> = {},
+  opts?: Readonly<{ title?: string; slug?: string; updatedAt?: number; deletedAt?: number }>,
 ): Promise<{ id: string; slug: string }> {
   const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
-  const slug = opts.slug ?? (opts.title ?? 'test-page').toLowerCase().replaceAll(/\s+/gu, '-')
-  const updatedAt = opts.updatedAt ?? now
+  const slug = opts?.slug ?? (opts?.title ?? 'test-page').toLowerCase().replaceAll(/\s+/gu, '-')
+  const updatedAt = opts?.updatedAt ?? now
   await env.DB.prepare(
     `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id,
        created_at, updated_at, deleted_at)
@@ -81,13 +81,13 @@ const seedWikiPage = async function seedWikiPage(
       workspaceId,
       projectId,
       slug,
-      opts.title ?? 'Test Page',
+      opts?.title ?? 'Test Page',
       authorId,
       authorId,
       now,
       updatedAt,
       // oxlint-disable-next-line unicorn/no-null -- D1 stores an absent deletedAt timestamp as SQL NULL.
-      opts.deletedAt ?? null,
+      opts?.deletedAt ?? null,
     )
     .run()
   return { id, slug }
@@ -223,6 +223,7 @@ describe('sprint activity events', () => {
     expect(started).toHaveLength(1)
     expect(started[0].summary).toContain('Sprint Alpha')
     expect(started[0].entity_type).toBe('sprint')
+    expect(started[0]).not.toHaveProperty('actor')
   })
 
   test('returns sprint_completed events for completed sprints', async () => {
@@ -311,6 +312,7 @@ describe('project activity pagination and access', () => {
 
   test('returns error when projectId is missing', async () => {
     const { headers, workspaceId } = await seedTestData()
+    // oxlint-disable-next-line rules/no-empty-object -- The missing required projectId must be tested with a valid MCP argument object.
     const res = await callProjectActivity(workspaceId, {}, headers)
     expect(toolError(res)?.code).toBe('validation')
   })

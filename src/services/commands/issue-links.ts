@@ -1,6 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Predicate, Effect } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { CreateIssueLinkSchema, DeleteIssueLinkSchema, ListIssueLinksSchema } from '#contracts/inputs/issues.ts'
@@ -50,7 +50,7 @@ const canonicalize = function canonicalize(
   type: z.infer<typeof CreateIssueLinkSchema>['type'],
 ): { source: string; target: string; type: StoredLinkType } {
   if (source === target) {
-    throw new ValidationError(validationIssues(['An issue cannot link to itself'], {}))
+    throw new ValidationError(validationIssues(['An issue cannot link to itself']))
   }
   if (type === 'blocked_by') {
     return { source: target, target: source, type: 'blocks' }
@@ -92,7 +92,7 @@ const requireWritableLinkEndpoints = async function requireWritableLinkEndpoints
 export const createLink = Effect.fn('createLink')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'viewer') {
     throw new ForbiddenError('Insufficient permissions')
   }
@@ -184,11 +184,9 @@ export const deleteLink = async function deleteLink(ctx: ServiceCtx, raw: unknow
           inArray(schema.issues.id, [existing.sourceIssueId, existing.targetIssueId]),
         ),
       )
-    // oxlint-disable-next-line rules/no-for-loops -- Check endpoints in query order before deleting the link.
-    for (const ep of endpoints) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Stop on the first denied endpoint without querying later endpoints or deleting the link.
-      await requireIssueProjectWrite(ctx, ep.projectId, 'Link not found')
-    }
+    await globalThis.Array.fromAsync(endpoints, async ({ projectId }) =>
+      requireIssueProjectWrite(ctx, projectId, 'Link not found'),
+    )
   }
 
   await orm

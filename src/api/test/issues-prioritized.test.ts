@@ -1,5 +1,5 @@
+import { afterEach, assert, describe, expect, test, vi } from '@effect/vitest'
 import { Effect, Iterable } from 'effect'
-import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 /*
  * PROJ-859: get_prioritized_issues ranks in SQL. Parity with the previous in-memory
  * algorithm (reimplemented below as the reference) and a bounded query count.
@@ -11,7 +11,6 @@ import { getPrioritizedIssues } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -135,26 +134,26 @@ const reference = async function reference(
     .all<{ issue_id: string; sp: number }>()
 
   const openIds = new Set(open.map((issue) => issue.id))
-  const inDegree: Record<string, number> = {}
+  const inDegree = new Map<string, number>()
   Iterable.forEach(links, (link) => {
     if (openIds.has(link.target_issue_id)) {
-      inDegree[link.target_issue_id] = (inDegree[link.target_issue_id] ?? 0) + 1
+      inDegree.set(link.target_issue_id, (inDegree.get(link.target_issue_id) ?? 0) + 1)
     }
   })
-  const storyPoints: Record<string, number> = {}
+  const storyPoints = new Map<string, number>()
   Iterable.forEach(sps, (storyPointRow) => {
     if (storyPointRow.sp > 0) {
-      storyPoints[storyPointRow.issue_id] = storyPointRow.sp
+      storyPoints.set(storyPointRow.issue_id, storyPointRow.sp)
     }
   })
-  const maxIn = Math.max(...open.map((issue) => inDegree[issue.id] ?? 0), 1)
+  const maxIn = Math.max(...open.map((issue) => inDegree.get(issue.id) ?? 0), 1)
 
   return open
     .map((issue) => {
       const score =
-        0.4 * ((inDegree[issue.id] ?? 0) / maxIn) +
+        0.4 * ((inDegree.get(issue.id) ?? 0) / maxIn) +
         0.4 * ((PRIORITY_SCORE[issue.priority] ?? 0) / 4) +
-        0.2 * (1 / (storyPoints[issue.id] ?? 1))
+        0.2 * (1 / (storyPoints.get(issue.id) ?? 1))
       return { id: issue.id, score, ready: checkDefinitionOfReady(issue.body).ready }
     })
     .toSorted((left, right) => right.score - left.score)
@@ -212,7 +211,7 @@ describe('covers PROJ-859: bounded query count', () => {
       .first<{ id: string }>()
     assert.isNotNull(row)
     const { updateIssue } = await import('#commands/issues.ts')
-    await runTestCrypto(updateIssue(ctx, row.id, { body: READY_BODY }))
+    await runTestEffect(updateIssue(ctx, row.id, { body: READY_BODY }))
     const after = await env.DB.prepare('SELECT dor_ready, dor_missing FROM issues WHERE id = ?')
       .bind(row.id)
       .first<{ dor_ready: number; dor_missing: string }>()

@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { describe, expect, test, vi } from '@effect/vitest'
 
 import { currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
 

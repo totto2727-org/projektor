@@ -1,5 +1,5 @@
+import { describe, test, expect, assert } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, test, expect, assert } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -15,7 +15,7 @@ const CreatedAttachment = Schema.Struct({ id: Schema.String, kind: Schema.String
 const NamedAttachment = Schema.Struct({ id: Schema.String, filename: Schema.String })
 
 const AttachmentList = Schema.Array(
-  Schema.Struct({ id: Schema.String, filename: Schema.String, url: Schema.NullOr(Schema.String) }),
+  Schema.Struct({ id: Schema.String, filename: Schema.String, url: Schema.optionalKey(Schema.String) }),
 )
 
 const DeletedAttachment = Schema.Struct({ ok: Schema.Literal(true) })

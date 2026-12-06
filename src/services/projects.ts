@@ -33,15 +33,15 @@ export const projectSummaryVisibility = function projectSummaryVisibility(userId
 export const listProjects = function listProjects(
   db: D1Database,
   workspaceId: string,
-  opts: ProjectListOptions = {},
+  opts?: ProjectListOptions,
 ): Effect.Effect<Project[], DataQueryError> {
   return queryEffect('listProjects', () => {
     const orm = drizzle(db, { schema })
     const conditions = [eq(schema.projects.workspaceId, workspaceId)]
-    if (opts.visibility) {
+    if (opts?.visibility) {
       conditions.push(opts.visibility)
     }
-    if (opts.includeArchived !== true) {
+    if (opts?.includeArchived !== true) {
       conditions.push(isNull(schema.projects.archivedAt))
     }
     return orm

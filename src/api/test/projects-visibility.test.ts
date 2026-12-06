@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Effect } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { updateIssue } from '#commands/issues.ts'
 /*
@@ -13,7 +13,6 @@ import { listProjects, listProjectsAcrossWorkspaces } from '#commands/projects.t
 import { PUBLIC_VIEWERS_GROUP_NAME, provisionPublicViewer } from '#commands/provisioning.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import type { Env } from '#types'
 
@@ -54,7 +53,7 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
     const pub = await seedUser(`public-${await runTestEffect(fixtureSuffix)}@projektor.local`)
     const published = await seedProject(ws.id, 'PUB')
     await seedProject(ws.id, 'PRV')
-    await provisionPublicViewer({ ...env, DEFAULT_WORKSPACE_SLUG: slug }, pub)
+    await runTestEffect(provisionPublicViewer({ ...env, DEFAULT_WORKSPACE_SLUG: slug }, pub))
 
     const group = await env.DB.prepare(
       'SELECT g.id FROM user_groups g JOIN user_group_members m ON m.group_id = g.id WHERE g.workspace_id = ? AND g.name = ? AND m.user_id = ?',
@@ -84,13 +83,13 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
       ...viewerCtx(ws.id, pub.id),
       auth: { kind: 'human', method: 'public' },
     }
-    await expect(runTestCrypto(updateIssue(ctx, issue.id, { title: 'defaced' }))).rejects.toThrow(
+    await expect(runTestEffect(updateIssue(ctx, issue.id, { title: 'defaced' }))).rejects.toThrow(
       /Insufficient permissions/u,
     )
     // A signed-in viewer with a member grant can still write (PROJ-311's documented model).
     const grantedViewer = viewerCtx(ws.id, pub.id)
     await expect(
-      runTestCrypto(
+      runTestEffect(
         updateIssue({ ...grantedViewer, auth: { kind: 'human', method: 'access' } }, issue.id, {
           title: 'edited by a granted viewer',
         }),
@@ -107,10 +106,10 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
       .bind(existing, ws.id, PUBLIC_VIEWERS_GROUP_NAME)
       .run()
     const scopedEnv = { ...env, DEFAULT_WORKSPACE_SLUG: slug } as Env
-    await provisionPublicViewer(scopedEnv, pub)
+    await runTestEffect(provisionPublicViewer(scopedEnv, pub))
     // Force a second real run
     await env.KV.delete(`provisioned:${pub.id}:public-v2`)
-    await provisionPublicViewer(scopedEnv, pub)
+    await runTestEffect(provisionPublicViewer(scopedEnv, pub))
     const rows = await env.DB.prepare(
       'SELECT g.id FROM user_groups g JOIN user_group_members m ON m.group_id = g.id WHERE g.workspace_id = ? AND m.user_id = ?',
     )

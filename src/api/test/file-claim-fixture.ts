@@ -1,5 +1,5 @@
+import { expect } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -55,7 +55,7 @@ export const releaseFiles = async function releaseFiles(
 }
 
 export const listFileClaims = async function listFileClaims(
-  params: Record<string, string>,
+  params: Record<string, string> | undefined,
   { slug, token }: FileClaimRestAuth,
 ): Promise<Response> {
   const qs = new URLSearchParams(params).toString()
@@ -99,7 +99,7 @@ export const expectClaimNotice = function expectClaimNotice(
 
 export const seedSession = async function seedSession(
   { token, workspaceId }: FileClaimSessionFixture,
-  opts: Readonly<{ status?: string; heartbeatAgeSecs?: number; name?: string }> = {},
+  opts?: Readonly<{ status?: string; heartbeatAgeSecs?: number; name?: string }>,
 ): Promise<string> {
   const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
@@ -112,10 +112,10 @@ export const seedSession = async function seedSession(
     .bind(
       id,
       workspaceId,
-      opts.name ?? 'crashed-agent',
-      opts.status ?? 'active',
+      opts?.name ?? 'crashed-agent',
+      opts?.status ?? 'active',
       now,
-      now - (opts.heartbeatAgeSecs ?? FRESH_HEARTBEAT_AGE_SECONDS),
+      now - (opts?.heartbeatAgeSecs ?? FRESH_HEARTBEAT_AGE_SECONDS),
     )
     .run()
   await env.DB.prepare(`UPDATE agent_sessions SET credential_id =

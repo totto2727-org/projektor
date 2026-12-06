@@ -1,17 +1,14 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from '@effect/vitest'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi, fetchNativeMcpTool } from './native-fetch.ts'
 import { RpcTextResponse, parseNativeMcpText, readNativeJson } from './response-json.ts'
-
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 const [ClaimsHeatmapResponse, ContentionHeatmapResponse] = ApiResults.apiGetCodeHeatmap.members
 
@@ -75,7 +72,7 @@ const seedHeatmapFixture = async function seedHeatmapFixture(): Promise<HeatmapF
       .run()
   }
 
-  const getHeatmap = async function getHeatmap(params: Record<string, string> = {}): Promise<Response> {
+  const getHeatmap = async function getHeatmap(params?: Record<string, string>): Promise<Response> {
     const qs = new URLSearchParams(params).toString()
     return fetchNativeApi(`http://localhost/api/projects/${projectId}/code-heatmap${qs ? `?${qs}` : ''}`, {
       headers: authHeaders(token, slug),

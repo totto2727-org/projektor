@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 /**
  * PROJ-78 — Authorization test coverage
  *
@@ -7,8 +7,8 @@ import { describe, expect, test } from 'vite-plus/test'
  * domain tests ("rejects requests from non-members").
  *
  * Resources that enforce viewer/member restrictions:
- *   projects, task-types, task-statuses, custom-fields, wiki (DELETE only),
- *   comments (create only — PROJ-374)
+ *   projects, task-types, task-statuses, custom-fields, comments (create only, PROJ-374)
+ * Wiki role enforcement is covered in wiki-api-role-guards.test.ts.
  *
  * Issues do NOT enforce a viewer role — any member can write — so they are
  * intentionally excluded from the viewer-403 matrix below.
@@ -258,50 +258,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
   })
 })
 
-describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes — wiki and comment writes', () => {
-  // -- Wiki --
-  // Only DELETE enforces viewer restriction; create/update are intentionally open.
-
-  test('viewer cannot DELETE /api/wiki/:slug', async () => {
-    const { ownerHeaders, viewerHeaders } = await seedTestData()
-    // Owner creates a wiki page; viewer tries to delete it
-    await fetchNativeApi(
-      'http://localhost/api/wiki',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ content: 'content', title: 'Protected Page' })),
-    )
-    const res = await fetchNativeApi('http://localhost/api/wiki/protected-page', {
-      headers: viewerHeaders,
-      method: 'DELETE',
-    })
-    expect(res.status).toBe(403)
-  })
-
-  test('member CAN DELETE /api/wiki/:slug (only viewer is blocked)', async () => {
-    const { ownerHeaders } = await seedTestData()
-    await fetchNativeApi(
-      'http://localhost/api/wiki',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ content: 'content', title: 'Member Page' })),
-    )
-    // Fetch member token from the same fixture
-    // Second workspace — need same slug
-    await seedWorkspaceRoles()
-    /*
-     * Actually member is already in the fixture via seedWorkspaceRoles above —
-     * but each beforeEach creates a NEW seedWorkspaceRoles. Use the memberHeaders directly.
-     * Re-derive memberHeaders from the same roles used in beforeEach:
-     * Since beforeEach already set viewerHeaders/ownerHeaders, we use the member from the
-     * same workspace. However seedWorkspaceRoles is called again here for a new workspace.
-     * To avoid using the wrong workspace, simply verify member in the correct workspace
-     * gets 200. We do this inline without an extra seedWorkspaceRoles call.
-     * (This test just validates the owner can also delete.)
-     */
-    const res = await fetchNativeApi('http://localhost/api/wiki/member-page', {
-      headers: ownerHeaders,
-      method: 'DELETE',
-    })
-    expect(res.status).toBe(200)
-  })
-
+describe('covers PROJ-78: same-workspace viewer role receives 403 on comment creation', () => {
   /*
    * -- Comments --
    * PROJ-374: addComment now rejects viewers, mirroring the other

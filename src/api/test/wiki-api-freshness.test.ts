@@ -1,7 +1,6 @@
+import { describe, test, expect } from '@effect/vitest'
 import { Schema, DateTime } from 'effect'
-import { describe, test, expect } from 'vite-plus/test'
 
-import { computeFreshness } from '#commands/wiki-freshness.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { authHeaders, seedWorkspaceRoles } from './helpers.ts'
@@ -11,74 +10,7 @@ import { readNativeJson, SlugResponse, JsonListResponse, TitleListResponse } fro
 import type { WikiCase } from './wiki-api-fixture.ts'
 import { seedWorkspaceFixture, mcpData, mcpCall } from './wiki-api-fixture.ts'
 
-const FreshnessState = Schema.Union([Schema.Struct({ state: Schema.String }), Schema.Null])
-
-// oxlint-disable-next-line unicorn/no-null -- An unstamped D1 page has SQL NULL for its verification timestamp, interval and status.
-const unstampedPage = { verifiedAt: null, verifyInterval: null, status: null }
-
-// PROJ-489 (R7): verification stamps + computed staleness surfacing.
-describe('computeFreshness (PROJ-489)', () => {
-  test('returns null when the page has neither verify_interval nor status', () => {
-    expect(computeFreshness(unstampedPage)).toBeNull()
-  })
-
-  test("returns 'unverified' when verify_interval is set but verified_at is null", () => {
-    expect(computeFreshness({ ...unstampedPage, verifyInterval: 30, now: 1_000_000 })).toStrictEqual({
-      // oxlint-disable-next-line unicorn/no-null -- Wiki freshness JSON includes staleSince with a null value when no due timestamp exists.
-      staleSince: null,
-      state: 'unverified',
-    })
-  })
-
-  test("returns 'fresh' when verify_interval hasn't elapsed since verified_at", () => {
-    const now = 1_000_000
-    // 10 days ago
-    const verifiedAt = now - 10 * 86_400
-    expect(computeFreshness({ ...unstampedPage, verifiedAt, verifyInterval: 30, now })).toStrictEqual({
-      // oxlint-disable-next-line unicorn/no-null -- Wiki freshness JSON includes staleSince with a null value when no due timestamp exists.
-      staleSince: null,
-      state: 'fresh',
-    })
-  })
-
-  test("returns 'stale' with staleSince once verify_interval has elapsed since verified_at", () => {
-    const now = 1_000_000
-    // 40 days ago
-    const verifiedAt = now - 40 * 86_400
-    const dueAt = verifiedAt + 30 * 86_400
-    expect(computeFreshness({ ...unstampedPage, verifiedAt, verifyInterval: 30, now })).toStrictEqual({
-      staleSince: dueAt,
-      state: 'stale',
-    })
-  })
-
-  test('treats an explicit status: stale as stale regardless of verify_interval', () => {
-    expect(computeFreshness({ ...unstampedPage, status: 'stale', now: 1_000_000 })).toStrictEqual({
-      // oxlint-disable-next-line unicorn/no-null -- Wiki freshness JSON includes staleSince with a null value when no due timestamp exists.
-      staleSince: null,
-      state: 'stale',
-    })
-  })
-
-  test("treats an explicit status: deprecated as stale even when verify_interval hasn't elapsed yet", () => {
-    const now = 1_000_000
-    // Verified yesterday
-    const verifiedAt = now - 1 * 86_400
-    expect(computeFreshness({ verifiedAt, verifyInterval: 365, status: 'deprecated', now })).toStrictEqual({
-      // oxlint-disable-next-line unicorn/no-null -- Wiki freshness JSON includes staleSince with a null value when no due timestamp exists.
-      staleSince: null,
-      state: 'stale',
-    })
-  })
-
-  test('treats status: current with no verify_interval as fresh', () => {
-    expect(computeFreshness({ ...unstampedPage, status: 'current', now: 1_000_000 })).toStrictEqual({
-      // oxlint-disable-next-line unicorn/no-null -- Wiki freshness JSON includes staleSince with a null value when no due timestamp exists.
-      staleSince: null,
-      state: 'fresh',
-    })
-  })
-})
+const FreshnessState = Schema.optional(Schema.Struct({ state: Schema.String }))
 
 const stringifyFreshnessPage = function stringifyFreshnessPage(title: string, content: string): string {
   return JSON.stringify({ title, content })
@@ -118,11 +50,11 @@ const freshnessChecksCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const pageShape = Schema.Struct({
-        freshness: Schema.Struct({ staleSince: Schema.Union([Schema.Number, Schema.Null]), state: Schema.String }),
+        freshness: Schema.Struct({ staleSince: Schema.Number, state: Schema.String }),
       })
       const page = await readNativeJson(res, pageShape)
       expect(page.freshness.state).toBe('stale')
-      expect(page.freshness.staleSince).not.toBeNull()
+      expect(page.freshness.staleSince).toBeTypeOf('number')
     },
   ],
   [
@@ -141,17 +73,18 @@ const freshnessChecksCases: WikiCase[] = [
         method: 'POST',
       })
       expect(verifyRes.status).toBe(200)
+      const freshness = Schema.Struct({ state: Schema.String, staleSince: Schema.optional(Schema.Number) })
       const verified = await readNativeJson(
         verifyRes,
         Schema.Struct({
-          freshness: Schema.Struct({ state: Schema.String }),
+          freshness,
           verifiedAt: Schema.Number,
           verifiedBy: Schema.String,
         }),
       )
       expect(verified.verifiedBy).toBe(userEmail)
       // The page was overdue (verified_at 2020-01-01); verifying it now resets the clock.
-      expect(verified.freshness.state).toBe('fresh')
+      expect(verified.freshness).toStrictEqual({ state: 'fresh' })
 
       /*
        * The stamp is written into the page's frontmatter (not just the denormalized
@@ -441,7 +374,7 @@ const freshnessChecksCases: WikiCase[] = [
       )
 
       const result = mcpData(
-        await mcpCall(workspaceId, { arguments: {}, name: 'list_stale_pages' }, authHeaders(token, slug)),
+        await mcpCall(workspaceId, { name: 'list_stale_pages' }, authHeaders(token, slug)),
         TitleListResponse,
       )
       expect(result.map((resultPage) => resultPage.title)).toContain('MCP Overdue Page')

@@ -147,43 +147,36 @@ exports[`covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative 
     {
       "bucketStart": "2026-05-11",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-12",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-13",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-14",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-15",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-16",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-17",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
@@ -195,73 +188,61 @@ exports[`covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative 
     {
       "bucketStart": "2026-05-19",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-20",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-21",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-22",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-23",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-24",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-25",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-26",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-27",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-28",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-29",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
       "bucketStart": "2026-05-30",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
     {
@@ -273,7 +254,6 @@ exports[`covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative 
     {
       "bucketStart": "2026-06-01",
       "bugCount": 0,
-      "bugSharePercent": null,
       "total": 0,
     },
   ],
@@ -474,31 +454,24 @@ exports[`covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative 
   "reviewLatencyOverTime": [
     {
       "bucketStart": "2026-05-11",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-12",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-13",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-14",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-15",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-16",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-17",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-18",
@@ -506,59 +479,45 @@ exports[`covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative 
     },
     {
       "bucketStart": "2026-05-19",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-20",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-21",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-22",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-23",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-24",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-25",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-26",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-27",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-28",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-29",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-30",
-      "p50": null,
     },
     {
       "bucketStart": "2026-05-31",
-      "p50": null,
     },
     {
       "bucketStart": "2026-06-01",
-      "p50": null,
     },
   ],
   "throughputOverTime": [

@@ -1,13 +1,16 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema, Iterable } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedIssueFixture, seedProject, toolError } from './helpers.ts'
-import { fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, fetchNativeMcpTool, nativeMcpRequest, requestOptionsWithBody } from './native-fetch.ts'
 import { RpcTextResponse, parseNativeMcpText, readNativeJson, readNativeMcpResultText } from './response-json.ts'
 
 type PlaybookFixture = Awaited<ReturnType<typeof seedIssueFixture>> & Readonly<{ epicNumber: number }>
 type PlaybookAuth = Pick<PlaybookFixture, 'slug' | 'token' | 'workspaceId'>
+
+const Tool = Schema.Struct({ name: Schema.String, inputSchema: Schema.JsonObject })
+const ToolsResponse = Schema.Struct({ result: Schema.Struct({ tools: Schema.Array(Tool) }) })
 
 const seedPlaybookFixture = async function seedPlaybookFixture(): Promise<PlaybookFixture> {
   const fixture = await seedIssueFixture({ issueTitle: 'Ship the widget' })
@@ -37,6 +40,26 @@ const compose = async function compose(
 }
 
 describe('compose_playbook', () => {
+  test('advertises checkpointInterval as an optional positive integer in tools/list', async () => {
+    const { slug, token, workspaceId } = await seedPlaybookFixture()
+    const response = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest('tools/list', undefined, authHeaders(token, slug)),
+    )
+    const { result } = await readNativeJson(response, ToolsResponse)
+    const tool = result.tools.find(({ name }) => name === 'compose_playbook')
+    assert.exists(tool)
+    expect(tool.inputSchema).toMatchObject({
+      required: ['name', 'params'],
+      properties: {
+        params: {
+          required: ['epicRef'],
+          properties: { checkpointInterval: { type: 'integer', minimum: 1 } },
+        },
+      },
+    })
+  })
+
   test('composes with defaults (bounded, opus, cadence 2), well-formed blockquote, and embeds live data', async () => {
     expect.hasAssertions()
     const testFixture = await seedPlaybookFixture()
@@ -163,6 +186,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
 
   test('errors on a missing epicRef', async () => {
     const testFixture = await seedPlaybookFixture()
+    // oxlint-disable-next-line rules/no-empty-object -- A valid empty tool argument object exercises missing epicRef validation.
     const res = await compose(testFixture, {})
     expect(toolError(await res.json())?.code).toBe('validation')
   })
@@ -178,7 +202,10 @@ describe('compose_playbook checkpoints and epic resolution', () => {
     const testFixture = await seedPlaybookFixture()
     const { epicNumber } = testFixture
     const res = await compose(testFixture, { epicRef: `PROJ-${epicNumber}`, checkpointInterval: -1 })
-    expect(toolError(await res.json())?.code).toBe('validation')
+    expect(toolError(await res.json())).toMatchObject({
+      code: 'validation',
+      fields: { 'params.checkpointInterval': ['must be >= 1'] },
+    })
   })
 
   test('errors on an unknown playbook name, naming valid options', async () => {
@@ -194,14 +221,14 @@ describe('compose_playbook checkpoints and epic resolution', () => {
 
 // PROJ-633: REST parity for compose_playbook
 describe('handles POST /api/playbooks/:name/compose', () => {
-  test('returns 200 for epic-goal with a valid params body', async () => {
+  test('gets the playbook name only from the URL and applies checkpointInterval from the body', async () => {
     const { epicNumber, slug, token } = await seedPlaybookFixture()
     const res = await fetchNativeApi(
       'http://localhost/api/playbooks/epic-goal/compose',
       requestOptionsWithBody(
         'POST',
         { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-        JSON.stringify({ epicRef: `PROJ-${epicNumber}` }),
+        JSON.stringify({ epicRef: `PROJ-${epicNumber}`, checkpointInterval: 3, name: 'does-not-exist' }),
       ),
     )
     expect(res.status).toBe(200)
@@ -211,15 +238,17 @@ describe('handles POST /api/playbooks/:name/compose', () => {
     )
     expect(body.name).toBe('epic-goal')
     expect(body.directive).toContain('Ship the widget')
+    expect(body.directive).toContain('every 3 completed tickets')
   })
 
-  test("returns a 4xx via the service's validation for a bad body", async () => {
+  test('returns 400 when epicRef is missing from the JSON body', async () => {
     const { slug, token } = await seedPlaybookFixture()
     const res = await fetchNativeApi(
       'http://localhost/api/playbooks/epic-goal/compose',
       requestOptionsWithBody(
         'POST',
         { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
+        // oxlint-disable-next-line rules/no-empty-object -- The route requires a valid JSON object; an omitted epicRef must fail payload validation.
         JSON.stringify({}),
       ),
     )
@@ -229,5 +258,18 @@ describe('handles POST /api/playbooks/:name/compose', () => {
      * from "this endpoint does not exist".
      */
     expect(res.status).toBe(400)
+  })
+
+  test.each([0, 1.5, '3'])('returns 400 for an invalid checkpointInterval %j', async (checkpointInterval) => {
+    const { epicNumber, slug, token } = await seedPlaybookFixture()
+    const response = await fetchNativeApi(
+      'http://localhost/api/playbooks/epic-goal/compose',
+      requestOptionsWithBody(
+        'POST',
+        { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
+        JSON.stringify({ epicRef: `PROJ-${epicNumber}`, checkpointInterval }),
+      ),
+    )
+    expect(response.status).toBe(400)
   })
 })

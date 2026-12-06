@@ -1,7 +1,8 @@
-import { Hono } from 'hono'
+import { Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 
-import { jsonBody } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
+import { firstQueryValues, workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
   endAgent,
   finishWork,
@@ -10,64 +11,56 @@ import {
   registerAgent,
   startWork,
 } from '#api/services/agents.ts'
-import { ctxFromHono } from '#api/services/types.ts'
+import { serviceContext } from '#api/services/types.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
-import type { HonoEnv } from '#types'
-
-export const agentsRouter = new Hono<HonoEnv>()
 
 // PROJ-929: REST parity for the start_work/finish_work MCP tools.
-agentsRouter.post('/start-work', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await startWork(ctx, await jsonBody(httpContext)), HTTP_CREATED)
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
 
-agentsRouter.post('/finish-work', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await finishWork(ctx, await jsonBody(httpContext)))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-agentsRouter.get('/', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const { issueId, projectId, includeStale } = httpContext.req.query()
-  try {
-    return httpContext.json(await listActiveAgents(ctx, { issueId, projectId, includeStale }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-agentsRouter.post('/', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await registerAgent(ctx, await jsonBody(httpContext)), HTTP_CREATED)
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-agentsRouter.post('/:id/heartbeat', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await heartbeatAgent(ctx, { id: httpContext.req.param('id') }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-agentsRouter.post('/:id/end', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await endAgent(ctx, { id: httpContext.req.param('id') }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+export const agentsRoutes = [
+  workspaceRoute('POST', '/api/agents/start-work', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await startWork(ctx, payload), HTTP_CREATED)
+    },
+  }),
+  workspaceRoute('POST', '/api/agents/finish-work', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await finishWork(ctx, payload))
+    },
+  }),
+  workspaceRoute('GET', '/api/agents', async (httpContext) => {
+    const ctx = serviceContext(httpContext)
+    const { issueId, projectId, includeStale } = firstQueryValues(httpContext)
+    try {
+      return jsonResponse(await listActiveAgents(ctx, { issueId, projectId, includeStale }))
+    } catch (caughtError) {
+      return serviceErrToResponse(caughtError)
+    }
+  }),
+  workspaceRoute('POST', '/api/agents', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: async (httpContext, payload) => {
+      const ctx = serviceContext(httpContext)
+      return jsonResponse(await registerAgent(ctx, payload), HTTP_CREATED)
+    },
+  }),
+  workspaceRoute('POST', '/api/agents/:id/heartbeat', async (httpContext) => {
+    const ctx = serviceContext(httpContext)
+    try {
+      return jsonResponse(await heartbeatAgent(ctx, { id: pathParam(httpContext, 'id') }))
+    } catch (caughtError) {
+      return serviceErrToResponse(caughtError)
+    }
+  }),
+  workspaceRoute('POST', '/api/agents/:id/end', async (httpContext) => {
+    const ctx = serviceContext(httpContext)
+    try {
+      return jsonResponse(await endAgent(ctx, { id: pathParam(httpContext, 'id') }))
+    } catch (caughtError) {
+      return serviceErrToResponse(caughtError)
+    }
+  }),
+]

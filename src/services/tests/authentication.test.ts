@@ -1,9 +1,12 @@
+import { assert, beforeAll, describe, expect, onTestFinished, test, vi } from '@effect/vitest'
 import { Predicate, Effect, Function } from 'effect'
 import { Base64Url } from 'effect/encoding'
-import { Hono } from 'hono'
-import { assert, beforeAll, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { HttpServerResponse } from 'effect/http'
 
+import { ApiIdentity, ApiRequest } from '#api/http/request.ts'
 import { authMiddleware } from '#api/middleware/auth.ts'
+import { generateAccessSigningKeys, signTestJwt } from '#api/test/access-signing-fixture.ts'
+import type { AccessSigningKey } from '#api/test/access-signing-fixture.ts'
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import { currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
 import { makeApiIdentityHandlers } from '#core/api/identity-operations.ts'
@@ -14,14 +17,29 @@ import {
   resetAuthCachesForTests,
   verifyJwtPayload,
 } from '#services/authentication.ts'
-import type { BrowserAuthEnvironment } from '#services/authentication.ts'
+import type { BrowserAuthEnvironment, BrowserPrincipal } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
-import type { HonoEnv } from '#types'
+import type { ApiEnv } from '#types'
 import { createTestResources, inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 const issuer = 'https://team.example.test'
 const audience = 'browser-audience'
+// OpenSSL RS256 vector over JSON with noncanonical whitespace and property ordering.
+const fixedPublicKey: JsonWebKey = {
+  kty: 'RSA',
+  n: 'qlgi1aIJxipdsLnmomiX22A3HPn_1x6aohzMlI29W1TvxtFTgcGdbredNhLYZGoMe01l8ne_5fTTgh8acG0CVQVB4JFrfWKzq2NrTzSoROAUPs8hN6ipFO-qnjoE4RQmUKHKVboIzxiT7A1BevB40P9pUOHQKIx6XlZ2vB42LmqUMQlI-rtxZY95mI-YFOMVul1PFVJCPGv8imVeF6H4ZCHfSPXcD17UMf3yne0CAHkpTpl5k_vLQXQj3GUfqibpmiAjvq0AIHrmCR5fLIxd5ULRdur6viN57sIlAAlYwhC7NCH-mNQct6QNiyhS3Qs4SK_8mNP_lu1yVO2DfhZh2Q',
+  e: 'AQAB',
+}
+const fixedHeader = 'eyAia2lkIjogIm5vdC10aGUtdmFsaWQta2V5IiwgImFsZyIgOiAiUlMyNTYiIH0'
+const fixedPayload =
+  'eyAiZW1haWwiIDogInBlcnNvbkBleGFtcGxlLnRlc3QiLCAiaXNzIjogImh0dHBzOi8vdGVhbS5leGFtcGxlLnRlc3QiLCAiYXVkIjogWyAiYnJvd3Nlci1hdWRpZW5jZSIgXSwgImV4cCI6IDQxMDI0NDQ4MDAgfQ'
+const fixedSignature =
+  'mZK4oBYK578Gn0eEd1YDrmjvyKkwJINeesv9lBXi-csANd4a-I1bvYhUmY10OSDvEciqFo4kiOah7Zq2SeAYO1dlMs-uz3sq2gHtxVDojgCDqPuv2nc1IthNade161E4e0Ki5PveXmb0enYh3pIboOGEIr1glNzZxc6o-S1P3CqN9CmaUKdr3T7uz0xU1SsMNSxfFJpxJ8zbTumKQwR-xeT_WTXTpLAoTsPVhWFih_S-ZUa3n_aOZAzu-ABnFmpsAhDqHf_h1rILm-hSRwlCrDbF6YEyq7NESIYFkDX4dtY32vhVKfJS5MSC_MV0WbABrV6X78jpIi_W8wrY3CHIrA'
+const runBrowserAuthentication = async (request: Request, env: BrowserAuthEnvironment): Promise<BrowserPrincipal> =>
+  runTestEffect(authenticateBrowser(request, env))
+const runVerification = async (jwt: string, candidates: JsonWebKey[]): Promise<{ email: string } | undefined> =>
+  runTestEffect(verifyJwtPayload(jwt, candidates, { audience, issuer }))
 const browser = function browser(jwt: string, cookie = false): Request<unknown, CfProperties> {
   return new Request('https://front.example.test/issues', {
     headers: cookie
@@ -45,22 +63,28 @@ const callApi = function callApi(
   const apiEnv = { CORE }
   expect(apiEnv).not.toHaveProperty('DB')
   expect(apiEnv).not.toHaveProperty('KV')
-  const application = new Hono<HonoEnv>()
-  application.use('*', authMiddleware)
-  application.get('*', (context) => context.json({ user: context.get('user'), auth: context.get('auth') }))
-  return application.fetch(request, apiEnv, {
-    props: {},
+  const executionCtx = {
+    props: undefined,
     waitUntil: vi.fn<ExecutionContext['waitUntil']>(),
     passThroughOnException: vi.fn<ExecutionContext['passThroughOnException']>(),
-  })
+  } as unknown as ExecutionContext
+  const handler = ApiIdentity.pipe(Effect.map(({ principal }) => HttpServerResponse.jsonUnsafe(principal)))
+  const env = apiEnv as unknown as ApiEnv
+  return runTestEffect(
+    authMiddleware(handler).pipe(
+      // oxlint-disable-next-line rules/no-effect-provide -- Run the middleware with the request's fixture identity bindings.
+      Effect.provideService(ApiRequest, { request, env, executionCtx }),
+      Effect.map(HttpServerResponse.toWeb),
+    ),
+  )
 }
 
 interface SigningKeys {
-  pair: CryptoKeyPair
-  otherPair: CryptoKeyPair
+  pair: AccessSigningKey
+  otherPair: AccessSigningKey
   key: JsonWebKey
   otherKey: JsonWebKey
-  token: (overrides?: Record<string, unknown>, signingPair?: CryptoKeyPair, algorithm?: string) => Promise<string>
+  token: (overrides?: Record<string, unknown>, signingKey?: AccessSigningKey, algorithm?: string) => Promise<string>
 }
 interface AuthFixture extends SigningKeys {
   database: ReturnType<typeof createTestDatabase>
@@ -73,44 +97,32 @@ interface AuthFixture extends SigningKeys {
   ) => Response | Promise<Response>
 }
 const generateSigningKeys = async function generateSigningKeys(): Promise<SigningKeys> {
-  const keyAlgorithm = {
-    name: 'RSASSA-PKCS1-v1_5',
-    modulusLength: 2048,
-    publicExponent: new Uint8Array([1, 0, 1]),
-    hash: 'SHA-256',
-  }
-  // oxlint-disable-next-line rules/no-raw-crypto -- Generate a native non-mocked RSA signing key for the Access JWT fixture.
-  const pair = await crypto.subtle.generateKey(keyAlgorithm, true, ['sign', 'verify'])
-  // oxlint-disable-next-line rules/no-raw-crypto -- Key rotation needs an independently generated native RSA key pair.
-  const otherPair = await crypto.subtle.generateKey(keyAlgorithm, true, ['sign', 'verify'])
-  // oxlint-disable-next-line rules/no-raw-crypto -- The test JWKS publishes the original public key in the standard JWK format.
-  const key = await crypto.subtle.exportKey('jwk', pair.publicKey)
-  // oxlint-disable-next-line rules/no-raw-crypto -- The rotated JWKS publishes the replacement public key in JWK format.
-  const otherKey = await crypto.subtle.exportKey('jwk', otherPair.publicKey)
+  const current = await generateAccessSigningKeys()
+  const rotated = await generateAccessSigningKeys()
   const token = async function token(
-    overrides: Record<string, unknown> = {},
-    signingPair = pair,
+    overrides?: Record<string, unknown>,
+    signingKey = current.privateKey,
     algorithm = 'RS256',
   ): Promise<string> {
-    const header = Base64Url.encode(JSON.stringify({ alg: algorithm }))
-    const payload = Base64Url.encode(
-      JSON.stringify({
+    return signTestJwt(
+      signingKey,
+      Object.entries({
         exp: currentEpochSeconds() + 3600,
         aud: [audience],
         iss: issuer,
         email: 'person@example.test',
         ...overrides,
       }),
+      algorithm,
     )
-    // oxlint-disable-next-line rules/no-raw-crypto -- Sign the JWT header and payload with RSA PKCS1 v1.5 for the real verifier.
-    const signature = await crypto.subtle.sign(
-      'RSASSA-PKCS1-v1_5',
-      signingPair.privateKey,
-      new TextEncoder().encode(`${header}.${payload}`),
-    )
-    return `${header}.${payload}.${Base64Url.encode(new Uint8Array(signature))}`
   }
-  return { pair, otherPair, key, otherKey, token }
+  return {
+    pair: current.privateKey,
+    otherPair: rotated.privateKey,
+    key: current.publicJwk,
+    otherKey: rotated.publicJwk,
+    token,
+  }
 }
 
 const simulateJwksFailure = function simulateJwksFailure(
@@ -167,7 +179,7 @@ describe('shared browser authentication and provisioning', () => {
     'verifies a real signed Access %s credential and provisions its current identity',
     async (cookie) => {
       const { database, env, externalFetch, token } = await createAuthFixture(await keys.promise)
-      const principal = await authenticateBrowser(browser(await token(), cookie), env)
+      const principal = await runBrowserAuthentication(browser(await token(), cookie), env)
       expect(principal).toMatchObject({
         auth: { kind: 'human', method: 'access' },
         user: { email: 'person@example.test', name: 'person' },
@@ -185,13 +197,31 @@ describe('shared browser authentication and provisioning', () => {
 
   test('verifies signed claims directly through the shared verifier', async () => {
     const { token, key, otherPair } = await createAuthFixture(await keys.promise)
-    await expect(verifyJwtPayload(await token(), [key], audience, issuer)).resolves.toStrictEqual({
+    await expect(runVerification(await token(), [key])).resolves.toStrictEqual({
       email: 'person@example.test',
     })
-    await expect(verifyJwtPayload(await token({}, otherPair), [key], audience, issuer)).resolves.toBeNull()
+    await expect(runVerification(await token(undefined, otherPair), [key])).resolves.toBeUndefined()
+    await expect(runVerification(await token({ aud: ['wrong-audience'] }), [key])).resolves.toBeUndefined()
+  })
+
+  test('verifies the original Access bytes and falls through unusable and nonmatching keys regardless of kid', async () => {
+    const { otherKey } = await keys.promise
+    const jwt = `${fixedHeader}.${fixedPayload}.${fixedSignature}`
+    const unusableKeys = [
+      { ...fixedPublicKey, alg: 'RS512' },
+      { ...fixedPublicKey, use: 'enc' },
+      { ...fixedPublicKey, key_ops: ['sign'] },
+      { ...fixedPublicKey, key_ops: ['verify', 'verify'] },
+      otherKey,
+    ]
+    await expect(runVerification(jwt, unusableKeys)).resolves.toBeUndefined()
+    await expect(runVerification(jwt, [...unusableKeys, { ...fixedPublicKey, ext: false }])).resolves.toStrictEqual({
+      email: 'person@example.test',
+    })
+    const compactHeader = Base64Url.encode(JSON.stringify({ kid: 'not-the-valid-key', alg: 'RS256' }))
     await expect(
-      verifyJwtPayload(await token({ aud: ['wrong-audience'] }), [key], audience, issuer),
-    ).resolves.toBeNull()
+      runVerification(`${compactHeader}.${fixedPayload}.${fixedSignature}`, [fixedPublicKey]),
+    ).resolves.toBeUndefined()
   })
 })
 
@@ -259,7 +289,7 @@ describe('signed claim validation and signing key refresh', () => {
     const { database, env, externalFetch, token } = await createAuthFixture(await keys.promise)
     const prepare = vi.spyOn(database.db, 'prepare')
     const jwt = await token(claims)
-    await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
+    await expect(runBrowserAuthentication(browser(jwt), env)).rejects.toMatchObject({
       message: 'Invalid Access token',
       status: 401,
     })
@@ -269,8 +299,8 @@ describe('signed claim validation and signing key refresh', () => {
 
   test('rejects an unsupported signing algorithm before JWKS IO', async () => {
     const { env, externalFetch, token, pair } = await createAuthFixture(await keys.promise)
-    const jwt = await token({}, pair, 'HS256')
-    await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
+    const jwt = await token(undefined, pair, 'HS256')
+    await expect(runBrowserAuthentication(browser(jwt), env)).rejects.toMatchObject({
       status: 401,
     })
     expect(externalFetch).not.toHaveBeenCalled()
@@ -279,9 +309,9 @@ describe('signed claim validation and signing key refresh', () => {
   test('rejects malformed and incorrectly signed credentials without provisioning', async () => {
     const { database, env, token, otherPair } = await createAuthFixture(await keys.promise)
     const prepare = vi.spyOn(database.db, 'prepare')
-    await expect(authenticateBrowser(browser('not-a-jwt'), env)).rejects.toMatchObject({ status: 401 })
-    const jwt = await token({}, otherPair)
-    await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
+    await expect(runBrowserAuthentication(browser('not-a-jwt'), env)).rejects.toMatchObject({ status: 401 })
+    const jwt = await token(undefined, otherPair)
+    await expect(runBrowserAuthentication(browser(jwt), env)).rejects.toMatchObject({
       message: 'Invalid Access token',
       status: 401,
     })
@@ -294,7 +324,7 @@ describe('signed claim validation and signing key refresh', () => {
     env.DEV_USER_EMAIL = 'dev@example.test'
     const cookieToken = await token()
     await expect(
-      authenticateBrowser(
+      runBrowserAuthentication(
         new Request('https://front.example.test/', {
           headers: {
             'cf-access-jwt-assertion': 'invalid',
@@ -309,6 +339,38 @@ describe('signed claim validation and signing key refresh', () => {
 })
 
 describe('key refresh and browser fallback', () => {
+  test('cancels a pending JWKS request without caching keys or provisioning a user', async () => {
+    const { database, env, cache, externalFetch, token } = await createAuthFixture(await keys.promise)
+    await cache.delete('cf-access-certs')
+    const fetchStarted = Promise.withResolvers<AbortSignal>()
+    externalFetch.mockImplementation(async (_request, init) => {
+      const signal = init?.signal
+      assert.ok(signal)
+      const pending = Promise.withResolvers<Response>()
+      signal.addEventListener(
+        'abort',
+        () => {
+          pending.reject(signal.reason)
+        },
+        { once: true },
+      )
+      fetchStarted.resolve(signal)
+      return pending.promise
+    })
+    const controller = new AbortController()
+    const request = browser(await token())
+    const auth = runTestEffect(authenticateBrowser(request, env), { signal: controller.signal })
+    const cancel = async (): Promise<AbortSignal> => {
+      const signal = await fetchStarted.promise
+      controller.abort()
+      return signal
+    }
+    const [signal] = await Promise.all([cancel(), expect(auth).rejects.toBeDefined()])
+    expect(signal.aborted).toBe(true)
+    await expect(cache.get('cf-access-certs')).resolves.toBeNull()
+    expect(database.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get()?.count).toBe(0)
+  })
+
   test.each(['network', 'status', 'schema'])(
     'distinguishes JWKS %s unavailability from an invalid credential',
     async (failure) => {
@@ -317,7 +379,7 @@ describe('key refresh and browser fallback', () => {
       const prepare = vi.spyOn(database.db, 'prepare')
       simulateJwksFailure(externalFetch, failure)
       const jwt = await token()
-      await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
+      await expect(runBrowserAuthentication(browser(jwt), env)).rejects.toMatchObject({
         message: 'Authentication temporarily unavailable',
         status: 503,
       })
@@ -332,8 +394,8 @@ describe('key refresh and browser fallback', () => {
     const { env, cache, externalFetch, token, otherPair, otherKey } = await createAuthFixture(await keys.promise)
     vi.spyOn(Date, 'now').mockReturnValue(currentEpochMilliseconds() + 120_000)
     externalFetch.mockResolvedValue(Response.json({ keys: [otherKey] }))
-    const jwt = await token({}, otherPair)
-    await expect(authenticateBrowser(browser(jwt), env)).resolves.toMatchObject({
+    const jwt = await token(undefined, otherPair)
+    await expect(runBrowserAuthentication(browser(jwt), env)).resolves.toMatchObject({
       auth: { kind: 'human', method: 'access' },
     })
     expect(externalFetch).toHaveBeenCalledOnce()
@@ -346,12 +408,12 @@ describe('key refresh and browser fallback', () => {
     const { database, env, externalFetch } = await createAuthFixture(await keys.promise)
     env.DEV_USER_EMAIL = 'dev@example.test'
     const request = new Request('https://front.example.test/')
-    await expect(authenticateBrowser(request, env)).rejects.toStrictEqual(
+    await expect(runBrowserAuthentication(request, env)).rejects.toStrictEqual(
       new BrowserAuthenticationError(401, 'Unauthorized'),
     )
     expect(database.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get()?.count).toBe(0)
     env.ENVIRONMENT = 'development'
-    await expect(authenticateBrowser(request, env)).resolves.toMatchObject({
+    await expect(runBrowserAuthentication(request, env)).resolves.toMatchObject({
       auth: { kind: 'human', method: 'dev' },
       user: { email: 'dev@example.test' },
     })

@@ -11,17 +11,13 @@
  * Runs in node (reads source off disk) — hence the .node.test.ts suffix.
  */
 
-// oxlint-disable-next-line rules/no-node-imports -- Read root SQL in directory order at registration. During the test, report an unreadable cleanup declaration by its reference.
-import { readdir, readFile } from 'node:fs/promises'
-// oxlint-disable-next-line rules/no-node-imports -- Resolve SQL from the root migrations directory and cleanup declarations from their separate src/api base.
-import nodePath from 'node:path'
-
-import { Iterable, Predicate, String } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
+import { Effect, FileSystem, Iterable, Predicate, String } from 'effect'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 
 import { FK_CLEANUP_ALLOWLIST } from './fk-cleanup-allowlist.ts'
+import { paths, readSourceText, runSourceEffect } from './source-files.ts'
 
 const CREATE_TABLE_PATTERN = new RegExp(
   `${asciiCaseInsensitiveSource('create table')}\\s+(?:${asciiCaseInsensitiveSource('if not exists')}\\s+)?[\`"]?(?<name>\\w+)[\`"]?`,
@@ -36,14 +32,21 @@ const FOREIGN_KEY_PATTERN = new RegExp(
   'gu',
 )
 
-const API_SRC = nodePath.join(import.meta.dirname, '..', '..')
-const MIGRATIONS = nodePath.join(import.meta.dirname, '..', '..', '..', '..', 'migrations')
+const API_SRC = paths.join(import.meta.dirname, '../..')
+const MIGRATIONS = paths.join(import.meta.dirname, '../../../../migrations')
 
 const declaredFkActions = async function declaredFkActions(): Promise<Set<string>> {
   const keys = new Set<string>()
-  const entries = await readdir(MIGRATIONS)
-  const files = entries.filter((file) => file.endsWith('.sql'))
-  const migrations = await Promise.all(files.map(async (file) => readFile(nodePath.join(MIGRATIONS, file), 'utf8')))
+  const migrations = await runSourceEffect(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const entries = yield* fs.readDirectory(MIGRATIONS)
+      return yield* Effect.forEach(
+        entries.filter((file) => file.endsWith('.sql')),
+        (file) => readSourceText(paths.join(MIGRATIONS, file)),
+      )
+    }),
+  )
   Iterable.forEach(migrations, (migration): void => {
     const sql = migration.replaceAll(/--[^\n]*/gu, '')
     Iterable.forEach(sql.split(';'), (stmt) => {
@@ -69,7 +72,7 @@ const declaredFkActions = async function declaredFkActions(): Promise<Set<string
  */
 const declarationSource = async function declarationSource(ref: string): Promise<string | undefined> {
   const [file, name] = ref.split('#')
-  const text = await readFile(nodePath.join(API_SRC, file), 'utf8').catch(() => '')
+  const text = await runSourceEffect(readSourceText(paths.join(API_SRC, file)).pipe(Effect.orElseSucceed(() => '')))
   if (String.isEmpty(text)) {
     return undefined
   }

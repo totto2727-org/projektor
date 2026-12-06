@@ -1,4 +1,3 @@
-// oxlint-disable-next-line rules/no-node-imports -- Vite must externalize the builtin modules of the Node runtime that runs it.
 import { builtinModules } from 'node:module'
 
 import { cloudflareTest, getRunnerName } from '@cloudflare/vitest-plugin'
@@ -27,7 +26,7 @@ export const nativeWorkerProject = defineProject({
           BRAND_NAME: 'Test Brand',
           CF_ACCESS_AUDIENCE: '',
           CF_ACCESS_TEAM_DOMAIN: '',
-          CORE_FIXTURE_CONFIGURATION: '{}',
+          CORE_FIXTURE_CONFIGURATION: JSON.stringify({ FIXTURE_LIMITER_MODE: 'native' }),
           DEV_USER_EMAIL: '',
           ENVIRONMENT: 'development',
           JWT_SECRET: 'test-secret-do-not-use-in-production',

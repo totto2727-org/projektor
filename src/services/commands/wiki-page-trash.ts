@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { Effect, Array } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -24,7 +25,7 @@ interface WikiTrashTarget {
     'id' | 'slug' | 'title' | 'projectId' | 'parentId' | 'isTemplate'
   >
   now: number
-  deleteDiffBase: { slug: string; title: string; projectId: string | null }
+  deleteDiffBase: { slug: string; title: string; projectId?: string }
 }
 
 /*
@@ -54,7 +55,7 @@ const trashWikiSubtree = Effect.fn('trashWikiSubtree')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   { page, now, deleteDiffBase }: WikiTrashTarget,
-): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
+): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown, SecureRandom.SecureRandom> {
   /*
    * PROJ-496: moves the WHOLE subtree to trash as a single unit — every id here gets
    * the same deleted_at AND trash_batch_id stamp, so undeleting the root later doesn't
@@ -151,7 +152,7 @@ const trashSingleWikiPage = Effect.fn('trashSingleWikiPage')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   { page, now, deleteDiffBase }: WikiTrashTarget,
-): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
+): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown, SecureRandom.SecureRandom> {
   /*
    * PROJ-238: no FK constraint on parent_id, so a plain (non-cascade) trash would
    * otherwise leave children pointing at a parent that's no longer visible. Default
@@ -163,7 +164,7 @@ const trashSingleWikiPage = Effect.fn('trashSingleWikiPage')(function* (
   yield* Effect.promise(async () =>
     orm
       .update(schema.wikiPages)
-      .set({ parentId: page.parentId, version: sql`${schema.wikiPages.version} + 1` })
+      .set({ parentId: page.parentId ?? sql`NULL`, version: sql`${schema.wikiPages.version} + 1` })
       .where(and(eq(schema.wikiPages.parentId, page.id), isNull(schema.wikiPages.deletedAt))),
   )
 
@@ -202,17 +203,17 @@ export const deleteWikiPage = Effect.fn('deleteWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   options?: unknown,
-): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
+): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown, SecureRandom.SecureRandom> {
   const idCheck = IdSchema.safeParse(idOrSlug)
   if (!idCheck.success) {
     const { formErrors } = flattenError(idCheck.error)
-    return yield* Effect.fail(new ValidationError(validationIssues(formErrors, {})))
+    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
   }
-  const parsedOptions = DeleteWikiPageOptionsSchema.safeParse(options ?? {})
+  const parsedOptions = DeleteWikiPageOptionsSchema.safeParse(options ?? undefined)
   if (!parsedOptions.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsedOptions.error)))
   }
-  const { cascade } = parsedOptions.data
+  const cascade = parsedOptions.data?.cascade === true
 
   const orm = drizzle(ctx.db, { schema })
   const resolved = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
@@ -238,7 +239,7 @@ export const deleteWikiPage = Effect.fn('deleteWikiPage')(function* (
   const deleteDiffBase = fieldsInOrder([
     ['slug', page.slug],
     ['title', page.title],
-    ['projectId', page.projectId],
+    ['projectId', page.projectId ?? undefined],
   ])
 
   if (cascade) {

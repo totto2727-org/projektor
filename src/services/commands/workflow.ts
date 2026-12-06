@@ -41,34 +41,36 @@ type WorkflowResult =
   | { unchanged: boolean; version: string; title?: never; description?: never; content?: never }
   | (typeof WORKFLOW_PAYLOAD & { version: string; unchanged?: never })
 
-interface WorkflowVersionCache {
-  version?: Promise<string>
-}
+const WorkflowRequest = GetWorkflowSchema.optional()
+const SERIALIZED_WORKFLOW = JSON.stringify(WORKFLOW_PAYLOAD)
 
 // Hashed lazily once per isolate. Not exported directly — callers (including routes/mcp.ts's
 // `initialize` instructions) go through getWorkflow() below, the one service entry point.
 // A rejected hash is not cached, so a transient failure doesn't stick for the isolate.
-const cache: WorkflowVersionCache = {}
+const workflowVersions = new Map<string, Promise<string>>()
 
-const computeWorkflowVersion = async function computeWorkflowVersion(): Promise<string> {
+const getWorkflowVersion = async function getWorkflowVersion(): Promise<string> {
+  const cached = workflowVersions.get(SERIALIZED_WORKFLOW)
+  if (cached) {
+    return cached
+  }
+  const version = hashWorkflowContent(SERIALIZED_WORKFLOW)
+  workflowVersions.set(SERIALIZED_WORKFLOW, version)
   try {
-    return await hashWorkflowContent(JSON.stringify(WORKFLOW_PAYLOAD))
+    return await version
   } catch (error) {
-    delete cache.version
+    workflowVersions.delete(SERIALIZED_WORKFLOW)
     throw error
   }
 }
 
-export const getWorkflow = async function getWorkflow(raw: unknown = {}): Promise<WorkflowResult> {
-  const result = GetWorkflowSchema.safeParse(raw)
+export const getWorkflow = async function getWorkflow(raw?: unknown): Promise<WorkflowResult> {
+  const result = WorkflowRequest.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
   }
-  const { ifVersion } = result.data
-
-  cache.version ??= computeWorkflowVersion()
-  const version = await cache.version
-  if (ifVersion === version) {
+  const version = await getWorkflowVersion()
+  if (result.data?.ifVersion === version) {
     return { unchanged: true, version }
   }
 

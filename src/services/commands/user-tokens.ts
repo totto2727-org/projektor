@@ -1,9 +1,12 @@
-import { Crypto, Effect, Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
+import { Digest } from 'effect/crypto'
 import { flattenError } from 'zod'
 
-import { encodeHexBytes } from '#contracts/hex.ts'
 import { CreateUserTokenSchema } from '#contracts/inputs/user-tokens.ts'
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { drizzle, schema } from '#db'
 
 import { commandUuid } from './command-uuid.ts'
 import { ForbiddenError, ValidationError } from './errors.ts'
@@ -33,7 +36,7 @@ export const getUserWorkspaces = async function getUserWorkspaces(ctx: UserCtx):
 export const createUserToken = Effect.fn('createUserToken')(function* (
   ctx: UserCtx,
   raw: unknown,
-): Effect.fn.Return<{ token: string }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ token: string }, unknown, SecureRandom.SecureRandom | Digest.Digest> {
   const result = CreateUserTokenSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
@@ -59,26 +62,22 @@ export const createUserToken = Effect.fn('createUserToken')(function* (
   }
 
   const rawToken = (yield* commandUuid) + (yield* commandUuid)
-  const cryptoService = yield* Crypto.Crypto
-  const hash = encodeHexBytes(yield* cryptoService.digest('SHA-256', new TextEncoder().encode(rawToken)))
+  const digest = yield* Digest.Digest
+  const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(rawToken))
 
-  const insert = ctx.db
-    .prepare(
-      `INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      yield* commandUuid,
-      // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
-      workspaceId ?? null,
-      ctx.userId,
-      name,
-      hash,
-      JSON.stringify(scopes),
-      // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
-      expiresAt ?? null,
-      currentEpochSeconds(),
-    )
+  const orm = drizzle(ctx.db, { schema })
+  const insert = orm.insert(schema.apiTokens).values(
+    fieldsInOrder([
+      ['id', yield* commandUuid],
+      ['workspaceId', workspaceId],
+      ['userId', ctx.userId],
+      ['name', name],
+      ['tokenHash', hash],
+      ['scopes', scopes],
+      ['expiresAt', expiresAt],
+      ['createdAt', currentEpochSeconds()],
+    ]),
+  )
   yield* Effect.promise(async () => insert.run())
 
   return { token: rawToken }

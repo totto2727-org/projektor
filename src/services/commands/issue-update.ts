@@ -1,10 +1,11 @@
 import { and, eq, sql } from 'drizzle-orm'
-import type { Crypto } from 'effect'
-import { Effect, Array, Option, Predicate } from 'effect'
+import { Effect, Array, Option, Predicate, Schema } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
-import { AddCommentSchema } from '#contracts/inputs/comments.ts'
+import { IssueCommentText } from '#contracts/free-text.ts'
 import { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
+import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_TRUE, drizzle, schema } from '#db'
@@ -30,13 +31,13 @@ import { resolveIssueReference } from './issue-lookup.ts'
 import type { CompletionReport, ExistingIssue, SetValues, UpdateIssueData } from './issue-write-context.ts'
 import {
   NO_CHILD_ISSUES,
+  applyCompletedAtTransition,
+  applyFlowTimestampTransitions,
+  applyReviewTransitions,
+  applySimpleFields,
   assertCompletionReportPresent,
   buildActivityInsertStatement,
   buildIssueActivityDiff,
-  buildCompletedAtTransition,
-  buildFlowTimestampTransitions,
-  buildReviewTransitions,
-  buildSimpleFields,
   classifyStatusTransition,
   isCancelledState,
   isDoneState,
@@ -54,6 +55,11 @@ interface IssueChange {
   data: UpdateIssueData
   existing: ExistingIssue
 }
+
+const changesStatus = (data: UpdateIssueData): boolean =>
+  Predicate.isNotNullish(data.status) ||
+  Predicate.isNotNullish(data.statusId) ||
+  data.clear?.includes('statusId') === true
 
 /*
  * PROJ-254/287/289/292, relaxed by PROJ-375: entering review while an agent holds a
@@ -84,10 +90,9 @@ const assertReviewGate = async function assertReviewGate(
     const everAgentWorked = await issueEverHadAgentLease(ctx, existing.id)
     if (everAgentWorked && !Predicate.isNotNullish(existing.completionReportAt) && !data.completionReport) {
       throw new ValidationError(
-        validationIssues(
-          ['A completion report is required before an agent-worked issue can be marked done (PROJ-254)'],
-          {},
-        ),
+        validationIssues([
+          'A completion report is required before an agent-worked issue can be marked done (PROJ-254)',
+        ]),
       )
     }
   }
@@ -117,11 +122,10 @@ const computeNeedsAudit = async function computeNeedsAudit(ctx: ServiceCtx, data
 
 const applyStatusFields = Effect.fn('applyStatusFields')(function* (
   ctx: ServiceCtx,
-  data: UpdateIssueData,
-  existing: ExistingIssue,
+  { data, existing }: IssueChange,
+  setValues: SetValues,
 ): Effect.fn.Return<
-  {
-    setValues: SetValues
+  Option.Option<{
     reviewOrDoneTransition: boolean
     gateRejectionStatement: D1PreparedStatement | undefined
     /*
@@ -130,17 +134,12 @@ const applyStatusFields = Effect.fn('applyStatusFields')(function* (
      * resolveStatus), so status_category alone would miss the legacy-key case.
      */
     closing: boolean
-  },
+  }>,
   unknown,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > {
-  if (Predicate.isNullish(data.status) && !('statusId' in data)) {
-    return fieldsInOrder([
-      ['setValues', {}],
-      ['reviewOrDoneTransition', false],
-      ['gateRejectionStatement', undefined],
-      ['closing', false],
-    ])
+  if (!changesStatus(data)) {
+    return Option.none()
   }
 
   /*
@@ -149,7 +148,11 @@ const applyStatusFields = Effect.fn('applyStatusFields')(function* (
    * the COALESCE((SELECT category ...)) subquery that used to sit in the UPDATE.
    */
   const resolved = yield* Effect.promise(async () =>
-    resolveStatus(ctx, 'statusId' in data ? data.statusId : undefined, data.status),
+    resolveStatus(ctx, {
+      statusId: data.statusId,
+      legacyStatus: data.status,
+      legacyOnly: data.clear?.includes('statusId'),
+    }),
   )
   const { id: resolvedStatusId, key: resolvedStatusKey } = resolved
   const newStatusCategory = resolved.category
@@ -158,26 +161,23 @@ const applyStatusFields = Effect.fn('applyStatusFields')(function* (
   const transition = classifyStatusTransition(existing, resolved)
   yield* Effect.promise(async () => assertReviewGate(ctx, { data, existing }, transition))
 
-  const setValues: SetValues = {
-    // Workspace status keys can extend the legacy enum on the issues column.
-    status: sql`${resolvedStatusKey}`,
-    statusId: resolvedStatusId,
-    statusCategory: resolved.category ?? '',
-  }
+  // Workspace status keys can extend the legacy enum on the issues column.
+  setValues.status = sql`${resolvedStatusKey}`
+  setValues.statusId = resolvedStatusId ?? sql`NULL`
+  setValues.statusCategory = newStatusCategory ?? ''
   if (transition.enteringDone) {
     setValues.needsAudit = yield* Effect.promise(async () => computeNeedsAudit(ctx, data))
   }
 
-  Object.assign(setValues, buildCompletedAtTransition(existing, resolvedStatusKey, newStatusCategory))
-  Object.assign(setValues, buildFlowTimestampTransitions(existing, resolved))
-  const { setValues: reviewSetValues, isGateRejection } = buildReviewTransitions(existing, {
+  applyCompletedAtTransition(setValues, existing, resolved)
+  applyFlowTimestampTransitions(setValues, existing, resolved)
+  const isGateRejection = applyReviewTransitions(setValues, existing, {
     resolvedStatusKey,
     newStatusCategory,
     newIsReviewStep,
     enteringInReview: transition.enteringInReview,
     enteringDone: transition.enteringDone,
   })
-  Object.assign(setValues, reviewSetValues)
   /*
    * PROJ-334/PROJ-870: recorded as its own event, built here but not executed — folded
    * into the caller's single ctx.db.batch() alongside the issue UPDATE. Batching it
@@ -193,15 +193,12 @@ const applyStatusFields = Effect.fn('applyStatusFields')(function* (
         .bind(yield* commandUuid, ctx.workspaceId, existing.id, now())
     : undefined
 
-  return fieldsInOrder([
-    ['setValues', setValues],
-    ['reviewOrDoneTransition', transition.enteringInReview || transition.enteringDone],
-    ['gateRejectionStatement', gateRejectionStatement],
-    [
-      'closing',
+  return Option.some({
+    reviewOrDoneTransition: transition.enteringInReview || transition.enteringDone,
+    gateRejectionStatement,
+    closing:
       isDoneState(newStatusCategory, resolvedStatusKey) || isCancelledState(newStatusCategory, resolvedStatusKey),
-    ],
-  ])
+  })
 })
 
 const formatCompletionReportComment = function formatCompletionReportComment(report: CompletionReport): string {
@@ -224,14 +221,15 @@ const formatCompletionReportComment = function formatCompletionReportComment(rep
  * been written); the batched insert doesn't re-validate, so check it here, before the
  * batch, and fail the whole update with a 400 instead of storing an oversize comment.
  */
+const validCommentBody = Schema.is(IssueCommentText)
+
 const completionReportCommentBody = function completionReportCommentBody(report: CompletionReport): string {
   const body = formatCompletionReportComment(report)
-  const max = AddCommentSchema.shape.body.maxLength
-  if (Predicate.isNotNullish(max) && body.length > max) {
+  if (!validCommentBody(body)) {
     throw new ValidationError(
       validationIssues([], {
         completionReport: [
-          `Completion report is too long: it is posted as a comment, which is limited to ${max} characters (this one formats to ${body.length})`,
+          `Completion report is too long: it is posted as a comment, which is limited to ${MAX_ISSUE_COMMENT_LENGTH} characters`,
         ],
       }),
     )
@@ -269,7 +267,7 @@ const assertNotDemotingEpicWithChildren = async function assertNotDemotingEpicWi
   )
   if (childCount > NO_CHILD_ISSUES) {
     throw new ValidationError(
-      validationIssues(['Cannot change type: this epic still has child issues — move or remove them first'], {}),
+      validationIssues(['Cannot change type: this epic still has child issues — move or remove them first']),
     )
   }
 }
@@ -286,34 +284,37 @@ const buildUpdateSetValues = Effect.fn('buildUpdateSetValues')(function* (
     closing: boolean
   },
   unknown,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > {
-  const setValues: SetValues = { updatedAt: now(), ...buildSimpleFields(data) }
-  const statusFields = yield* applyStatusFields(ctx, data, existing)
-  Object.assign(setValues, statusFields.setValues)
-  const { reviewOrDoneTransition } = statusFields
-  if ('typeId' in data) {
-    const resolvedTypeId = yield* Effect.promise(async () => resolveTypeId(ctx, data.typeId))
+  const setValues: SetValues = { updatedAt: now() }
+  applySimpleFields(setValues, data)
+  const statusFields = Option.getOrUndefined(yield* applyStatusFields(ctx, { data, existing }, setValues))
+  const { typeId } = data
+  if (data.clear?.includes('typeId') === true) {
+    yield* Effect.promise(async () => assertNotDemotingEpicWithChildren(ctx, orm, { existing, newTypeId: undefined }))
+    setValues.typeId = sql`NULL`
+  } else if (isNonEmptyText(typeId)) {
+    const resolvedTypeId = yield* Effect.promise(async () => resolveTypeId(ctx, typeId))
     yield* Effect.promise(async () =>
       assertNotDemotingEpicWithChildren(ctx, orm, { existing, newTypeId: resolvedTypeId }),
     )
-    // oxlint-disable-next-line unicorn/no-null -- Clearing the issue type must remove the stored type reference.
-    setValues.typeId = resolvedTypeId ?? null
+    setValues.typeId = resolvedTypeId
   }
   /*
    * PROJ-293: only stamp/post the report when the issue actually transitions into
    * review or done — a title-only update carrying a completionReport must not
    * pre-stamp completion_report_at (which would later satisfy the human-done gate).
    */
-  const recordCompletionReport = Boolean(data.completionReport) && reviewOrDoneTransition
+  const recordCompletionReport =
+    Predicate.isNotNullish(data.completionReport) && statusFields?.reviewOrDoneTransition === true
   if (recordCompletionReport) {
     setValues.completionReportAt = now()
   }
   return fieldsInOrder([
     ['setValues', setValues],
     ['recordCompletionReport', recordCompletionReport],
-    ['gateRejectionStatement', statusFields.gateRejectionStatement],
-    ['closing', statusFields.closing],
+    ['gateRejectionStatement', statusFields?.gateRejectionStatement],
+    ['closing', statusFields?.closing ?? false],
   ])
 })
 
@@ -348,7 +349,7 @@ const invalidateUpdateCaches = async function invalidateUpdateCaches(
     await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${existing.parentId}`)
   }
   // If parentId is being changed to a new parent, also invalidate that one
-  if ('parentId' in data && isNonEmptyText(data.parentId) && data.parentId !== existing.parentId) {
+  if (isNonEmptyText(data.parentId) && data.parentId !== existing.parentId) {
     await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${data.parentId}`)
   }
 }
@@ -362,10 +363,9 @@ const parseIssueUpdate = Effect.fn('parseIssueUpdate')(function* (
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
   }
-  const data =
-    'parentId' in result.data && isNonEmptyText(result.data.parentId)
-      ? { ...result.data, parentId: yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found') }
-      : result.data
+  const data = isNonEmptyText(result.data.parentId)
+    ? { ...result.data, parentId: yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found') }
+    : result.data
 
   const { parentId } = data
   if (isNonEmptyText(parentId)) {
@@ -431,23 +431,35 @@ const authorizeIssueUpdate = async function authorizeIssueUpdate(
   }
 
   /*
-   * PROJ-785: a non-null assigneeId must be a member of this workspace —
-   * otherwise we'd persist a dangling or wrong-workspace user reference. `null`
-   * (clearing the assignee) and "not provided" (key absent) both skip this.
+   * PROJ-785: a new assignee must be a member of this workspace.
    */
-  if ('assigneeId' in data && isNonEmptyText(data.assigneeId)) {
+  if (isNonEmptyText(data.assigneeId)) {
     await requireWorkspaceMember(ctx, data.assigneeId)
   }
 }
 
+// An authorized, live session can refresh its heartbeat without modifying the issue.
+const issueHeartbeat = Effect.fn('issueHeartbeat')(function* (
+  ctx: ServiceCtx,
+  agentSessionId: string | undefined,
+): Effect.fn.Return<Option.Option<D1PreparedStatement>> {
+  if (
+    isNonEmptyText(agentSessionId) &&
+    (yield* Effect.promise(isLiveAgentSessionId.bind(undefined, ctx, agentSessionId)))
+  ) {
+    return Option.some(buildTouchAgentHeartbeatIfLiveStatement(ctx, agentSessionId))
+  }
+  return Option.none()
+})
+
 const buildIssueUpdateStatements = Effect.fn('buildIssueUpdateStatements')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  { id, data, existing }: { id: string; data: UpdateIssueData; existing: ExistingIssue },
+  { id, data, existing, diff }: IssueChange & { id: string; diff: Record<string, unknown> },
 ): Effect.fn.Return<
   { statements: D1PreparedStatement[]; commentId: string; recordCompletionReport: boolean },
   unknown,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > {
   const { setValues, recordCompletionReport, gateRejectionStatement, closing } = yield* buildUpdateSetValues(ctx, orm, {
     data,
@@ -464,7 +476,6 @@ const buildIssueUpdateStatements = Effect.fn('buildIssueUpdateStatements')(funct
 
   const commentId = yield* commandUuid
   const commentNow = now()
-  const diff = buildIssueActivityDiff(data)
 
   const updateStatement = prepareQuery(
     ctx.db,
@@ -499,7 +510,6 @@ const buildIssueUpdateStatements = Effect.fn('buildIssueUpdateStatements')(funct
       action: 'updated',
       diff,
       entityId: id,
-      entityType: 'issue',
     }),
   )
 
@@ -526,11 +536,9 @@ const buildIssueUpdateStatements = Effect.fn('buildIssueUpdateStatements')(funct
    * own WHERE guard (status='active' AND heartbeat > cutoff) makes it a no-op if the
    * session went stale between this check and the batch executing.
    */
-  if (
-    isNonEmptyText(data.agentSessionId) &&
-    (yield* Effect.promise(isLiveAgentSessionId.bind(undefined, ctx, data.agentSessionId)))
-  ) {
-    statements.push(buildTouchAgentHeartbeatIfLiveStatement(ctx, data.agentSessionId))
+  const heartbeat = yield* issueHeartbeat(ctx, data.agentSessionId)
+  if (Option.isSome(heartbeat)) {
+    statements.push(heartbeat.value)
   }
 
   return { statements, commentId, recordCompletionReport }
@@ -540,7 +548,7 @@ export const updateIssue = Effect.fn('updateIssue')(function* (
   ctx: ServiceCtx,
   rawId: string,
   raw: unknown,
-): Effect.fn.Return<{ ok: boolean }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   const id = yield* resolveIssueReference(ctx, rawId, 'Issue not found')
   const data = yield* parseIssueUpdate(ctx, id, raw)
   const orm = drizzle(ctx.db, { schema })
@@ -548,10 +556,20 @@ export const updateIssue = Effect.fn('updateIssue')(function* (
   const existing = yield* Effect.promise(async () => loadIssueForUpdate(ctx, orm, id))
   yield* Effect.promise(async () => authorizeIssueUpdate(ctx, existing.projectId, data))
 
+  const diff = buildIssueActivityDiff(data)
+  if (Option.isNone(diff)) {
+    const heartbeat = yield* issueHeartbeat(ctx, data.agentSessionId)
+    if (Option.isSome(heartbeat)) {
+      yield* Effect.promise(async () => ctx.db.batch([heartbeat.value]))
+    }
+    return { ok: true }
+  }
+
   const { statements, commentId, recordCompletionReport } = yield* buildIssueUpdateStatements(ctx, orm, {
     id,
     data,
     existing,
+    diff: diff.value,
   })
 
   yield* Effect.promise(async () => ctx.db.batch(statements))
@@ -568,10 +586,9 @@ export const updateIssue = Effect.fn('updateIssue')(function* (
 
   yield* Effect.promise(async () => invalidateUpdateCaches(ctx, data, existing))
 
-  const isStatusChange = Predicate.isNotNullish(data.status) || Option.isSome(Option.fromUndefinedOr(data.statusId))
   yield* Effect.promise(async () =>
     broadcastWorkspaceEvent(ctx, {
-      type: isStatusChange ? 'issue.status_changed' : 'issue.updated',
+      type: changesStatus(data) ? 'issue.status_changed' : 'issue.updated',
       projectId: existing.projectId,
       data: { id, updates: data },
     }),

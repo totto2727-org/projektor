@@ -1,11 +1,21 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Effect, Predicate, Result } from 'effect'
+import { ByteSize, Effect, Predicate, Result, identity } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
+import { HttpServerError, HttpServerRequest } from 'effect/http'
 
 import { getAttachmentForDownload, storageQuotaBytes, uploadStoredAttachment } from '#commands/files.ts'
 import type { ServiceCtx } from '#commands/types.ts'
+import { MAX_LOGO_SIZE, MAX_UPLOAD_SIZE } from '#contracts/file-limits.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
-import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import {
+  HTTP_BAD_REQUEST,
+  HTTP_FORBIDDEN,
+  HTTP_INTERNAL_SERVER_ERROR,
+  HTTP_NOT_FOUND,
+  HTTP_PAYLOAD_TOO_LARGE,
+} from '#contracts/http-status.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { withHttpBodyBudget } from '#contracts/structured-body-budget.ts'
+import type { BrowserAuthServices } from '#services/authentication.ts'
 
 import { decodeCoreActorHeader, resolveCoreServiceCtx } from './authorization.ts'
 import type { CoreActor } from './authorization.ts'
@@ -30,21 +40,38 @@ export const fileWorkspaceId = function fileWorkspaceId(url: URL): string {
   return ids[0]
 }
 
-/**
- * Read the multipart file and retain its form for attachment-specific fields.
- *
- * @param {Request} request The authorized upload request.
- * @returns {Promise<{ file: File; form: FormData }>} The validated file and its multipart form.
- */
-export const readFileForm = async function readFileForm(request: Request): Promise<{ file: File; form: FormData }> {
-  const form = await request.formData().catch(() => {
-    throw coreFailure(HTTP_BAD_REQUEST, 'Expected multipart/form-data')
+// The file limit excludes multipart framing and the attachment's small text fields.
+const MULTIPART_OVERHEAD_KIBIBYTES = 64
+const MULTIPART_OVERHEAD_BYTES = Number(ByteSize.kibibytes(MULTIPART_OVERHEAD_KIBIBYTES))
+const limitAttachmentUpload = withHttpBodyBudget(ByteSize.bytes(MAX_UPLOAD_SIZE + MULTIPART_OVERHEAD_BYTES))
+export const limitLogoUpload = withHttpBodyBudget(ByteSize.bytes(MAX_LOGO_SIZE + MULTIPART_OVERHEAD_BYTES))
+const invalidFileForm = (): CorePublicError => coreFailure(HTTP_BAD_REQUEST, 'Expected multipart/form-data')
+
+export const readFileForm = function readFileForm(
+  request: Request,
+): Effect.Effect<{ file: File; form: FormData }, CorePublicError> {
+  return Effect.gen(function* () {
+    const contentType = request.headers.get('content-type')
+    if (Predicate.isNullish(contentType) || !/^multipart\/form-data(?:\s*;|$)/iu.test(contentType)) {
+      return yield* Effect.fail(invalidFileForm())
+    }
+    const bytes = yield* HttpServerRequest.fromWeb(request).arrayBuffer.pipe(
+      Effect.mapError(({ reason }) =>
+        reason instanceof HttpServerError.RequestParseError && reason.reason === 'BodyTooLarge'
+          ? coreFailure(HTTP_PAYLOAD_TOO_LARGE, 'Multipart upload too large')
+          : invalidFileForm(),
+      ),
+    )
+    const form = yield* Effect.tryPromise({
+      try: async () => new Response(bytes, { headers: { 'content-type': contentType } }).formData(),
+      catch: invalidFileForm,
+    })
+    const file = form.get('file')
+    if (!(file instanceof File)) {
+      return yield* Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'Missing file field'))
+    }
+    return { file, form }
   })
-  const file = form.get('file')
-  if (!(file instanceof File)) {
-    throw coreFailure(HTTP_BAD_REQUEST, 'Missing file field')
-  }
-  return { file, form }
 }
 
 export const logoResponse = async function logoResponse(
@@ -64,30 +91,28 @@ export const logoResponse = async function logoResponse(
   })
 }
 
-const uploadAttachmentResponse = async function uploadAttachmentResponse(
+const uploadAttachmentResponse = Effect.fn('uploadAttachmentResponse')(function* (
   ctx: ServiceCtx,
   request: Request,
   env: CoreEnvironment,
-): Promise<Response> {
-  const { file, form } = await readFileForm(request)
+): Effect.fn.Return<Response, unknown, SecureRandom.SecureRandom> {
+  if (ctx.role === 'viewer') {
+    return yield* Effect.fail(coreFailure(HTTP_FORBIDDEN, 'Insufficient permissions'))
+  }
+  const { file, form } = yield* readFileForm(request)
   const entityType = form.get('entity_type') ?? form.get('entityType')
   const entityId = form.get('entity_id') ?? form.get('entityId')
   if (entityType !== 'issue' && entityType !== 'wiki_page') {
-    throw coreFailure(HTTP_BAD_REQUEST, 'entityType must be issue or wiki_page')
+    return yield* Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'entityType must be issue or wiki_page'))
   }
   if (!Predicate.isString(entityId) || !entityId) {
-    throw coreFailure(HTTP_BAD_REQUEST, 'entityId is required')
+    return yield* Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'entityId is required'))
   }
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The native multipart fetch waits for R2 storage and the conditional metadata write before returning 201.
-  const uploaded = await Effect.runPromise(
-    uploadStoredAttachment(ctx, { entityId, entityType, file }, storageQuotaBytes(env)).pipe(
-      Effect.provide(BrowserCrypto.layer),
-    ),
-  )
+  const uploaded = yield* uploadStoredAttachment(ctx, { entityId, entityType, file }, storageQuotaBytes(env))
   return Response.json(uploaded, {
     status: 201,
   })
-}
+})
 
 const downloadAttachmentResponse = async function downloadAttachmentResponse(
   request: Request,
@@ -134,13 +159,13 @@ const fileTransferErrorResponse = function fileTransferErrorResponse(error: unkn
  *
  * @param {Request} request The internal attachment request with its actor header and workspace selector.
  * @param {CoreEnvironment} env The private Core bindings for attachment metadata and storage.
- * @returns {Promise<Response>} The upload result, streamed download, metadata, or public error response.
+ * @returns {Effect.Effect<Response>} The upload result, streamed download, metadata, or public error response.
  */
-export const handleCoreFileRequest = async function handleCoreFileRequest(
+export const handleCoreFileRequest = function handleCoreFileRequest(
   request: Request,
   env: CoreEnvironment,
-): Promise<Response> {
-  try {
+): Effect.Effect<Response, never, BrowserAuthServices> {
+  return Effect.gen(function* () {
     const url = new URL(request.url)
     const download = /^\/files\/(?<id>[^/]+)$/u.exec(url.pathname)?.groups
     const upload = url.pathname === '/files' && request.method === 'POST'
@@ -152,23 +177,28 @@ export const handleCoreFileRequest = async function handleCoreFileRequest(
     }
     const actor = Result.try(() => readFileActor(request))
     if (Result.isFailure(actor)) {
-      throw coreFailure(HTTP_BAD_REQUEST, 'Invalid file request')
+      return yield* Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'Invalid file request'))
     }
-    const ctx = await resolveCoreServiceCtx(
+    const workspaceId = fileWorkspaceId(url)
+    const ctx = yield* resolveCoreServiceCtx(
       actor.success,
-      { workspaceId: fileWorkspaceId(url), requiredCapability: upload ? 'write' : 'read' },
+      { workspaceId, requiredCapability: upload ? 'write' : 'read' },
       env,
     )
     if (!download) {
-      return await uploadAttachmentResponse(ctx, request, env)
+      return yield* limitAttachmentUpload(uploadAttachmentResponse(ctx, request, env))
     }
     const attachmentId = Result.try(() => decodeURIComponent(download.id))
     if (Result.isFailure(attachmentId)) {
-      throw coreFailure(HTTP_BAD_REQUEST, 'Invalid attachment identifier')
+      return yield* Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'Invalid attachment identifier'))
     }
-    const metadata = await getAttachmentForDownload(ctx, attachmentId.success)
-    return await downloadAttachmentResponse(request, env, metadata)
-  } catch (error) {
-    return fileTransferErrorResponse(error)
-  }
+    const metadata = yield* Effect.tryPromise({
+      try: async () => getAttachmentForDownload(ctx, attachmentId.success),
+      catch: identity,
+    })
+    return yield* Effect.tryPromise({
+      try: async () => downloadAttachmentResponse(request, env, metadata),
+      catch: identity,
+    })
+  }).pipe(Effect.catchDefect(Effect.fail), Effect.match({ onSuccess: identity, onFailure: fileTransferErrorResponse }))
 }

@@ -1,7 +1,3 @@
-import type { Hono } from 'hono'
-
-import type { HonoEnv } from './env.ts'
-
 export interface Migration {
   version: number
   sql: string
@@ -78,9 +74,7 @@ export interface PluginContext {
    * PROJ-928: parsed, narrowly-typed config tunables a service may need — never the raw
    * worker env. A prior version of this put the whole `env` here, which (since
    * PluginContext is shared by every service and MCP/plugin handler) would have handed
-   * every tool secrets and bindings it has no business touching. Each field is parsed
-   * once from the real env (see ctxFromHono) and defaults are applied there, not by
-   * the reading service.
+   * every tool secrets and bindings it has no business touching.
    */
   config?: {
     fileClaimTtlSeconds?: number
@@ -92,7 +86,6 @@ export interface Plugin {
   name: string
   version: string
   migrations?: Migration[]
-  register?: (app: Hono<HonoEnv>) => void
   mcpTools?: MCPTool[]
 }
 

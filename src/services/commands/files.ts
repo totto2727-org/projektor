@@ -1,5 +1,6 @@
-import type { Crypto } from 'effect'
-import { Effect } from 'effect'
+import { sql } from 'drizzle-orm'
+import { Array, Effect, Option, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { BYTES_PER_GIBIBYTE, BYTES_PER_MEBIBYTE, MAX_UPLOAD_SIZE } from '#contracts/file-limits.ts'
@@ -14,9 +15,9 @@ import {
 } from '#contracts/inputs/files.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import type { ReviewStatus } from '#contracts/review-targets.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
+import { drizzle, schema } from '#db'
 import * as attachmentData from '#services/files.ts'
 
 import { assertIssueAccess, canWriteProject, requireProjectAccess, visibleProjectSqlFragment } from './access.ts'
@@ -121,16 +122,8 @@ const assertEntityWritable = async function assertEntityWritable(
   }
 }
 
-export interface AttachmentDto {
-  id: string
-  kind: 'file' | 'wiki_ref' | 'url'
-  filename: string
-  contentType: string
-  size: number
-  url: string | null
-  createdAt: number
-  reviewStatus: ReviewStatus | null
-  wikiPage: { id: string; title: string | null; url: string } | null
+type AttachmentDto = Omit<attachmentData.AttachmentMetadata, 'wikiPage'> & {
+  wikiPage?: { id: string; title: string; url: string }
 }
 
 // Only these types may render inline in the browser; everything else forces download.
@@ -157,21 +150,10 @@ const ALLOWED_UPLOAD_TYPES = new Set([
   'application/json',
 ])
 
-const toDto = function toDto(row: attachmentData.AttachmentMetadata): AttachmentDto {
-  return fieldsInOrder([
-    ['id', row.id],
-    ['kind', row.kind],
-    ['filename', row.filename],
-    ['contentType', row.contentType],
-    ['size', row.size],
-    ['url', row.url],
-    ['createdAt', row.createdAt],
-    ['reviewStatus', row.reviewStatus],
-    [
-      'wikiPage',
-      row.wikiPage && { id: row.wikiPage.id, title: row.wikiPage.title, url: wikiPagePath(row.wikiPage.slug ?? '') },
-    ],
-  ])
+const toDto = function toDto({ wikiPage, ...metadata }: attachmentData.AttachmentMetadata): AttachmentDto {
+  return Predicate.isNullish(wikiPage)
+    ? metadata
+    : { ...metadata, wikiPage: { id: wikiPage.id, title: wikiPage.title, url: wikiPagePath(wikiPage.slug) } }
 }
 
 export const listAttachments = Effect.fn('listAttachments')(function* (
@@ -204,7 +186,7 @@ export const listAttachments = Effect.fn('listAttachments')(function* (
  * Review selection requires a real writable issue in an active project, unlike legacy free-floating attachments.
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} input The issue ID, attachment ID and requested review status.
+ * @param {unknown} input The issue ID, attachment ID and explicit review action.
  * @returns {Promise<{ok: true}>} A success marker after updating the attachment.
  */
 export const setAttachmentReviewStatus = async function setAttachmentReviewStatus(
@@ -215,29 +197,29 @@ export const setAttachmentReviewStatus = async function setAttachmentReviewStatu
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
-  const { issueId, attachmentId, status } = parsed.data
+  const { issueId, attachmentId, action } = parsed.data
   await assertIssueAccess(ctx, issueId, 'edit')
-  const updated = await ctx.db
-    .prepare(`UPDATE attachments SET review_status = ?
-    WHERE id = ? AND workspace_id = ? AND entity_type = 'issue' AND entity_id = ?
+  const status = action.kind === 'set' ? action.status : sql`NULL`
+  const updated = await drizzle(ctx.db).all<{ id: string }>(sql`UPDATE attachments SET review_status = ${status}
+    WHERE id = ${attachmentId} AND workspace_id = ${ctx.workspaceId} AND entity_type = 'issue' AND entity_id = ${issueId}
       AND kind IN ('file', 'url')
       AND EXISTS (SELECT 1 FROM issues i INNER JOIN projects p ON p.id = i.project_id
         AND p.workspace_id = i.workspace_id
         WHERE i.id = attachments.entity_id AND i.workspace_id = attachments.workspace_id
           AND p.archived_at IS NULL)
     RETURNING id`)
-    .bind(status, attachmentId, ctx.workspaceId, issueId)
-    .first<{ id: string }>()
-  if (!updated) {
+  if (Array.isArrayEmpty(updated)) {
     throw new NotFoundError('Review target not found')
   }
   return { ok: true }
 }
 
+const LINK_ATTACHMENT_SIZE_BYTES = 0
+
 export const createLinkAttachment = Effect.fn('createLinkAttachment')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<{ id: string; kind: 'wiki_ref' | 'url' }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ id: string; kind: 'wiki_ref' | 'url' }, unknown, SecureRandom.SecureRandom> {
   const parsed = CreateLinkAttachmentSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
@@ -257,27 +239,26 @@ export const createLinkAttachment = Effect.fn('createLinkAttachment')(function* 
   const id = yield* commandUuid
   const now = currentEpochSeconds()
 
+  const orm = drizzle(ctx.db, { schema })
   yield* Effect.promise(async () =>
-    ctx.db
-      .prepare(
-        `INSERT INTO attachments
-	       (id, workspace_id, kind, r2_key, filename, content_type, size, url, linked_wiki_page_id,
-	        entity_type, entity_id, created_by_id, created_at)
-	     VALUES (?, ?, ?, '', ?, '', 0, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        id,
-        ctx.workspaceId,
-        data.kind,
-        data.kind === 'url' ? (data.label ?? '') : '',
-        // oxlint-disable-next-line unicorn/no-null -- The attachment INSERT binds SQL NULL for columns belonging to a different attachment kind.
-        data.kind === 'url' ? data.url : null,
-        // oxlint-disable-next-line unicorn/no-null -- The attachment INSERT binds SQL NULL for columns belonging to a different attachment kind.
-        data.kind === 'wiki_ref' ? data.wikiPageId : null,
-        data.entityType,
-        data.entityId,
-        ctx.userId,
-        now,
+    orm
+      .insert(schema.attachments)
+      .values(
+        fieldsInOrder([
+          ['id', id],
+          ['workspaceId', ctx.workspaceId],
+          ['kind', data.kind],
+          ['r2Key', ''],
+          ['filename', data.kind === 'url' ? (data.label ?? '') : ''],
+          ['contentType', ''],
+          ['size', LINK_ATTACHMENT_SIZE_BYTES],
+          ['url', data.kind === 'url' ? data.url : undefined],
+          ['linkedWikiPageId', data.kind === 'wiki_ref' ? data.wikiPageId : undefined],
+          ['entityType', data.entityType],
+          ['entityId', data.entityId],
+          ['createdById', ctx.userId],
+          ['createdAt', now],
+        ]),
       )
       .run(),
   )
@@ -346,7 +327,7 @@ export const recordUpload = Effect.fn('recordUpload')(function* (
   ctx: ServiceCtx,
   input: unknown,
   quotaBytes = DEFAULT_STORAGE_QUOTA_BYTES,
-): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
   const parsed = RecordFileUploadSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
@@ -407,7 +388,11 @@ export const uploadStoredAttachment = Effect.fn('uploadStoredAttachment')(functi
   ctx: ServiceCtx,
   input: Readonly<{ file: File; entityType: 'issue' | 'wiki_page'; entityId: string }>,
   quotaBytes?: number,
-): Effect.fn.Return<{ id: string; filename: string; contentType: string; size: number }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<
+  { id: string; filename: string; contentType: string; size: number },
+  unknown,
+  SecureRandom.SecureRandom
+> {
   const { file, entityType, entityId } = input
   yield* Effect.promise(async () => assertEntityWritable(ctx, entityType, entityId))
   yield* Effect.promise(async () => assertUploadAllowed(ctx, { size: file.size, contentType: file.type, quotaBytes }))
@@ -574,8 +559,8 @@ export const getAttachment = Effect.fn('getAttachment')(function* (
   const visibility = attachmentVisibility(ctx)
   const row = yield* attachmentData.findAttachment(ctx.db, ctx.workspaceId, { id: parsed.data.id, ...visibility })
 
-  if (!row) {
+  if (Option.isNone(row)) {
     throw new NotFoundError('Not found')
   }
-  return toDto(row)
+  return toDto(row.value)
 })

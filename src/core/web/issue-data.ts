@@ -7,20 +7,15 @@ import type { ApiError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import type { ReviewTarget } from '#contracts/review-targets.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { wikiPagePath } from '#contracts/urls.ts'
 import { WikiSearchResultsSchema } from '#contracts/web-schemas/issue-actions.ts'
-import {
-  normalizeAttachments,
-  normalizeComments,
-  normalizeIssue,
-  normalizeIssuePage,
-  normalizeLinks,
-} from '#contracts/web-schemas/issues.ts'
 import type { Attachment, Comment, Issue, IssueLink, IssuePage } from '#contracts/web-schemas/issues.ts'
 import { schema } from '#db'
 import { listComments } from '#services/comments.ts'
 import { listAttachments, listIssueReviewTargets } from '#services/files.ts'
-import type { AttachmentMetadata } from '#services/files.ts'
 import { listLinksForIssue } from '#services/issue-links.ts'
+import { searchIssues } from '#services/issue-search.ts'
+import type { IssueSearchOptions, IssueSearchRow } from '#services/issue-search.ts'
 import * as issueQueries from '#services/issues.ts'
 import { searchWiki } from '#services/wiki.ts'
 
@@ -33,10 +28,13 @@ import {
   visibleProjectPredicate,
 } from './data-context.ts'
 import { decodeListOptions, decodeOptionalReviewFilter } from './issue-list-query.ts'
-import { CoreReadServices as RequestServices } from './read-services.ts'
 import type { RequestScope } from './scope.ts'
 
-type IssueRead<A> = Effect.Effect<A, ScopeError | ApiError, RequestServices>
+type IssueRead<A> = Effect.Effect<A, ScopeError | ApiError>
+export interface IssueReadContext {
+  db: D1Database
+  scope: RequestScope
+}
 
 const decodeWikiSearchResults = Schema.decodeEffect(WikiSearchResultsSchema)
 
@@ -45,12 +43,17 @@ const withReviewTargets = <Row extends { id: string }>(
   targets: ReadonlyMap<string, ReviewTarget[]>,
 ): Row & { reviewTargets: ReviewTarget[] } => ({ ...issue, reviewTargets: targets.get(issue.id) ?? [] })
 
+export interface IssueLocator {
+  workspaceId: string
+  identifier: string
+  projectId?: string
+}
+
 export const readDataIssue = function readDataIssue(
-  scope: RequestScope,
-  { workspaceId, identifier, projectId }: { workspaceId: string; identifier: string; projectId?: string },
+  { db, scope }: IssueReadContext,
+  { workspaceId, identifier, projectId }: IssueLocator,
 ): IssueRead<Issue> {
   return Effect.gen(function* () {
-    const { db } = yield* RequestServices
     yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
     const row = yield* issueQueries
       .getIssue(
@@ -68,16 +71,16 @@ export const readDataIssue = function readDataIssue(
     }
     const extras = yield* issueQueries.getIssueExtras(db, workspaceId, row.id).pipe(Effect.mapError(dataError))
     const targets = yield* listIssueReviewTargets(db, workspaceId, [row.id]).pipe(Effect.mapError(dataError))
-    return normalizeIssue(withReviewTargets({ ...row, ...extras }, targets))
+    return withReviewTargets({ ...row, ...extras }, targets)
   })
 }
 export const readDataIssuePage = function readDataIssuePage(
-  scope: RequestScope,
+  context: IssueReadContext,
   workspaceId: string,
   params: URLSearchParams,
 ): IssueRead<IssuePage> {
+  const { db, scope } = context
   return Effect.gen(function* () {
-    const { db } = yield* RequestServices
     yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
     const decoded = yield* decodeListOptions(params, scope)
     const options: issueQueries.IssueListOptions = decoded.options
@@ -91,7 +94,7 @@ export const readDataIssuePage = function readDataIssuePage(
       )).id
     }
     if (Predicate.isNotNullish(options.parentId) && issueQueries.ISSUE_REF_PATTERN.test(options.parentId)) {
-      options.parentId = (yield* readDataIssue(scope, { workspaceId, identifier: options.parentId })).id
+      options.parentId = (yield* readDataIssue(context, { workspaceId, identifier: options.parentId })).id
     }
     const { cfKey, cfOp, cfValue } = decoded
     if (Predicate.isNotNullish(cfKey) && String.isNonEmpty(cfKey)) {
@@ -112,19 +115,18 @@ export const readDataIssuePage = function readDataIssuePage(
       workspaceId,
       page.items.map((entry) => entry.id),
     ).pipe(Effect.mapError(dataError))
-    return normalizeIssuePage({
+    return {
       ...page,
       items: page.items.map((entry) => withReviewTargets(entry, targets)),
-    })
+    }
   })
 }
 export const searchDataIssues = function searchDataIssues(
-  scope: RequestScope,
+  { db, scope }: IssueReadContext,
   workspaceId: string,
-  { query, projectId, review }: Pick<issueQueries.IssueSearchOptions, 'query' | 'projectId' | 'review'>,
-): IssueRead<(issueQueries.IssueSearchRow & { reviewTargets: ReviewTarget[] })[]> {
+  { query, projectId, review }: Pick<IssueSearchOptions, 'query' | 'projectId' | 'review'>,
+): IssueRead<(IssueSearchRow & { reviewTargets: ReviewTarget[] })[]> {
   return Effect.gen(function* () {
-    const { db } = yield* RequestServices
     yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
     const reviewFilter = yield* decodeOptionalReviewFilter(review).pipe(
       Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Invalid review filter.')),
@@ -137,9 +139,13 @@ export const searchDataIssues = function searchDataIssues(
     }
     const predicate = yield* checkedPageRead(() => visibleProjectPredicate(scope, workspaceId, sql`i.project_id`))
     const visibility = predicate ? new SQLiteSyncDialect().sqlToQuery(predicate) : undefined
-    const rows = yield* issueQueries
-      .searchIssues(db, workspaceId, { query, projectId, review: reviewFilter, limit: 20, visibility })
-      .pipe(Effect.mapError(dataError))
+    const rows = yield* searchIssues(db, workspaceId, {
+      query,
+      projectId,
+      review: reviewFilter,
+      limit: 20,
+      visibility,
+    }).pipe(Effect.mapError(dataError))
     const targets = yield* listIssueReviewTargets(
       db,
       workspaceId,
@@ -148,25 +154,27 @@ export const searchDataIssues = function searchDataIssues(
     return rows.map((entry) => withReviewTargets(entry, targets))
   })
 }
-export const readDataComments = function readDataComments(workspaceId: string, issue: Issue): IssueRead<Comment[]> {
+export const readDataComments = (db: D1Database, workspaceId: string, issue: Issue): IssueRead<Comment[]> =>
+  listComments(db, workspaceId, issue.id).pipe(Effect.mapError(dataError))
+
+export const readDataLinks = function readDataLinks(
+  { db, scope }: IssueReadContext,
+  workspaceId: string,
+  issue: Issue,
+): IssueRead<IssueLink[]> {
   return Effect.gen(function* () {
-    const { db } = yield* RequestServices
-    return normalizeComments(yield* listComments(db, workspaceId, issue.id).pipe(Effect.mapError(dataError)))
-  })
-}
-export const readDataLinks = function readDataLinks(workspaceId: string, issue: Issue): IssueRead<IssueLink[]> {
-  return Effect.gen(function* () {
-    const { db } = yield* RequestServices
-    return normalizeLinks(yield* listLinksForIssue({ db, workspaceId }, issue.id).pipe(Effect.mapError(dataError)))
+    const visibility = yield* checkedPageRead(() =>
+      visibleProjectPredicate(scope, workspaceId, schema.issues.projectId),
+    )
+    return yield* listLinksForIssue({ db, workspaceId }, issue.id, visibility).pipe(Effect.mapError(dataError))
   })
 }
 export const readDataAttachments = function readDataAttachments(
-  scope: RequestScope,
+  { db, scope }: IssueReadContext,
   workspaceId: string,
   issue: Issue,
 ): IssueRead<Attachment[]> {
   return Effect.gen(function* () {
-    const { db } = yield* RequestServices
     const predicate = yield* checkedPageRead(() => visibleProjectPredicate(scope, workspaceId, sql`w.project_id`))
     const linkedWikiVisibility = predicate ? new SQLiteSyncDialect().sqlToQuery(predicate) : undefined
     const rows = yield* listAttachments(db, workspaceId, {
@@ -174,30 +182,22 @@ export const readDataAttachments = function readDataAttachments(
       entityId: issue.id,
       linkedWikiVisibility,
     }).pipe(Effect.mapError(dataError))
-    return normalizeAttachments(
-      rows.map(({ wikiPage, ...attachment }: AttachmentMetadata) => {
-        if (!wikiPage) {
-          return attachment
-        }
-        return Object.assign(attachment, {
-          wikiPage: {
-            id: wikiPage.id,
-            title: wikiPage.title ?? '',
-            url: `/wiki/${encodeURIComponent(wikiPage.slug ?? '')}`,
-          },
-        })
-      }),
+    return rows.map(({ wikiPage, ...attachment }) =>
+      Predicate.isNullish(wikiPage)
+        ? attachment
+        : Object.assign(attachment, {
+            wikiPage: { id: wikiPage.id, title: wikiPage.title, url: wikiPagePath(wikiPage.slug) },
+          }),
     )
   })
 }
 
 export const searchDataWikiAttachments = function searchDataWikiAttachments(
-  scope: RequestScope,
+  { db, scope }: IssueReadContext,
   workspaceId: string,
   query: string,
 ): IssueRead<typeof WikiSearchResultsSchema.Type> {
   return Effect.gen(function* () {
-    const { db } = yield* RequestServices
     yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
     const ftsQuery = query
       .trim()

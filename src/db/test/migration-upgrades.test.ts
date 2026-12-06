@@ -1,8 +1,7 @@
-// oxlint-disable-next-line rules/no-node-imports -- These upgrades start with an empty native database to seed historical rows and replay the original FTS migrations.
 import { DatabaseSync } from 'node:sqlite'
 
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { sqliteRowFields, sqliteRowsFields } from '#tests/sqlite-records.ts'
 

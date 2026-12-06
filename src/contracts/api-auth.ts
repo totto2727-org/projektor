@@ -13,7 +13,7 @@ export const ApiAuthInfo = structInOrder([
   ['credentialId', Schema.optional(Schema.String)],
   ['clientId', Schema.optional(Schema.String)],
   ['scopes', Schema.optional(Schema.Array(Schema.String))],
-  ['workspaceId', Schema.optional(Schema.NullOr(Schema.String))],
+  ['workspaceId', Schema.optionalKey(Schema.String)],
 ])
 /**
  * @param {Pick<typeof ApiAuthInfo.Type, 'kind' | 'method'> | undefined} auth The session used to authorize an interactive browser operation.
@@ -28,7 +28,7 @@ export const isInteractiveBrowserSession = function isInteractiveBrowserSession(
 export const ApiPrincipal = structInOrder([
   ['user', ApiUser],
   ['auth', ApiAuthInfo],
-  ['tokenWorkspaceId', Schema.optional(Schema.NullOr(Schema.String))],
+  ['tokenWorkspaceId', Schema.optionalKey(Schema.String)],
   ['tokenScopes', Schema.optional(Schema.Array(Schema.String))],
 ])
 export const ApiWorkspace = structInOrder([

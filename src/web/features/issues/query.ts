@@ -1,4 +1,4 @@
-import { Iterable } from 'effect'
+import { Iterable, Predicate } from 'effect'
 
 export const DEFAULT_ISSUE_LIST_PAGE_SIZE = 30
 
@@ -10,7 +10,7 @@ export const DEFAULT_ISSUE_LIST_PAGE_SIZE = 30
  * @param {Readonly<Record<string, string>>} extra Additional values that set or replace query parameters.
  * @returns {string} The serialized query string without a leading question mark.
  */
-export const issueListQuery = function issueListQuery(url: URL, extra: Readonly<Record<string, string>> = {}): string {
+export const issueListQuery = function issueListQuery(url: URL, extra?: Readonly<Record<string, string>>): string {
   const allowed = [
     'status',
     'priority',
@@ -34,8 +34,10 @@ export const issueListQuery = function issueListQuery(url: URL, extra: Readonly<
       params.append(key, value)
     })
   })
-  Iterable.forEach(Object.entries(extra), ([key, value]): void => {
-    params.set(key, value)
-  })
+  if (Predicate.isNotNullish(extra)) {
+    Iterable.forEach(Object.entries(extra), ([key, value]): void => {
+      params.set(key, value)
+    })
+  }
   return params.toString()
 }

@@ -1,6 +1,6 @@
+import { onTestFinished, describe, expect, test, vi } from '@effect/vitest'
 import { eq } from 'drizzle-orm'
 import { Effect, Function } from 'effect'
-import { onTestFinished, describe, expect, test, vi } from 'vite-plus/test'
 
 import { schema } from '#db'
 import type { MigratedDatabase } from '#db/test/helpers.ts'
@@ -26,17 +26,18 @@ const seedDatabase = function seedDatabase(): { sqlite: MigratedDatabase; db: D1
   onTestFinished(close)
   sqlite.exec(`
 			INSERT INTO workspaces (id,name,slug,created_at,brand) VALUES
-			 ('wa','Alpha workspace','alpha',10,'{"accent":"#abcdef","logoR2Key":"wa/brand-logo/x"}'),
-			 ('wb','Beta workspace','beta',20,'{}');
+			 ('wa','Alpha workspace','alpha',10,'{"accent":"#abcdef","logoR2Key":"wa/brand-logo/x"}');
+			INSERT INTO workspaces (id,name,slug,created_at) VALUES ('wb','Beta workspace','beta',20);
 			INSERT INTO users (id,email,name,created_at) VALUES
 			 ('u1','one@example.com','One',1),('u2','two@example.com','Two',2);
 			INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES
 			 ('wa','u1','owner',20),('wa','u2','viewer',10),('wb','u2','member',30);
+			INSERT INTO projects (id,workspace_id,name,key,slug,created_at,updated_at) VALUES
+			 ('p1','wa','Zeta','SAME','same',100,101),
+			 ('p3','wa','Beta','BETA','beta',112,113),
+			 ('p4','wb','Other tenant','SAME','same',200,201);
 			INSERT INTO projects (id,workspace_id,name,key,slug,created_at,updated_at,archived_at) VALUES
-			 ('p1','wa','Zeta','SAME','same',100,101,NULL),
-			 ('p2','wa','Alpha','ARCH','archive',110,111,120),
-			 ('p3','wa','Beta','BETA','beta',112,113,NULL),
-			 ('p4','wb','Other tenant','SAME','same',200,201,NULL);
+			 ('p2','wa','Alpha','ARCH','archive',110,111,120);
 		`)
   return { sqlite, db }
 }
@@ -172,7 +173,7 @@ describe('workspace retrieval', () => {
       accent: '#abcdef',
       logoR2Key: 'wa/brand-logo/x',
     })
-    await expect(runTestEffect(readWorkspaceBrand(db, 'missing'))).resolves.toStrictEqual({})
+    await expect(runTestEffect(readWorkspaceBrand(db, 'missing'))).resolves.toBeUndefined()
   })
 
   test('returns only scoped token metadata with decoded scopes and existing descending order', async () => {
@@ -180,25 +181,20 @@ describe('workspace retrieval', () => {
     sqlite.exec(`INSERT INTO api_tokens (id,workspace_id,user_id,name,token_hash,scopes,created_at) VALUES
 		 ('t1','wa','u1','First','secret1','["read"]',10),
 		 ('t2','wa','u1','Second','secret2','["write"]',20),
-		 ('t3','wb','u2','Other','secret3','["read"]',30);`)
+		 ('t3','wb','u2','Other','secret3','["read"]',30);
+       UPDATE api_tokens SET last_used_at = 15, expires_at = 30 WHERE id = 't1';`)
     await expect(runTestEffect(listWorkspaceTokenMetadata(db, 'wa'))).resolves.toStrictEqual([
       {
         createdAt: 20,
-        // oxlint-disable-next-line unicorn/no-null -- This token was created without an expiry.
-        expiresAt: null,
         id: 't2',
-        // oxlint-disable-next-line unicorn/no-null -- A newly issued token has no last-use timestamp.
-        lastUsedAt: null,
         name: 'Second',
         scopes: ['write'],
       },
       {
         createdAt: 10,
-        // oxlint-disable-next-line unicorn/no-null -- This token was created without an expiry.
-        expiresAt: null,
+        expiresAt: 30,
         id: 't1',
-        // oxlint-disable-next-line unicorn/no-null -- A newly issued token has no last-use timestamp.
-        lastUsedAt: null,
+        lastUsedAt: 15,
         name: 'First',
         scopes: ['read'],
       },

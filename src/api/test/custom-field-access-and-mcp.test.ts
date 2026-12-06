@@ -1,8 +1,8 @@
+import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
-import { batchLoadCustomFields } from '#commands/custom-fields.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { batchLoadCustomFields } from '#services/custom-fields.ts'
+import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -14,7 +14,7 @@ import {
   seedIssue,
   seedProject,
 } from './helpers.ts'
-import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import {
   KeyListResponse,
   OkResponse,
@@ -42,20 +42,11 @@ interface McpParityTestContext {
 const mcpCall = async function mcpCall(
   { slug, token, workspaceId }: McpParityCredentials,
   method: string,
-  params: unknown,
+  params?: unknown,
 ): Promise<{ result?: { content: { text: string }[] }; error?: { message: string } }> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
-      { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-      stringifyOrderedFields([
-        ['jsonrpc', '2.0'],
-        ['id', 1],
-        ['method', method],
-        ['params', params],
-      ]),
-    ),
+    nativeMcpRequest(method, params, { ...authHeaders(token, slug), 'Content-Type': 'application/json' }),
   )
   return res.json()
 }
@@ -67,7 +58,7 @@ describe('custom Fields — MCP parity', () => {
   })
 
   test<McpParityTestContext>('list_custom_field_defs returns empty list', async ({ requestAuth }) => {
-    const resp = await mcpCall(requestAuth, 'tools/call', { arguments: {}, name: 'list_custom_field_defs' })
+    const resp = await mcpCall(requestAuth, 'tools/call', { name: 'list_custom_field_defs' })
     expect(resp.error).toBeUndefined()
     const data = parseNativeMcpText(readNativeMcpResultText(resp.result), JsonListResponse)
     expect(Array.isArray(data)).toBe(true)
@@ -79,7 +70,7 @@ describe('custom Fields — MCP parity', () => {
       arguments: { key: 'effort', label: 'Effort', type: 'number' },
       name: 'create_custom_field_def',
     })
-    const resp = await mcpCall(requestAuth, 'tools/call', { arguments: {}, name: 'list_custom_field_defs' })
+    const resp = await mcpCall(requestAuth, 'tools/call', { name: 'list_custom_field_defs' })
     const data = parseNativeMcpText(readNativeMcpResultText(resp.result), KeyListResponse)
     expect(data).toHaveLength(1)
     expect(data[0].key).toBe('effort')
@@ -101,7 +92,7 @@ describe('custom Fields — MCP parity', () => {
   })
 
   test<McpParityTestContext>('list_custom_field_defs appears in tools/list', async ({ requestAuth }) => {
-    const resp = await mcpCall(requestAuth, 'tools/list', {})
+    const resp = await mcpCall(requestAuth, 'tools/list')
     const result: unknown = resp.result
     assert(Schema.is(toolList)(result))
     const { tools } = result
@@ -131,7 +122,7 @@ describe('covers PROJ-197: batchLoadCustomFields is workspace-scoped', () => {
     await seedCustomFieldValue(issueB.id, defB.id, 'high-B')
 
     // Pass BOTH issue IDs but scope to workspace A — only A's value may come back.
-    const loaded = await batchLoadCustomFields(env.DB, wsA.workspace.id, [issueA.id, issueB.id])
+    const loaded = await runTestEffect(batchLoadCustomFields(env.DB, wsA.workspace.id, [issueA.id, issueB.id]))
 
     expect(loaded[issueA.id]).toHaveLength(1)
     expect(loaded[issueA.id][0].value).toBe('high-A')
@@ -160,7 +151,7 @@ describe('covers PROJ-197: batchLoadCustomFields is workspace-scoped', () => {
       issueIds.push(issue.id)
     })
 
-    const loaded = await batchLoadCustomFields(env.DB, ws.workspace.id, issueIds)
+    const loaded = await runTestEffect(batchLoadCustomFields(env.DB, ws.workspace.id, issueIds))
 
     expect(Object.keys(loaded)).toHaveLength(COUNT)
     expect(issueIds.map((id) => loaded[id].map((field) => field.value))).toStrictEqual(

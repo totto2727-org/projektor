@@ -1,26 +1,35 @@
-import { makeRpcStub } from 'alchemy/Cloudflare/Workers'
+import { makeRpcStub } from '@alchemy.run/cloudflare/Workers'
+import { assert, describe, expect, onTestFinished, test, vi } from '@effect/vitest'
 import { Effect, Result, Schema, pipe } from 'effect'
-import { makeCoreClient } from 'projektor/core-client'
-import { assert, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 
-import { getIssue } from '#api/services/issues.ts'
-import { apiReply } from '#api/services/reply.ts'
 import { ApiResults } from '#contracts/api-results.ts'
-import { makeApiDomainHandlers } from '#core/api/domain-operations.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
-vi.mock(import('#contracts/oauth-provider.ts'), () => ({
+vi.doMock(import('#contracts/oauth-provider.ts'), () => ({
   oauthApi: () => {
     assert.fail('OAuth provider must not resolve before interactive authorization')
   },
 }))
 
+const { getIssue } = await import('#api/services/issues.ts')
+const { apiReply } = await import('#api/services/reply.ts')
+const { makeApiDomainHandlers } = await import('#core/api/domain-operations.ts')
+const { resetAuthCachesForTests } = await import('#services/authentication.ts')
+
 const decodeBackfill = Schema.decodeUnknownResult(ApiResults.apiBackfillWikiLinks)
 const decodeWorkflow = Schema.decodeUnknownResult(ApiResults.apiGetWorkflow)
+
+const readCoreReply = async function readCoreReply<S extends Schema.Top & Readonly<{ DecodingServices: never }>>(
+  schema: S,
+  invocation: Effect.Effect<string, never, CorePlatformServices>,
+): Promise<S['Type']> {
+  return runTestEffect(decodeCoreReply(schema, invocation))
+}
 
 const PublicIssue = Schema.Struct({
   id: Schema.String,
@@ -78,7 +87,6 @@ const setupFacade = (): FacadeFixture => {
   } satisfies Pick<CoreEnvironment, 'DB' | 'ENVIRONMENT' | 'CF_ACCESS_TEAM_DOMAIN' | 'CF_ACCESS_AUDIENCE'> & {
     KV: { get: () => Promise<null>; put: () => Promise<void> }
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The handler factory accepts the full Worker environment. These cases use SQLite D1 and KV get/put only. Omitted R2 and OAuth KV must fail if accessed.
   const env = bindingFixture as unknown as CoreEnvironment
   const handlers = makeApiDomainHandlers(Effect.succeed(env))
   const actor = { requestUrl: 'https://api.test/api/workspaces/facade', method: 'POST', bearer }
@@ -89,16 +97,19 @@ describe('named Core authorization', () => {
   test('rejects bearer credentials for interactive token and connector controls', async () => {
     const { database, handlers, actor } = setupFacade()
     await expect(
-      apiReply(ApiResults.apiCreateToken, handlers.apiCreateToken(actor, 'facade-workspace', { name: 'Forbidden' })),
+      readCoreReply(
+        ApiResults.apiCreateToken,
+        handlers.apiCreateToken(actor, 'facade-workspace', { name: 'Forbidden' }),
+      ),
     ).rejects.toMatchObject({ status: 403 })
     await expect(
-      apiReply(ApiResults.apiRevokeToken, handlers.apiRevokeToken(actor, 'facade-workspace', 'facade-token')),
+      readCoreReply(ApiResults.apiRevokeToken, handlers.apiRevokeToken(actor, 'facade-workspace', 'facade-token')),
     ).rejects.toMatchObject({ status: 403 })
     await expect(
-      apiReply(ApiResults.apiListConnectorGrants, handlers.apiListConnectorGrants(actor, 'facade-workspace')),
+      readCoreReply(ApiResults.apiListConnectorGrants, handlers.apiListConnectorGrants(actor, 'facade-workspace')),
     ).rejects.toMatchObject({ status: 403 })
     await expect(
-      apiReply(
+      readCoreReply(
         ApiResults.apiRevokeConnectorGrant,
         handlers.apiRevokeConnectorGrant(actor, 'facade-workspace', 'grant'),
       ),
@@ -112,51 +123,64 @@ describe('named Core authorization', () => {
       Effect.succeed({ ...env, ENVIRONMENT: 'development' as const, DEV_USER_EMAIL: 'facade@example.test' }),
     )
     const human = { requestUrl: actor.requestUrl, method: 'POST' }
-    const created = await apiReply(
+    const created = await readCoreReply(
       ApiResults.apiCreateToken,
       humanHandlers.apiCreateToken(human, 'facade-workspace', { name: 'Human credential', scopes: ['read'] }),
     )
-    expect(created.expiresAt).toBeNull()
-    expect(created).toMatchObject({ name: 'Human credential', scopes: ['read'] })
     expect(created.token).toMatch(/^pk_[a-f0-9]{64}$/u)
+    expect(created).toStrictEqual({
+      id: created.id,
+      name: 'Human credential',
+      scopes: ['read'],
+      token: created.token,
+    })
+    const listed = await readCoreReply(ApiResults.apiListTokens, humanHandlers.apiListTokens(human, 'facade-workspace'))
+    const listedCreated = listed.find((item) => item.id === created.id)
+    assert.isDefined(listedCreated)
+    expect(listedCreated).toStrictEqual({
+      id: created.id,
+      name: 'Human credential',
+      scopes: ['read'],
+      createdAt: listedCreated.createdAt,
+    })
     await expect(
-      apiReply(ApiResults.apiRevokeToken, humanHandlers.apiRevokeToken(human, 'facade-workspace', created.id)),
+      readCoreReply(ApiResults.apiRevokeToken, humanHandlers.apiRevokeToken(human, 'facade-workspace', created.id)),
     ).resolves.toStrictEqual({ ok: true })
     expect(database.sqlite.prepare('SELECT count(*) AS count FROM api_tokens').get()?.count).toBe(1)
   })
 
   test('reads workflows and confines token listings to the credential workspace', async () => {
     const { handlers, actor } = setupFacade()
-    const workflow = await apiReply(ApiResults.apiGetWorkflow, handlers.apiGetWorkflow(actor, {}))
+    const workflow = await readCoreReply(ApiResults.apiGetWorkflow, handlers.apiGetWorkflow(actor))
     expect(workflow).toHaveProperty('version')
     await expect(
-      apiReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'another-workspace')),
+      readCoreReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'another-workspace')),
     ).rejects.toMatchObject({ status: 403 })
   })
 
   test('rechecks workspace membership and bearer scope on each call', async () => {
     const { database, handlers, actor } = setupFacade()
-    const playbooks = await apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))
+    const playbooks = await readCoreReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))
     expect(playbooks.length).toBeGreaterThan(0)
     database.sqlite.exec("UPDATE api_tokens SET scopes = '[]' WHERE id = 'facade-token'")
-    await expect(apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).rejects.toMatchObject({
+    await expect(readCoreReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).rejects.toMatchObject({
       status: 403,
     })
     database.sqlite.exec(
       "UPDATE api_tokens SET scopes = '[\"write\"]' WHERE id = 'facade-token'; DELETE FROM workspace_members WHERE workspace_id = 'facade-workspace'",
     )
     await expect(
-      apiReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'facade-workspace')),
+      readCoreReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'facade-workspace')),
     ).rejects.toMatchObject({ status: 403 })
-    await expect(apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).resolves.toStrictEqual(
+    await expect(readCoreReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).resolves.toStrictEqual(
       playbooks,
     )
   })
 })
 
 describe('workflow and maintenance wire schemas', () => {
-  test('preserves maintenance cursor compatibility and conditional workflow variants', () => {
-    const backfill = { processed: 2, pagesProcessed: 2, nextCursor: { updatedAt: 9, id: 'page' } }
+  test('preserves a supplied maintenance cursor and conditional workflow variants', () => {
+    const backfill = { processed: 2, nextCursor: { updatedAt: 9, id: 'page' } }
     expect(decodeBackfill(backfill)).toStrictEqual(Result.succeed(backfill))
     const unchanged = { unchanged: true, version: 'current' }
     expect(decodeWorkflow(unchanged)).toStrictEqual(Result.succeed(unchanged))
@@ -186,37 +210,13 @@ describe('issue facade dispatch', () => {
       body: 'Body',
       status: 'todo',
       priority: 'high',
-      // oxlint-disable-next-line unicorn/no-null -- An unassigned issue must round-trip with the assignee_id key present.
-      assignee_id: null,
       labels: '["public"]',
-      // oxlint-disable-next-line unicorn/no-null -- A top-level issue has an explicit null parent_id in the Core response.
-      parent_id: null,
-      // oxlint-disable-next-line unicorn/no-null -- The detail codec requires type_id even for an issue without a task type.
-      type_id: null,
-      // oxlint-disable-next-line unicorn/no-null -- The legacy issue status is present while its workflow status ID is unset.
-      status_id: null,
-      // oxlint-disable-next-line unicorn/no-null -- The status category is null when the issue has no joined workflow status.
-      status_category: null,
-      // oxlint-disable-next-line unicorn/no-null -- Issues outside a sprint retain the nullable sprint_id key.
-      sprint_id: null,
       created_by_id: 'user',
-      // oxlint-disable-next-line unicorn/no-null -- Older issues can omit author attribution in storage and return null author_kind over RPC.
-      author_kind: null,
       created_at: 1,
       updated_at: 2,
-      // oxlint-disable-next-line unicorn/no-null -- An unfinished issue returns a nullable completion timestamp.
-      completed_at: null,
       needs_audit: false,
       project_key: 'PROJ',
       project_name: 'Project',
-      // oxlint-disable-next-line unicorn/no-null -- The task type join returns a null key for an untyped issue.
-      type_key: null,
-      // oxlint-disable-next-line unicorn/no-null -- The task type join returns a null name for an untyped issue.
-      type_name: null,
-      // oxlint-disable-next-line unicorn/no-null -- The workflow status join returns a null key for this legacy issue.
-      status_key: null,
-      // oxlint-disable-next-line unicorn/no-null -- The workflow status join returns a null display name for this legacy issue.
-      status_name: null,
       rollup: { total: 1, byStatus: { todo: 1 }, done: 0, remaining: 1 },
       links: [
         {
@@ -256,8 +256,6 @@ describe('domain result projection', () => {
       {
         id: 'field',
         workspaceId: 'workspace',
-        // oxlint-disable-next-line unicorn/no-null -- A workspace-wide custom-field definition carries a null projectId in the result.
-        projectId: null,
         key: 'size',
         label: 'Size',
         type: 'select',
@@ -275,8 +273,6 @@ describe('domain result projection', () => {
       id: 'claim',
       workspaceId: 'workspace',
       issueId: 'issue',
-      // oxlint-disable-next-line unicorn/no-null -- A claim without an agent retains the explicit agentId field in the reclaimed and overridden snapshots.
-      agentId: null,
       path: 'src/file.ts',
       claimedAt: 1,
       releasedAt: 2,
@@ -314,8 +310,6 @@ describe('wiki tree validation', () => {
     slug: 'root',
     title: 'Root',
     url: '/wiki/root',
-    // oxlint-disable-next-line unicorn/no-null -- Both tree cases require a valid untyped Wiki root so validation can reach the supplied children.
-    type: null,
   } satisfies Omit<(typeof ApiResults.apiGetWikiTree.Type)[number], 'children'>
 
   test('preserves the complete recursive Wiki tree', async () => {
@@ -330,16 +324,8 @@ describe('wiki tree validation', () => {
   })
 
   test('validates nested Wiki children instead of trusting the outer array', async () => {
-    const wire = JSON.stringify({
-      // oxlint-disable-next-line rules/require-tagged-data -- Use the wire success discriminator so the decoder reaches the invalid nested Wiki child.
-      _tag: 'Success',
-      success: [
-        {
-          ...rootPage,
-          children: [{ privateDiagnostic: 'not a page' }],
-        },
-      ],
-    })
+    const page = { ...rootPage, children: [{ privateDiagnostic: 'not a page' }] }
+    const wire = `{"_tag":"Success","success":[${JSON.stringify(page)}]}`
     const operation = apiReply(ApiResults.apiGetWikiTree, Effect.succeed(wire))
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
     await expect(operation).rejects.toMatchObject({
@@ -360,12 +346,8 @@ describe('rPC transport and public errors', () => {
   })
 
   test('rejects a success value that violates the operation output codec', async () => {
-    const client = clientFor(
-      vi.fn().mockResolvedValue(
-        // oxlint-disable-next-line rules/require-tagged-data -- Supply a wire success containing invalid issue links independently of the issue codec.
-        JSON.stringify({ _tag: 'Success', success: { ...issue, links: 'private SQL' } }),
-      ),
-    )
+    const invalidIssue = { ...issue, links: 'private SQL' }
+    const client = clientFor(vi.fn().mockResolvedValue(`{"_tag":"Success","success":${JSON.stringify(invalidIssue)}}`))
     const operation = apiReply(PublicIssue, client.load())
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
     await expect(operation).rejects.toMatchObject({

@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { OAUTH_SCOPES_SUPPORTED } from '#contracts/auth-scopes.ts'
 import {

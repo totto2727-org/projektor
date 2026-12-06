@@ -1,4 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm'
+import { Predicate } from 'effect'
 import type { Effect } from 'effect'
 
 import { drizzle, schema } from '#db'
@@ -6,8 +7,20 @@ import { drizzle, schema } from '#db'
 import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
 
-export type Sprint = typeof schema.sprints.$inferSelect
+type SprintRow = typeof schema.sprints.$inferSelect
+export type Sprint = Omit<SprintRow, 'goal' | 'startDate' | 'endDate'> & {
+  goal?: string
+  startDate?: number
+  endDate?: number
+}
 export type ListSprintsOptions = Readonly<{ projectId: string }>
+
+const readSprint = ({ goal, startDate, endDate, ...sprint }: SprintRow): Sprint => ({
+  ...sprint,
+  ...(Predicate.isNotNullish(goal) ? { goal } : undefined),
+  ...(Predicate.isNotNullish(startDate) ? { startDate } : undefined),
+  ...(Predicate.isNotNullish(endDate) ? { endDate } : undefined),
+})
 
 /**
  * Caller validates options and authorizes project access before executing.
@@ -22,13 +35,14 @@ export const listSprints = function listSprints(
   workspaceId: string,
   opts: ListSprintsOptions,
 ): Effect.Effect<Sprint[], DataQueryError> {
-  return queryEffect('listSprints', () =>
-    drizzle(db, { schema })
+  return queryEffect('listSprints', async () => {
+    const rows = await drizzle(db, { schema })
       .select()
       .from(schema.sprints)
       .where(and(eq(schema.sprints.workspaceId, workspaceId), eq(schema.sprints.projectId, opts.projectId)))
-      .orderBy(asc(schema.sprints.createdAt)),
-  )
+      .orderBy(asc(schema.sprints.createdAt))
+    return rows.map((row) => readSprint(row))
+  })
 }
 
 /**
@@ -44,11 +58,12 @@ export const findSprintById = function findSprintById(
   workspaceId: string,
   id: string,
 ): Effect.Effect<Sprint | undefined, DataQueryError> {
-  return queryEffect('findSprintById', async () =>
-    drizzle(db, { schema })
+  return queryEffect('findSprintById', async () => {
+    const row = await drizzle(db, { schema })
       .select()
       .from(schema.sprints)
       .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, workspaceId)))
-      .get(),
-  )
+      .get()
+    return row ? readSprint(row) : undefined
+  })
 }

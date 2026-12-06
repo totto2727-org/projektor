@@ -1,4 +1,4 @@
-import { Array, Predicate, Option } from 'effect'
+import { Array, Predicate } from 'effect'
 import { z } from 'zod'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -10,7 +10,7 @@ import {
   MAX_WIKI_TYPE_LENGTH,
 } from '#contracts/wiki-limits.ts'
 
-import { objectInOrder, BooleanQueryParam, PathSlugPattern } from './common.ts'
+import { objectInOrder, BooleanQueryParam, PATH_SLUG_ERROR, PathSlugPattern } from './common.ts'
 
 const MAX_REVISION_SUMMARY_LENGTH = 2000
 const MAX_TAG_LENGTH = 50
@@ -40,7 +40,7 @@ const MAX_CHANGES_PAGE_SIZE = 500
  * slugs everywhere except this schema; forbidding "/" here keeps it that way rather
  * than making every matcher (worker.ts, WikiPage.tsx, wiki-links.ts) multi-segment.
  */
-export const SlugSchema = z.string().nonempty().max(MAX_SLUG_LENGTH).regex(PathSlugPattern)
+export const SlugSchema = z.string().nonempty().max(MAX_SLUG_LENGTH).regex(PathSlugPattern, PATH_SLUG_ERROR)
 
 export const CreatePageSchema = objectInOrder([
   ['title', z.string().nonempty().max(MAX_PAGE_TITLE_LENGTH)],
@@ -61,37 +61,50 @@ export const CreatePageSchema = objectInOrder([
   path: ['templateSlug'],
 })
 
+const NoRevisionSchema = z.strictObject({ kind: z.literal('no-revision') })
+const PageRevisionSchema = z.discriminatedUnion('kind', [
+  NoRevisionSchema,
+  z.strictObject({ kind: z.literal('matches'), revisionId: z.string().nonempty() }),
+])
+const ParentMoveSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('root') }),
+  z.strictObject({ kind: z.literal('page'), parentId: z.uuid() }),
+])
+
+export type ParentMove = z.infer<typeof ParentMoveSchema>
+export type PageRevision = z.infer<typeof PageRevisionSchema>
+
+export const wikiRevisionAt = (revisionId: string | undefined): PageRevision =>
+  Predicate.isNullish(revisionId) ? { kind: 'no-revision' } : { kind: 'matches', revisionId }
+
 export const UpdatePageSchema = objectInOrder([
   ['title', z.string().nonempty().max(MAX_PAGE_TITLE_LENGTH).optional()],
   ['content', z.string().max(MAX_PAGE_CONTENT_LENGTH).optional()],
-  ['parentId', z.uuid().nullable().optional()],
+  ['parent', ParentMoveSchema.optional()],
   /*
    * PROJ-483: renaming a page's slug leaves a wiki_redirects entry for the old
    * slug so existing links/bookmarks keep resolving (services/wiki.ts).
    */
   ['slug', SlugSchema.optional()],
-  /*
-   * PROJ-484: optimistic locking. Omitted → today's last-write-wins behavior
-   * (deprecated, transitional). Provided → must match the page's current latest
-   * revision id, or the write is rejected with a structured conflict. `null` means
-   * "I read this page before it had ever been revised" (services/wiki.ts).
-   */
-  ['baseRevisionId', z.string().nullable().optional()],
+  // Omit the guard for an unchecked update, or explicitly check that the page has no revisions.
+  ['baseRevision', PageRevisionSchema.optional()],
   /*
    * PROJ-484: optional edit message/changelog note, stored on the revision
    * created for this write (only recorded when `content` changes).
    */
   ['summary', z.string().max(MAX_REVISION_SUMMARY_LENGTH).optional()],
-]).refine(
-  (draft) =>
-    Predicate.isNotNullish(draft.title) ||
-    Predicate.isNotNullish(draft.content) ||
-    Option.isSome(Option.fromUndefinedOr(draft.parentId)) ||
-    Predicate.isNotNullish(draft.slug),
-  {
-    message: 'At least one of title, content, parentId, or slug must be provided',
-  },
-)
+])
+  .strict()
+  .refine(
+    (draft) =>
+      Predicate.isNotNullish(draft.title) ||
+      Predicate.isNotNullish(draft.content) ||
+      Predicate.isNotNullish(draft.parent) ||
+      Predicate.isNotNullish(draft.slug),
+    {
+      message: 'At least one of title, content, parent, or slug must be provided',
+    },
+  )
 
 /*
  * PROJ-488 (R6): the optional YAML frontmatter block parsed out of a page's `content`
@@ -116,7 +129,7 @@ export const WikiFrontmatterSchema = objectInOrder([
    * Normalized to unix seconds by services/wiki-frontmatter.ts before this schema
    * runs (YAML dates parse to JS Date instances; ISO strings are also accepted).
    */
-  ['verified_at', z.number().int().nonnegative().nullable().optional()],
+  ['verified_at', z.number().int().nonnegative().optional()],
   ['verified_by', z.string().nonempty().max(MAX_VERIFIER_LENGTH).optional()],
   ['owners', z.array(z.string().nonempty().max(MAX_OWNER_LENGTH)).max(MAX_OWNER_COUNT).optional()],
   /*
@@ -171,12 +184,12 @@ export const ListPagesInputSchema = objectInOrder([
    */
   ['includeTemplates', z.boolean().optional().default(false)],
   ['includeWorkspacePages', IncludeWorkspacePagesSchema],
-])
+]).default({ includeTemplates: false, includeWorkspacePages: false })
 
 export const WikiTreeInputSchema = objectInOrder([
   ['projectId', z.uuid().optional()],
   ['includeWorkspacePages', IncludeWorkspacePagesSchema],
-])
+]).optional()
 
 export const SearchWikiInputSchema = objectInOrder([
   ['query', z.string()],
@@ -204,13 +217,15 @@ export const WikiRevisionDiffInputSchema = z.object({
   against: z.string().nonempty().optional().default('current'),
 })
 
-export const DeleteWikiPageOptionsSchema = z.object({
-  /*
-   * Default (false): children are promoted to the deleted page's parent. true: the
-   * deleted page's entire subtree is removed too.
-   */
-  cascade: z.boolean().optional().default(false),
-})
+export const DeleteWikiPageOptionsSchema = z
+  .object({
+    /*
+     * Default (false): children are promoted to the deleted page's parent. true: the
+     * deleted page's entire subtree is removed too.
+     */
+    cascade: z.boolean().optional(),
+  })
+  .optional()
 
 // PROJ-485: broken-link reporting, optionally scoped to a project.
 export const ListBrokenWikiLinksInputSchema = z.object({
@@ -233,17 +248,19 @@ export const BackfillWikiLinksCursorSchema = objectInOrder([
  * previous call; `updatedSince` limits the scope to pages touched at/after that time
  * (e.g. "just what changed since the last run").
  */
-export const BackfillWikiLinksInputSchema = z.object({
-  cursor: BackfillWikiLinksCursorSchema.nullish(),
-  pageBudget: z.coerce
-    .number()
-    .int()
-    .min(MIN_PAGE_SIZE)
-    .max(MAX_BACKFILL_PAGE_BUDGET)
-    .optional()
-    .default(DEFAULT_BACKFILL_PAGE_BUDGET),
-  updatedSince: z.coerce.number().int().nonnegative().optional(),
-})
+export const BackfillWikiLinksInputSchema = z
+  .object({
+    cursor: BackfillWikiLinksCursorSchema.optional(),
+    pageBudget: z.coerce
+      .number()
+      .int()
+      .min(MIN_PAGE_SIZE)
+      .max(MAX_BACKFILL_PAGE_BUDGET)
+      .optional()
+      .default(DEFAULT_BACKFILL_PAGE_BUDGET),
+    updatedSince: z.coerce.number().int().nonnegative().optional(),
+  })
+  .default({ pageBudget: DEFAULT_BACKFILL_PAGE_BUDGET })
 
 /*
  * PROJ-489 (R7): the maintenance queue of computed-stale/unverified/explicitly stale-or-
@@ -263,35 +280,26 @@ export const ListStaleWikiPagesInputSchema = objectInOrder([
   ],
   ['offset', z.coerce.number().int().nonnegative().optional().default(DEFAULT_OFFSET)],
   ['includeWorkspacePages', IncludeWorkspacePagesSchema],
-])
+]).default({ limit: DEFAULT_MAINTENANCE_PAGE_SIZE, offset: DEFAULT_OFFSET, includeWorkspacePages: false })
 
-/*
- * PROJ-490 (R8): section-addressed patch operations. `baseRevisionId` is required
- * (not optional, unlike UpdatePageSchema) — patch_wiki_page is a new tool with no
- * last-write-wins transition period to preserve; every patch declares what it read.
- * `null` means "the page has never been revised" (same convention as UpdatePageSchema).
- */
+// Section-addressed writes always declare what they read, including an unrevised page.
 const PatchBaseFields = {
-  baseRevisionId: z.string().nullable(),
+  baseRevision: PageRevisionSchema,
   summary: z.string().max(MAX_REVISION_SUMMARY_LENGTH).optional(),
 }
 
-export const WikiFrontmatterPatchValuesSchema = objectInOrder([
-  ['type', z.string().nonempty().max(MAX_WIKI_TYPE_LENGTH).nullable().optional()],
-  ['tags', z.array(z.string().nonempty().max(MAX_TAG_LENGTH)).max(MAX_WIKI_TAG_COUNT).nullable().optional()],
-  ['status', z.enum(['draft', 'current', 'stale', 'deprecated']).nullable().optional()],
-  ['verified_at', z.union([z.number(), z.string()]).nullable().optional()],
-  ['verified_by', z.string().nonempty().max(MAX_VERIFIER_LENGTH).nullable().optional()],
-  ['owners', z.array(z.string().nonempty().max(MAX_OWNER_LENGTH)).max(MAX_OWNER_COUNT).nullable().optional()],
-  ['verify_interval', z.number().int().positive().max(MAX_VERIFY_INTERVAL_DAYS).nullable().optional()],
-  ['template', z.boolean().nullable().optional()],
-])
-  .strict()
-  .refine((patch) => Array.isArrayNonEmpty(Object.keys(patch)), {
-    message: 'values must include at least one frontmatter key',
-  })
+const WikiFrontmatterPatchValuesSchema = objectInOrder([
+  ['type', z.string().nonempty().max(MAX_WIKI_TYPE_LENGTH).optional()],
+  ['tags', z.array(z.string().nonempty().max(MAX_TAG_LENGTH)).max(MAX_WIKI_TAG_COUNT).optional()],
+  ['status', z.enum(['draft', 'current', 'stale', 'deprecated']).optional()],
+  ['verified_at', z.union([z.number(), z.string()]).optional()],
+  ['verified_by', z.string().nonempty().max(MAX_VERIFIER_LENGTH).optional()],
+  ['owners', z.array(z.string().nonempty().max(MAX_OWNER_LENGTH)).max(MAX_OWNER_COUNT).optional()],
+  ['verify_interval', z.number().int().positive().max(MAX_VERIFY_INTERVAL_DAYS).optional()],
+  ['template', z.boolean().optional()],
+]).strict()
 
-export type WikiFrontmatterPatchValues = z.infer<typeof WikiFrontmatterPatchValuesSchema>
+const FrontmatterFieldSchema = WikiFrontmatterPatchValuesSchema.keyof()
 
 const AppendSectionFields = fieldsInOrder([
   ['op', z.literal('append_to_section')],
@@ -311,30 +319,45 @@ const InsertAfterHeadingFields = fieldsInOrder([
   ['text', z.string().nonempty().max(MAX_PAGE_CONTENT_LENGTH)],
 ])
 
-export const PatchWikiPageInputSchema = z.discriminatedUnion('op', [
-  z.object({
-    ...AppendSectionFields,
-    ...PatchBaseFields,
-  }),
-  z.object({
-    ...ReplaceSectionFields,
-    ...PatchBaseFields,
-  }),
-  z.object({
-    ...InsertAfterHeadingFields,
-    ...PatchBaseFields,
-  }),
-  z.object({
-    op: z.literal('append_to_page'),
-    text: z.string().nonempty().max(MAX_PAGE_CONTENT_LENGTH),
-    ...PatchBaseFields,
-  }),
-  z.object({
-    op: z.literal('set_frontmatter'),
-    values: WikiFrontmatterPatchValuesSchema,
-    ...PatchBaseFields,
-  }),
-])
+export const PatchWikiPageInputSchema = z
+  .discriminatedUnion('op', [
+    z.object({
+      ...AppendSectionFields,
+      ...PatchBaseFields,
+    }),
+    z.object({
+      ...ReplaceSectionFields,
+      ...PatchBaseFields,
+    }),
+    z.object({
+      ...InsertAfterHeadingFields,
+      ...PatchBaseFields,
+    }),
+    z.object({
+      op: z.literal('append_to_page'),
+      text: z.string().nonempty().max(MAX_PAGE_CONTENT_LENGTH),
+      ...PatchBaseFields,
+    }),
+    z.object({
+      op: z.literal('set_frontmatter'),
+      values: WikiFrontmatterPatchValuesSchema.optional(),
+      remove: z.array(FrontmatterFieldSchema).max(FrontmatterFieldSchema.options.length).optional(),
+      ...PatchBaseFields,
+    }),
+  ])
+  .superRefine((patch, context) => {
+    if (patch.op !== 'set_frontmatter') {
+      return
+    }
+    const keys = patch.values ? Object.keys(patch.values) : []
+    const remove = patch.remove ?? []
+    if (Array.isArrayEmpty(keys) && Array.isArrayEmpty(remove)) {
+      context.addIssue({ code: 'custom', message: 'Provide at least one frontmatter field to set or remove' })
+    }
+    if (remove.some((key) => keys.includes(key))) {
+      context.addIssue({ code: 'custom', message: 'A frontmatter field cannot be set and removed together' })
+    }
+  })
 
 export type PatchWikiPageInput = z.infer<typeof PatchWikiPageInputSchema>
 
@@ -344,14 +367,10 @@ export type PatchWikiPageInput = z.infer<typeof PatchWikiPageInputSchema>
  * (same project-visibility rule as any other project-scoped page) — projectId narrows to
  * one project's templates rather than restricting the picker to workspace-only pages.
  */
-export const ListWikiTemplatesInputSchema = z.object({
-  projectId: z.uuid().optional(),
-})
+export const ListWikiTemplatesInputSchema = z.object({ projectId: z.uuid().optional() }).optional()
 
 // PROJ-493 (R11): watch a page, or its whole current+future subtree.
-export const WatchWikiPageInputSchema = z.object({
-  subtree: z.boolean().optional().default(false),
-})
+export const WatchWikiPageInputSchema = z.object({ subtree: z.boolean().optional() }).optional()
 
 export const ListWikiNotificationsInputSchema = objectInOrder([
   ['unreadOnly', BooleanQueryParam.optional().default(false)],
@@ -371,9 +390,19 @@ export const ListWikiNotificationsInputSchema = objectInOrder([
 export const MarkWikiNotificationsReadInputSchema = objectInOrder([
   ['ids', z.array(z.string()).max(MAX_MARK_READ_IDS).optional()],
   ['all', z.boolean().optional().default(false)],
-]).refine((input) => input.all || (Predicate.isNotNullish(input.ids) && Array.isArrayNonEmpty(input.ids)), {
-  message: 'Either `all: true` or a non-empty `ids` array must be provided',
-})
+])
+  .optional()
+  .transform((input, context) => {
+    if (input?.all === true) {
+      return { kind: 'all' as const }
+    }
+    const ids = input?.ids
+    if (Predicate.isNotNullish(ids) && Array.isArrayNonEmpty(ids)) {
+      return { kind: 'ids' as const, ids }
+    }
+    context.addIssue({ code: 'custom', message: 'Either `all: true` or a non-empty `ids` array must be provided' })
+    return z.NEVER
+  })
 
 /*
  * PROJ-493 (R11): list_wiki_changes — cheap delta polling for agents. `since` is
@@ -412,26 +441,20 @@ export const ExportWikiInputSchema = z.discriminatedUnion('scope', [
   ]),
 ])
 
-/*
- * PROJ-495 (R13): server-side per-user draft, replacing the PROJ-227 localStorage
- * autosave. title/content are both required (a draft is always a full snapshot of the
- * editor state, not a partial patch). baseRevisionId is optional/nullable, but unlike
- * UpdatePageSchema's "omitted preserves last-write-wins" convention, a draft's
- * baseRevisionId column has no tri-state to preserve — saveWikiDraft (services/
- * wiki-drafts.ts) coerces an omitted value to `null` on every save (insert or upsert),
- * same as an explicit `null`, meaning "the page had no revisions yet when the draft was
- * started". Callers that want to keep the draft's existing baseRevisionId must resend it
- * explicitly (the WikiPage.tsx client always does).
- */
+// A draft is a complete snapshot. An omitted baseRevisionId records an unrevised page.
+const DraftHeadSchema = z.discriminatedUnion('kind', [
+  NoRevisionSchema,
+  z.strictObject({ kind: z.literal('matches'), revisionId: z.uuid() }),
+])
 export const SaveWikiDraftInputSchema = objectInOrder([
   ['title', z.string().nonempty().max(MAX_PAGE_TITLE_LENGTH)],
   ['content', z.string().max(MAX_PAGE_CONTENT_LENGTH)],
-  ['baseRevisionId', z.string().nullable().optional()],
-  ['expectedDraftRevision', z.uuid().nullable().optional()],
-])
+  ['baseRevisionId', z.string().nonempty().optional()],
+  ['draftPrecondition', DraftHeadSchema.optional()],
+]).strict()
 
-export const WikiDraftRevisionInputSchema = z.object({ expectedDraftRevision: z.uuid().nullable() })
-export const VersionedWikiDraftInputSchema = SaveWikiDraftInputSchema.required({ expectedDraftRevision: true })
+export const WikiDraftRevisionInputSchema = z.strictObject({ draftPrecondition: DraftHeadSchema })
+export const VersionedWikiDraftInputSchema = SaveWikiDraftInputSchema.required({ draftPrecondition: true })
 
 // PROJ-496 (R14): trash listing (services/wiki.ts#listWikiTrash) — same shape/limits as
 // ListStaleWikiPagesInputSchema.
@@ -448,4 +471,4 @@ export const ListWikiTrashInputSchema = objectInOrder([
       .default(DEFAULT_MAINTENANCE_PAGE_SIZE),
   ],
   ['offset', z.coerce.number().int().nonnegative().optional().default(DEFAULT_OFFSET)],
-])
+]).default({ limit: DEFAULT_MAINTENANCE_PAGE_SIZE, offset: DEFAULT_OFFSET })

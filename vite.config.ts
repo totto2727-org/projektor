@@ -1,8 +1,7 @@
-import { effrontAlchemy } from '@effront/alchemy/cloudflare/vite'
-import { effrontTailwind } from '@effront/tailwind'
-import { effront } from '@effront/vite'
+import tailwindcss from '@tailwindcss/vite'
 import { generateIgnorePatterns } from '@totto2727/gitignore-patterns'
 import lintPreset from '@totto2727/oxlint/preset/application'
+import { plugin } from 'effect/ui/html/HtmlServerVite'
 import { defineConfig } from 'vite-plus'
 
 import { nativeWorkerProject } from './tests/native-workers/project.ts'
@@ -10,7 +9,6 @@ import { deployment } from './worker-graph.ts'
 
 const ignorePatterns = await generateIgnorePatterns(new URL('.', import.meta.url))
 
-// oxlint-disable-next-line import/no-default-export -- Vite loads its configuration from the default export.
 export default defineConfig({
   fmt: {
     arrowParens: 'always',
@@ -27,12 +25,70 @@ export default defineConfig({
     extends: [lintPreset],
     ignorePatterns,
     options: { typeAware: true, typeCheck: true },
+    overrides: [
+      // Test doubles intentionally implement only the host behavior exercised by each test.
+      {
+        files: [
+          '**/*.test.ts',
+          'src/api/test/fixture-api.ts',
+          'src/api/test/native-fetch.ts',
+          'src/web/server/test/resources.ts',
+          'src/web/test/database.ts',
+          'tests/native-workers/native-fixture-core.ts',
+        ],
+        rules: { 'typescript/no-unsafe-type-assertion': 'off' },
+      },
+      // Cloudflare and Alchemy dispatch these exact Worker entrypoints through their default exports.
+      {
+        files: [
+          'src/api/worker.ts',
+          'src/web/worker.ts',
+          'workers/core.ts',
+          'tests/e2e-alchemy/api.worker.ts',
+          'tests/e2e-alchemy/core.worker.ts',
+          'tests/native-workers/api.worker.ts',
+          'tests/native-workers/core.worker.ts',
+        ],
+        rules: { 'import/no-default-export': 'off' },
+      },
+      // Effect UI reads the server route layer from this document entrypoint.
+      { files: ['src/web/effect-ui/entry.server.ts'], rules: { 'import/no-default-export': 'off' } },
+      // Migration fixtures use native SQLite, including historical FTS databases and synchronous setup.
+      {
+        files: [
+          'src/db/test/migration-upgrades.test.ts',
+          'src/db/test/migrations.test.ts',
+          'src/db/test/review-target-migration.test.ts',
+          'src/web/test/database.ts',
+          'standard-migrations-adoption.test.ts',
+        ],
+        rules: { 'rules/no-node-imports': ['error', { allow: ['sqlite'] }] },
+      },
+      {
+        files: ['src/db/test/helpers.ts'],
+        rules: { 'rules/no-node-imports': ['error', { allow: ['fs', 'sqlite'] }] },
+      },
+      // The test hosts require a multipart Buffer, an RPC context, and the native module list.
+      {
+        files: ['tests/e2e-alchemy/reader-fixtures.ts'],
+        rules: { 'rules/no-node-imports': ['error', { allow: ['buffer'] }] },
+      },
+      {
+        files: ['tests/native-workers/native-fixture-core.ts'],
+        rules: { 'rules/no-node-imports': ['error', { allow: ['async_hooks'] }] },
+      },
+      {
+        files: ['tests/native-workers/project.ts'],
+        rules: { 'rules/no-node-imports': ['error', { allow: ['module'] }] },
+      },
+    ],
   },
   plugins: [
-    effront({ application: './src/web/entry.effront.tsx' }),
-    effrontAlchemy({ worker: deployment.frontend.main }),
-    ...effrontTailwind({ stylesheet: './src/web/styles/app.css' }),
+    tailwindcss(),
+    // Let Alchemy's Workerd middleware own routes in dev. Effect still builds the shared HTML document.
+    { ...plugin({ entry: deployment.frontend.documentEntry }), enforce: 'post' },
   ],
+  environments: { client: { build: { outDir: deployment.frontend.clientDirectory } } },
   resolve: { tsconfigPaths: true },
   run: {
     tasks: {

@@ -1,5 +1,5 @@
+import { describe, expect, test, vi } from '@effect/vitest'
 import { Effect, Iterable, Schema } from 'effect'
-import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { getFlowMetrics } from '#commands/flow-metrics.ts'
 /*
@@ -320,16 +320,7 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
 
     const prepares = vi.spyOn(env.DB, 'prepare')
 
-    const metrics = (await getFlowMetrics(ctx, {
-      projectId,
-      since,
-      until,
-      granularity: 'week',
-    })) as {
-      cycleTime: { count: number }
-      humanInterventions: { count: number; avg: number | null }
-      autonomyRatio: { count: number; avg: number | null }
-    }
+    const metrics = await runTestEffect(getFlowMetrics(ctx, { projectId, since, until, granularity: 'week' }))
     const queryCount = prepares.mock.calls.length
     vi.restoreAllMocks()
 

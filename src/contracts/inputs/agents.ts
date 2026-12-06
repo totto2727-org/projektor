@@ -10,30 +10,20 @@ const MAX_START_WORK_PATHS = 100
 export const RegisterAgentSchema = objectInOrder([
   ['issueId', z.uuid().optional()],
   ['name', z.string().nonempty().max(MAX_AGENT_NAME_LENGTH)],
-  /*
-   * PROJ-336: deprecated — accepted for MCP client compatibility but ignored by
-   * the service (see services/agents.ts). It was the original spoofable
-   * review-gate signal; PROJ-287 rebound the gate to live leases instead.
-   */
-  ['kind', z.enum(['agent', 'human']).optional()],
-])
+]).strict()
 
 /*
  * PROJ-894: `id` may be omitted when the calling credential owns exactly one agent
  * session — see services/agent-identity.ts. Fleets sharing a credential must pass it.
  */
-export const HeartbeatAgentSchema = z.object({
-  id: z.uuid().optional(),
-})
-
-export const EndAgentSchema = z.object({
+export const AgentSessionIdSchema = z.strictObject({
   id: z.uuid().optional(),
 })
 
 /*
  * PROJ-932: projectId accepts a UUID or a project key, resolved the same way list_issues
- * resolves its projectId filter. includeStale widens the default live-only filter to
- * every session in the workspace, including ended/stale ones.
+ * resolves its projectId filter. includeStale includes stale active sessions but
+ * never ended ones.
  */
 export const ListActiveAgentsSchema = objectInOrder([
   ['issueId', z.uuid().optional()],

@@ -1,16 +1,14 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect, String, Predicate, Iterable } from 'effect'
+import { beforeEach, describe, expect, test } from '@effect/vitest'
+import { String, Predicate, Iterable } from 'effect'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { configureCore, env } from '#api/test/fixture-api.ts'
 import type { ReviewFilter, ReviewStatus } from '#contracts/review-targets.ts'
 import { SearchResultsSchema } from '#contracts/web-schemas/issue-actions.ts'
 import { IssuePageSchema } from '#contracts/web-schemas/issues.ts'
 import type { WebRequest } from '#core/web/scope.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
-
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 interface ReviewQueries {
   page: (query: string, workspace?: string) => Promise<typeof IssuePageSchema.Type>
@@ -37,7 +35,10 @@ const createReviewQueries = function createReviewQueries(request: WebRequest, wo
     async search(review, projectId, workspace = workspaceId) {
       const client = makeCoreClient(Reflect.get(env, 'CORE'))
       return runTestEffect(
-        decodeCoreReply(SearchResultsSchema, client.webIssueSearch(request, workspace, 'Needle', projectId, review)),
+        decodeCoreReply(
+          SearchResultsSchema,
+          client.webIssueSearch(request, { workspaceId: workspace, query: 'Needle', projectId, review }),
+        ),
       )
     },
   }
@@ -68,7 +69,7 @@ const appendReviewPages = async (
   }
   const query = new URLSearchParams({ review: 'active', limit: '7', cursor })
   const next = await page(query.toString())
-  expect(next.total).toBeNull()
+  expect(next).not.toHaveProperty('total')
   expect(next.items).toHaveLength(7)
   seen.push(...next.items.map((row) => row.id))
   await appendReviewPages(page, next.nextCursor, seen)

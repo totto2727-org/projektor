@@ -1,5 +1,5 @@
+import { expect, describe, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect, describe, test } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -262,7 +262,7 @@ const pageTemplatesCases: WikiCase[] = [
       await createTemplate()
 
       const result = mcpData(
-        await mcpCall(workspaceId, { arguments: {}, name: 'list_wiki_templates' }, authHeaders(token, slug)),
+        await mcpCall(workspaceId, { name: 'list_wiki_templates' }, authHeaders(token, slug)),
         TitleListResponse,
       )
       expect(result.map((resultPage) => resultPage.title)).toStrictEqual(['Runbook Template'])
@@ -311,7 +311,7 @@ describe('wiki built-in template seeding on workspace creation (PROJ-491)', () =
     })
     expect(listRes.status).toBe(200)
     const templatesShape = Schema.Array(
-      Schema.Struct({ title: Schema.String, type: Schema.Union([Schema.String, Schema.Null]) }),
+      Schema.Struct({ title: Schema.String, type: Schema.optional(Schema.String) }),
     ).pipe(Schema.mutable)
     const templates = await readNativeJson(listRes, templatesShape)
     expect(templates.map((template) => template.title).toSorted()).toStrictEqual([

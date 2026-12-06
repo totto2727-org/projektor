@@ -1,3 +1,4 @@
+import { Predicate } from 'effect'
 import { z } from 'zod'
 
 import { MAX_PROJECT_DESCRIPTION_LENGTH, MAX_PROJECT_NAME_LENGTH } from '#contracts/project-limits.ts'
@@ -20,15 +21,22 @@ export const CreateProjectSchema = objectInOrder([
        * PROJ-440: no leading digit, so KEY-NUMBER issue refs (ISSUE_REF_PATTERN in
        * services/issues.ts) stay unambiguous.
        */
-      // oxlint-disable-next-line eslint/require-unicode-regexp -- Keep ASCII-only key folding and Zod's public regex error metadata.
-      .regex(/^[A-Z][A-Z0-9]*$/i)
+      .regex(/^[A-Za-z][A-Za-z0-9]*$/u, 'Invalid string: must match pattern /^[A-Z][A-Z0-9]*$/i')
       .transform((key) => key.toUpperCase()),
   ],
   ['description', z.string().max(MAX_PROJECT_DESCRIPTION_LENGTH).optional()],
-  // PROJ-253: per-project agent WIP cap. null/omitted = workspace default.
-  ['agentWipLimit', z.number().int().min(MIN_AGENT_WIP_LIMIT).max(MAX_AGENT_WIP_LIMIT).nullable().optional()],
+  ['agentWipLimit', z.number().int().min(MIN_AGENT_WIP_LIMIT).max(MAX_AGENT_WIP_LIMIT).optional()],
 ])
 
-export const UpdateProjectSchema = CreateProjectSchema.partial().extend({
-  archived: z.boolean().optional(),
-})
+export const UpdateProjectSchema = CreateProjectSchema.partial()
+  .extend({
+    archived: z.boolean().optional(),
+    clear: z.tuple([z.literal('agentWipLimit')]).optional(),
+  })
+  .refine((input) => Object.values(input).some((value) => Predicate.isNotNullish(value)), {
+    message: 'Nothing to update',
+  })
+  .refine(({ clear, agentWipLimit }) => !clear || Predicate.isNullish(agentWipLimit), {
+    message: 'Agent WIP limit cannot be set and cleared in the same update',
+    path: ['clear'],
+  })

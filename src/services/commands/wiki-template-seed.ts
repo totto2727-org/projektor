@@ -1,4 +1,5 @@
-import { Crypto, Effect } from 'effect'
+import { Effect } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -100,8 +101,8 @@ export const buildDefaultWikiTemplateStatements = Effect.fn('buildDefaultWikiTem
   const orm = drizzle(db, { schema })
   const now = currentEpochSeconds()
 
-  const cryptoService = yield* Crypto.Crypto
-  const parentId = yield* cryptoService.randomUUIDv4()
+  const cryptoService = yield* SecureRandom.SecureRandom
+  const parentId = yield* cryptoService.uuidV4()
   const insertTemplateParent = orm.insert(schema.wikiPages)
   const parentValues = fieldsInOrder([
     ['id', parentId],
@@ -140,7 +141,7 @@ export const buildDefaultWikiTemplateStatements = Effect.fn('buildDefaultWikiTem
         const content = `---\ntype: ${template.type}\nstatus: draft\ntemplate: true\n---\n${template.body}`
         const insertTemplate = orm.insert(schema.wikiPages)
         const templateValues = fieldsInOrder([
-          ['id', yield* cryptoService.randomUUIDv4()],
+          ['id', yield* cryptoService.uuidV4()],
           // PROJ-816
           ['searchRowid', newSearchRowid()],
           ['workspaceId', workspaceId],

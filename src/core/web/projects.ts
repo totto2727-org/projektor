@@ -1,11 +1,12 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
 import type { Types } from 'effect'
-import { Array, DateTime, Effect } from 'effect'
+import { Array, DateTime, Effect, Predicate } from 'effect'
 
 import * as commands from '#commands/projects.ts'
 import { defaultFlowMetricsStartDate, flowMetricsUtcMidnight } from '#contracts/flow-metrics-range.ts'
 import { HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { LAST_SECOND_OF_DAY } from '#contracts/time.ts'
 import {
   CreatedProjectSchema,
@@ -13,13 +14,14 @@ import {
   ProjectOverviewSchema,
   ProjectSummariesSchema,
 } from '#contracts/web-schemas/projects.ts'
+import type { Project, RecentIssue } from '#contracts/web-schemas/projects.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { drizzle, schema } from '#db'
 import { queryEffect } from '#services/errors.ts'
 import type { DataQueryError } from '#services/errors.ts'
 import { getFlowMetrics } from '#services/flow-metrics.ts'
-import { findProjectById, listProjectSummaries, projectSummaryVisibility } from '#services/projects.ts'
+import { findProjectById } from '#services/projects.ts'
 import type { WikiListOptions } from '#services/wiki.ts'
 import { listWikiPages } from '#services/wiki.ts'
 
@@ -33,10 +35,21 @@ import type { RequestScope, WebRequest } from './scope.ts'
 const RECENT_PROJECT_ITEM_LIMIT = 5
 
 interface ProjectHandlers<R> {
-  webProjectCatalog: (request: WebRequest, includeArchived: boolean) => Effect.Effect<string, never, R>
-  webProjectOverview: (request: WebRequest, workspaceId: string, projectId: string) => Effect.Effect<string, never, R>
-  webCreateProject: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R>
-  webUpdateProject: (proof: BrowserCommand, id: string, input: unknown) => Effect.Effect<string, never, R>
+  webProjectCatalog: (
+    request: WebRequest,
+    includeArchived: boolean,
+  ) => Effect.Effect<string, never, R | CorePlatformServices>
+  webProjectOverview: (
+    request: WebRequest,
+    workspaceId: string,
+    projectId: string,
+  ) => Effect.Effect<string, never, R | CorePlatformServices>
+  webCreateProject: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R | CorePlatformServices>
+  webUpdateProject: (
+    proof: BrowserCommand,
+    id: string,
+    input: unknown,
+  ) => Effect.Effect<string, never, R | CorePlatformServices>
 }
 
 interface RecentProjectIssueOptions {
@@ -45,12 +58,52 @@ interface RecentProjectIssueOptions {
   scope: RequestScope
 }
 
-type RecentProjectIssue = Pick<typeof schema.issues.$inferSelect, 'id' | 'number' | 'title'> & {
+type RecentProjectIssueRow = Pick<typeof schema.issues.$inferSelect, 'id' | 'number' | 'title'> & {
   project_key: typeof schema.projects.$inferSelect.key | null
   status_name: typeof schema.taskStatuses.$inferSelect.name | null
   status_key: typeof schema.taskStatuses.$inferSelect.key | null
   status_category: typeof schema.taskStatuses.$inferSelect.category | null
   updated_at: typeof schema.issues.$inferSelect.updatedAt
+}
+
+const projectForBrowser = function projectForBrowser({
+  id,
+  name,
+  key,
+  slug,
+  description,
+  archivedAt,
+  workspaceId,
+  createdAt,
+  updatedAt,
+}: typeof schema.projects.$inferSelect): Project {
+  return {
+    id,
+    name,
+    key,
+    workspaceId,
+    createdAt,
+    updatedAt,
+    ...(Predicate.isNullish(slug) ? undefined : { slug }),
+    ...(Predicate.isNullish(description) ? undefined : { description }),
+    ...(Predicate.isNullish(archivedAt) ? undefined : { archivedAt }),
+  }
+}
+
+const recentIssueForBrowser = function recentIssueForBrowser({
+  project_key,
+  status_name,
+  status_key,
+  status_category,
+  ...issue
+}: RecentProjectIssueRow): RecentIssue {
+  return {
+    ...issue,
+    ...(Predicate.isNullish(project_key) ? undefined : { project_key }),
+    ...(Predicate.isNullish(status_name) ? undefined : { status_name }),
+    ...(Predicate.isNullish(status_key) ? undefined : { status_key }),
+    ...(Predicate.isNullish(status_category) ? undefined : { status_category }),
+  }
 }
 
 const sixWeekRange = function sixWeekRange(now = DateTime.nowUnsafe()): {
@@ -83,7 +136,7 @@ const listRecentProjectWikiPages = function listRecentProjectWikiPages(
 const listRecentProjectIssues = function listRecentProjectIssues(
   db: CoreEnvironment['DB'],
   { workspaceId, projectId, scope }: RecentProjectIssueOptions,
-): Effect.Effect<RecentProjectIssue[], DataQueryError> {
+): Effect.Effect<RecentIssue[], DataQueryError> {
   const orm = drizzle(db, { schema })
   return queryEffect('recently-updated-project-issues', async () =>
     orm
@@ -110,7 +163,7 @@ const listRecentProjectIssues = function listRecentProjectIssues(
       .orderBy(desc(schema.issues.updatedAt), desc(schema.issues.id))
       .limit(RECENT_PROJECT_ITEM_LIMIT)
       .all(),
-  )
+  ).pipe(Effect.map((rows) => rows.map((row) => recentIssueForBrowser(row))))
 }
 
 export const makeProjectHandlers = <R>(
@@ -123,10 +176,7 @@ export const makeProjectHandlers = <R>(
         ProjectSummariesSchema,
         Effect.gen(function* () {
           const scope = yield* loadBrowserScope(env, request, { workspaceHint: '', projectHint: '' })
-          return yield* listProjectSummaries(env.DB, scope.user.id, {
-            visibility: projectSummaryVisibility(scope.user.id),
-            includeArchived,
-          })
+          return yield* commands.listProjectsAcrossWorkspaces(scope.user.id, env.DB, includeArchived)
         }),
       ),
     ),
@@ -154,7 +204,7 @@ export const makeProjectHandlers = <R>(
               { concurrency: 3 },
             )
             return fieldsInOrder([
-              ['project', project],
+              ['project', projectForBrowser(project)],
               ['issues', issues],
               ['wiki', wiki],
               ['flow', flow],

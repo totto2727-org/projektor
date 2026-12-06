@@ -14,10 +14,16 @@ import {
 import { ApiWorkspace } from '#contracts/api-auth.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { ValidationError } from '#contracts/errors.ts'
+import { WORKSPACE_BRAND_FIELDS } from '#contracts/inputs/workspace-brand.ts'
 import { DeleteWorkspaceInput } from '#contracts/inputs/workspaces.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
+import {
+  objectInputSchema,
+  requiredObjectInputSchema,
+  describedInputProperty,
+  requireStringArgument,
+} from './input-schema.ts'
 import type { MCPTool, PluginContext } from './types.ts'
 
 const currentWorkspace = async function currentWorkspace(ctx: PluginContext): Promise<typeof ApiWorkspace.Type> {
@@ -36,7 +42,7 @@ export const workspacesTools: MCPTool[] = [
     async handler(_input, ctx) {
       return apiReply(ApiResults.apiListWorkspaces, ctx.core.apiListWorkspaces(ctx.actor))
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_workspaces',
   },
   {
@@ -98,7 +104,7 @@ export const workspacesTools: MCPTool[] = [
       const result = await getWorkspaceWithMembers(ctx, ws)
       return result.members
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_members',
   },
   {
@@ -122,9 +128,7 @@ export const workspacesTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Remove a member from the workspace. Owner only. Cannot remove yourself.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string userId; direct calls still forward their supplied value.
-      const { userId } = input as { userId: string }
-      return removeMember(ctx, userId)
+      return removeMember(ctx, requireStringArgument(input.userId, 'userId'))
     },
     inputSchema: requiredObjectInputSchema(['userId'], {
       userId: describedInputProperty('string', 'ID of the user to remove'),
@@ -135,9 +139,8 @@ export const workspacesTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: "Change a workspace member's role. Owner only.",
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string userId and a declared role; direct calls still reach service validation.
-      const { userId, role } = input as { userId: string; role: string }
-      return updateMemberRole(ctx, userId, { role })
+      const { userId, role } = input
+      return updateMemberRole(ctx, requireStringArgument(userId, 'userId'), { role })
     },
     inputSchema: requiredObjectInputSchema(['userId', 'role'], {
       userId: describedInputProperty('string', 'ID of the user whose role to change'),
@@ -148,29 +151,34 @@ export const workspacesTools: MCPTool[] = [
   {
     annotations: READ,
     description:
-      "Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are null.",
+      "Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are omitted.",
     async handler(_input, ctx) {
       return getWorkspaceBrand(ctx, await currentWorkspaceSlug(ctx))
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'get_workspace_brand',
   },
   {
     annotations: IDEMPOTENT_WRITE,
     description:
-      "Update the current workspace's white-label branding overrides. Admin+ only. Pass a field as null to clear it back to the deploy-level default; omit a field to leave it unchanged.",
+      "Update the current workspace's white-label branding overrides. Admin+ only. List fields in clear to restore their deployment defaults. Leave a field out to keep it unchanged.",
     async handler(input, ctx) {
       return updateWorkspaceBrand(ctx, await currentWorkspaceSlug(ctx), input)
     },
     inputSchema: objectInputSchema({
-      displayName: { type: ['string', 'null'], description: 'Workspace display name override' },
-      accent: { type: ['string', 'null'], description: 'Accent color as a hex string, e.g. #ff8800' },
+      displayName: { type: 'string', description: 'Workspace display name override' },
+      accent: { type: 'string', description: 'Accent color as a hex string, e.g. #ff8800' },
       onAccent: {
-        type: ['string', 'null'],
+        type: 'string',
         description: 'Text/icon color to use on top of the accent color, as a hex string',
       },
-      fontFamily: { type: ['string', 'null'], description: 'CSS font-family override' },
-      fontUrl: { type: ['string', 'null'], description: 'URL of a stylesheet defining fontFamily' },
+      fontFamily: { type: 'string', description: 'CSS font-family override' },
+      fontUrl: { type: 'string', description: 'URL of a stylesheet defining fontFamily' },
+      clear: {
+        type: 'array',
+        items: { type: 'string', enum: WORKSPACE_BRAND_FIELDS },
+        description: 'Overrides to clear and return to deployment defaults',
+      },
     }),
     name: 'update_workspace_brand',
   },

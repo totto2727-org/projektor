@@ -1,7 +1,8 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { currentEpochSeconds, SECONDS_PER_HOUR } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
@@ -178,7 +179,7 @@ const mintAsHuman = async function mintAsHuman(email: string, body: unknown): Pr
 }
 
 describe('covers PROJ-91: POST /auth/tokens — user-scoped minting', () => {
-  test('omitting workspaceId creates a token with null workspace_id', async () => {
+  test('omitting workspaceId and expiresAt creates a nonexpiring user-scoped token', async () => {
     const fixture = await seedFixture()
     const res = await mintAsHuman(fixture.user.email, {
       name: 'my-user-token',
@@ -188,11 +189,11 @@ describe('covers PROJ-91: POST /auth/tokens — user-scoped minting', () => {
     const body = await readNativeJson(res, TokenResponse)
     expect(body.token).toSatisfy(Predicate.isString)
 
-    const row = await env.DB.prepare('SELECT workspace_id FROM api_tokens WHERE name = ? AND user_id = ?')
+    const row = await env.DB.prepare('SELECT workspace_id, expires_at FROM api_tokens WHERE name = ? AND user_id = ?')
       .bind('my-user-token', fixture.user.id)
-      .first<{ workspace_id: string | null }>()
-    expect(row).not.toBeNull()
+      .first<{ workspace_id: string | null; expires_at: number | null }>()
     expect(row?.workspace_id).toBeNull()
+    expect(row?.expires_at).toBeNull()
   })
 
   test("minted user-scoped token can authenticate against the user's workspace", async () => {
@@ -212,18 +213,21 @@ describe('covers PROJ-91: POST /auth/tokens — user-scoped minting', () => {
     const fixture = await seedFixture()
     const other = await seedWorkspace()
     await seedMember(other.id, fixture.user.id, 'member')
+    const expiresAt = currentEpochSeconds() + SECONDS_PER_HOUR
     const res = await mintAsHuman(fixture.user.email, {
       name: 'ws-scoped',
       workspaceId: fixture.workspace.id,
       scopes: ['read'],
+      expiresAt,
     })
     expect(res.status).toBe(201)
     const { token: minted } = await readNativeJson(res, TokenResponse)
 
-    const row = await env.DB.prepare('SELECT workspace_id FROM api_tokens WHERE name = ? AND user_id = ?')
+    const row = await env.DB.prepare('SELECT workspace_id, expires_at FROM api_tokens WHERE name = ? AND user_id = ?')
       .bind('ws-scoped', fixture.user.id)
-      .first<{ workspace_id: string | null }>()
+      .first<{ workspace_id: string | null; expires_at: number | null }>()
     expect(row?.workspace_id).toBe(fixture.workspace.id)
+    expect(row?.expires_at).toBe(expiresAt)
 
     const result = await getIssues(minted, fixture.workspace.slug)
     expect(result.status).toBe(200)

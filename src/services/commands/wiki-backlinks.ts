@@ -79,7 +79,7 @@ export interface WikiBacklink {
   slug: string
   title: string
   url: string
-  snippet: string | null
+  snippet?: string
 }
 
 // Resolves which of `rows` (all project-scoped) the caller has an effective grant on.
@@ -160,8 +160,7 @@ export const backlinksForResolvedPage = async function backlinksForResolvedPage(
     slug: row.slug,
     title: row.title,
     url: wikiPagePath(row.slug),
-    // oxlint-disable-next-line unicorn/no-null -- Backlink replies include snippet as null if the indexed link text is no longer present.
-    snippet: extractSnippet(row.content, row.targetTitle) ?? null,
+    snippet: extractSnippet(row.content, row.targetTitle),
   }))
 }
 

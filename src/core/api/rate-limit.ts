@@ -1,5 +1,5 @@
 import type { Types } from 'effect'
-import { Predicate, Effect, Schema } from 'effect'
+import { Predicate, Effect, Option, Schema } from 'effect'
 
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -66,8 +66,9 @@ export const makeApiRateLimitHandlers = function makeApiRateLimitHandlers<R>(
               if (Predicate.isNotNullish(proof.ip)) {
                 headers.set('CF-Connecting-IP', proof.ip)
               }
-              // oxlint-disable-next-line unicorn/no-null -- The rate-limit RPC returns null when the request is allowed.
-              return (await checkRateLimit(new Request('https://core.internal/rate-limit', { headers }), env)) ?? null
+              return Option.fromNullishOr(
+                await checkRateLimit(new Request('https://core.internal/rate-limit', { headers }), env),
+              )
             },
             catch: publicDomainFailure,
           })

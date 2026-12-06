@@ -8,7 +8,6 @@ export {
   foldWikiTitle,
   healTitleFolds,
   parseWikiLinkTargets,
-  reindexWikiLinks,
 } from './wiki-link-index.ts'
 export type { BackfillWikiLinksCursor, BackfillWikiLinksResult } from './wiki-link-index.ts'
 export { backlinksForResolvedPage, countBacklinkSources, listBrokenWikiLinks } from './wiki-backlinks.ts'

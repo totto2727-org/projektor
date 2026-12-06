@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { flattenError } from 'zod'
 
 import { GetFlowMetricsSchema } from '#contracts/inputs/flow-metrics.ts'
@@ -10,10 +11,13 @@ import type { ServiceCtx } from './types.ts'
 
 export type { Distribution } from '#services/flow-metrics.ts'
 
-export const getFlowMetrics = async function getFlowMetrics(ctx: ServiceCtx, raw: unknown): Promise<FlowMetrics> {
+export const getFlowMetrics = Effect.fn('getFlowMetrics')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<FlowMetrics, unknown> {
   const result = GetFlowMetricsSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
-  return runProjectMetricQuery(ctx, result.data, queryFlowMetrics)
-}
+  return yield* runProjectMetricQuery(ctx, result.data, queryFlowMetrics)
+})

@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Predicate, Schema } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { env } from '#api/test/fixture-api.ts'
 import { seedIssue, seedCustomFieldDef, seedCustomFieldValue, seedFixture } from '#api/test/helpers.ts'

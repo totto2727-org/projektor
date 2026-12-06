@@ -1,4 +1,4 @@
-import { assert, describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from '@effect/vitest'
 
 /*
  * PROJ-922: deleteIssue must explicitly remove/null every row that references the
@@ -210,20 +210,17 @@ const expectDetachedReferences = async function expectDetachedReferences(
   const session = await env.DB.prepare('SELECT issue_id FROM agent_sessions WHERE id = ?')
     .bind(agentSessionId)
     .first<{ issue_id: string | null }>()
-  // oxlint-disable-next-line unicorn/no-null -- ON DELETE SET NULL preserves the session row and clears issue_id.
-  expect(session).toStrictEqual({ issue_id: null })
+  expect(session?.issue_id).toBeNull()
 
   const fb = await env.DB.prepare('SELECT linked_issue_id FROM feedback WHERE id = ?')
     .bind(feedbackId)
     .first<{ linked_issue_id: string | null }>()
-  // oxlint-disable-next-line unicorn/no-null -- ON DELETE SET NULL preserves the fb row and clears linked_issue_id.
-  expect(fb).toStrictEqual({ linked_issue_id: null })
+  expect(fb?.linked_issue_id).toBeNull()
 
   const child = await env.DB.prepare('SELECT parent_id FROM issues WHERE id = ?')
     .bind(childId)
     .first<{ parent_id: string | null }>()
-  // oxlint-disable-next-line unicorn/no-null -- ON DELETE SET NULL preserves the child row and clears parent_id.
-  expect(child).toStrictEqual({ parent_id: null })
+  expect(child?.parent_id).toBeNull()
 }
 
 describe('deleteIssue — dependent row cleanup (PROJ-922)', () => {

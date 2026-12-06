@@ -59,5 +59,8 @@ export interface WorkspaceMember {
 
 export type WorkspaceTokenMetadata = Pick<
   typeof schema.apiTokens.$inferSelect,
-  'id' | 'name' | 'scopes' | 'lastUsedAt' | 'expiresAt' | 'createdAt'
->
+  'id' | 'name' | 'scopes' | 'createdAt'
+> & {
+  lastUsedAt?: number
+  expiresAt?: number
+}

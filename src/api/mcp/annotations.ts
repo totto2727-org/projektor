@@ -38,7 +38,7 @@ export const WRITE = function WRITE(opts: { destructive: boolean; idempotent?: b
       ['openWorldHint', false],
       ['destructiveHint', opts.destructive],
     ]),
-    ...(Predicate.isNotNullish(opts.idempotent) ? { idempotentHint: opts.idempotent } : {}),
+    ...(Predicate.isNotNullish(opts.idempotent) ? { idempotentHint: opts.idempotent } : undefined),
   }
 }
 

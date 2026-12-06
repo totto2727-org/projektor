@@ -59,11 +59,9 @@ const assertRestoreSlugsAvailable = async function assertRestoreSlugsAvailable(
   { page, descendants }: { page: { id: string; slug: string }; descendants: { id: string; slug: string }[] },
 ): Promise<void> {
   await assertSlugAvailable(orm, ctx.workspaceId, { slug: page.slug, excludePageId: page.id })
-  // oxlint-disable-next-line rules/no-for-loops -- Check descendant slugs in order before starting any restore writes.
-  for (const descendant of descendants) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Stop at the first slug conflict before checking another descendant or restoring the batch.
-    await assertSlugAvailable(orm, ctx.workspaceId, { slug: descendant.slug, excludePageId: descendant.id })
-  }
+  await globalThis.Array.fromAsync(descendants, async ({ id, slug }) =>
+    assertSlugAvailable(orm, ctx.workspaceId, { slug, excludePageId: id }),
+  )
 }
 
 const finalizeWikiPageRestore = async function finalizeWikiPageRestore(
@@ -142,7 +140,7 @@ const loadTrashedWikiPage = async function loadTrashedWikiPage(
     throw new NotFoundError('Wiki page not found')
   }
   if (Predicate.isNullish(page.deletedAt)) {
-    throw new ValidationError(validationIssues(['Page is not in the trash'], {}))
+    throw new ValidationError(validationIssues(['Page is not in the trash']))
   }
 
   return page
@@ -187,7 +185,7 @@ export const undeleteWikiPage = async function undeleteWikiPage(
 ): Promise<RestoredWikiPage> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors))
   }
 
   const orm = drizzle(ctx.db, { schema })
@@ -244,10 +242,8 @@ export const undeleteWikiPage = async function undeleteWikiPage(
     await orm
       .update(schema.wikiPages)
       .set({
-        // oxlint-disable-next-line unicorn/no-null -- Restoring the page clears its stored trash markers.
-        deletedAt: null,
-        // oxlint-disable-next-line unicorn/no-null -- Restoring the page clears its stored trash markers.
-        trashBatchId: null,
+        deletedAt: sql`NULL`,
+        trashBatchId: sql`NULL`,
         updatedAt: now,
         updatedById: ctx.userId,
         version: sql`${schema.wikiPages.version} + 1`,
@@ -285,7 +281,7 @@ const MISSING_DELETION_TIMESTAMP = 0
  */
 export const listWikiTrash = Effect.fn('listWikiTrash')(function* (
   ctx: ServiceCtx,
-  input: unknown,
+  input?: unknown,
 ): Effect.fn.Return<WikiTrashItem[], unknown> {
   const parsed = ListWikiTrashInputSchema.safeParse(input)
   if (!parsed.success) {

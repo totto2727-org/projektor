@@ -6,7 +6,7 @@
  * can't do: FTS mirrors, share tokens, R2 objects and references without an FK.
  * fk-cleanup.node.test.ts is the guard that the app-level cleanup exists.
  */
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { createWikiPage, updateWikiPage } from '#commands/wiki.ts'

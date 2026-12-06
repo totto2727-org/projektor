@@ -1,9 +1,10 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { z } from 'zod'
 
 import { getIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { ApiResults } from '#contracts/api-results.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedIssueFixture, seedTaskStatus } from './helpers.ts'
@@ -131,7 +132,7 @@ describe('fresh status, project and sprint data', () => {
     const del = await call('DELETE', `/api/sprints/${sprint.id}`)
     expect({ status: del.status, body: await del.text() }).toMatchObject({ status: 200 })
     const after = await get(fixture.issueId)
-    expect(after.sprint_id).toBeNull()
+    expect(after).not.toHaveProperty('sprint_id')
   })
 })
 
@@ -151,10 +152,11 @@ describe('covers PROJ-863: a cache hit stays cheap', () => {
       userId: fixture.userId,
       role: 'owner',
     }
-    const { project_key, number } = issueRef.parse(await getIssue(ctx, { id: fixture.issueId }))
+    const issue = await runTestEffect(getIssue(ctx, { id: fixture.issueId }))
+    const { project_key, number } = issueRef.parse(issue)
     const orig = env.DB.prepare.bind(env.DB)
     const preparations = vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => orig(sql))
-    await getIssue(ctx, { ref: `${project_key}-${number}` })
+    await runTestEffect(getIssue(ctx, { ref: `${project_key}-${number}` }))
     expect(preparations.mock.calls.length).toBeLessThanOrEqual(5)
   })
 })

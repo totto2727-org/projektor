@@ -1,9 +1,7 @@
-import { Request as WorkerRequest, WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
 import type { Types } from 'effect'
-import { Predicate, Cache, Cause, Context, Data, Duration, Effect, Exit, Layer, Option, Schema } from 'effect'
+import { Predicate, Cache, Context, Data, Duration, Effect, Exit, Option, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { makeCoreClient } from 'projektor/core-client'
-import type { ReactNode } from 'react'
 
 import type { CoreRpcShape } from '#core/contract.ts'
 import type { Env as ApiEnvironment } from '#types'
@@ -30,8 +28,7 @@ export type Env = Pick<
 
 const isMissingBinding = Schema.is(Schema.Undefined)
 
-// oxlint-disable-next-line rules/no-type-predicate -- Request services need the original Core fetch binding after validating its capability on the Worker environment.
-export const isWebEnvironment = function isWebEnvironment(value: unknown): value is Env {
+export const isWebEnvironment = function isWebEnvironment(value: unknown): boolean {
   if (!Predicate.isObjectOrArray(value)) {
     return false
   }
@@ -71,15 +68,14 @@ export const isWebEnvironment = function isWebEnvironment(value: unknown): value
 }
 
 export type PageFailure = ApiError | ScopeError
-export type PreparedView = Effect.Effect<Awaited<ReactNode>, PageFailure, RequestServices>
 
 const ScopeKey = Data.Class<ScopeOptions>
 
 export type RouteParams = Readonly<Record<string, string | undefined>>
 /** Read the framework's matched route, never match or decode the path again. */
-export const getRouteParams: Effect.Effect<RouteParams> = Effect.serviceOption(HttpRouter.RouteContext).pipe(
-  Effect.map((context) => (Option.isSome(context) ? context.value.params : {})),
-)
+export const getRouteParams: Effect.Effect<RouteParams | undefined> = Effect.serviceOption(
+  HttpRouter.RouteContext,
+).pipe(Effect.map((context) => Option.getOrUndefined(Option.map(context, ({ params }) => params))))
 
 const requestCacheTimeToLive = (exit: Exit.Exit<unknown, unknown>): Duration.Duration =>
   Exit.isSuccess(exit) ? Duration.infinity : Duration.zero
@@ -92,7 +88,6 @@ export class RequestServices extends Context.Service<
     env: Env
     url: URL
     scope: (options?: ScopeOptions) => Effect.Effect<RequestScope, PageFailure>
-    prepare: (view: PreparedView) => PreparedView
     invalidate: Effect.Effect<void>
   }>
 >()('projektor/ssr/RequestServices') {}
@@ -100,9 +95,9 @@ export class RequestServices extends Context.Service<
 /**
  * Construct services without creating a nested runtime or any cross-request cache.
  *
- * @param {Request} request The browser request for the lifetime of the request-local caches.
+ * @param {Request} request The browser request for the lifetime of the request-local cache.
  * @param {Env} env The Web Worker environment with its Core binding.
- * @returns {ReturnType<typeof makeRequestServices>} An effect that constructs the request services and their scope and view caches.
+ * @returns {ReturnType<typeof makeRequestServices>} An effect that constructs the request services and their scope cache.
  */
 export const makeRequestServices = (
   request: Request,
@@ -114,39 +109,17 @@ export const makeRequestServices = (
       capacity: 32,
       timeToLive: requestCacheTimeToLive,
     })
-    const views = yield* Cache.makeWith((view: PreparedView) => view, {
-      capacity: 32,
-      requireServicesAt: 'lookup',
-      timeToLive: requestCacheTimeToLive,
-    })
     return {
       request,
       core: makeCoreClient(env.CORE),
       env,
       url,
-      scope: (options: ScopeOptions = {}) =>
+      scope: (options?: ScopeOptions) =>
         getRouteParams.pipe(
           Effect.flatMap((params) =>
-            Cache.get(scopes, new ScopeKey({ ...options, projectHint: options.projectHint ?? params.projectSlug })),
+            Cache.get(scopes, new ScopeKey({ ...options, projectHint: options?.projectHint ?? params?.projectSlug })),
           ),
         ),
-      prepare: (view: PreparedView) => Cache.get(views, view),
-      invalidate: Effect.gen(function* () {
-        yield* Cache.invalidateAll(scopes)
-        yield* Cache.invalidateAll(views)
-      }),
+      invalidate: Cache.invalidateAll(scopes),
     }
   })
-
-/** Effront owns this Layer and its caches for one request through streaming completion. */
-export const RequestServicesLive = Layer.effect(
-  RequestServices,
-  Effect.gen(function* () {
-    const request = yield* WorkerRequest
-    const env = yield* WorkerEnvironment
-    if (!isWebEnvironment(env)) {
-      return yield* Effect.die(new Cause.IllegalArgumentError('Invalid Web Worker bindings'))
-    }
-    return yield* makeRequestServices(request, env)
-  }),
-)

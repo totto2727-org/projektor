@@ -1,10 +1,10 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 
 import { authHeaders, seedFixture, toolError } from './helpers.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { RpcTextResponse, parseNativeMcpText, readNativeJson, readNativeMcpResultText } from './response-json.ts'
 
 type TestData = Readonly<{
@@ -60,16 +60,10 @@ describe('playbooks', () => {
     })
     const restBody = await readNativeJson(restRes, ApiResults.apiListPlaybooks)
 
-    const mcpRes = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: {}, name: 'list_playbooks' },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+    const mcpRes = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest('tools/call', { name: 'list_playbooks' }, authHeaders(token, slug)),
+    )
     const mcpJson = await readNativeJson(mcpRes, RpcTextResponse)
     const text = readNativeMcpResultText(mcpJson.result)
     const mcpBody = parseNativeMcpText(text, ApiResults.apiListPlaybooks)
@@ -112,16 +106,14 @@ describe('playbook detail and lookup failures', () => {
     })
     const restBody = await readNativeJson(restRes, ApiResults.apiGetPlaybook)
 
-    const mcpRes = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: { name: 'epic-goal' }, name: 'get_playbook' },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+    const mcpRes = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest(
+        'tools/call',
+        { arguments: { name: 'epic-goal' }, name: 'get_playbook' },
+        authHeaders(token, slug),
+      ),
+    )
     const mcpJson = await readNativeJson(mcpRes, RpcTextResponse)
     const text = readNativeMcpResultText(mcpJson.result)
     const mcpBody = parseNativeMcpText(text, ApiResults.apiGetPlaybook)
@@ -145,16 +137,14 @@ describe('playbook detail and lookup failures', () => {
 
   test('covers MCP get_playbook errors on an unknown name, naming valid options', async () => {
     const { slug, token, workspaceId } = await seedTestData()
-    const res = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: { name: 'does-not-exist' }, name: 'get_playbook' },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+    const res = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest(
+        'tools/call',
+        { arguments: { name: 'does-not-exist' }, name: 'get_playbook' },
+        authHeaders(token, slug),
+      ),
+    )
     const json = await res.json()
     const err = toolError(json)
     expect(err?.code).toBe('not_found')

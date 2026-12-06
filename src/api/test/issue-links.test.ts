@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -82,7 +82,7 @@ describe('issue Links API', () => {
     expect(bLinks).toMatchObject([{ type: 'blocked_by', linkedIssueId: issueA.id }])
   })
 
-  test('uses the source issue from the JSON body when it overrides the URL', async () => {
+  test('rejects a source issue in the JSON body without creating a link', async () => {
     const fixture = await seedIssueLinksFixture()
     const { issueA, issueB, issueC, slug, token } = fixture
     const res = await fetchNativeApi(
@@ -93,11 +93,11 @@ describe('issue Links API', () => {
         JSON.stringify({ sourceIssueId: issueC.id, targetIssueId: issueB.id, type: 'blocks' }),
       ),
     )
-    expect(res.status).toBe(201)
+    expect(res.status).toBe(400)
     const { links: urlLinks } = await listLinks(fixture, issueA.id)
     const { links: bodyLinks } = await listLinks(fixture, issueC.id)
     expect(urlLinks).toHaveLength(0)
-    expect(bodyLinks.map((link) => link.linkedIssueId)).toStrictEqual([issueB.id])
+    expect(bodyLinks).toHaveLength(0)
   })
 
   test('creates a blocked_by link and stores it canonically', async () => {

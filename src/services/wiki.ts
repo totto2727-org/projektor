@@ -39,7 +39,7 @@ export interface WikiSearchOptions extends Omit<WikiPageOptions, 'visibility'> {
   visibilitySql?: { sql: string; params: Readonly<unknown[]> }
 }
 
-export interface WikiSearchResult {
+interface WikiSearchRowColumns {
   id: string
   slug: string
   title: string
@@ -73,24 +73,52 @@ const summaryColumns = {
 }
 const detailColumns = { ...summaryColumns, content: schema.wikiPages.content }
 
-type WikiPageSummary = SelectResultFields<typeof summaryColumns>
-type WikiPageDetail = SelectResultFields<typeof detailColumns>
+type WithoutSqlNull<Row> = {
+  [Key in keyof Row]: null extends Row[Key] ? Exclude<Row[Key], null> | undefined : Row[Key]
+}
+type WikiPageSummary = WithoutSqlNull<SelectResultFields<typeof summaryColumns>>
+type WikiPageDetail = WikiPageSummary & Pick<SelectResultFields<typeof detailColumns>, 'content'>
+export type WikiSearchResult = WithoutSqlNull<WikiSearchRowColumns>
+export type WikiDraft = WithoutSqlNull<
+  Pick<typeof schema.wikiDrafts.$inferSelect, 'title' | 'content' | 'baseRevisionId' | 'updatedAt'>
+>
+
+type WikiMetadataRow = Pick<
+  WikiSearchRowColumns,
+  'project_id' | 'type' | 'status' | 'verified_at' | 'verified_by' | 'verify_interval'
+>
+const wikiMetadata = (row: WikiMetadataRow): WithoutSqlNull<WikiMetadataRow> => ({
+  project_id: row.project_id ?? undefined,
+  type: row.type ?? undefined,
+  status: row.status ?? undefined,
+  verified_at: row.verified_at ?? undefined,
+  verified_by: row.verified_by ?? undefined,
+  verify_interval: row.verify_interval ?? undefined,
+})
+
+const wikiSummary = <Row extends SelectResultFields<typeof summaryColumns>>(
+  row: Row,
+): Omit<Row, keyof WikiMetadataRow | 'parent_id'> & WikiPageSummary => ({
+  ...row,
+  ...wikiMetadata(row),
+  parent_id: row.parent_id ?? undefined,
+})
 type WikiPageRow = typeof schema.wikiPages.$inferSelect
 type RedirectedWikiPage = WikiPageDetail & { version: WikiPageRow['version'] }
 type TrashedWikiPage = Pick<WikiPageSummary, 'id' | 'slug' | 'title' | 'parent_id' | 'project_id'> & {
-  deleted_at: WikiPageRow['deletedAt']
+  deleted_at?: number
 }
 type StaleWikiPage = Pick<
   WikiPageSummary,
   'id' | 'slug' | 'title' | 'project_id' | 'status' | 'verified_at' | 'verified_by' | 'verify_interval' | 'updated_at'
 >
 
-const scopeConditions = function scopeConditions(workspaceId: string, opts: WikiScopeOptions, trash = false): SQL[] {
+const scopeConditions = function scopeConditions(workspaceId: string, opts?: WikiScopeOptions, trash = false): SQL[] {
   const conditions = [
     eq(schema.wikiPages.workspaceId, workspaceId),
     trash ? isNotNull(schema.wikiPages.deletedAt) : isNull(schema.wikiPages.deletedAt),
   ]
-  if (isNonEmptyText(opts.projectId)) {
+  if (isNonEmptyText(opts?.projectId)) {
     const scope =
       opts.includeWorkspacePages === true
         ? or(eq(schema.wikiPages.projectId, opts.projectId), isNull(schema.wikiPages.projectId))
@@ -99,7 +127,7 @@ const scopeConditions = function scopeConditions(workspaceId: string, opts: Wiki
       conditions.push(scope)
     }
   }
-  if (opts.visibility) {
+  if (opts?.visibility) {
     conditions.push(opts.visibility)
   }
   return conditions
@@ -108,20 +136,20 @@ const scopeConditions = function scopeConditions(workspaceId: string, opts: Wiki
 export const listWikiPages = function listWikiPages(
   db: D1Database,
   workspaceId: string,
-  opts: WikiListOptions = {},
+  opts?: WikiListOptions,
 ): Effect.Effect<WikiPageSummary[], DataQueryError> {
-  return queryEffect('listWikiPages', () => {
+  return queryEffect('listWikiPages', async () => {
     const conditions = scopeConditions(workspaceId, opts)
-    if (isNonEmptyText(opts.parentId)) {
+    if (isNonEmptyText(opts?.parentId)) {
       conditions.push(eq(schema.wikiPages.parentId, opts.parentId))
     }
-    if (isNonEmptyText(opts.type)) {
+    if (isNonEmptyText(opts?.type)) {
       conditions.push(eq(schema.wikiPages.type, opts.type))
     }
-    if (isNonEmptyText(opts.status)) {
+    if (isNonEmptyText(opts?.status)) {
       conditions.push(eq(schema.wikiPages.status, opts.status))
     }
-    if (Predicate.isNotNullish(opts.tags) && Array.isReadonlyArrayNonEmpty(opts.tags)) {
+    if (Predicate.isNotNullish(opts?.tags) && Array.isReadonlyArrayNonEmpty(opts.tags)) {
       conditions.push(
         sql`EXISTS (SELECT 1 FROM json_each(${schema.wikiPages.tags}) WHERE value IN (${sql.join(
           opts.tags.map((tag) => sql`${tag}`),
@@ -129,27 +157,28 @@ export const listWikiPages = function listWikiPages(
         )}))`,
       )
     }
-    if (opts.includeTemplates !== true) {
+    if (opts?.includeTemplates !== true) {
       conditions.push(eq(schema.wikiPages.isTemplate, false))
     }
-    return drizzle(db, { schema })
+    const rows = await drizzle(db, { schema })
       .select(summaryColumns)
       .from(schema.wikiPages)
       .where(and(...conditions))
       .orderBy(asc(schema.wikiPages.title))
+    return rows.map((row) => wikiSummary(row))
   })
 }
 
 export const listWikiTreeRows = function listWikiTreeRows(
   db: D1Database,
   workspaceId: string,
-  opts: WikiScopeOptions = {},
+  opts?: WikiScopeOptions,
 ): Effect.Effect<
-  Pick<typeof schema.wikiPages.$inferSelect, 'id' | 'slug' | 'title' | 'parentId' | 'projectId' | 'type'>[],
+  WithoutSqlNull<Pick<WikiPageRow, 'id' | 'slug' | 'title' | 'parentId' | 'projectId' | 'type'>>[],
   DataQueryError
 > {
-  return queryEffect('listWikiTreeRows', () =>
-    drizzle(db, { schema })
+  return queryEffect('listWikiTreeRows', async () => {
+    const rows = await drizzle(db, { schema })
       .select({
         id: schema.wikiPages.id,
         slug: schema.wikiPages.slug,
@@ -160,8 +189,16 @@ export const listWikiTreeRows = function listWikiTreeRows(
       })
       .from(schema.wikiPages)
       .where(and(...scopeConditions(workspaceId, opts)))
-      .orderBy(asc(schema.wikiPages.title)),
-  )
+      .orderBy(asc(schema.wikiPages.title))
+    return rows.map(({ id, slug, title, parentId, projectId, type }) => ({
+      id,
+      slug,
+      title,
+      parentId: parentId ?? undefined,
+      projectId: projectId ?? undefined,
+      type: type ?? undefined,
+    }))
+  })
 }
 
 /**
@@ -187,7 +224,7 @@ export const findWikiPage = function findWikiPage(
       .orderBy(sql`CASE WHEN ${schema.wikiPages.id} = ${idOrSlug} THEN 0 ELSE 1 END`)
       .get()
     if (direct) {
-      return direct
+      return wikiSummary(direct)
     }
     const redirect = await orm
       .select({ pageId: schema.wikiRedirects.pageId })
@@ -195,8 +232,8 @@ export const findWikiPage = function findWikiPage(
       .where(and(eq(schema.wikiRedirects.workspaceId, workspaceId), eq(schema.wikiRedirects.oldSlug, idOrSlug)))
       .get()
     // Existing detail contracts include version only on historical-slug fallback.
-    return redirect
-      ? orm
+    const redirected = redirect
+      ? await orm
           .select({ ...detailColumns, version: schema.wikiPages.version })
           .from(schema.wikiPages)
           .where(
@@ -208,16 +245,17 @@ export const findWikiPage = function findWikiPage(
           )
           .get()
       : undefined
+    return redirected ? wikiSummary(redirected) : undefined
   })
 }
 
 export const listWikiTemplates = function listWikiTemplates(
   db: D1Database,
   workspaceId: string,
-  opts: WikiScopeOptions = {},
+  opts?: WikiScopeOptions,
 ): Effect.Effect<Pick<WikiPageSummary, 'id' | 'slug' | 'title' | 'project_id' | 'type'>[], DataQueryError> {
-  return queryEffect('listWikiTemplates', () =>
-    drizzle(db, { schema })
+  return queryEffect('listWikiTemplates', async () => {
+    const rows = await drizzle(db, { schema })
       .select({
         id: schema.wikiPages.id,
         slug: schema.wikiPages.slug,
@@ -227,8 +265,15 @@ export const listWikiTemplates = function listWikiTemplates(
       })
       .from(schema.wikiPages)
       .where(and(...scopeConditions(workspaceId, opts), eq(schema.wikiPages.isTemplate, true)))
-      .orderBy(asc(schema.wikiPages.title)),
-  )
+      .orderBy(asc(schema.wikiPages.title))
+    return rows.map(({ id, slug, title, project_id, type }) => ({
+      id,
+      slug,
+      title,
+      project_id: project_id ?? undefined,
+      type: type ?? undefined,
+    }))
+  })
 }
 
 export const listWikiTrash = function listWikiTrash(
@@ -236,8 +281,8 @@ export const listWikiTrash = function listWikiTrash(
   workspaceId: string,
   opts: WikiPageOptions,
 ): Effect.Effect<TrashedWikiPage[], DataQueryError> {
-  return queryEffect('listWikiTrash', () =>
-    drizzle(db, { schema })
+  return queryEffect('listWikiTrash', async () => {
+    const rows = await drizzle(db, { schema })
       .select({
         id: schema.wikiPages.id,
         slug: schema.wikiPages.slug,
@@ -250,8 +295,16 @@ export const listWikiTrash = function listWikiTrash(
       .where(and(...scopeConditions(workspaceId, opts, true)))
       .orderBy(desc(schema.wikiPages.deletedAt))
       .limit(opts.limit)
-      .offset(opts.offset),
-  )
+      .offset(opts.offset)
+    return rows.map(({ id, slug, title, parent_id, project_id, deleted_at }) => ({
+      id,
+      slug,
+      title,
+      parent_id: parent_id ?? undefined,
+      project_id: project_id ?? undefined,
+      deleted_at: deleted_at ?? undefined,
+    }))
+  })
 }
 
 export const listStaleWikiPages = function listStaleWikiPages(
@@ -259,8 +312,8 @@ export const listStaleWikiPages = function listStaleWikiPages(
   workspaceId: string,
   opts: WikiPageOptions & { now: number },
 ): Effect.Effect<StaleWikiPage[], DataQueryError> {
-  return queryEffect('listStaleWikiPages', () =>
-    drizzle(db, { schema })
+  return queryEffect('listStaleWikiPages', async () => {
+    const rows = await drizzle(db, { schema })
       .select({
         id: schema.wikiPages.id,
         slug: schema.wikiPages.slug,
@@ -284,8 +337,21 @@ export const listStaleWikiPages = function listStaleWikiPages(
       )
       .orderBy(asc(schema.wikiPages.updatedAt))
       .limit(opts.limit)
-      .offset(opts.offset),
-  )
+      .offset(opts.offset)
+    return rows.map(
+      ({ id, slug, title, project_id, status, verified_at, verified_by, verify_interval, updated_at }) => ({
+        id,
+        slug,
+        title,
+        project_id: project_id ?? undefined,
+        status: status ?? undefined,
+        verified_at: verified_at ?? undefined,
+        verified_by: verified_by ?? undefined,
+        verify_interval: verify_interval ?? undefined,
+        updated_at,
+      }),
+    )
+  })
 }
 
 const revisionColumns = {
@@ -295,8 +361,10 @@ const revisionColumns = {
   author_id: schema.wikiRevisions.authorId,
   created_at: schema.wikiRevisions.createdAt,
 }
-type WikiRevisionProjection = SelectResultFields<typeof revisionColumns>
-type WikiRevisionSummary = WikiRevisionProjection & { author_name: (typeof schema.users.$inferSelect)['name'] | null }
+type WikiRevisionProjection = WithoutSqlNull<SelectResultFields<typeof revisionColumns>>
+type WikiRevisionSummary = WikiRevisionProjection & {
+  author_name: (typeof schema.users.$inferSelect)['name'] | undefined
+}
 type WikiRevisionDetail = WikiRevisionProjection & { content: (typeof schema.wikiRevisions.$inferSelect)['content'] }
 const revisionScope = function revisionScope(workspaceId: string, pageId: string): SQL | undefined {
   return and(
@@ -309,33 +377,42 @@ export const listWikiRevisions = function listWikiRevisions(
   workspaceId: string,
   pageId: string,
 ): Effect.Effect<WikiRevisionSummary[], DataQueryError> {
-  return queryEffect('listWikiRevisions', () =>
-    drizzle(db, { schema })
+  return queryEffect('listWikiRevisions', async () => {
+    const rows = await drizzle(db, { schema })
       .select({ ...revisionColumns, author_name: schema.users.name })
       .from(schema.wikiRevisions)
       .leftJoin(schema.users, eq(schema.wikiRevisions.authorId, schema.users.id))
       .where(revisionScope(workspaceId, pageId))
-      .orderBy(desc(schema.wikiRevisions.createdAt), desc(sql`wiki_revisions.rowid`)),
-  )
+      .orderBy(desc(schema.wikiRevisions.createdAt), desc(sql`wiki_revisions.rowid`))
+    return rows.map(({ id, title, summary, author_id, author_name, created_at }) => ({
+      id,
+      title,
+      summary: summary ?? undefined,
+      author_id,
+      author_name: author_name ?? undefined,
+      created_at,
+    }))
+  })
 }
 export const getWikiRevision = function getWikiRevision(
   db: D1Database,
   workspaceId: string,
   revision: Pick<typeof schema.wikiRevisions.$inferSelect, 'pageId' | 'id'>,
 ): Effect.Effect<WikiRevisionDetail | undefined, DataQueryError> {
-  return queryEffect('getWikiRevision', async () =>
-    drizzle(db, { schema })
+  return queryEffect('getWikiRevision', async () => {
+    const row = await drizzle(db, { schema })
       .select({ ...revisionColumns, content: schema.wikiRevisions.content })
       .from(schema.wikiRevisions)
       .where(and(revisionScope(workspaceId, revision.pageId), eq(schema.wikiRevisions.id, revision.id)))
-      .get(),
-  )
+      .get()
+    return row ? { ...row, summary: row.summary ?? undefined } : undefined
+  })
 }
 export const getLatestWikiRevisionId = function getLatestWikiRevisionId(
   db: D1Database,
   workspaceId: string,
   pageId: string,
-): Effect.Effect<string | null, DataQueryError> {
+): Effect.Effect<string | undefined, DataQueryError> {
   return queryEffect('getLatestWikiRevisionId', async () => {
     const row = await drizzle(db, { schema })
       .select({ id: schema.wikiRevisions.id })
@@ -343,8 +420,7 @@ export const getLatestWikiRevisionId = function getLatestWikiRevisionId(
       .where(revisionScope(workspaceId, pageId))
       .orderBy(desc(schema.wikiRevisions.createdAt), desc(sql`wiki_revisions.rowid`))
       .get()
-    // oxlint-disable-next-line unicorn/no-null -- Wiki page replies include revisionId as null until the first revision exists.
-    return row?.id ?? null
+    return row?.id
   })
 }
 
@@ -362,10 +438,11 @@ const decodeJsonArrayColumn = function decodeJsonArrayColumn(value: unknown): st
   }
 }
 
-type WikiSearchRow = Omit<WikiSearchResult, 'tags' | 'owners'> & { tags: unknown; owners: unknown }
+type WikiSearchRow = Omit<WikiSearchRowColumns, 'tags' | 'owners'> & { tags: unknown; owners: unknown }
 
 const decodeWikiSearchRow = (row: WikiSearchRow): WikiSearchResult => ({
   ...row,
+  ...wikiMetadata(row),
   tags: decodeJsonArrayColumn(row.tags),
   owners: decodeJsonArrayColumn(row.owners),
 })
@@ -451,12 +528,9 @@ export const searchWiki = function searchWiki(
 export const getWikiDraft = function getWikiDraft(
   db: D1Database,
   { workspaceId, pageId, userId }: Pick<typeof schema.wikiDrafts.$inferSelect, 'workspaceId' | 'pageId' | 'userId'>,
-): Effect.Effect<
-  Pick<typeof schema.wikiDrafts.$inferSelect, 'title' | 'content' | 'baseRevisionId' | 'updatedAt'> | undefined,
-  DataQueryError
-> {
-  return queryEffect('getWikiDraft', async () =>
-    drizzle(db, { schema })
+): Effect.Effect<WikiDraft | undefined, DataQueryError> {
+  return queryEffect('getWikiDraft', async () => {
+    const row = await drizzle(db, { schema })
       .select({
         title: schema.wikiDrafts.title,
         content: schema.wikiDrafts.content,
@@ -471,8 +545,9 @@ export const getWikiDraft = function getWikiDraft(
           eq(schema.wikiDrafts.userId, userId),
         ),
       )
-      .get(),
-  )
+      .get()
+    return row ? { ...row, baseRevisionId: row.baseRevisionId ?? undefined } : undefined
+  })
 }
 
 export { buildUnifiedDiff } from './wiki-diff.ts'

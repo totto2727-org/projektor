@@ -4,7 +4,6 @@ import { Array, Iterable, Predicate, Number } from 'effect'
 import { flattenError } from 'zod'
 
 import { BackfillWikiLinksInputSchema } from '#contracts/inputs/wiki.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { drizzle, schema } from '#db'
 
 import { isWorkspaceAdmin } from './access.ts'
@@ -23,7 +22,6 @@ export {
   healTitleFolds,
   linkTargetSet,
   parseWikiLinkTargets,
-  reindexWikiLinks,
 } from './wiki-link-targets.ts'
 
 const NO_HEAL_ROUNDS_REMAINING = 0
@@ -39,9 +37,7 @@ export interface BackfillWikiLinksCursor {
 
 export interface BackfillWikiLinksResult {
   processed: number
-  nextCursor: BackfillWikiLinksCursor | null
-  /** @deprecated use `processed` — kept for existing callers during the PROJ-815 rollout. */
-  pagesProcessed: number
+  nextCursor?: BackfillWikiLinksCursor
 }
 
 type BackfillWikiPage = Pick<typeof schema.wikiPages.$inferSelect, 'id' | 'content' | 'updatedAt'>
@@ -49,7 +45,7 @@ type BackfillWikiPage = Pick<typeof schema.wikiPages.$inferSelect, 'id' | 'conte
 const backfillPageConditions = function backfillPageConditions(
   workspaceId: string,
   updatedSince: number | undefined,
-  cursor: BackfillWikiLinksCursor | null | undefined,
+  cursor: BackfillWikiLinksCursor | undefined,
 ): SQL[] {
   const conditions: SQL[] = [
     eq(schema.wikiPages.workspaceId, workspaceId),
@@ -116,7 +112,7 @@ const healPendingTitleFolds = async function healPendingTitleFolds(ctx: ServiceC
  *    statements. Query count stays flat as the page count grows within a chunk, instead
  *    of growing with it.
  *  - `cursor` (a page id/updated_at pair) and `pageBudget` make this incremental and
- *    resumable: callers loop, passing back `nextCursor`, until it comes back null.
+ *    resumable: callers loop, passing back `nextCursor`, until it is absent.
  *  - `updatedSince` limits the scope to pages touched at/after that time.
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
@@ -130,7 +126,7 @@ export const backfillWikiLinks = async function backfillWikiLinks(
   if (!isWorkspaceAdmin(ctx.role)) {
     throw new ForbiddenError('Insufficient permissions')
   }
-  const parsed = BackfillWikiLinksInputSchema.safeParse(input ?? {})
+  const parsed = BackfillWikiLinksInputSchema.safeParse(input ?? undefined)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
@@ -160,10 +156,7 @@ export const backfillWikiLinks = async function backfillWikiLinks(
   const processed = pages.length
   const last = hasPages ? Array.lastNonEmpty(pages) : undefined
   // A short page (fewer rows than requested) means we've reached the end of the scope.
-  return fieldsInOrder([
-    ['processed', processed],
-    // oxlint-disable-next-line unicorn/no-null -- Wiki link backfill clients stop when the response cursor is null.
-    ['nextCursor', last && processed >= pageBudget ? { updatedAt: last.updatedAt, id: last.id } : null],
-    ['pagesProcessed', processed],
-  ])
+  return Predicate.isNotNullish(last) && processed >= pageBudget
+    ? { processed, nextCursor: { updatedAt: last.updatedAt, id: last.id } }
+    : { processed }
 }

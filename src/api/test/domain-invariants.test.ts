@@ -1,5 +1,5 @@
+import { assert, describe, expect, test, vi } from '@effect/vitest'
 import { Effect } from 'effect'
-import { assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { addComment, deleteComment, updateComment } from '#commands/comments.ts'
 import { listLinksForIssue } from '#commands/issue-links.ts'
@@ -8,7 +8,6 @@ import { updateTaskStatus } from '#commands/task-statuses.ts'
 import { updateTaskType } from '#commands/task-types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect, runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -71,7 +70,7 @@ describe('native D1 domain invariants', () => {
     const deleteSpy = vi.spyOn(bucket, 'delete').mockImplementation(remove)
     const log = vi.spyOn(console, 'error').mockReturnValue()
     try {
-      await runTestCrypto(deleteIssue(testFixture.ctx, testFixture.issue.id))
+      await runTestEffect(deleteIssue(testFixture.ctx, testFixture.issue.id))
       expect(
         remove.mock.calls.map(([keys]) => {
           assert(Array.isArray(keys))
@@ -95,7 +94,7 @@ describe('native D1 domain invariants', () => {
     const testFixture = await fixture()
     await seedGroupGrant(testFixture.workspace.id, testFixture.user.id, testFixture.project.id, 'member')
     testFixture.ctx.role = 'viewer'
-    const comment = await runTestCrypto(
+    const comment = await runTestEffect(
       addComment(testFixture.ctx, { issueId: testFixture.issue.id, body: 'Original' }),
     )
     await env.DB.prepare('UPDATE group_project_grants SET role = ? WHERE project_id = ?')

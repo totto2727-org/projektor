@@ -1,16 +1,13 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedGroupGrant, seedIssue, seedProject, seedWorkspaceRoles } from './helpers.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { RecordItemsResponse, parseNativeMcpText, RpcTextResponse, readNativeJson } from './response-json.ts'
-
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 /*
  * PROJ-316: the fleet-coordination list surfaces (issue-leases, file-claims,
@@ -40,16 +37,10 @@ const mcpList = async function mcpList(
   token: string,
   workspace: { id: string; slug: string },
 ): Promise<ListResult> {
-  const res = await fetchNativeApi(`http://localhost/mcp/${workspace.id}`, {
-    body: JSON.stringify({
-      id: 1,
-      jsonrpc: '2.0',
-      method: 'tools/call',
-      params: { name: tool, arguments: {} },
-    }),
-    headers: authHeaders(token, workspace.slug),
-    method: 'POST',
-  })
+  const res = await fetchNativeApi(
+    `http://localhost/mcp/${workspace.id}`,
+    nativeMcpRequest('tools/call', { name: tool }, authHeaders(token, workspace.slug)),
+  )
   const body = await readNativeJson(res, RpcTextResponse)
   return parseNativeMcpText(body.result.content[0].text, RecordItemsResponse)
 }

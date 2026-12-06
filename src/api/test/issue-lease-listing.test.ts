@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -9,7 +9,7 @@ import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedIssue, seedProject, seedProjectFixture } from './helpers.ts'
 import { registerAgent, claim, prepareStaleHeartbeat } from './issue-lease-api-fixture.ts'
 import type { LeaseProjectFixture } from './issue-lease-api-fixture.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import {
   parseNativeMcpText,
   IdResponse,
@@ -50,16 +50,10 @@ const readFixtureLeases = async function readFixtureLeases(
   { token, slug, workspaceId }: LeaseProjectFixture,
   args: Record<string, unknown>,
 ): Promise<typeof LeaseItemsResponse.Type> {
-  const res = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-    body: JSON.stringify({
-      id: 1,
-      jsonrpc: '2.0',
-      method: 'tools/call',
-      params: { arguments: args, name: 'list_issue_leases' },
-    }),
-    headers: authHeaders(token, slug),
-    method: 'POST',
-  })
+  const res = await fetchNativeApi(
+    `http://localhost/mcp/${workspaceId}`,
+    nativeMcpRequest('tools/call', { arguments: args, name: 'list_issue_leases' }, authHeaders(token, slug)),
+  )
   const rpc = await readNativeJson(res, RpcTextResponse)
   return parseNativeMcpText(readNativeMcpResultText(rpc.result), LeaseItemsResponse)
 }
@@ -101,7 +95,6 @@ describe('active lease listing', () => {
     const agent = await registerAgent(leaseFixture, 'releaser')
     await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
     const response = await fetchNativeApi(`http://localhost/api/issues/${issue.id}/release`, {
-      body: JSON.stringify({}),
       headers: authHeaders(token, slug),
       method: 'POST',
     })
@@ -267,16 +260,10 @@ describe('covers PROJ-932: list_issue_leases projectId + visibility for a non-ad
       .run()
 
     const mcpLeases = async function mcpLeases(args: Record<string, unknown>): Promise<{ items: unknown[] }> {
-      const res = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-        body: JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: args, name: 'list_issue_leases' },
-        }),
-        headers: authHeaders(token, slug),
-        method: 'POST',
-      })
+      const res = await fetchNativeApi(
+        `http://localhost/mcp/${workspaceId}`,
+        nativeMcpRequest('tools/call', { arguments: args, name: 'list_issue_leases' }, authHeaders(token, slug)),
+      )
       const rpc = await readNativeJson(res, RpcTextResponse)
       return parseNativeMcpText(readNativeMcpResultText(rpc.result), ItemsResponse)
     }

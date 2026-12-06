@@ -29,7 +29,7 @@ export const agentMessagesTools: MCPTool[] = [
     },
     inputSchema: requiredObjectInputSchema(['scope'], {
       scope: describedInputProperty('string', 'Channel scope: "workspace" or "issue:<uuid>"'),
-      cursor: describedInputProperty('string', "Pagination cursor: pass the previous page's `nextCursor` unchanged"),
+      cursor: describedInputProperty('string', "Pass the previous page's `nextCursor` unchanged, if present"),
       limit: describedInputProperty('number', 'Max messages to return (1–100, default 50)'),
     }),
     name: 'list_messages',

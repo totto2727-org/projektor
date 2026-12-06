@@ -2,6 +2,7 @@ import { String, Predicate } from 'effect'
 
 import { createTaskType, deleteTaskType, listTaskTypes, updateTaskType } from '#api/services/task-types.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { TASK_TYPE_CLEAR_FIELDS } from '#contracts/inputs/task-types.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
 import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
@@ -14,7 +15,7 @@ export const taskTypesTools: MCPTool[] = [
     async handler(_input, ctx) {
       return listTaskTypes(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_task_types',
   },
   {
@@ -37,20 +38,26 @@ export const taskTypesTools: MCPTool[] = [
     annotations: IDEMPOTENT_WRITE,
     description: 'Update a task type (owner/admin only)',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; direct calls still destructure and enumerate fields before the id check.
-      const { id, ...fields } = input as Record<string, unknown>
+      const { id, ...fields } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return updateTaskType(ctx, id, fields)
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },
       name: { type: 'string' },
-      color: { type: 'string', nullable: true },
-      icon: { type: 'string', nullable: true },
+      color: { type: 'string' },
+      icon: { type: 'string' },
       position: { type: 'number' },
       isDefault: describedInputProperty('boolean', 'Set as the default type for new issues'),
+      clear: {
+        type: 'array',
+        items: { type: 'string', enum: TASK_TYPE_CLEAR_FIELDS },
+        minItems: 1,
+        maxItems: TASK_TYPE_CLEAR_FIELDS.length,
+        description: 'Optional fields to remove instead of setting them',
+      },
     }),
     name: 'update_task_type',
   },
@@ -58,10 +65,9 @@ export const taskTypesTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Delete a task type (owner/admin only). Fails if the type is in use by any issues.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; the following string check validates id for direct calls.
-      const { id } = input as Record<string, unknown>
+      const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return deleteTaskType(ctx, id)
     },

@@ -41,11 +41,10 @@ export const withWikiPageUrl = <Row extends { slug: string }>(row: Row): Row & {
  * or path segment (wiki-links.ts's extractWikiSlugFromUrl, worker.ts's SSR fallback)
  * want "not decodable" treated as "no slug", not a crash.
  */
-export const safeDecodeURIComponent = function safeDecodeURIComponent(raw: string): string | null {
+export const safeDecodeURIComponent = function safeDecodeURIComponent(raw: string): string | undefined {
   try {
     return decodeURIComponent(raw)
   } catch {
-    // oxlint-disable-next-line unicorn/no-null -- Invalid percent escapes are part of this exported decoder's documented null result.
-    return null
+    return undefined
   }
 }

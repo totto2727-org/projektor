@@ -1,5 +1,5 @@
+import { describe, expect, onTestFinished, test } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { describe, expect, onTestFinished, test } from 'vite-plus/test'
 import type { z } from 'zod'
 
 import { ConflictError, NotFoundError } from '#commands/errors.ts'
@@ -9,11 +9,13 @@ import {
   beginWikiDraftPublish,
   discardWikiDraft,
   finishWikiDraftPublish,
+  getWikiDraft,
   readWikiDraftState,
   saveWikiDraft,
   deleteWikiDraftsForPages,
 } from '#commands/wiki-drafts.ts'
 import { deleteWorkspace } from '#commands/workspaces.ts'
+import { wikiRevisionAt } from '#contracts/inputs/wiki.ts'
 import type { VersionedWikiDraftInputSchema } from '#contracts/inputs/wiki.ts'
 import { readMigration } from '#db/test/helpers.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -49,14 +51,10 @@ const fixture = function fixture(): {
   const state = readWikiDraftState.bind(undefined, db, { pageId: 'page', userId: 'u', workspaceId: 'w' })
   return { ctx, sqlite, state }
 }
-const snapshot = (
-  content: string,
-  // oxlint-disable-next-line unicorn/no-null -- A first versioned write sends an explicit null precondition; omission selects legacy writes.
-  expectedDraftRevision: string | null = null,
-): z.input<typeof VersionedWikiDraftInputSchema> => ({
+const snapshot = (content: string, expectedDraftRevision?: string): z.input<typeof VersionedWikiDraftInputSchema> => ({
   baseRevisionId: 'page-revision',
   content,
-  expectedDraftRevision,
+  draftPrecondition: wikiRevisionAt(expectedDraftRevision),
   title: 'Draft',
 })
 
@@ -131,10 +129,28 @@ describe('durable Wiki draft lifecycle preconditions', () => {
     )
     sqlite.exec(await readMigration('0068_wiki_draft_heads.sql'))
     const legacy = await state()
-    expect(legacy.revision).toBeNull()
-    expect(legacy.draft?.content).toBe('Recover me')
+    expect(legacy.revision).toBeUndefined()
+    expect(legacy).toMatchObject({ kind: 'found', draft: { content: 'Recover me' } })
     const saved = await runTestEffect(saveWikiDraft(ctx, 'guide', snapshot('New')))
     await expect(state()).resolves.toMatchObject({ draft: { content: 'New' }, revision: saved.revision })
+  })
+})
+
+describe('draft lookup', () => {
+  test('keeps no draft distinct from a draft whose base revision is absent', async () => {
+    const { ctx, sqlite } = fixture()
+    await expect(runTestEffect(getWikiDraft(ctx, 'guide'))).resolves.toStrictEqual({ kind: 'missing' })
+    const saved = await runTestEffect(saveWikiDraft(ctx, 'guide', snapshot('A')))
+    await runTestEffect(
+      saveWikiDraft(ctx, 'guide', {
+        title: 'Draft',
+        content: 'B',
+        draftPrecondition: wikiRevisionAt(saved.revision),
+      }),
+    )
+    const reply = await runTestEffect(getWikiDraft(ctx, 'guide'))
+    expect(reply).toMatchObject({ kind: 'found', draft: { content: 'B', baseRevisionId: undefined } })
+    expect(sqlite.prepare('SELECT base_revision_id IS NULL AS absent FROM wiki_drafts').get()?.absent).toBe(1)
   })
 })
 
@@ -145,22 +161,24 @@ describe('draft revision preconditions', () => {
     const secondSave = await runTestEffect(saveWikiDraft(ctx, 'guide', snapshot('B', firstSave.revision)))
     const lateSave = saveWikiDraft(ctx, 'guide', snapshot('Late A', firstSave.revision))
     await expect(runTestEffect(lateSave)).rejects.toBeInstanceOf(ConflictError)
-    await expect(
-      runTestEffect(discardWikiDraft(ctx, 'guide', { expectedDraftRevision: firstSave.revision })),
-    ).rejects.toBeInstanceOf(ConflictError)
+    const draftPrecondition = wikiRevisionAt(firstSave.revision)
+    await expect(runTestEffect(discardWikiDraft(ctx, 'guide', { draftPrecondition }))).rejects.toBeInstanceOf(
+      ConflictError,
+    )
     await expect(state()).resolves.toMatchObject({ draft: { content: 'B' }, revision: secondSave.revision })
   })
 
   test('retains a tombstone after discard so old requests cannot resurrect the draft', async () => {
     const { ctx, state } = fixture()
     const saved = await runTestEffect(saveWikiDraft(ctx, 'guide', snapshot('A')))
-    const discarded = await runTestEffect(discardWikiDraft(ctx, 'guide', { expectedDraftRevision: saved.revision }))
+    const discarded = await runTestEffect(
+      discardWikiDraft(ctx, 'guide', { draftPrecondition: wikiRevisionAt(saved.revision) }),
+    )
     const delayedSave = saveWikiDraft(ctx, 'guide', snapshot('Delayed A', saved.revision))
     await expect(runTestEffect(delayedSave)).rejects.toBeInstanceOf(ConflictError)
     const firstSave = saveWikiDraft(ctx, 'guide', snapshot('Old initial request'))
     await expect(runTestEffect(firstSave)).rejects.toBeInstanceOf(ConflictError)
-    // oxlint-disable-next-line unicorn/no-null -- A tombstone retains its revision with an explicitly null scratch draft.
-    await expect(state()).resolves.toStrictEqual({ draft: null, revision: discarded.revision })
+    await expect(state()).resolves.toStrictEqual({ kind: 'missing', revision: discarded.revision })
     await runTestEffect(saveWikiDraft(ctx, 'guide', snapshot('New intentional edit', discarded.revision)))
     await expect(state()).resolves.toMatchObject({ draft: { content: 'New intentional edit' } })
   })
@@ -183,8 +201,6 @@ describe('draft revision preconditions', () => {
     const publication = await runTestEffect(beginWikiDraftPublish(ctx, 'guide', snapshot('A', saved.revision)))
     const newerSave = await runTestEffect(saveWikiDraft(ctx, 'guide', snapshot('B', publication.revision)))
     await expect(runTestEffect(finishWikiDraftPublish(ctx, 'page', publication.revision))).resolves.toStrictEqual({
-      // oxlint-disable-next-line unicorn/no-null -- Cleanup reports null when the publication no longer owns the current revision.
-      draftRevision: null,
       ok: true,
     })
     await expect(state()).resolves.toMatchObject({ draft: { content: 'B' }, revision: newerSave.revision })
@@ -196,12 +212,11 @@ describe('draft revision preconditions', () => {
     const publication = await runTestEffect(beginWikiDraftPublish(ctx, 'guide', snapshot('A', saved.revision)))
     const completed = await runTestEffect(finishWikiDraftPublish(ctx, 'page', publication.revision))
     expect(completed.draftRevision).toStrictEqual(expect.any(String))
-    // oxlint-disable-next-line unicorn/no-null -- A tombstone retains its revision with an explicitly null scratch draft.
-    await expect(state()).resolves.toStrictEqual({ draft: null, revision: completed.draftRevision })
+    await expect(state()).resolves.toStrictEqual({ kind: 'missing', revision: completed.draftRevision })
     const lateSave = saveWikiDraft(ctx, 'guide', snapshot('Late A', saved.revision))
     await expect(runTestEffect(lateSave)).rejects.toBeInstanceOf(ConflictError)
     const result = await state()
-    expect(result.draft).toBeNull()
+    expect(result.kind).toBe('missing')
   })
 
   test('rolls back head advancement if storing the scratch snapshot fails', async () => {

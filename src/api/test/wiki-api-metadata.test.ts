@@ -1,5 +1,5 @@
+import { expect, describe, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect, describe, test } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
@@ -86,7 +86,7 @@ const frontmatterMetadataCases: WikiCase[] = [
     },
   ],
   [
-    'a page with no frontmatter gets empty/null metadata',
+    'a page without frontmatter omits unset fields and returns empty tags',
     async (): Promise<void> => {
       const { slug, token } = await seedWorkspaceFixture()
       const res = await postWikiPage(
@@ -96,14 +96,14 @@ const frontmatterMetadataCases: WikiCase[] = [
       const created = await readNativeJson(
         res,
         Schema.Struct({
-          status: Schema.Union([Schema.String, Schema.Null]),
+          status: Schema.optional(Schema.String),
           tags: Schema.Array(Schema.String).pipe(Schema.mutable),
-          type: Schema.Union([Schema.String, Schema.Null]),
+          type: Schema.optional(Schema.String),
         }),
       )
-      expect(created.type).toBeNull()
+      expect(created).not.toHaveProperty('type')
       expect(created.tags).toStrictEqual([])
-      expect(created.status).toBeNull()
+      expect(created).not.toHaveProperty('status')
     },
   ],
   /*
@@ -122,7 +122,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         authHeaders(token, slug),
       )
       expect(res.status).toBe(201)
-      const created = await readNativeJson(res, Schema.Struct({ type: Schema.Union([Schema.String, Schema.Null]) }))
+      const created = await readNativeJson(res, Schema.Struct({ type: Schema.optional(Schema.String) }))
       expect(created.type).toBe('whitepaper')
     },
   ],
@@ -139,7 +139,7 @@ const frontmatterMetadataCases: WikiCase[] = [
           },
           authHeaders(token, slug),
         ),
-        Schema.Struct({ type: Schema.Union([Schema.String, Schema.Null]) }),
+        Schema.Struct({ type: Schema.optional(Schema.String) }),
       )
       expect(created.type).toBe('whitepaper')
     },

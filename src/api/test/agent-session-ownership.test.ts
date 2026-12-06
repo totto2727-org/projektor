@@ -1,21 +1,21 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 import { z } from 'zod'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture, seedToken, toolError } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
 
 const ownershipFixture = async function ownershipFixture(role: 'owner' | 'admin'): Promise<OwnershipFixture> {
   const testFixture = await seedIssueFixture({ role })
   const foreignToken = await seedToken(testFixture.workspaceId, testFixture.userId)
-  const send = async (
-    path: string,
-    body: unknown,
-    { token = testFixture.token, method = 'POST' }: SendOptions = {},
-  ): Promise<Response> =>
+  const send = async (path: string, body: unknown, options?: SendOptions): Promise<Response> =>
     fetchNativeApi(
       `http://localhost${path}`,
-      requestOptionsWithBody(method, authHeaders(token, testFixture.slug), JSON.stringify(body)),
+      requestOptionsWithBody(
+        options?.method ?? 'POST',
+        authHeaders(options?.token ?? testFixture.token, testFixture.slug),
+        JSON.stringify(body),
+      ),
     )
   const registered = await send('/api/agents', { name: 'holder', issueId: testFixture.issueId })
   expect(registered.status).toBe(201)
@@ -135,31 +135,21 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
   test('does not admit a caller-supplied override through MCP', async () => {
     const testFixture = await ownershipFixture(role)
     const before = await coordinationState(testFixture)
-    const response = await testFixture.send(
-      `/mcp/${testFixture.slug}`,
-      {
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: {
-          name: 'heartbeat_agent',
-          arguments: { agentId: testFixture.sessionId, allowAdministrativeOverride: true },
-        },
-      },
-      { token: testFixture.foreignToken },
+    const response = await fetchNativeMcpTool(
+      testFixture.workspaceId,
+      { name: 'heartbeat_agent', arguments: { id: testFixture.sessionId, allowAdministrativeOverride: true } },
+      authHeaders(testFixture.foreignToken, testFixture.slug),
     )
     expect(response.status).toBe(200)
-    expect(toolError(await response.json())).toMatchObject({ code: 'forbidden' })
+    expect(toolError(await response.json())).toMatchObject({ code: 'validation' })
     await expect(coordinationState(testFixture)).resolves.toStrictEqual(before)
   })
 
   test('allows foreign-credential administrative lease cleanup', async () => {
     const testFixture = await ownershipFixture(role)
-    const response = await testFixture.send(
-      `/api/issues/${testFixture.issueId}/release`,
-      {},
-      { token: testFixture.foreignToken },
-    )
+    const response = await testFixture.send(`/api/issues/${testFixture.issueId}/release`, undefined, {
+      token: testFixture.foreignToken,
+    })
     expect(response.status).toBe(200)
     const result = await coordinationState(testFixture)
     expect(result.lease).toHaveProperty('released_at', expect.any(Number))
@@ -180,11 +170,9 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
 
   test('allows foreign-credential administrative session cleanup', async () => {
     const testFixture = await ownershipFixture(role)
-    const response = await testFixture.send(
-      `/api/agents/${testFixture.sessionId}/end`,
-      {},
-      { token: testFixture.foreignToken },
-    )
+    const response = await testFixture.send(`/api/agents/${testFixture.sessionId}/end`, undefined, {
+      token: testFixture.foreignToken,
+    })
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toMatchObject({ id: testFixture.sessionId, status: 'ended' })
     const state = await coordinationState(testFixture)

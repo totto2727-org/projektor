@@ -1,5 +1,5 @@
+import { describe, test, expect, assert } from '@effect/vitest'
 import { Schema, String } from 'effect'
-import { describe, test, expect, assert } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -34,27 +34,15 @@ const seedBrandFixture = async function seedBrandFixture(): Promise<BrandFixture
 
 const scenarios: [title: string, run: () => Promise<void>][] = [
   [
-    'handles GET /:slug/brand returns all-null defaults for a workspace with no brand set',
+    'handles GET /:slug/brand by omitting every unset override',
     async (): Promise<void> => {
       const { memberHeaders, slug } = await seedBrandFixture()
       const res = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/brand`, {
         headers: memberHeaders,
       })
       expect(res.status).toBe(200)
-      await expect(res.json()).resolves.toStrictEqual({
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes accent as null before it is configured.
-        accent: null,
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes displayName as null before it is configured.
-        displayName: null,
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes fontFamily as null before it is configured.
-        fontFamily: null,
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes fontUrl as null before it is configured.
-        fontUrl: null,
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes logoUrl as null before it is configured.
-        logoUrl: null,
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes onAccent as null before it is configured.
-        onAccent: null,
-      })
+      const brand = await readNativeJson(res, Schema.Record(Schema.String, Schema.String))
+      expect(Object.keys(brand)).toHaveLength(0)
     },
   ],
 
@@ -112,7 +100,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
   ],
 
   [
-    'explicit null clears a previously-set field without touching the others',
+    'an explicit clear removes a previously-set override without touching the others',
     async (): Promise<void> => {
       const { ownerHeaders, slug } = await seedBrandFixture()
       await fetchNativeApi(
@@ -125,15 +113,14 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       )
       const res = await fetchNativeApi(
         `http://localhost/api/workspaces/${slug}/brand`,
-        // oxlint-disable-next-line unicorn/no-null -- PATCH uses explicit JSON null to clear accent while preserving other brand fields.
-        requestOptionsWithBody('PATCH', ownerHeaders, JSON.stringify({ accent: null })),
+        requestOptionsWithBody('PATCH', ownerHeaders, JSON.stringify({ clear: ['accent'] })),
       )
       const body = await readNativeJson(
         res,
-        Schema.Struct({ accent: Schema.Union([Schema.String, Schema.Null]), displayName: Schema.String }),
+        Schema.Struct({ accent: Schema.optionalKey(Schema.String), displayName: Schema.String }),
       )
       expect(body.displayName).toBe('Acme Tracker')
-      expect(body.accent).toBeNull()
+      expect(body).not.toHaveProperty('accent')
     },
   ],
 
@@ -261,7 +248,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: memberHeaders,
       })
       const brand = await readNativeJson(brandRes, ApiResults.apiGetWorkspaceBrand)
-      expect(brand.logoUrl).toBeNull()
+      expect(brand).not.toHaveProperty('logoUrl')
     },
   ],
 
@@ -352,10 +339,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         requestOptionsWithBody('PATCH', ownerHeaders, JSON.stringify({ displayName: 'Header Workspace' })),
       )
       expect(patchRes.status).toBe(200)
-      const patched = await readNativeJson(
-        patchRes,
-        Schema.Struct({ displayName: Schema.Union([Schema.String, Schema.Null]) }),
-      )
+      const patched = await readNativeJson(patchRes, Schema.Struct({ displayName: Schema.String }))
       expect(patched.displayName).toBe('Header Workspace')
 
       const headerWsBrand = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/brand`, {
@@ -371,7 +355,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: otherOwnerHeaders,
       })
       const otherBrand = await readNativeJson(otherWsBrand, ApiResults.apiGetWorkspaceBrand)
-      expect(otherBrand.displayName).toBeNull()
+      expect(otherBrand).not.toHaveProperty('displayName')
     },
   ],
 ]

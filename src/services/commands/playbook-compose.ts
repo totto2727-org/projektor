@@ -1,4 +1,4 @@
-import { flattenError } from 'zod'
+import { Effect, Function, Schema } from 'effect'
 
 import { ComposePlaybookSchema } from '#contracts/inputs/playbooks.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -15,6 +15,9 @@ const DEFAULT_VARIANT = 'bounded'
 const DEFAULT_REVIEW_MODEL = 'opus'
 const DEFAULT_CADENCE = 2
 const DEFAULT_CHECKPOINT_INTERVAL = 10
+
+// oxlint-disable-next-line rules/prefer-non-unknown-decode -- Core must validate untrusted compose arguments before executing the command.
+const decodeComposeInput = Schema.decodeUnknownEffect(ComposePlaybookSchema, { errors: 'all' })
 
 /*
  * Plain split/join instead of String.replace: replace's *replacement* string
@@ -62,26 +65,24 @@ const fillEpicGoalDirective = function fillEpicGoalDirective(params: {
   return [...clauses, liveData].map((clause) => `> ${clause}`).join('\n>\n')
 }
 
-export const composePlaybook = async function composePlaybook(
+export const composePlaybook = Effect.fn('composePlaybook')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<{ name: string; variant: 'full' | 'bounded'; directive: string }> {
-  const result = ComposePlaybookSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const { name, params } = result.data
+): Effect.fn.Return<{ name: string; variant: 'full' | 'bounded'; directive: string }, unknown> {
+  const { name, params } = yield* decodeComposeInput(raw).pipe(Effect.mapError(ValidationError.fromSchemaError))
 
   /* Epic-goal is the only composable playbook today; a future second playbook
    * needs its own composer branch here rather than a generic dispatch table —
    * not worth building ahead of a second real case. */
   const playbook = PLAYBOOKS.find((selectedPlaybook) => selectedPlaybook.name === name && name === 'epic-goal')
   if (!playbook) {
-    throw new NotFoundError(`Unknown or non-composable playbook "${name}"`, {
-      validNames: PLAYBOOKS.filter((selectedPlaybook) => selectedPlaybook.name === 'epic-goal').map(
-        (selectedPlaybook) => selectedPlaybook.name,
-      ),
-    })
+    return yield* Effect.fail(
+      new NotFoundError(`Unknown or non-composable playbook "${name}"`, {
+        validNames: PLAYBOOKS.filter((selectedPlaybook) => selectedPlaybook.name === 'epic-goal').map(
+          (selectedPlaybook) => selectedPlaybook.name,
+        ),
+      }),
+    )
   }
 
   const variant = params.variant ?? DEFAULT_VARIANT
@@ -89,10 +90,13 @@ export const composePlaybook = async function composePlaybook(
   const cadence = params.cadence ?? DEFAULT_CADENCE
   const checkpointInterval = params.checkpointInterval ?? DEFAULT_CHECKPOINT_INTERVAL
 
-  const issue = await getIssue(ctx, { ref: params.epicRef })
+  const issue = yield* getIssue(ctx, { ref: params.epicRef })
 
   const orm = drizzle(ctx.db, { schema })
-  const wipLimit = await fetchAgentWipCap(orm, ctx, issue.project_id)
+  const wipLimit = yield* Effect.tryPromise({
+    try: async () => fetchAgentWipCap(orm, ctx, issue.project_id),
+    catch: Function.identity,
+  })
 
   const directive = fillEpicGoalDirective({
     variant,
@@ -110,4 +114,4 @@ export const composePlaybook = async function composePlaybook(
     ['variant', variant],
     ['directive', directive],
   ])
-}
+})

@@ -1,6 +1,6 @@
+import type { MockInstance } from '@effect/vitest'
+import { onTestFinished, describe, expect, test, vi } from '@effect/vitest'
 import { Iterable, Function } from 'effect'
-import type { MockInstance } from 'vite-plus/test'
-import { onTestFinished, describe, expect, test, vi } from 'vite-plus/test'
 
 import {
   createLinkAttachment,
@@ -11,11 +11,11 @@ import {
   uploadStoredAttachment,
 } from '#commands/files.ts'
 import type { ServiceCtx } from '#commands/types.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
-const upload = Function.flow(uploadStoredAttachment, runTestCrypto)
+const upload = Function.flow(uploadStoredAttachment, runTestEffect)
 
 const fixture = function fixture(): ReturnType<typeof createTestDatabase> & {
   ctx: ServiceCtx
@@ -266,7 +266,7 @@ describe('attachment access control', () => {
     await testFixture.ctx.r2.delete(listing.objects.map(({ key }) => key))
     testFixture.remove.mockClear()
     await expect(getStoredAttachment(testFixture.ctx, uploaded.id)).resolves.toBeNull()
-    const link = await runTestCrypto(
+    const link = await runTestEffect(
       createLinkAttachment(testFixture.ctx, {
         kind: 'url',
         entityType: 'issue',

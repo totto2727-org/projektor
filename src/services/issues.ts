@@ -50,12 +50,9 @@ export interface ChildRollup {
 export const computeChildRollup = function computeChildRollup(
   rows: Readonly<{ status: string; count: number }[]>,
 ): ChildRollup {
-  const byStatus: Record<string, number> = {}
   const emptyChildCount = 0
-  const total = Iterable.reduce(rows, emptyChildCount, (count, row) => {
-    byStatus[row.status] = row.count
-    return count + row.count
-  })
+  const total = Iterable.reduce(rows, emptyChildCount, (count, row) => count + row.count)
+  const byStatus = Object.fromEntries(rows.map(({ status, count }) => [status, count]))
   const { done: completed = 0, cancelled = 0 } = byStatus
   const done = completed + cancelled
   return { total, byStatus, done, remaining: total - done }
@@ -98,17 +95,58 @@ const issueSelect = function issueSelect(db: D1Database) {
     .leftJoin(schema.taskTypes, eq(schema.issues.typeId, schema.taskTypes.id))
     .leftJoin(schema.taskStatuses, eq(schema.issues.statusId, schema.taskStatuses.id))
 }
-export type IssueRow = NonNullable<Awaited<ReturnType<ReturnType<typeof issueSelect>['get']>>>
-export type IssueListRow = Omit<NonNullable<IssueRow>, 'body'> & {
+type IssueDbRow = NonNullable<Awaited<ReturnType<ReturnType<typeof issueSelect>['get']>>>
+type OptionalIssueKey = { [Key in keyof IssueDbRow]: null extends IssueDbRow[Key] ? Key : never }[keyof IssueDbRow]
+export type IssueRow = Omit<IssueDbRow, OptionalIssueKey> & {
+  [Key in OptionalIssueKey]?: NonNullable<IssueDbRow[Key]>
+}
+
+const issueRow = function issueRow({
+  assignee_id,
+  author_kind,
+  completed_at,
+  parent_id,
+  project_key,
+  project_name,
+  sprint_id,
+  status_id,
+  status_category,
+  status_key,
+  status_name,
+  type_id,
+  type_key,
+  type_name,
+  ...required
+}: IssueDbRow): IssueRow {
+  return {
+    ...required,
+    ...(Predicate.isNotNullish(assignee_id) ? { assignee_id } : undefined),
+    ...(Predicate.isNotNullish(author_kind) ? { author_kind } : undefined),
+    ...(Predicate.isNotNullish(completed_at) ? { completed_at } : undefined),
+    ...(Predicate.isNotNullish(parent_id) ? { parent_id } : undefined),
+    ...(Predicate.isNotNullish(project_key) ? { project_key } : undefined),
+    ...(Predicate.isNotNullish(project_name) ? { project_name } : undefined),
+    ...(Predicate.isNotNullish(sprint_id) ? { sprint_id } : undefined),
+    ...(Predicate.isNotNullish(status_id) ? { status_id } : undefined),
+    ...(Predicate.isNotNullish(status_category) ? { status_category } : undefined),
+    ...(Predicate.isNotNullish(status_key) ? { status_key } : undefined),
+    ...(Predicate.isNotNullish(status_name) ? { status_name } : undefined),
+    ...(Predicate.isNotNullish(type_id) ? { type_id } : undefined),
+    ...(Predicate.isNotNullish(type_key) ? { type_key } : undefined),
+    ...(Predicate.isNotNullish(type_name) ? { type_name } : undefined),
+  }
+}
+
+export type IssueListRow = Omit<IssueRow, 'body'> & {
   body?: string
-  assignee_name: string | null
+  assignee_name?: string
   customFields: CustomFieldValue[]
   rollup?: ChildRollup
 }
 export interface IssuePage {
   items: IssueListRow[]
-  nextCursor: string | null
-  total: number | null
+  nextCursor?: string
+  total?: number
 }
 
 // Query one additional row to detect whether another page exists.
@@ -134,11 +172,12 @@ export const getIssue = function getIssue(
     const predicate = isNonEmptyText(id)
       ? eq(schema.issues.id, id)
       : match && and(eq(schema.projects.key, match[1]), eq(schema.issues.number, Number(match[2])))
-    return Predicate.isNullish(predicate)
-      ? undefined
-      : issueSelect(db)
+    const row = Predicate.isNotNullish(predicate)
+      ? await issueSelect(db)
           .where(and(eq(schema.issues.workspaceId, workspaceId), predicate))
           .get()
+      : undefined
+    return row && issueRow(row)
   })
 }
 export const findIssueIdByRef = function findIssueIdByRef(
@@ -276,12 +315,12 @@ export const getChildRollups = function getChildRollups(
   db: D1Database,
   workspaceId: string,
   parentIds: Readonly<string[]>,
-): Effect.Effect<Record<string, ChildRollup>, DataQueryError> {
+): Effect.Effect<ReadonlyMap<string, ChildRollup>, DataQueryError> {
   return queryEffect('getChildRollups', async () => {
-    const orm = drizzle(db, { schema })
     if (Array.isReadonlyArrayEmpty(parentIds)) {
-      return {}
+      return new Map<string, ChildRollup>()
     }
+    const orm = drizzle(db, { schema })
     const rows = await orm
       .select({
         parent_id: schema.issues.parentId,
@@ -296,13 +335,8 @@ export const getChildRollups = function getChildRollups(
         ),
       )
       .groupBy(schema.issues.parentId, schema.issues.status)
-    const grouped: Record<string, { status: string; count: number }[]> = {}
-    Iterable.forEach(rows, (row) => {
-      if (isNonEmptyText(row.parent_id)) {
-        ;(grouped[row.parent_id] ??= []).push(row)
-      }
-    })
-    return Object.fromEntries(parentIds.map((id) => [id, computeChildRollup(grouped[id] ?? [])]))
+    const grouped = Map.groupBy(rows, (row) => row.parent_id)
+    return new Map(parentIds.map((id) => [id, computeChildRollup(grouped.get(id) ?? [])]))
   })
 }
 export const getIssueExtras = function getIssueExtras(
@@ -314,7 +348,7 @@ export const getIssueExtras = function getIssueExtras(
     const rollups = yield* getChildRollups(db, workspaceId, [issueId])
     const fields = yield* batchLoadCustomFields(db, workspaceId, [issueId])
     return {
-      rollup: rollups[issueId] ?? computeChildRollup([]),
+      rollup: rollups.get(issueId) ?? computeChildRollup([]),
       customFields: fields[issueId] ?? [],
     }
   })
@@ -337,8 +371,7 @@ export const listIssues = function listIssues(
               : sql`(${schema.issues.createdAt} < ${cursor.createdAt} OR (${schema.issues.createdAt} = ${cursor.createdAt} AND ${schema.issues.id} < ${cursor.id}))`,
           ]
         : conditions
-      // oxlint-disable-next-line unicorn/no-null -- Issue pagination returns nullable total and nextCursor fields.
-      const total = cursor ? null : await orm.$count(schema.issues, and(...conditions))
+      const total = cursor ? undefined : await orm.$count(schema.issues, and(...conditions))
       const rows = await orm
         .select({ ...issueColumns, assignee_name: schema.users.name })
         .from(schema.issues)
@@ -352,19 +385,26 @@ export const listIssues = function listIssues(
       const hasMore = rows.length > options.limit
       const items = hasMore ? rows.toSpliced(options.limit) : rows
       const last = Array.isReadonlyArrayNonEmpty(items) ? Array.lastNonEmpty(items) : undefined
-      // oxlint-disable-next-line unicorn/no-null -- Issue pagination returns nullable total and nextCursor fields.
-      return { items, total, nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null }
+      return {
+        items,
+        ...(Predicate.isNotNullish(total) ? { total } : undefined),
+        ...(hasMore && last ? { nextCursor: `${last.created_at}:${last.id}` } : undefined),
+      }
     })
     const ids = page.items.map((item) => item.id)
     const fields = yield* batchLoadCustomFields(db, workspaceId, ids)
     const rollups = options.includeRollups === true && (yield* getChildRollups(db, workspaceId, ids))
-    const items: IssueListRow[] = page.items.map(({ body, ...row }) => ({
-      ...row,
-      ...(options.includeBody === true ? { body } : {}),
-      customFields: fields[row.id] ?? [],
-      ...(rollups === false ? {} : { rollup: rollups[row.id] ?? computeChildRollup([]) }),
-    }))
-    return { items, total: page.total, nextCursor: page.nextCursor } satisfies IssuePage
+    const items: IssueListRow[] = page.items.map(({ assignee_name, ...raw }) => {
+      const { body, ...row } = issueRow(raw)
+      return {
+        ...row,
+        ...(Predicate.isNotNullish(assignee_name) ? { assignee_name } : undefined),
+        ...(options.includeBody === true ? { body } : undefined),
+        customFields: fields[row.id] ?? [],
+        ...(rollups === false ? undefined : { rollup: rollups.get(row.id) ?? computeChildRollup([]) }),
+      }
+    })
+    return { ...page, items } satisfies IssuePage
   })
 }
 export interface IssueBatchOptions {
@@ -438,10 +478,13 @@ export const getIssuesBatch = function getIssuesBatch(
       selection.rows.map((row) => row.id),
     )
     const rowsById = new Map(
-      selection.rows.map(({ body, ...row }) => [
-        row.id,
-        { ...row, ...(options.includeBody === true ? { body } : {}), customFields: fields[row.id] ?? [] },
-      ]),
+      selection.rows.map((raw) => {
+        const { body, ...row } = issueRow(raw)
+        return [
+          row.id,
+          { ...row, ...(options.includeBody === true ? { body } : undefined), customFields: fields[row.id] ?? [] },
+        ]
+      }),
     )
     const items: IssueBatchItem[] = []
     const missing: string[] = []
@@ -461,77 +504,5 @@ export const getIssuesBatch = function getIssuesBatch(
       items.push(row)
     })
     return { items, missing }
-  })
-}
-
-export interface IssueSearchOptions {
-  visibility?: IssueSearchVisibility
-  review?: ReviewFilter
-  query: string
-  limit: number
-  projectId?: string
-}
-export interface IssueSearchRow {
-  id: string
-  number: number
-  title: string
-  status: string
-  priority: string
-  project_id: string | null
-  project_key: string | null
-  project_name: string | null
-}
-export interface IssueSearchVisibility {
-  sql: string
-  params: unknown[]
-}
-export const searchIssues = function searchIssues(
-  db: D1Database,
-  workspaceId: string,
-  options: IssueSearchOptions,
-): Effect.Effect<IssueSearchRow[], DataQueryError> {
-  return queryEffect('searchIssues', async (): Promise<IssueSearchRow[]> => {
-    const query = options.query
-      .trim()
-      .split(/\s+/u)
-      .filter((token) => Boolean(token) && /\w/u.test(token))
-      .map((token) => `"${token.replaceAll('"', '""')}"`)
-      .join(' ')
-    if (!query) {
-      return []
-    }
-    const clauses = [
-      `SELECT i.id, i.number, i.title, i.status, i.priority, p.id as project_id, p.key as project_key, p.name as project_name FROM issues_fts JOIN issues i ON i.id = issues_fts.issue_id LEFT JOIN projects p ON p.id = i.project_id WHERE issues_fts MATCH ? AND issues_fts.workspace_id = ?`,
-    ]
-    const params: unknown[] = [query, workspaceId]
-    if (isNonEmptyText(options.projectId)) {
-      clauses.push('AND i.project_id = ?')
-      params.push(options.projectId)
-    }
-    if (options.visibility) {
-      clauses.push(`AND ${options.visibility.sql}`)
-      params.push(...options.visibility.params)
-    }
-    if (options.review) {
-      clauses.push(`AND EXISTS (SELECT 1 FROM attachments review_attachment
-        WHERE review_attachment.entity_id = i.id AND review_attachment.workspace_id = i.workspace_id
-          AND review_attachment.workspace_id = ? AND review_attachment.entity_type = 'issue'
-          AND review_attachment.kind IN ('file', 'url') AND ${
-            options.review === 'active'
-              ? "review_attachment.review_status IN ('fixing', 'in_review', 'changes_requested')"
-              : 'review_attachment.review_status = ?'
-          })`)
-      params.push(workspaceId)
-      if (options.review !== 'active') {
-        params.push(options.review)
-      }
-    }
-    clauses.push('ORDER BY bm25(issues_fts) LIMIT ?')
-    params.push(options.limit)
-    const result = await db
-      .prepare(clauses.join(' '))
-      .bind(...params)
-      .all<IssueSearchRow>()
-    return result.results
   })
 }

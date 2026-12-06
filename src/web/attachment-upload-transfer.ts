@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 
 import { HTTP_BAD_GATEWAY, HTTP_TOO_MANY_REQUESTS } from '#contracts/http-status.ts'
 import { RateLimitResult, rateLimitTestPolicy } from '#contracts/request-rate-limit.ts'
@@ -34,13 +34,13 @@ export const uploadToCore = function uploadToCore(
         testPolicy: rateLimitTestPolicy(services.env),
       }),
     )
-    if (limited) {
+    if (Option.isSome(limited)) {
       return yield* new ApiError({
         kind: 'request',
         status: HTTP_TOO_MANY_REQUESTS,
         message: 'Too many requests',
         details: {
-          retryAfter: limited.retryAfter,
+          retryAfter: limited.value.retryAfter,
         },
       })
     }

@@ -1,6 +1,7 @@
-import { and, eq } from 'drizzle-orm'
-import type { Crypto } from 'effect'
-import { Effect, String, Predicate, Option } from 'effect'
+import { and, eq, sql } from 'drizzle-orm'
+import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
+import { Effect, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -9,6 +10,7 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
 import { listTaskStatuses as queryStatuses } from '#services/task-statuses.ts'
+import type { TaskStatusRow } from '#services/task-statuses.ts'
 
 import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
@@ -19,9 +21,9 @@ import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
 
 const INITIAL_TASK_POSITION = 0
 
-const taskStatusesCache = createWorkspaceCatalogCache('task-statuses', queryStatuses)
+const taskStatusesCache = createWorkspaceCatalogCache('task-statuses:v2', queryStatuses)
 
-export const listTaskStatuses = async function listTaskStatuses(ctx: ServiceCtx): Promise<unknown[]> {
+export const listTaskStatuses = function listTaskStatuses(ctx: ServiceCtx): Effect.Effect<TaskStatusRow[], unknown> {
   return taskStatusesCache.list(ctx)
 }
 
@@ -34,7 +36,7 @@ interface CreatedTaskStatus {
 export const createTaskStatus = Effect.fn('createTaskStatus')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<CreatedTaskStatus, unknown, Crypto.Crypto> {
+): Effect.fn.Return<CreatedTaskStatus, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
@@ -85,28 +87,18 @@ export const createTaskStatus = Effect.fn('createTaskStatus')(function* (
 
 type TaskStatusUpdateData = z.infer<typeof UpdateTaskStatusSchema>
 
-const buildTaskStatusSetObj = function buildTaskStatusSetObj(data: TaskStatusUpdateData): Record<string, unknown> {
-  const setObj: Record<string, unknown> = {}
-  if (Predicate.isNotNullish(data.name)) {
-    setObj.name = data.name
+const buildTaskStatusSetObj = function buildTaskStatusSetObj({
+  clear,
+  isDefault,
+  isReviewStep,
+  ...values
+}: TaskStatusUpdateData): SQLiteUpdateSetSource<typeof schema.taskStatuses> {
+  return {
+    ...values,
+    color: clear ? sql`NULL` : values.color,
+    isDefault: Predicate.isNotNullish(isDefault) ? Number(isDefault) : undefined,
+    isReviewStep: Predicate.isNotNullish(isReviewStep) ? Number(isReviewStep) : undefined,
   }
-  if (Predicate.isNotNullish(data.category)) {
-    setObj.category = data.category
-  }
-  if ('color' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- An explicit color clear must remove the existing status color.
-    setObj.color = data.color ?? null
-  }
-  if (Predicate.isNotNullish(data.position)) {
-    setObj.position = data.position
-  }
-  if (Predicate.isNotNullish(data.isDefault)) {
-    setObj.isDefault = data.isDefault ? SQLITE_TRUE : SQLITE_FALSE
-  }
-  if (Predicate.isNotNullish(data.isReviewStep)) {
-    setObj.isReviewStep = data.isReviewStep ? SQLITE_TRUE : SQLITE_FALSE
-  }
-  return setObj
 }
 
 const requireTaskStatusCategory = async function requireTaskStatusCategory(
@@ -185,7 +177,7 @@ export const updateTaskStatus = async function updateTaskStatus(
 export const deleteTaskStatus = async function deleteTaskStatus(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
   }
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
@@ -224,7 +216,7 @@ export const deleteTaskStatus = async function deleteTaskStatus(ctx: ServiceCtx,
 export const buildDefaultTaskStatusStatements = Effect.fn('buildDefaultTaskStatusStatements')(function* (
   db: D1Database,
   workspaceId: string,
-): Effect.fn.Return<D1PreparedStatement[], unknown, Crypto.Crypto> {
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
   const defaults = [
     {
       key: 'backlog',
@@ -290,26 +282,20 @@ export const buildDefaultTaskStatusStatements = Effect.fn('buildDefaultTaskStatu
 export const seedDefaultTaskStatuses = Effect.fn('seedDefaultTaskStatuses')(function* (
   db: D1Database,
   workspaceId: string,
-): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   const statements = yield* buildDefaultTaskStatusStatements(db, workspaceId)
   yield* Effect.promise(async () => db.batch(statements))
 })
 
-// No task_statuses row backs the key: only the built-in "in_review" is a review step.
-const statusFromLegacyKey = function statusFromLegacyKey(key: string): {
-  id: null
+interface ResolvedStatus {
+  id?: string
   key: string
-  category: undefined
+  category?: string
   isReviewStep: boolean
-} {
-  return {
-    // oxlint-disable-next-line unicorn/no-null -- Legacy statuses have no task-status id; INSERT binds it and PATCH must clear status_id.
-    id: null,
-    key,
-    category: undefined,
-    isReviewStep: key === 'in_review',
-  }
 }
+
+// No task_statuses row backs the key: only the built-in "in_review" is a review step.
+const statusFromLegacyKey = (key: string): ResolvedStatus => ({ key, isReviewStep: key === 'in_review' })
 
 /*
  * PROJ-870: also returns the resolved status's category, read from the same row lookup —
@@ -320,9 +306,12 @@ const statusFromLegacyKey = function statusFromLegacyKey(key: string): {
  */
 export const resolveStatus = async function resolveStatus(
   ctx: ServiceCtx,
-  statusId: string | null | undefined,
-  legacyStatus?: string,
-): Promise<{ id: string | null; key: string; category: string | undefined; isReviewStep: boolean }> {
+  { statusId, legacyStatus, legacyOnly }: { statusId?: string; legacyStatus?: string; legacyOnly?: boolean },
+): Promise<ResolvedStatus> {
+  if (legacyOnly === true) {
+    return statusFromLegacyKey(isNonEmptyText(legacyStatus) ? legacyStatus : 'backlog')
+  }
+
   const orm = drizzle(ctx.db, { schema })
   const cols = {
     id: schema.taskStatuses.id,
@@ -330,34 +319,23 @@ export const resolveStatus = async function resolveStatus(
     category: schema.taskStatuses.category,
     isReviewStep: schema.taskStatuses.isReviewStep,
   }
-  interface Row {
-    id: string
-    key: string
-    category: string | null
-    isReviewStep: number
-  }
-  const fromRow = (row: Row): { isReviewStep: boolean; id: string; key: string; category: string | undefined } => ({
+  type Row = Pick<typeof schema.taskStatuses.$inferSelect, keyof typeof cols>
+  const fromRow = (row: Row): ResolvedStatus => ({
     ...row,
-    category: row.category ?? undefined,
     isReviewStep: row.isReviewStep === SQLITE_TRUE,
   })
-  const selection = Option.fromNullOr(statusId)
-  if (Option.isNone(selection)) {
-    return statusFromLegacyKey(isNonEmptyText(legacyStatus) ? legacyStatus : 'backlog')
-  }
-  const selectedId = selection.value
-  if (Predicate.isNotNullish(selectedId) && String.isNonEmpty(selectedId)) {
+  if (isNonEmptyText(statusId)) {
     const found = await orm
       .select(cols)
       .from(schema.taskStatuses)
-      .where(and(eq(schema.taskStatuses.id, selectedId), eq(schema.taskStatuses.workspaceId, ctx.workspaceId)))
+      .where(and(eq(schema.taskStatuses.id, statusId), eq(schema.taskStatuses.workspaceId, ctx.workspaceId)))
       .get()
     if (!found) {
-      throw new ValidationError(validationIssues(['Task status not found in this workspace'], {}))
+      throw new ValidationError(validationIssues(['Task status not found in this workspace']))
     }
     return fromRow(found)
   }
-  if (Predicate.isNotNullish(legacyStatus) && String.isNonEmpty(legacyStatus)) {
+  if (isNonEmptyText(legacyStatus)) {
     const found = await orm
       .select(cols)
       .from(schema.taskStatuses)

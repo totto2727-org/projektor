@@ -1,13 +1,23 @@
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import type { Effect } from 'effect'
 
 import { sha256Hex } from '#contracts/sha256.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
+import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
-import { resolveCorePrincipal, resolveCoreServiceCtx } from './authorization.ts'
+import { resolveCorePrincipal as principalEffect, resolveCoreServiceCtx as serviceCtxEffect } from './authorization.ts'
 import type { CoreActor } from './authorization.ts'
 import type { CoreEnvironment } from './environment.ts'
+
+const resolveCorePrincipal = async (
+  ...args: Parameters<typeof principalEffect>
+): Promise<Effect.Success<ReturnType<typeof principalEffect>>> => runTestEffect(principalEffect(...args))
+const resolveCoreServiceCtx = async (
+  ...args: Parameters<typeof serviceCtxEffect>
+): Promise<Effect.Success<ReturnType<typeof serviceCtxEffect>>> => runTestEffect(serviceCtxEffect(...args))
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
 
@@ -32,22 +42,16 @@ const fixture = async function fixture(): Promise<
     VALUES ('t', 'u', 'w', ?, 'Core test', '["write"]', 1)`)
     .run(hash)
   const waitUntil = vi.fn<(promise: Promise<unknown>) => void>()
-  const env = {
+  const env: CoreEnvironment = {
     DB: database.db,
-    KV: {
-      // oxlint-disable-next-line unicorn/no-null -- A native KV cache miss resolves to null on every read in this fixture.
-      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
-      put: vi.fn<() => Promise<void>>(async () => {
-        // Record writes without persisting KV data in this fixture.
-      }),
-    },
-    R2: {},
+    KV: inMemoryKV(),
+    OAUTH_KV: inMemoryKV(),
+    R2: inMemoryR2(),
     ENVIRONMENT: 'production',
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',
     invocation: { waitUntil },
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The authorization fixture supplies real D1 and observes waitUntil, while its native KV stub only models misses and discarded writes.
-  } as unknown as CoreEnvironment
+  }
   const actor: CoreActor = { requestUrl: 'https://api.test/api/issues', method: 'POST', bearer }
   return { ...database, actor, env, waitUntil }
 }

@@ -9,11 +9,9 @@ import { visibleProjectPredicate } from './commands/access.ts'
 import { selectInChunks } from './commands/sql.ts'
 import type { ServiceCtx } from './commands/types.ts'
 
-const MISSING_SESSION_HEARTBEAT_EPOCH_SECONDS = 0
-
 /*
  * The cutoff before which an agentless claim (no session to judge staleness by) counts as
- * stale — see DEFAULT_FILE_CLAIM_TTL_SECONDS/parseFileClaimTtlSeconds in the commands. Shared by
+ * stale (see parseFileClaimTtlSeconds in the commands). Shared by
  * claimFiles (stale-holder reclaim) and listFileClaims (default live-only filter and the
  * `live` flag) so the two definitions of "stale" can't drift apart.
  */
@@ -36,8 +34,25 @@ const fileClaimLiveExpr = function fileClaimLiveExpr(cutoff: number, agentlessCu
 	END)`
 }
 
-type FileClaimRow = typeof schema.issueFileClaims.$inferSelect
-export type ActiveClaim = FileClaimRow & { live: boolean }
+export const FILE_CLAIM_COLUMNS = {
+  id: schema.issueFileClaims.id,
+  workspaceId: schema.issueFileClaims.workspaceId,
+  issueId: schema.issueFileClaims.issueId,
+  agentId: schema.issueFileClaims.agentId,
+  path: schema.issueFileClaims.path,
+  claimedAt: schema.issueFileClaims.claimedAt,
+}
+
+type FileClaimRow = Pick<typeof schema.issueFileClaims.$inferSelect, keyof typeof FILE_CLAIM_COLUMNS>
+export type FileClaim = Omit<FileClaimRow, 'agentId'> & { agentId?: string }
+
+export const readFileClaim = ({ agentId, ...claim }: FileClaimRow): FileClaim => ({
+  ...claim,
+  ...(Predicate.isNotNullish(agentId) && { agentId }),
+})
+
+export type ReleasedClaim = FileClaim & { releasedAt: number; releaseReason: string }
+export type ActiveClaim = FileClaim & { live: boolean }
 type ListedClaim = ActiveClaim & { issueRef: string }
 
 // Claim-map iteration determines the order of holder authorization and stale releases.
@@ -57,14 +72,7 @@ export const loadActiveClaimsByPath = async function loadActiveClaimsByPath(
        * come along; LEFT JOIN, not INNER, so an agentless claim still appears.
        */
       .select({
-        id: schema.issueFileClaims.id,
-        workspaceId: schema.issueFileClaims.workspaceId,
-        issueId: schema.issueFileClaims.issueId,
-        agentId: schema.issueFileClaims.agentId,
-        path: schema.issueFileClaims.path,
-        claimedAt: schema.issueFileClaims.claimedAt,
-        releasedAt: schema.issueFileClaims.releasedAt,
-        releaseReason: schema.issueFileClaims.releaseReason,
+        ...FILE_CLAIM_COLUMNS,
         sessionStatus: schema.agentSessions.status,
         sessionHeartbeat: schema.agentSessions.lastHeartbeatAt,
       })
@@ -82,7 +90,7 @@ export const loadActiveClaimsByPath = async function loadActiveClaimsByPath(
     activeClaims.map(({ sessionStatus, sessionHeartbeat, ...claim }) => [
       claim.path,
       {
-        ...claim,
+        ...readFileClaim(claim),
         /* The agentId field is nullable — a claim can be made without a session, and the
          * agent_id FK is ON DELETE SET NULL. There is no heartbeat to judge those by,
          * so staleness is judged by claim age instead (PROJ-928): live until
@@ -90,7 +98,7 @@ export const loadActiveClaimsByPath = async function loadActiveClaimsByPath(
          * next claimer just like a claim whose agent session went stale. */
         live: Predicate.isNullish(claim.agentId)
           ? claim.claimedAt > agentlessCutoff
-          : sessionStatus === 'active' && (sessionHeartbeat ?? MISSING_SESSION_HEARTBEAT_EPOCH_SECONDS) > cutoff,
+          : sessionStatus === 'active' && Predicate.isNotNullish(sessionHeartbeat) && sessionHeartbeat > cutoff,
       },
     ]),
   )
@@ -182,14 +190,7 @@ export const listFileClaimsQuery = async function listFileClaimsQuery(
 
   const rows = await orm
     .select({
-      id: schema.issueFileClaims.id,
-      workspaceId: schema.issueFileClaims.workspaceId,
-      issueId: schema.issueFileClaims.issueId,
-      agentId: schema.issueFileClaims.agentId,
-      path: schema.issueFileClaims.path,
-      claimedAt: schema.issueFileClaims.claimedAt,
-      releasedAt: schema.issueFileClaims.releasedAt,
-      releaseReason: schema.issueFileClaims.releaseReason,
+      ...FILE_CLAIM_COLUMNS,
       projectKey: schema.projects.key,
       issueNumber: schema.issues.number,
       live: liveExpr,
@@ -205,10 +206,7 @@ export const listFileClaimsQuery = async function listFileClaimsQuery(
     .orderBy(schema.issueFileClaims.claimedAt)
 
   const items = rows.map(({ projectKey, issueNumber, live, ...claim }) =>
-    Object.assign(claim, {
-      issueRef: `${projectKey}-${issueNumber}`,
-      live: Boolean(live),
-    }),
+    Object.assign(readFileClaim(claim), { issueRef: `${projectKey}-${issueNumber}`, live: Boolean(live) }),
   )
 
   return { items }

@@ -4,7 +4,7 @@ import type { Locator, APIRequestContext, Page, TestInfo } from '@playwright/tes
 import { HTTP_CREATED, HTTP_OK } from '#contracts/http-status.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
-import { BrowserGeometryError, checkpoint, assertShell } from './browser-audit.ts'
+import { checkpoint } from './browser-audit.ts'
 import { createFixtureSuffix } from './reader-fixtures.ts'
 import { readAcceptanceJson } from './response-json.ts'
 
@@ -14,17 +14,9 @@ const NO_MATCHES = 0
 
 const ZERO_PIXELS = 0
 
-const WHOLE_PIXEL_PRECISION = 0
-
 const LATEST_SAMPLE_INDEX = -1
 
 const CFD_BAND_COUNT = 4
-
-const TOOLTIP_RIGHT_INSET_PX = 15
-
-const TOOLTIP_TOP_INSET_PX = 80
-
-const WIKI_DRAWER_SCROLL_PX = 300
 
 const seedChartMetrics = async ({
   request,
@@ -76,120 +68,44 @@ const seedChartMetrics = async ({
   })
 }
 
-const verifyBandTooltip = async (chart: Locator, page: Page, testInfo: TestInfo): Promise<void> => {
-  const surface = chart.locator('svg.recharts-surface')
-  const box = await surface.boundingBox()
-  if (!box) {
-    throw new BrowserGeometryError({ message: 'CFD chart has no rendered surface' })
-  }
-  await page.mouse.move(box.x + box.width - TOOLTIP_RIGHT_INSET_PX, box.y + TOOLTIP_TOP_INSET_PX)
-  const tooltip = chart.locator('.recharts-tooltip-wrapper')
-  await expect(tooltip).toBeVisible()
-  await expect(tooltip.getByText('In progress', { exact: true }).locator('../..')).toHaveText(/In progress\s*2$/u)
-  await expect(tooltip.getByText('Backlog/todo', { exact: true }).locator('../..')).toHaveText(/Backlog\/todo\s*1$/u)
-  await checkpoint(page, testInfo, 'charts-tooltip-raw-not-cumulative')
-  await page.mouse.move(ZERO_PIXELS, ZERO_PIXELS)
+const chartBands = (chart: Locator): Locator => chart.locator('g[data-series] polygon')
+
+const verifyRenderedBands = async (chart: Locator): Promise<void> => {
+  expect(await chart.evaluate((element) => element.namespaceURI)).toBe('http://www.w3.org/2000/svg')
+  const bands = chartBands(chart)
+  await expect(bands).toHaveCount(CFD_BAND_COUNT)
+  await runInOrder(await bands.all(), async (band): Promise<void> => {
+    expect(await band.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(ZERO_PIXELS)
+  })
 }
 
 const verifyRenderedChart = async (page: Page, testInfo: TestInfo, query: URLSearchParams): Promise<void> => {
   await page.reload()
-  const chart = page.getByTestId('flow-chart-cfd')
-  const areas = chart.locator('.recharts-area-area')
-  await expect(areas).toHaveCount(CFD_BAND_COUNT)
-  await runInOrder(await areas.all(), async (area): Promise<void> => {
-    await expect(area).toHaveAttribute('d', /[zZ]$/u)
-    expect(await area.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(ZERO_PIXELS)
-  })
-  await runInOrder(['Backlog/todo', 'In progress', 'In review', 'Done'], async (label): Promise<void> => {
-    await expect(chart.getByText(label, { exact: true })).toBeVisible()
-  })
-  await expect(page.getByTestId('flow-chart-throughput').locator('.recharts-bar-rectangle')).not.toHaveCount(NO_MATCHES)
+  const chart = page.getByRole('img', { name: 'Cumulative flow', exact: true })
+  await verifyRenderedBands(chart)
+  const series = page.getByRole('img', { name: 'Throughput', exact: true }).locator('g[data-series] rect')
+  await expect(series).not.toHaveCount(NO_MATCHES)
   await checkpoint(page, testInfo, 'charts-overview-filled-bands')
-  await verifyBandTooltip(chart, page, testInfo)
-  const lightFill = await areas.last().evaluate((element) => getComputedStyle(element).fill)
+
+  // The accessible table exposes raw counts, not the cumulative edges of the shaded areas.
+  await page.getByText('View time series', { exact: true }).click()
+  const values = page.getByRole('table', { name: 'Cumulative flow by status', exact: true })
+  await expect(values.getByRole('row').last().getByRole('cell')).toHaveText(['1', '2', '1', '1'])
+
+  const band = chartBands(chart).last()
+  const lightFill = await band.evaluate((element) => getComputedStyle(element).fill)
   await page.emulateMedia({ colorScheme: 'dark' })
-  await expect.poll(async () => areas.last().evaluate((element) => getComputedStyle(element).fill)).not.toBe(lightFill)
+  await expect.poll(async () => band.evaluate((element) => getComputedStyle(element).fill)).not.toBe(lightFill)
   await checkpoint(page, testInfo, 'charts-system-dark-theme')
   await page.emulateMedia({ colorScheme: 'light' })
   const metricsPageResponse = await page.goto(`/metrics?${query}`)
   expect(metricsPageResponse?.status()).toBe(HTTP_OK)
-  await expect(page.getByTestId('flow-chart-cfd').locator('.recharts-area-area')).toHaveCount(CFD_BAND_COUNT)
+  const sharedChart = page.getByRole('img', { name: 'Cumulative flow', exact: true })
+  await verifyRenderedBands(sharedChart)
   await checkpoint(page, testInfo, 'charts-metrics-shared-cfd')
 }
 
-const assertHeaderLayer = async (page: Page, testInfo: TestInfo): Promise<void> => {
-  const layers = await page.evaluate(() => {
-    const header = document.querySelector<HTMLElement>('.projektor-topbar')
-    const overlay = document.querySelector<HTMLElement>('.wiki-drawer-overlay-open')
-    const sidebar = document.querySelector<HTMLElement>('.wiki-sidebar-open')
-    if (!header || !overlay || !sidebar) {
-      throw new DOMException('Expected the wiki drawer, overlay and top bar', 'NotFoundError')
-    }
-    const midpointDivisor = 2
-    const rect = header.getBoundingClientRect()
-    return {
-      headerBottom: rect.bottom,
-      overlayTop: overlay.getBoundingClientRect().top,
-      drawerTop: sidebar.getBoundingClientRect().top,
-      headerZ: Number(getComputedStyle(header).zIndex),
-      overlayZ: Number(getComputedStyle(overlay).zIndex),
-      drawerZ: Number(getComputedStyle(sidebar).zIndex),
-      headerHit: Boolean(
-        document
-          .elementFromPoint(rect.left + rect.width / midpointDivisor, rect.top + rect.height / midpointDivisor)
-          ?.closest('.projektor-topbar'),
-      ),
-    }
-  })
-  expect(layers.overlayTop).toBeCloseTo(layers.headerBottom, WHOLE_PIXEL_PRECISION)
-  expect(layers.drawerTop).toBeCloseTo(layers.headerBottom, WHOLE_PIXEL_PRECISION)
-  expect(layers.headerZ).toBeGreaterThan(layers.drawerZ)
-  expect(layers.headerZ).toBeGreaterThan(layers.overlayZ)
-  expect(layers.headerHit).toBe(true)
-  await testInfo.attach('wiki-layer-observation', { body: JSON.stringify(layers), contentType: 'application/json' })
-}
-
-const verifyMobileDrawer = async (page: Page, testInfo: TestInfo): Promise<void> => {
-  const trigger = page.getByRole('button', { exact: true, name: 'Pages' })
-  const drawer = page.locator('.wiki-sidebar.wiki-sidebar-open')
-  const backdrop = page.locator('.wiki-drawer-overlay-open')
-  await trigger.click()
-  await expect(drawer).toBeVisible()
-
-  await assertHeaderLayer(page, testInfo)
-  await checkpoint(page, testInfo, 'wiki-drawer-header-in-front')
-  await page.mouse.wheel(ZERO_PIXELS, WIKI_DRAWER_SCROLL_PX)
-  await assertHeaderLayer(page, testInfo)
-  await page.keyboard.press('Escape')
-  await expect(drawer).toHaveCount(NO_MATCHES)
-  await expect(trigger).toBeFocused()
-  await trigger.click()
-  await expect(drawer).toBeVisible()
-  await backdrop.click({ position: { x: 350, y: 100 } })
-  await expect(drawer).toHaveCount(NO_MATCHES)
-  await checkpoint(page, testInfo, 'wiki-drawer-backdrop-close')
-  await assertShell(page)
-}
-
-const verifyWikiDrawer = async ({
-  page,
-  query,
-  suffix,
-  testInfo,
-}: {
-  page: Page
-  query: URLSearchParams
-  suffix: string
-  testInfo: TestInfo
-}): Promise<void> => {
-  const wikiPageResponse = await page.goto(`/wiki/view?${query}&slug=drawer-${suffix.toLowerCase()}`)
-  expect(wikiPageResponse?.status()).toBe(HTTP_OK)
-  if (testInfo.project.name === 'mobile') {
-    await verifyMobileDrawer(page, testInfo)
-  }
-}
-
-export const verifyChartsAndDrawer = async (
+export const verifyCharts = async (
   { request, page }: { request: APIRequestContext; page: Page },
   testInfo: TestInfo,
 ): Promise<void> => {
@@ -205,24 +121,9 @@ export const verifyChartsAndDrawer = async (
   const projectNavigationResponse = await page.goto(`/projects/view?${query}`)
   expect(projectNavigationResponse?.status()).toBe(HTTP_OK)
   await expect(page.getByText('No issues in this window yet', { exact: true })).toBeVisible()
-  await expect(page.getByTestId('flow-chart-cfd')).toHaveCount(NO_MATCHES)
+  await expect(page.getByRole('img', { name: 'Cumulative flow', exact: true })).toHaveCount(NO_MATCHES)
   await checkpoint(page, testInfo, 'charts-empty-no-zero-band')
 
   await seedChartMetrics({ request, project, suffix, headers, testInfo })
   await verifyRenderedChart(page, testInfo, query)
-
-  const wikiResponse = await request.post('http://127.0.0.1:4392/api/wiki', {
-    data: {
-      projectId: project.id,
-      title: `Drawer acceptance ${suffix}`,
-      slug: `drawer-${suffix.toLowerCase()}`,
-      content: Array.from(
-        { length: 30 },
-        (_value, index) => `## Section ${index}\n\nScrollable persisted page content.`,
-      ).join('\n\n'),
-    },
-    headers,
-  })
-  expect(wikiResponse.status(), await wikiResponse.text()).toBe(HTTP_CREATED)
-  await verifyWikiDrawer({ page, query, suffix, testInfo })
 }

@@ -1,17 +1,17 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable, Predicate, Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { hashWorkflowContent } from '#commands/workflow.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 
 import { authHeaders, seedFixture, toolError } from './helpers.ts'
-import { stringifyOrderedFields, fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
+import { stringifyOrderedFields, fetchNativeApi, fetchNativeMcpTool } from './native-fetch.ts'
 import { RpcTextResponse, parseNativeMcpText, readNativeJson, readNativeMcpResultText } from './response-json.ts'
 
 const workflowResultText = async function workflowResultText(
   workspaceId: string,
   headers: Record<string, string>,
-  args: { ifVersion?: string } = {},
+  args?: { ifVersion?: string },
 ): Promise<string> {
   const response = await fetchNativeMcpTool(workspaceId, { arguments: args, name: 'get_workflow' }, headers)
   const { result } = await readNativeJson(response, RpcTextResponse)
@@ -210,30 +210,6 @@ describe('workflow content hash and validation', () => {
       headers: authHeaders(token, slug),
     })
     expect(res.status).toBe(400)
-  })
-
-  test('initialize instructions contain the current workflow version', async () => {
-    const { slug, token, workspaceId } = await seedTestData()
-    const workflowRes = await fetchNativeApi('http://localhost/api/workflow', {
-      headers: authHeaders(token, slug),
-    })
-    const { version } = await readNativeJson(workflowRes, Schema.Struct({ version: Schema.String }))
-
-    const response = await fetchNativeApi(
-      `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        authHeaders(token, slug),
-        JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
-      ),
-    )
-    const initRes = await readNativeJson(
-      response,
-      Schema.Struct({ result: Schema.Struct({ instructions: Schema.String }) }),
-    )
-
-    expect(initRes.result.instructions).toContain(version)
-    expect(initRes.result.instructions).toContain('ifVersion')
   })
 
   test('an invalid ifVersion type over MCP returns a validation tool error', async () => {

@@ -1,11 +1,11 @@
+import { assert, afterEach, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { Schema } from 'effect'
-import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import * as cache from '#commands/cache.ts'
 
 import { configureCore, env, getCoreObservations, resetCoreObservations } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture, seedTaskStatus, seedTaskType } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import {
   KeyListResponse,
   parseNativeMcpText,
@@ -156,19 +156,7 @@ describe('workspace metadata cache (TTL 60s, write-through invalidation)', () =>
     const mcpUrl = `http://localhost/mcp/${workspaceId}`
 
     const mcpListProjects = async function mcpListProjects(): Promise<unknown[]> {
-      const res = await fetchNativeApi(
-        mcpUrl,
-        requestOptionsWithBody(
-          'POST',
-          hdrs,
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/call',
-            params: { name: 'list_projects', arguments: {} },
-          }),
-        ),
-      )
+      const res = await fetchNativeApi(mcpUrl, nativeMcpRequest('tools/call', { name: 'list_projects' }, hdrs))
       const rpc = await readNativeJson(res, RpcTextResponse)
       return parseNativeMcpText(rpc.result.content[0].text, JsonListResponse)
     }
@@ -196,19 +184,7 @@ describe('workspace metadata invalidation', () => {
     const mcpUrl = `http://localhost/mcp/${workspaceId}`
 
     const mcpListProjects = async function mcpListProjects(): Promise<{ key: string }[]> {
-      const res = await fetchNativeApi(
-        mcpUrl,
-        requestOptionsWithBody(
-          'POST',
-          hdrs,
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/call',
-            params: { name: 'list_projects', arguments: {} },
-          }),
-        ),
-      )
+      const res = await fetchNativeApi(mcpUrl, nativeMcpRequest('tools/call', { name: 'list_projects' }, hdrs))
       const rpc = await readNativeJson(res, RpcTextResponse)
       return parseNativeMcpText(rpc.result.content[0].text, KeyListResponse)
     }
@@ -355,16 +331,14 @@ describe('createLocalCache (PROJ-746)', () => {
     await configureCore({ FIXTURE_CACHE_DELETE_MODE: 'reject' })
     await resetCoreObservations()
 
-    const res = await fetchNativeApi(`http://localhost/mcp/${seededWorkspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: { id: issue.id, title: 'After' }, name: 'update_issue' },
-      }),
-      headers: authHeaders(seededToken, seededSlug),
-      method: 'POST',
-    })
+    const res = await fetchNativeApi(
+      `http://localhost/mcp/${seededWorkspaceId}`,
+      nativeMcpRequest(
+        'tools/call',
+        { arguments: { id: issue.id, title: 'After' }, name: 'update_issue' },
+        authHeaders(seededToken, seededSlug),
+      ),
+    )
     const result = await getCoreObservations()
     expect(result.cacheDeletes).toContain(`issue:${seededWorkspaceId}:${issue.id}`)
     expect(res.status).toBe(200)

@@ -35,7 +35,7 @@ export const agentSessionCredential = function agentSessionCredential(ctx: Servi
 export const assertAgentSessionAccess = async function assertAgentSessionAccess(
   ctx: ServiceCtx,
   id: string,
-  options: { allowAdministrativeOverride?: boolean } = {},
+  options?: { allowAdministrativeOverride?: boolean },
 ): Promise<void> {
   const session = await drizzle(ctx.db, { schema })
     .select(
@@ -51,7 +51,7 @@ export const assertAgentSessionAccess = async function assertAgentSessionAccess(
   if (!session) {
     throw new NotFoundError('Agent session not found')
   }
-  if (!(options.allowAdministrativeOverride === true && isWorkspaceAdmin(ctx.role))) {
+  if (!(options?.allowAdministrativeOverride === true && isWorkspaceAdmin(ctx.role))) {
     const credential = agentSessionCredential(ctx)
     if (
       Predicate.isNullish(credential) ||
@@ -115,13 +115,13 @@ export const touchAgentHeartbeatIfLive = async function touchAgentHeartbeatIfLiv
  *
  * @param {ServiceCtx} ctx Authenticated service scope for the workspace.
  * @param {string | undefined} provided Explicit session ID when supplied by the caller.
- * @param {object} [opts] Options for stale fallback and internal administrative access.
+ * @param {object} opts The caller's argument name and stale or administrative access options.
  * @returns {Promise<string>} The authorized explicit session ID or the unique matching session ID.
  */
 export const resolveAgentSessionId = async function resolveAgentSessionId(
   ctx: ServiceCtx,
   provided: string | undefined,
-  opts: { includeStale?: boolean; allowAdministrativeOverride?: boolean } = {},
+  opts: { idField: 'id' | 'agentId'; includeStale?: boolean; allowAdministrativeOverride?: boolean },
 ): Promise<string> {
   if (Predicate.isNotNullish(provided) && String.isNonEmpty(provided)) {
     await assertAgentSessionAccess(ctx, provided, opts)
@@ -132,7 +132,7 @@ export const resolveAgentSessionId = async function resolveAgentSessionId(
   if (Predicate.isNullish(credentialId) || String.isEmpty(credentialId)) {
     throw new ValidationError(
       validationIssues([], {
-        agentId: ['no session on this credential — pass agentId from register_agent'],
+        [opts.idField]: [`No session on this credential. Pass ${opts.idField} from register_agent`],
       }),
     )
   }
@@ -169,10 +169,10 @@ export const resolveAgentSessionId = async function resolveAgentSessionId(
 
   throw new ValidationError(
     validationIssues([], {
-      agentId: [
+      [opts.idField]: [
         Array.isArrayEmpty(rows)
-          ? 'no live session on this credential — pass agentId from register_agent'
-          : `several ${opts.includeStale === true ? 'active' : 'live'} sessions on this credential — pass agentId from register_agent`,
+          ? `No live session on this credential. Pass ${opts.idField} from register_agent`
+          : `Several ${opts.includeStale === true ? 'active' : 'live'} sessions on this credential. Pass ${opts.idField} from register_agent`,
       ],
     }),
   )

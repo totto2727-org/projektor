@@ -117,20 +117,19 @@ export const OAUTH_SCOPE_WRITE = 'projektor:write'
 export const OAUTH_SCOPES_SUPPORTED = [OAUTH_SCOPE_READ, OAUTH_SCOPE_WRITE] as const
 
 /**
- * Map an OAuth wire scope to the capability it grants, or null if it is not one
+ * Map an OAuth wire scope to the capability it grants, or undefined if it is not one
  * we issue. Fail-closed, same as tokenAllows(): an unrecognized scope grants
  * nothing rather than being silently treated as read.
  *
  * @param {string} scope The scope supplied by the OAuth provider.
- * @returns {Capability | null} The granted capability or the existing null sentinel.
+ * @returns {Capability | undefined} The granted capability, if any.
  */
-export const capabilityForOAuthScope = function capabilityForOAuthScope(scope: string): Capability | null {
+export const capabilityForOAuthScope = function capabilityForOAuthScope(scope: string): Capability | undefined {
   if (scope === OAUTH_SCOPE_READ) {
     return 'read'
   }
   if (scope === OAUTH_SCOPE_WRITE) {
     return 'write'
   }
-  // oxlint-disable-next-line unicorn/no-null -- Existing OAuth scope callers and compatibility tests use null for unrecognized scopes.
-  return null
+  return undefined
 }

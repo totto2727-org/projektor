@@ -1,4 +1,5 @@
 import { Effect, String, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { CreatePageSchema, SlugSchema } from '#contracts/inputs/wiki.ts'
@@ -32,7 +33,7 @@ import { notifyWikiWatchers } from './wiki-watchers.ts'
 type CreatedWikiPage = WikiFrontmatterMeta & {
   id: string
   slug: string
-  projectId: string | null
+  projectId?: string
   url: string
 }
 
@@ -49,7 +50,7 @@ const resolveTemplateContent = async function resolveTemplateContent(
   const template = await resolvePageByIdOrSlug(ctx.db, templateSlug, ctx.workspaceId).catch((caughtError: unknown) => {
     if (caughtError instanceof NotFoundError) {
       throw new ValidationError(
-        validationIssues([`templateSlug '${templateSlug}' does not resolve to an existing page`], {}),
+        validationIssues([`templateSlug '${templateSlug}' does not resolve to an existing page`]),
       )
     }
     throw caughtError
@@ -58,7 +59,7 @@ const resolveTemplateContent = async function resolveTemplateContent(
   const meta = parseWikiFrontmatter(template.content)
   if (!meta.isTemplate) {
     throw new ValidationError(
-      validationIssues([`Page '${templateSlug}' is not a template (missing frontmatter template: true)`], {}),
+      validationIssues([`Page '${templateSlug}' is not a template (missing frontmatter template: true)`]),
     )
   }
   return stripTemplateFlag(template.content)
@@ -77,7 +78,7 @@ const RANDOM_SLUG_SUFFIX_LENGTH = 8
  */
 const deriveSlugFromTitle = Effect.fn('deriveSlugFromTitle')(function* (
   title: string,
-): Effect.fn.Return<string, unknown> {
+): Effect.fn.Return<string, unknown, SecureRandom.SecureRandom> {
   const derivedSlug = SlugSchema.safeParse(slugify(title))
   if (!derivedSlug.success) {
     return `page-${(yield* wikiWriteUuid).slice(PREFIX_START_INDEX, RANDOM_SLUG_SUFFIX_LENGTH)}`
@@ -235,7 +236,7 @@ const insertWikiPage = async function insertWikiPage(
    * statements exist, so by the time the batch below runs there's nothing left to throw
    * mid-write — the content row, its FTS mirror, and its wiki_links all land atomically.
    */
-  const linkStatements = await buildWikiLinksReindexStatements(ctx, orm, id, content)
+  const linkStatements = await buildWikiLinksReindexStatements(ctx, orm, { id, content })
   /*
    * PROJ-814: other pages' links whose raw text names this page by its title/slug and
    * are still unresolved (created before this page existed) become resolved to it now,
@@ -258,7 +259,7 @@ const insertWikiPage = async function insertWikiPage(
 export const createWikiPage = Effect.fn('createWikiPage')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<CreatedWikiPage, unknown> {
+): Effect.fn.Return<CreatedWikiPage, unknown, SecureRandom.SecureRandom> {
   const parsed = CreatePageSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
@@ -296,8 +297,7 @@ export const createWikiPage = Effect.fn('createWikiPage')(function* (
     ...fieldsInOrder([
       ['id', id],
       ['slug', slug],
-      // oxlint-disable-next-line unicorn/no-null -- The created wiki page response includes projectId for workspace-wide pages.
-      ['projectId', projectId ?? null],
+      ['projectId', projectId],
       ['url', wikiPagePath(slug)],
     ]),
     ...meta,

@@ -1,4 +1,4 @@
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
 
 import m0061 from '#migrations/0061_task_status_review_step.sql?raw'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'

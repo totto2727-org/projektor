@@ -1,5 +1,6 @@
-import { String, Iterable, Predicate, Effect } from 'effect'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { afterEach, describe, expect, test } from '@effect/vitest'
+import { String, Iterable, Predicate } from 'effect'
+import type { Effect } from 'effect'
 
 import type { ReviewFilter, ReviewStatus } from '#contracts/review-targets.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
@@ -7,7 +8,6 @@ import { issueDataFixture } from '@/features/issues/test/data-fixture.ts'
 import { scope, workspace } from '@/features/issues/test/fixtures.ts'
 
 import { readDataIssuePage, searchDataIssues } from './issue-data.ts'
-import { CoreReadServices } from './read-services.ts'
 
 const databases: ReturnType<typeof issueDataFixture>[] = []
 
@@ -23,12 +23,12 @@ const fixture = function fixture(): ReturnType<typeof issueDataFixture> & Review
   databases.push(database)
   const selected: { id: string; projectId: string; status: ReviewStatus }[] = []
   const states = ['fixing', 'in_review', 'changes_requested'] as const
-  const attach = (id: string, status: ReviewStatus | null, workspaceId = workspace.id): void => {
+  const attach = (id: string, status?: ReviewStatus, workspaceId = workspace.id): void => {
     database.sqlite
       .prepare(`INSERT INTO attachments
     (id,workspace_id,kind,r2_key,filename,content_type,size,url,review_status,entity_type,entity_id,created_by_id,created_at)
-    VALUES (?,?,'url','','Design','',0,'https://example.test',?,'issue',?,'user-a',1)`)
-      .run(`attachment-${id}`, workspaceId, status, id)
+    VALUES (:key,:workspaceId,'url','','Design','',0,'https://example.test',:status,'issue',:id,'user-a',1)`)
+      .run({ key: `attachment-${id}`, workspaceId, id, ...(status ? { status } : undefined) })
   }
   Iterable.forEach(Iterable.range(0, 35 - 1), (index): void => {
     const id = `active-${globalThis.String(index).padStart(2, '0')}`
@@ -41,8 +41,7 @@ const fixture = function fixture(): ReturnType<typeof issueDataFixture> & Review
   Iterable.forEach(Iterable.range(0, 25 - 1), (index): void => {
     const id = `unselected-${index}`
     database.insertIssue({ id, number: 200 + index, title: 'Needle', createdAt: 1000 + index })
-    // oxlint-disable-next-line unicorn/no-null -- Unselected review attachments bind SQL NULL to review_status.
-    attach(id, index % 2 === 0 ? null : 'done')
+    attach(id, index % 2 === 0 ? undefined : 'done')
   })
   database.insertIssue({
     id: 'selected-hidden',
@@ -62,13 +61,11 @@ const fixture = function fixture(): ReturnType<typeof issueDataFixture> & Review
   })
   attach('selected-other', 'in_review', 'workspace-b')
   attach('issue-a', 'in_review', 'workspace-b')
-  const run = async function run<A, E>(operation: Effect.Effect<A, E, CoreReadServices>): Promise<A> {
-    return runTestEffect(operation.pipe(Effect.provideService(CoreReadServices, { db: database.db })))
-  }
+  const context = { db: database.db, scope }
   const page = async (params: string): Promise<ReviewPage> =>
-    run(readDataIssuePage(scope, workspace.id, new URLSearchParams(params)))
+    runTestEffect(readDataIssuePage(context, workspace.id, new URLSearchParams(params)))
   const search = async (review?: ReviewFilter, projectId?: string): Promise<SearchResults> =>
-    run(searchDataIssues(scope, workspace.id, { query: 'Needle', projectId, review }))
+    runTestEffect(searchDataIssues(context, workspace.id, { query: 'Needle', projectId, review }))
   return { ...database, selected, page, search }
 }
 
@@ -81,7 +78,7 @@ const appendActivePages = async (
     return
   }
   const page = await read(new URLSearchParams({ review: 'active', limit: '7', cursor }).toString())
-  expect(page.total).toBeNull()
+  expect(page).not.toHaveProperty('total')
   expect(page.items).toHaveLength(7)
   seen.push(...page.items.map((row) => row.id))
   await appendActivePages(read, page.nextCursor, seen)

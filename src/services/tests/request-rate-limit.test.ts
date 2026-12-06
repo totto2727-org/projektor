@@ -1,9 +1,10 @@
-import { Iterable, Predicate, Effect, Schema, Function } from 'effect'
-import { Hono } from 'hono'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
+import { Iterable, Predicate, Effect, Option, Schema, Function } from 'effect'
+import { HttpEffect, HttpServerResponse } from 'effect/http'
 
+import { ApiRequest } from '#api/http/request.ts'
 import {
-  bumpRateCounter as apiBumpRateCounter,
+  bumpRateCounterEffect as apiBumpRateCounter,
   LIMITER_TIMEOUT_MS as apiTimeout,
   rateLimiterObjectName as apiObjectName,
   rateLimitMiddleware,
@@ -20,7 +21,7 @@ import {
 } from '#services/request-rate-limit.ts'
 import type { RequestRateLimitEnv } from '#services/request-rate-limit.ts'
 import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
-import type { ApiEnv, HonoEnv } from '#types'
+import type { ApiEnv } from '#types'
 import { inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -51,7 +52,6 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> & Rate
     idFromName,
     get: (key: string) => ({ increment: increment.bind(undefined, key) }),
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- workerd owns branded DO IDs and stubs; this namespace double tracks ID selection and serves increment RPCs against the test counter.
   const limiter = namespace as unknown as NonNullable<RequestRateLimitEnv['RATE_LIMITER']>
   const env: RequestRateLimitEnv = {
     DB: database.db,
@@ -77,8 +77,18 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> & Rate
   }
   return { ...database, env, apiEnv, handlers, increment, idFromName }
 }
-const request = (headers: HeadersInit = {}): Request<unknown, CfProperties> =>
+const request = (headers?: HeadersInit): Request<unknown, CfProperties> =>
   new Request('https://example.test/api/issues', { headers })
+
+const callApi = async (incoming: Request, env: ApiEnv): Promise<Response> => {
+  const handler = Effect.succeed(HttpServerResponse.jsonUnsafe({ ok: true })).pipe(
+    rateLimitMiddleware,
+    // oxlint-disable-next-line rules/no-effect-provide -- Feed this rate-limit invocation its distinct request and limiter binding.
+    Effect.provideService(ApiRequest, { request: incoming, env, executionCtx: { props: undefined } }),
+  )
+  const handle = HttpEffect.toWebHandler(handler)
+  return handle(incoming)
+}
 
 const consume = async function consume(count: number, req: Request, env: RequestRateLimitEnv): Promise<void> {
   await runIndexedInOrder(count, async (): Promise<void> => {
@@ -107,7 +117,7 @@ const expectSharedAdapterCounter = async function expectSharedAdapterCounter(
   testFixture: RateLimitFixture,
 ): Promise<void> {
   await expect(
-    apiBumpRateCounter({ ...testFixture.apiEnv, ENVIRONMENT: 'production' }, 'authfail:ip:test', 60),
+    runTestEffect(apiBumpRateCounter({ ...testFixture.apiEnv, ENVIRONMENT: 'production' }, 'authfail:ip:test', 60)),
   ).resolves.toBe(1)
   expect({ timeout: apiTimeout, objectName: apiObjectName }).toStrictEqual({
     timeout: LIMITER_TIMEOUT_MS,
@@ -252,13 +262,10 @@ describe('rate limits through the API binding', () => {
     const testFixture = fixture()
     testFixture.env.RATE_LIMIT_AUTH_MAX = '1'
     testFixture.apiEnv.RATE_LIMIT_AUTH_MAX = '1'
-    const app = new Hono<HonoEnv>()
-    app.use('*', rateLimitMiddleware)
-    app.get('*', (httpContext) => httpContext.json({ ok: true }))
-    const result = await app.request(request(), undefined, testFixture.apiEnv)
+    const result = await callApi(request(), testFixture.apiEnv)
     expect(result.status).toBe(200)
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toStrictEqual({ retryAfter: 55 })
-    const denied = await app.request(request(), undefined, testFixture.apiEnv)
+    const denied = await callApi(request(), testFixture.apiEnv)
     expect(denied.status).toBe(429)
     expect(denied.headers.get('Retry-After')).toBe('55')
     await expect(denied.json()).resolves.toStrictEqual({ error: 'Too Many Requests' })
@@ -272,8 +279,12 @@ describe('rate limits through the API binding', () => {
     const input = { testPolicy: { authMax: '9999', epoch: 'untrusted', nowMs: '0', windowSecs: '1' } }
     const checkLimit = (): Effect.Effect<typeof RateLimitResult.Type, CorePublicError> =>
       decodeCoreReply(RateLimitResult, testFixture.handlers.apiCheckRateLimit(input))
-    await expect(runTestEffect(checkLimit())).resolves.toBeNull()
-    await expect(runTestEffect(checkLimit())).resolves.toStrictEqual({ retryAfter: 55 })
+    const allowedReply = await runTestEffect(testFixture.handlers.apiCheckRateLimit(input))
+    const received = Effect.succeed(allowedReply)
+    const wireValue = decodeCoreReply(Schema.Unknown, received)
+    await expect(runTestEffect(wireValue)).resolves.toHaveProperty('_tag', 'None')
+    await expect(runTestEffect(decodeCoreReply(RateLimitResult, received))).resolves.toStrictEqual(Option.none())
+    await expect(runTestEffect(checkLimit())).resolves.toStrictEqual(Option.some({ retryAfter: 55 }))
     expect(testFixture.increment).toHaveBeenCalledWith('ip:127.0.0.1', 60, 185)
     expect(testFixture.idFromName).not.toHaveBeenCalledWith(expect.stringContaining('untrusted'))
   })
@@ -284,8 +295,8 @@ describe('rate limits through the API binding', () => {
     vi.spyOn(console, 'warn').mockImplementation(Function.constVoid)
     const { DB: _db, ...withoutDatabase } = { ...testFixture.apiEnv, DB: testFixture.db }
     expect(withoutDatabase).not.toHaveProperty('DB')
-    await expect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60)).resolves.toBe(1)
-    await expect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60)).resolves.toBe(2)
+    await expect(runTestEffect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60))).resolves.toBe(1)
+    await expect(runTestEffect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60))).resolves.toBe(2)
     expect(
       testFixture.sqlite.prepare('SELECT count FROM rate_limit WHERE key = ?').get('authfail:ip:test')?.count,
     ).toBe(2)
@@ -302,10 +313,7 @@ describe('rate limits through the API binding', () => {
         apiCheckRateLimit: vi.fn<() => Promise<string>>().mockRejectedValue(new Error('private-driver-detail')),
       },
     }
-    const app = new Hono<HonoEnv>()
-    app.use('*', rateLimitMiddleware)
-    app.get('*', (httpContext) => httpContext.json({ ok: true }))
-    const response = await app.request(request(), undefined, env)
+    const response = await callApi(request(), env)
     expect(response.status).toBe(200)
     expect(JSON.stringify(log.mock.calls)).not.toContain('private-driver-detail')
   })

@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { String, Predicate } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { relyingPartyHost } from '#commands/oauth.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -16,7 +16,7 @@ import {
   browserHeaders,
   accessJwt,
   seedOAuthClientId,
-  pkce,
+  PKCE,
   authorizeUrl,
   consentTokenFrom,
   postConsent,
@@ -46,7 +46,7 @@ const hideUnredeemedConsent = async ({ browser }: OAuthTestContext): Promise<voi
 
   const jwt = await accessJwt(browser, email)
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
   const consentPage = await fetchNativeApi(
     authorizeUrl({ clientId, resource: `${HOST}/mcp/${workspace.id}`, challenge }),
     { headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }) },

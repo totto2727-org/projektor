@@ -1,5 +1,6 @@
 import { Schema, String } from 'effect'
 
+import { SprintGoalText, SprintNameText } from '#contracts/free-text.ts'
 import {
   canonicalUtcDayMilliseconds,
   MILLISECONDS_PER_DAY,
@@ -9,12 +10,8 @@ import {
 } from '#contracts/time.ts'
 import { MAX_HEATMAP_PREFIX_LENGTH, MAX_METRICS_DAYS } from '#contracts/web-limits.ts'
 
-const MAX_SPRINT_NAME_LENGTH = 100
-const MAX_SPRINT_GOAL_LENGTH = 280
 const MIN_MOVE_ISSUE_COUNT = 1
 const MAX_MOVE_ISSUE_COUNT = 500
-const EMPTY_DATE_OFFSET_MINUTES = 0
-const CALENDAR_MONTH_INDEX_OFFSET = 1
 
 export const SprintListModeSchema = Schema.Literals(['all', 'planned', 'active', 'completed'])
 export type SprintListMode = typeof SprintListModeSchema.Type
@@ -33,56 +30,11 @@ const date = Schema.String.check(
 )
 const optionalDate = Schema.Union([Schema.Literal(''), date])
 export const SprintDraftFields = {
-  name: required('Name', MAX_SPRINT_NAME_LENGTH),
-  goal: Schema.String.check(Schema.isMaxLength(MAX_SPRINT_GOAL_LENGTH)),
+  name: SprintNameText,
+  goal: SprintGoalText,
   start: optionalDate,
   end: optionalDate,
 }
-export const SprintFormSchema = Schema.Struct({
-  ...PlanningScopeFields,
-  ...SprintDraftFields,
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      !value.start ||
-      !value.end ||
-      value.start <= value.end || { path: ['end'], issue: 'End date must not precede start date.' },
-  ),
-)
-export type SprintFormValues = typeof SprintFormSchema.Type
-const OffsetSchema = Schema.Int.check(Schema.isBetween({ minimum: -840, maximum: 840 }))
-export const CreateSprintInputSchema = Schema.Struct({
-  ...PlanningScopeFields,
-  ...SprintDraftFields,
-  startOffset: OffsetSchema,
-  endOffset: OffsetSchema,
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      !value.start ||
-      !value.end ||
-      value.start <= value.end || { path: ['end'], issue: 'End date must not precede start date.' },
-  ),
-)
-export const EditSprintInputSchema = Schema.Struct({
-  ...CreateSprintInputSchema.fields,
-  sprintId: required('Sprint'),
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      !value.start ||
-      !value.end ||
-      value.start <= value.end || { path: ['end'], issue: 'End date must not precede start date.' },
-  ),
-)
-export const SprintIdentitySchema = Schema.Struct({
-  ...PlanningScopeFields,
-  sprintId: required('Sprint'),
-})
-export const SprintStatusInputSchema = Schema.Struct({
-  ...SprintIdentitySchema.fields,
-  status: Schema.Literals(['planned', 'active', 'completed']),
-})
 export const MoveSprintIssuesSchema = Schema.Struct({
   ...PlanningScopeFields,
   sprintId: required('Source sprint'),
@@ -124,20 +76,6 @@ export const MetricsWindowSchema = Schema.Struct({
   ),
 )
 
-/**
- * Calendar input offset is semantic data, preserving original local-midnight timestamps.
- *
- * @param {string} value The calendar date string from the form input.
- * @returns {number} The local timezone offset at that date's midnight, in minutes.
- */
-export const calendarOffset = function calendarOffset(value: string): number {
-  if (!value) {
-    return EMPTY_DATE_OFFSET_MINUTES
-  }
-  const [year, month, day] = value.split('-').map(Number)
-  // oxlint-disable-next-line rules/no-js-date -- Submit the browser’s integer local-midnight offset, including historical offsets and dates at the native range limit.
-  return new Date(year, month - CALENDAR_MONTH_INDEX_OFFSET, day).getTimezoneOffset()
-}
 export const calendarTimestamp = function calendarTimestamp(value: string, offset: number): number | undefined {
   return value ? utcMidnightMilliseconds(value) / MILLISECONDS_PER_SECOND + offset * SECONDS_PER_MINUTE : undefined
 }

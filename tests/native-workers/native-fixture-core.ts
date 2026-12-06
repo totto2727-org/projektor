@@ -1,10 +1,9 @@
-// oxlint-disable-next-line rules/no-node-imports -- The isolate-wide fetch uses each RPC’s settings and observation epoch across concurrent and nested calls.
 import { AsyncLocalStorage } from 'node:async_hooks'
 
-import { makeWorkerBridge } from 'alchemy/Cloudflare/Bridge'
-import { WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
+import { makeWorkerBridge } from '@alchemy.run/cloudflare/Bridge'
+import { WorkerEnvironment, WorkerExecutionContext } from '@alchemy.run/cloudflare/Workers'
 import { WorkerEntrypoint } from 'cloudflare:workers'
-import { Data, Iterable, Predicate, Effect, Exit, Schema } from 'effect'
+import { Data, Predicate, Effect, Exit, Schema } from 'effect'
 
 import { isCoreEnvironment } from '#core/environment.ts'
 import type { CoreEnvironment, CoreEnvironmentSource } from '#core/environment.ts'
@@ -19,25 +18,27 @@ const nativeFetch = globalThis.fetch
 
 const isFixtureSetting = Schema.is(Schema.NullOr(Schema.String))
 
-const configuration = function configuration(props: unknown): Record<string, string | undefined> {
-  if (!Predicate.isObject(props)) {
-    // oxlint-disable-next-line rules/require-tagged-error -- The RPC configuration parser rejects a non-object with TypeError.
-    throw new TypeError('Invalid native fixture configuration')
+const configuration = function configuration(props: unknown): Record<string, string | undefined> | undefined {
+  if (Predicate.isNullish(props)) {
+    return undefined
   }
-  const result: Record<string, string | undefined> = {}
-  Iterable.forEach(Object.entries(props), ([key, value]) => {
-    if (!isFixtureSetting(value)) {
-      throw new NativeFixtureError({ message: `Invalid fixture configuration: ${key}` })
-    }
-    if (key === 'FIXTURE_LIMITER_MODE') {
-      return
-    }
-    if (['DB', 'KV', 'OAUTH_KV', 'R2', 'CORE', 'RATE_LIMITER', 'WORKSPACE_HUB', 'JWT_SECRET'].includes(key)) {
-      return
-    }
-    result[key] = value ?? undefined
-  })
-  return result
+  if (!Predicate.isObject(props)) {
+    throw new NativeFixtureError({ message: 'Invalid native fixture configuration' })
+  }
+  return Object.fromEntries(
+    Object.entries(props).flatMap(([key, value]) => {
+      if (!isFixtureSetting(value)) {
+        throw new NativeFixtureError({ message: `Invalid fixture configuration: ${key}` })
+      }
+      if (key === 'FIXTURE_LIMITER_MODE') {
+        return []
+      }
+      if (['DB', 'KV', 'OAUTH_KV', 'R2', 'CORE', 'RATE_LIMITER', 'WORKSPACE_HUB', 'JWT_SECRET'].includes(key)) {
+        return []
+      }
+      return [[key, value ?? undefined] as const]
+    }),
+  )
 }
 const fixtureRequestUrl = function fixtureRequestUrl(input: string | URL | Request): string {
   if (Predicate.isString(input)) {
@@ -57,7 +58,7 @@ export interface FixtureObservations {
 
 const observations = new Map<string, FixtureObservations>()
 const observationFor = function observationFor(props: unknown): FixtureObservations {
-  const epoch = configuration(props ?? {}).RATE_LIMIT_TEST_EPOCH ?? ''
+  const epoch = configuration(props)?.RATE_LIMIT_TEST_EPOCH ?? ''
   const existing = observations.get(epoch)
   if (existing) {
     return existing
@@ -80,9 +81,10 @@ const observationFor = function observationFor(props: unknown): FixtureObservati
  */
 globalThis.fetch = async (input, init) => {
   const props = fixtureRequest.getStore()
-  const settings = configuration(props ?? {})
+  const settings = configuration(props)
   const url = fixtureRequestUrl(input)
   if (
+    settings &&
     url === `https://${settings.CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs` &&
     (Predicate.isNotNullish(settings.FIXTURE_JWKS_BODY) || Predicate.isNotNullish(settings.FIXTURE_JWKS_MODE))
   ) {
@@ -96,8 +98,8 @@ globalThis.fetch = async (input, init) => {
 }
 
 const withFixtureRequest = function withFixtureRequest<A, E>(
-  effect: Effect.Effect<A, E, WorkerEnvironment | WorkerExecutionContext>,
-): Effect.Effect<A, E, WorkerEnvironment | WorkerExecutionContext> {
+  effect: Effect.Effect<A, E, WorkerEnvironment>,
+): Effect.Effect<A, E, WorkerEnvironment> {
   return Effect.gen(function* () {
     const env = yield* WorkerEnvironment
     const context = yield* WorkerExecutionContext
@@ -106,7 +108,9 @@ const withFixtureRequest = function withFixtureRequest<A, E>(
         // oxlint-disable-next-line rules/no-effect-runtime-run -- Run the invocation under its native AsyncLocalStorage context and forward its cancellation signal.
         Effect.runPromiseExit(
           effect.pipe(
+            // oxlint-disable-next-line rules/no-effect-provide -- Forward the actual invocation bindings across the fixture's AsyncLocalStorage boundary.
             Effect.provideService(WorkerEnvironment, env),
+            // oxlint-disable-next-line rules/no-effect-provide -- Keep the invocation lifecycle available in the isolated native fixture fiber.
             Effect.provideService(WorkerExecutionContext, context),
           ),
           { signal },
@@ -135,8 +139,8 @@ const matches = (name: string, prefix: string | undefined): boolean =>
 
 const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironment, props: unknown): CoreEnvironment {
   const observation = observationFor(props)
-  const settings = configuration(props ?? {})
-  const rejectDelete = settings.FIXTURE_CACHE_DELETE_MODE === 'reject'
+  const settings = configuration(props)
+  const rejectDelete = settings?.FIXTURE_CACHE_DELETE_MODE === 'reject'
   return {
     ...env,
     KV: new Proxy(env.KV, {
@@ -146,14 +150,13 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
             const [name] = args
             if (Predicate.isString(name)) {
               observation.authCacheGets.push(name)
-              if (matches(name, settings.FIXTURE_AUTH_KV_GET_FAILURE)) {
+              if (matches(name, settings?.FIXTURE_AUTH_KV_GET_FAILURE)) {
                 return Promise.reject(new NativeFixtureError({ message: 'Fixture auth KV read unavailable' }))
               }
             }
             const get: unknown = Reflect.get(target, 'get')
             if (!Predicate.isFunction(get)) {
-              // oxlint-disable-next-line rules/require-tagged-error -- A malformed native KV proxy must surface a missing method as TypeError.
-              throw new TypeError('Missing native KV get')
+              return Promise.reject(new NativeFixtureError({ message: 'Missing native KV get' }))
             }
             return Reflect.apply(get, target, args)
           }
@@ -161,7 +164,7 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
         if (key === 'put') {
           return async (...args: Parameters<typeof target.put>) => {
             observation.authCachePuts.push(args[0])
-            if (matches(args[0], settings.FIXTURE_AUTH_KV_PUT_FAILURE)) {
+            if (matches(args[0], settings?.FIXTURE_AUTH_KV_PUT_FAILURE)) {
               throw new NativeFixtureError({ message: 'Fixture auth KV write unavailable' })
             }
             return target.put(...args)
@@ -233,34 +236,30 @@ const fixtureLimiterNamespace = function fixtureLimiterNamespace(
       },
     }),
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The injected limiter double implements the two namespace operations exercised by the real counter policy.
   return namespace as unknown as NonNullable<CoreEnvironment['RATE_LIMITER']>
 }
 
 const fixtureLimiterOverride = function fixtureLimiterOverride(
   mode: unknown,
   epoch: string,
-): { RATE_LIMITER?: CoreEnvironment['RATE_LIMITER'] } {
+): { RATE_LIMITER: CoreEnvironment['RATE_LIMITER'] } | undefined {
   if (mode === 'absent') {
     return { RATE_LIMITER: undefined }
   }
   if (mode === 'reject' || mode === 'hang') {
     return { RATE_LIMITER: fixtureLimiterNamespace(epoch, mode) }
   }
-  return {}
+  return undefined
 }
 
-const resolveFixtureEnvironment = function resolveFixtureEnvironment(
-  props: unknown,
-  env: object,
-): object & ReturnType<typeof fixtureLimiterOverride> {
-  const settings = configuration(props ?? {})
+const resolveFixtureEnvironment = function resolveFixtureEnvironment(props: unknown, env: object): object {
+  const settings = configuration(props)
   const mode: unknown =
     Predicate.isObjectOrArray(props) && 'FIXTURE_LIMITER_MODE' in props ? props.FIXTURE_LIMITER_MODE : undefined
   if (Predicate.isNotNullish(mode) && mode !== 'native' && mode !== 'absent' && mode !== 'reject' && mode !== 'hang') {
     throw new NativeFixtureError({ message: 'Invalid native fixture limiter mode' })
   }
-  const epoch = settings.RATE_LIMIT_TEST_EPOCH ?? ''
+  const epoch = settings?.RATE_LIMIT_TEST_EPOCH ?? ''
   return { ...env, ...settings, ...fixtureLimiterOverride(mode, epoch) }
 }
 
@@ -296,11 +295,10 @@ const FixtureCoreLive = CoreIdentity.make(
               return method
             }
             return (...args: unknown[]) => {
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Each proxied non-fetch Core handler returns its Effect using the two invocation services supplied below.
               const invocation = Reflect.apply(method, target, args) as Effect.Effect<
                 unknown,
                 unknown,
-                WorkerEnvironment | WorkerExecutionContext
+                WorkerEnvironment
               >
               return withFixtureRequest(
                 key === 'apiAuthenticate'
@@ -316,6 +314,7 @@ const FixtureCoreLive = CoreIdentity.make(
   ),
 )
 const FixtureCore = makeWorkerBridge(WorkerEntrypoint, {
+  // oxlint-disable-next-line rules/no-effect-provide -- Boot the native test entrypoint with fixture-only storage controls.
   entrypoint: CoreIdentity.pipe(Effect.provide(FixtureCoreLive)),
   stack: { name: 'projektor-native', stage: 'test' },
 })
@@ -356,30 +355,54 @@ const objectMetadata = function objectMetadata(
   }
 }
 
+type FixtureR2Method = 'get' | 'head' | 'put' | 'delete' | 'list'
+type FixtureR2Query = {
+  [Method in FixtureR2Method]: { method: Method; args: Parameters<R2Bucket[Method]> }
+}[FixtureR2Method]
+
+const fixtureR2Object = function fixtureR2Object(object: R2Object | R2ObjectBody | null): unknown {
+  if (Predicate.isNullish(object)) {
+    return object
+  }
+  const metadata = objectMetadata(object)
+  return 'body' in object ? { ...metadata, body: object.body, bodyUsed: object.bodyUsed } : metadata
+}
+
+const fixtureBindings = function fixtureBindings(environment: unknown): CoreEnvironment {
+  if (!isCoreEnvironment(environment)) {
+    throw new NativeFixtureError({ message: 'Invalid native fixture bindings' })
+  }
+  return environment
+}
+
 /** Only this native-test artifact exports fixture storage operations, never production Core. */
 export class NativeFixtureCore extends FixtureCore {
-  // oxlint-disable-next-line rules/no-readonly -- Workerd installs the inherited environment binding as read-only.
-  declare public readonly env: CoreEnvironment
   public fixtureEnvironment(): {
     database: boolean
     cache: boolean
     files: boolean
-    devEmail: string | null
-    brandName: string | null
+    devEmail?: string
+    brandName?: string
   } {
-    return {
-      database: Predicate.isFunction(Reflect.get(this.env.DB, 'prepare')),
-      cache: Predicate.isFunction(Reflect.get(this.env.KV, 'get')),
-      files: Predicate.isFunction(Reflect.get(this.env.R2, 'get')),
-      // oxlint-disable-next-line unicorn/no-null -- The session inspection RPC includes devEmail even when unset.
-      devEmail: this.env.DEV_USER_EMAIL ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- The session inspection RPC includes brandName even when unset.
-      brandName: this.env.BRAND_NAME ?? null,
+    const env = fixtureBindings(this.env)
+    const snapshot: ReturnType<NativeFixtureCore['fixtureEnvironment']> = {
+      database: Predicate.isFunction(Reflect.get(env.DB, 'prepare')),
+      cache: Predicate.isFunction(Reflect.get(env.KV, 'get')),
+      files: Predicate.isFunction(Reflect.get(env.R2, 'get')),
     }
+    if (Predicate.isNotNullish(env.DEV_USER_EMAIL)) {
+      snapshot.devEmail = env.DEV_USER_EMAIL
+    }
+    if (Predicate.isNotNullish(env.BRAND_NAME)) {
+      snapshot.brandName = env.BRAND_NAME
+    }
+    return snapshot
   }
 
   public async fixtureD1(query: FixtureQuery): Promise<unknown> {
-    const statement = this.env.DB.prepare(query.sql).bind(...query.params)
+    const statement = fixtureBindings(this.env)
+      .DB.prepare(query.sql)
+      .bind(...query.params)
     switch (query.method) {
       case 'all': {
         return statement.all()
@@ -400,11 +423,12 @@ export class NativeFixtureCore extends FixtureCore {
   }
 
   public async fixtureD1Batch(statements: Readonly<FixtureStatement[]>): Promise<D1Result[]> {
-    return this.env.DB.batch(statements.map(({ sql, params }) => this.env.DB.prepare(sql).bind(...params)))
+    const { DB: db } = fixtureBindings(this.env)
+    return db.batch(statements.map(({ sql, params }) => db.prepare(sql).bind(...params)))
   }
 
   public async fixtureD1Exec(sql: string): Promise<D1ExecResult> {
-    return this.env.DB.exec(sql)
+    return fixtureBindings(this.env).DB.exec(sql)
   }
 
   public async fixtureKV(
@@ -412,29 +436,42 @@ export class NativeFixtureCore extends FixtureCore {
     method: 'get' | 'getWithMetadata' | 'put' | 'delete' | 'list',
     args: unknown[],
   ): Promise<unknown> {
-    const kv = this.env[namespace]
+    const kv = fixtureBindings(this.env)[namespace]
     return await Reflect.apply(kv[method], kv, args)
   }
 
-  public async fixtureR2(method: 'get' | 'head' | 'put' | 'delete' | 'list', args: unknown[]): Promise<unknown> {
-    const bucket = this.env.R2
-    if (method === 'delete') {
-      return Reflect.apply(bucket[method], bucket, args)
-    }
-    if (method === 'list') {
-      // oxlint-disable-next-line typescript/no-unsafe-assignment -- The selected native R2 list overload returns an R2Objects page before RPC metadata projection.
-      const listed: R2Objects = await Reflect.apply(bucket[method], bucket, args)
-      return { ...listed, objects: listed.objects.map(objectMetadata) }
-    }
-    // oxlint-disable-next-line typescript/no-unsafe-assignment -- The remaining native get, head and put overloads return object metadata, a body, or a missing object.
-    const object: R2Object | R2ObjectBody | null = await Reflect.apply(bucket[method], bucket, args)
-    if (!object) {
-      // oxlint-disable-next-line unicorn/no-null -- Preserve the native R2 missing-object response across fixture RPC.
-      return null
-    }
-    return {
-      ...objectMetadata(object),
-      ...('body' in object ? { body: object.body, bodyUsed: object.bodyUsed } : {}),
+  public async fixtureR2(query: FixtureR2Query): Promise<unknown> {
+    const { R2: bucket } = fixtureBindings(this.env)
+    switch (query.method) {
+      case 'delete': {
+        return bucket.delete(...query.args)
+      }
+      case 'list': {
+        const listed = await bucket.list(...query.args)
+        return { ...listed, objects: listed.objects.map(objectMetadata) }
+      }
+      case 'get': {
+        const [key, options] = query.args
+        const condition = options?.onlyIf
+        const object = Predicate.isNullish(condition)
+          ? await bucket.get(key, options)
+          : await bucket.get(key, { ...options, onlyIf: condition })
+        return fixtureR2Object(object)
+      }
+      case 'head': {
+        return fixtureR2Object(await bucket.head(...query.args))
+      }
+      case 'put': {
+        const [key, content, options] = query.args
+        const condition = options?.onlyIf
+        const object = Predicate.isNullish(condition)
+          ? await bucket.put(key, content, options)
+          : await bucket.put(key, content, { ...options, onlyIf: condition })
+        return fixtureR2Object(object)
+      }
+      default: {
+        throw new NativeFixtureError({ message: 'Invalid fixture R2 operation' })
+      }
     }
   }
 
@@ -444,10 +481,9 @@ export class NativeFixtureCore extends FixtureCore {
    * @param {FixtureConfiguration} settings The storage and policy settings isolated to this fixture session.
    * @returns {Fetcher} The native session binding configured with the supplied settings.
    */
-  public fixtureSession(this: Readonly<{ ctx: ExecutionContext }>, settings: FixtureConfiguration): Fetcher {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The native test entrypoint registers Session as a request-local loopback service with fixture props.
+  public fixtureSession(this: Readonly<{ ctx: ExecutionContext }>, settings?: FixtureConfiguration): Fetcher {
     const exports = this.ctx.exports as unknown as {
-      Session: (options: { props: FixtureConfiguration }) => Fetcher
+      Session: (options: { props?: FixtureConfiguration }) => Fetcher
     }
     return exports.Session({ props: settings })
   }

@@ -1,16 +1,18 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect, Iterable } from 'effect'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { afterEach, describe, expect, test } from '@effect/vitest'
+import { Effect, Iterable } from 'effect'
+import type { Schema } from 'effect'
 
 import { assertAgentSessionAccess } from '#commands/agent-identity.ts'
-import { postMessage } from '#commands/agent-messages.ts'
-import { endAgent, finishWork, heartbeatAgent, registerAgent } from '#commands/agents.ts'
-import { claimFiles, releaseFiles } from '#commands/file-claims.ts'
+import { listMessages, postMessage } from '#commands/agent-messages.ts'
+import { endAgent, finishWork, heartbeatAgent, listActiveAgents, registerAgent } from '#commands/agents.ts'
+import { claimFiles, listFileClaims, releaseFiles } from '#commands/file-claims.ts'
 import { claimIssue, releaseIssue } from '#commands/issue-leases.ts'
 import { updateIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
+import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
+import { coreReply } from '#core/contract.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -26,9 +28,7 @@ const fixture = async function fixture(): Promise<
 > {
   const database = createTestDatabase()
   databases.push(database)
-  const issueId = await runTestEffect(
-    Crypto.Crypto.use((crypto) => crypto.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer)),
-  )
+  const issueId = await runTestEffect(fixtureUuid)
   database.sqlite.exec(`
     INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.test','User',1);
     INSERT INTO workspaces (id,name,slug,created_at) VALUES ('w','Workspace','workspace',1);
@@ -71,9 +71,9 @@ const verifyForeignCommands = async (other: ServiceCtx, sessionId: string, issue
   )
   await expectForbidden(releaseIssue(other, { issueId }))
   await expectForbidden(releaseFiles(other, { paths: ['src/a.ts'] }))
-  await expectForbidden(runTestCrypto(updateIssue(other, issueId, { agentSessionId: sessionId, title: 'Spoofed' })))
+  await expectForbidden(runTestEffect(updateIssue(other, issueId, { agentSessionId: sessionId, title: 'Spoofed' })))
   await expectForbidden(
-    runTestCrypto(
+    runTestEffect(
       finishWork(other, {
         completionReport: { summary: 'Spoofed', verification: 'Not performed' },
         issue: issueId,
@@ -107,7 +107,10 @@ describe('agent session ownership at shared command boundaries', () => {
       role: 'admin',
       auth: { kind: 'agent', method: 'oauth', credentialId: 'foreign-admin' },
     }
-    await expectForbidden(heartbeatAgent(admin, { allowAdministrativeOverride: true, id: session.id }))
+    await expect(heartbeatAgent(admin, { allowAdministrativeOverride: true, id: session.id })).rejects.toMatchObject({
+      kind: 'validation',
+    })
+    await expectForbidden(heartbeatAgent(admin, { id: session.id }))
     await expectForbidden(
       runTestEffect(postMessage(admin, { agentId: session.id, body: 'spoofed', scope: 'workspace' })),
     )
@@ -123,10 +126,10 @@ describe('agent session ownership at shared command boundaries', () => {
       ),
     )
     await expectForbidden(
-      runTestCrypto(updateIssue(admin, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' })),
+      runTestEffect(updateIssue(admin, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' })),
     )
     await expectForbidden(
-      runTestCrypto(finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' })),
+      runTestEffect(finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' })),
     )
     await releaseIssue(admin, { issueId: testFixture.issueId })
     await expect(releaseFiles(admin, { paths: ['src/admin.ts'] })).resolves.toMatchObject({ count: 1 })
@@ -141,6 +144,7 @@ describe('agent session ownership at shared command boundaries', () => {
     testFixture.ctx.auth = { kind: 'agent', method: 'pat', credentialId: 'token-a' }
     const session = await runTestEffect(registerAgent(testFixture.ctx, { name: 'legacy' }))
     testFixture.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
+    // oxlint-disable-next-line rules/no-empty-object -- Heartbeat requires a JSON object while this case exercises omission of the agent id.
     await expect(heartbeatAgent(testFixture.ctx, {})).resolves.toMatchObject({ id: session.id })
     testFixture.sqlite
       .prepare("UPDATE agent_sessions SET credential_id = 'different-owner' WHERE id = ?")
@@ -209,6 +213,7 @@ describe('current grants and legacy session ownership', () => {
       testFixture.sqlite.prepare('SELECT credential_id,token_id FROM agent_sessions WHERE id = ?').get(session.id),
       // oxlint-disable-next-line unicorn/no-null -- A human-owned session stores its credential with a SQL NULL token ID.
     ).toMatchObject({ credential_id: 'user:u', token_id: null })
+    // oxlint-disable-next-line rules/no-empty-object -- Heartbeat requires a JSON object while this case exercises omission of the agent id.
     await expect(heartbeatAgent(testFixture.ctx, {})).resolves.toMatchObject({ id: session.id })
     testFixture.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
     await expectForbidden(heartbeatAgent(testFixture.ctx, { id: session.id }))
@@ -220,5 +225,66 @@ describe('current grants and legacy session ownership', () => {
     ).rejects.toMatchObject({
       kind: 'not_found',
     })
+  })
+})
+
+const wireSuccess = async function wireSuccess<S extends Schema.Codec<unknown>>(
+  schema: S,
+  value: S['Type'],
+): Promise<string> {
+  const wire = await runTestEffect(coreReply('coordination test', schema, Effect.succeed(value)))
+  expect(wire).toContain('"_tag":"Success"')
+  expect(wire).not.toContain(':null')
+  return wire
+}
+
+describe('coordination reply omission', () => {
+  afterEach(closeDatabases)
+
+  test('omits missing session and lease fields and includes a real end timestamp', async () => {
+    const { ctx, issueId } = await fixture()
+    const live = await runTestEffect(registerAgent(ctx, { name: 'unlinked' }))
+    const sessionWire = await wireSuccess(ApiResults.apiRegisterAgent, live)
+    expect(sessionWire).not.toMatch(/"(?:issueId|tokenId|endedAt)":/u)
+
+    const active = await runTestEffect(listActiveAgents(ctx, { includeStale: false }))
+    const activeWire = await wireSuccess(ApiResults.apiListActiveAgents, active)
+    expect(activeWire).not.toContain('"issueRef":')
+
+    const lease = await runTestEffect(claimIssue(ctx, { issueId, agentId: live.id }))
+    const leaseWire = await wireSuccess(ApiResults.apiClaimIssue, lease)
+    expect(leaseWire).not.toMatch(/"(?:releasedAt|releaseReason)":/u)
+
+    const ended = await endAgent(ctx, { id: live.id })
+    expect(ended.endedAt).toBeGreaterThan(0)
+    await expect(wireSuccess(ApiResults.apiEndAgent, ended)).resolves.toContain(`"endedAt":${String(ended.endedAt)}`)
+  })
+
+  test('omits holder and paging keys unless they have values', async () => {
+    const { ctx, issueId } = await fixture()
+    const scope = `issue:${issueId}`
+    const message = await runTestEffect(postMessage(ctx, { scope, body: 'message' }))
+    await expect(wireSuccess(ApiResults.apiPostMessage, message)).resolves.not.toContain('"agentId":')
+    const page = await listMessages(ctx, { scope, limit: 1 })
+    expect(page.items).toHaveLength(1)
+    await expect(wireSuccess(ApiResults.apiListMessages, page)).resolves.not.toMatch(/"(?:agentId|nextCursor)":/u)
+  })
+
+  test('only released files have release data in their replies', async () => {
+    const { ctx, issueId } = await fixture()
+    const path = 'src/agentless.ts'
+    const created = await runTestEffect(claimFiles(ctx, { issueId, paths: [path] }))
+    const createdWire = await wireSuccess(ApiResults.apiClaimFiles, created)
+    const listed = await runTestEffect(listFileClaims(ctx, { issueId }))
+    const listedWire = await wireSuccess(ApiResults.apiListFileClaims, listed)
+    const activeWire = [createdWire, listedWire]
+    expect(activeWire.every((wire) => wire.includes(`"path":"${path}"`))).toBe(true)
+    expect(activeWire.some((wire) => /"(?:agentId|releasedAt)":/u.test(wire))).toBe(false)
+
+    const released = await releaseFiles(ctx, { paths: [path] })
+    expect(released.released[0]).toMatchObject({ path, releaseReason: 'released' })
+    const releasedWire = await wireSuccess(ApiResults.apiReleaseFiles, released)
+    expect(releasedWire).toContain('"releasedAt":')
+    expect(releasedWire).not.toContain('"agentId":')
   })
 })

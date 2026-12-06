@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Order } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 

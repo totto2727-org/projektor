@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { Result, Effect, Number } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { PatchWikiPageInputSchema } from '#contracts/inputs/wiki.ts'
@@ -50,8 +51,9 @@ const resolveSectionPatchContent = async function resolveSectionPatchContent(
   const currentSections = parseHeadingSections(page.content)
   const currentSection = findUniqueSectionOrThrow(currentSections, data.heading)
   const currentRevisionId = await getLatestRevisionId(ctx.db, page.id)
-  if (currentRevisionId !== data.baseRevisionId) {
-    const baseContent = await resolveBaseContent(ctx.db, page, data.baseRevisionId)
+  const baseRevisionId = data.baseRevision.kind === 'matches' ? data.baseRevision.revisionId : undefined
+  if (currentRevisionId !== baseRevisionId) {
+    const baseContent = await resolveBaseContent(ctx.db, page, baseRevisionId)
     /*
      * A heading that was absent — or ambiguous — at base but resolves uniquely now means
      * the section itself changed shape underneath the caller, so the empty base text
@@ -61,7 +63,7 @@ const resolveSectionPatchContent = async function resolveSectionPatchContent(
     const baseSectionText = hasSingleItem(baseMatches) ? extractSectionText(baseContent, baseMatches[0]) : ''
     const currentSectionText = extractSectionText(page.content, currentSection)
     if (baseSectionText !== currentSectionText) {
-      throw new ConflictError(`Section '${data.heading}' has been modified since baseRevisionId; rebase and retry`, {
+      throw new ConflictError(`Section '${data.heading}' has been modified since the base revision; rebase and retry`, {
         currentRevisionId,
         diff: buildUnifiedDiff(baseSectionText, currentSectionText),
       })
@@ -77,10 +79,11 @@ const resolvePatchContent = async function resolvePatchContent(
 ): Promise<string> {
   const currentContent = page.content
   if (data.op === 'append_to_page' || data.op === 'set_frontmatter') {
-    await assertRevisionBelongsToPage(ctx.db, page.id, data.baseRevisionId)
+    const baseRevisionId = data.baseRevision.kind === 'matches' ? data.baseRevision.revisionId : undefined
+    await assertRevisionBelongsToPage(ctx.db, page.id, baseRevisionId)
     return data.op === 'append_to_page'
       ? appendToPageEnd(currentContent, data.text)
-      : setWikiFrontmatterFields(currentContent, data.values)
+      : setWikiFrontmatterFields(currentContent, data)
   }
   return resolveSectionPatchContent(ctx, page, data)
 }
@@ -97,7 +100,7 @@ const patchWikiPageOnce = Effect.fn('patchWikiPageOnce')(function* (
   ctx: ServiceCtx,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
   data: PatchWikiPageInput,
-): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
+): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
   yield* Effect.promise(async () => requireWikiWrite(ctx, page.projectId))
   const newContent = yield* Effect.promise(async () => resolvePatchContent(ctx, page, data))
 
@@ -129,7 +132,7 @@ const patchWikiPageOnce = Effect.fn('patchWikiPageOnce')(function* (
     tags: meta.tags,
   })
   const linkStatements = yield* Effect.promise(async () =>
-    buildWikiLinksReindexStatements(ctx, orm, page.id, newContent),
+    buildWikiLinksReindexStatements(ctx, orm, { id: page.id, content: newContent }),
   )
 
   yield* Effect.promise(async () =>
@@ -169,7 +172,7 @@ export const patchWikiPage = Effect.fn('patchWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
-): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
+): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
   const parsed = PatchWikiPageInputSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
@@ -179,7 +182,7 @@ export const patchWikiPage = Effect.fn('patchWikiPage')(function* (
 
   const applyPatch = Effect.fn('applyPatch')(function* (
     remaining: number,
-  ): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
+  ): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
     const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
     const outcome = yield* Effect.result(patchWikiPageOnce(ctx, page, data).pipe(Effect.catchDefect(Effect.fail)))
     if (Result.isSuccess(outcome)) {

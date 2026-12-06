@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull } from 'drizzle-orm'
-import { String, Predicate } from 'effect'
+import { Effect, String, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { ListIssueLeasesSchema } from '#contracts/inputs/issue-leases.ts'
@@ -8,7 +9,7 @@ import { drizzle, schema } from '#db'
 
 import { visibleProjectPredicate } from './commands/access.ts'
 import { ValidationError } from './commands/errors.ts'
-import { resolveVisibleProjectIdParam } from './commands/projects.ts'
+import { resolveVisibleProject } from './commands/projects.ts'
 import type { ServiceCtx } from './commands/types.ts'
 
 export {
@@ -42,21 +43,21 @@ interface ListedIssueLease {
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} raw The optional issue, agent and project filters and stale-session policy.
- * @returns {Promise<{items: ListedIssueLease[]}>}
+ * @returns
  * The visible lease rows in claim order.
  */
-export const listIssueLeases = async function listIssueLeases(
+export const listIssueLeases = Effect.fn('listIssueLeases')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<{ items: ListedIssueLease[] }> {
+): Effect.fn.Return<{ items: ListedIssueLease[] }, unknown, SecureRandom.SecureRandom> {
   const result = ListIssueLeasesSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { issueId, agentId, includeStale } = result.data
   const projectId =
     Predicate.isNotNullish(result.data.projectId) && String.isNonEmpty(result.data.projectId)
-      ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
+      ? yield* resolveVisibleProject(ctx, result.data.projectId)
       : undefined
 
   const orm = drizzle(ctx.db, { schema })
@@ -86,27 +87,29 @@ export const listIssueLeases = async function listIssueLeases(
     conditions.push(vis)
   }
 
-  const rows = await orm
-    .select({
-      id: schema.issueLeases.id,
-      issueId: schema.issueLeases.issueId,
-      agentSessionId: schema.issueLeases.agentSessionId,
-      agentName: schema.agentSessions.name,
-      claimedAt: schema.issueLeases.claimedAt,
-      sessionStatus: schema.agentSessions.status,
-      sessionHeartbeat: schema.agentSessions.lastHeartbeatAt,
-      projectKey: schema.projects.key,
-      issueNumber: schema.issues.number,
-    })
-    .from(schema.issueLeases)
-    .innerJoin(schema.agentSessions, eq(schema.issueLeases.agentSessionId, schema.agentSessions.id))
-    .innerJoin(
-      schema.issues,
-      and(eq(schema.issueLeases.issueId, schema.issues.id), eq(schema.issues.workspaceId, ctx.workspaceId)),
-    )
-    .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-    .where(and(...conditions))
-    .orderBy(schema.issueLeases.claimedAt)
+  const rows = yield* Effect.promise(async () =>
+    orm
+      .select({
+        id: schema.issueLeases.id,
+        issueId: schema.issueLeases.issueId,
+        agentSessionId: schema.issueLeases.agentSessionId,
+        agentName: schema.agentSessions.name,
+        claimedAt: schema.issueLeases.claimedAt,
+        sessionStatus: schema.agentSessions.status,
+        sessionHeartbeat: schema.agentSessions.lastHeartbeatAt,
+        projectKey: schema.projects.key,
+        issueNumber: schema.issues.number,
+      })
+      .from(schema.issueLeases)
+      .innerJoin(schema.agentSessions, eq(schema.issueLeases.agentSessionId, schema.agentSessions.id))
+      .innerJoin(
+        schema.issues,
+        and(eq(schema.issueLeases.issueId, schema.issues.id), eq(schema.issues.workspaceId, ctx.workspaceId)),
+      )
+      .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
+      .where(and(...conditions))
+      .orderBy(schema.issueLeases.claimedAt),
+  )
 
   const items = rows.map((row) => ({
     id: row.id,
@@ -119,4 +122,4 @@ export const listIssueLeases = async function listIssueLeases(
   }))
 
   return { items }
-}
+})

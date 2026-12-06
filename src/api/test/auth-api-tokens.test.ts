@@ -1,5 +1,5 @@
+import { assert, afterEach, describe, expect, test } from '@effect/vitest'
 import { String, Predicate, Schema } from 'effect'
-import { assert, afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -9,7 +9,7 @@ import { runTestEffect } from '#tests/run-effect.ts'
 import { generateAccessSigningKeys, signTestJwt } from './access-signing-fixture.ts'
 import { env, resetCoreAuthCaches } from './fixture-api.ts'
 import { authHeaders, hashToken, seedFixture, seedMember, seedToken, seedUserToken, seedWorkspace } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody, nativeMcpRequest } from './native-fetch.ts'
 import { ErrorMessageResponse, TokenResponse, readNativeJson } from './response-json.ts'
 
 describe('covers PROJ-360: api_tokens.last_used_at write throttling', () => {
@@ -92,15 +92,10 @@ describe('covers PROJ-274: read-scoped token is denied write on every request', 
 
     const res = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
-      requestOptionsWithBody(
-        'POST',
+      nativeMcpRequest(
+        'tools/call',
+        { arguments: { name: 'Blocked', key: 'BLK' }, name: 'create_project' },
         authHeaders(readOnlyToken, fixture.workspace.slug),
-        JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: { name: 'Blocked', key: 'BLK' }, name: 'create_project' },
-        }),
       ),
     )
     const bodyShape = Schema.Struct({
@@ -160,11 +155,10 @@ describe('covers PROJ-660: dev bypass and /mcp/', () => {
     const ws = await seedWorkspace()
     env.DEV_USER_EMAIL = 'dev@projektor.dev'
 
-    const res = await fetchNativeApi(`http://localhost/mcp/${ws.id}`, {
-      body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
-      headers: { 'Content-Type': 'application/json' },
-      method: 'POST',
-    })
+    const res = await fetchNativeApi(
+      `http://localhost/mcp/${ws.id}`,
+      nativeMcpRequest('tools/list', undefined, { 'Content-Type': 'application/json' }),
+    )
 
     expect(res.status).toBe(401)
     expect(res.headers.get('WWW-Authenticate')).toContain('resource_metadata=')

@@ -1,10 +1,7 @@
-import { Schema } from 'effect'
+import { Schema, Struct } from 'effect'
 
-import { structInOrder } from './ordered-schema.ts'
+import { WorkspaceBrandOverridesSchema } from './workspace-brand.ts'
 
-export const WorkspaceBrand = structInOrder([
-  ['displayName', Schema.NullOr(Schema.String)],
-  ['accent', Schema.NullOr(Schema.String)],
-  ['onAccent', Schema.NullOr(Schema.String)],
-  ['logoUrl', Schema.NullOr(Schema.String)],
-])
+export const WorkspaceBrand = Schema.Struct(
+  Struct.omit(WorkspaceBrandOverridesSchema.fields, ['fontFamily', 'fontUrl']),
+)

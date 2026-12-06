@@ -10,6 +10,7 @@ import {
   updateSprint,
 } from '#api/services/sprints.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { SPRINT_CLEAR_FIELDS } from '#contracts/inputs/sprints.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, PLAIN_WRITE, READ } from './annotations.ts'
 import { requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
@@ -31,9 +32,9 @@ export const sprintsTools: MCPTool[] = [
     annotations: READ,
     description: 'Get a sprint by ID',
     async handler(input, ctx) {
-      const { id } = Predicate.isObject(input) ? input : {}
+      const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return getSprint(ctx, id)
     },
@@ -59,21 +60,28 @@ export const sprintsTools: MCPTool[] = [
   },
   {
     annotations: IDEMPOTENT_WRITE,
-    description: 'Update sprint fields — name, goal, status, start/end dates',
+    description: 'Update sprint name, goal, status or dates. Use clear to remove optional fields.',
     async handler(input, ctx) {
-      const { id, ...fields } = Predicate.isObject(input) ? input : {}
+      const { id, ...fields } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return updateSprint(ctx, id, fields)
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },
       name: { type: 'string' },
-      goal: { type: 'string', nullable: true },
+      goal: { type: 'string' },
       status: { type: 'string', enum: ['planned', 'active', 'completed'] },
-      startDate: { type: 'number', nullable: true },
-      endDate: { type: 'number', nullable: true },
+      startDate: { type: 'number' },
+      endDate: { type: 'number' },
+      clear: {
+        type: 'array',
+        items: { type: 'string', enum: SPRINT_CLEAR_FIELDS },
+        minItems: 1,
+        maxItems: SPRINT_CLEAR_FIELDS.length,
+        description: 'Optional fields to remove instead of setting them',
+      },
     }),
     name: 'update_sprint',
   },
@@ -81,9 +89,9 @@ export const sprintsTools: MCPTool[] = [
     annotations: PLAIN_WRITE,
     description: 'Mark an active sprint as completed',
     async handler(input, ctx) {
-      const { id } = Predicate.isObject(input) ? input : {}
+      const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return completeSprint(ctx, id)
     },
@@ -96,9 +104,9 @@ export const sprintsTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Delete a sprint (issues in the sprint will have their sprint_id cleared)',
     async handler(input, ctx) {
-      const { id } = Predicate.isObject(input) ? input : {}
+      const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return deleteSprint(ctx, id)
     },

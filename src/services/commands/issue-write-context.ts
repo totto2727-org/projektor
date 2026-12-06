@@ -1,7 +1,7 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import type { Crypto } from 'effect'
-import { Effect, Iterable, Predicate } from 'effect'
+import { Array, Effect, Iterable, Option, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import type { z } from 'zod'
 
 import type { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
@@ -37,27 +37,23 @@ export const now = function now(): number {
 export const buildActivityInsertStatement = Effect.fn('buildActivityInsertStatement')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  opts: Readonly<{
-    entityType: 'issue'
-    entityId: string
-    action: 'created' | 'updated'
-    diff?: Record<string, unknown>
-    requireExistingIssue?: boolean
-  }>,
-): Effect.fn.Return<D1PreparedStatement, unknown, Crypto.Crypto> {
-  if (opts.requireExistingIssue === true) {
+  opts: Readonly<{ entityId: string }> &
+    (
+      | Readonly<{ action: 'created'; requireExistingIssue: boolean }>
+      | Readonly<{ action: 'updated'; diff: Record<string, unknown> }>
+    ),
+): Effect.fn.Return<D1PreparedStatement, unknown, SecureRandom.SecureRandom> {
+  if (opts.action === 'created' && opts.requireExistingIssue) {
     return ctx.db
-      .prepare(`INSERT INTO activity (id,workspace_id,entity_type,entity_id,actor_id,action,diff,created_at)
-      SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM issues WHERE id=? AND workspace_id=?)`)
+      .prepare(`INSERT INTO activity (id,workspace_id,entity_type,entity_id,actor_id,action,created_at)
+      SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM issues WHERE id=? AND workspace_id=?)`)
       .bind(
         yield* commandUuid,
         ctx.workspaceId,
-        opts.entityType,
+        'issue',
         opts.entityId,
         ctx.userId,
         opts.action,
-        // oxlint-disable-next-line unicorn/no-null -- The conditional activity INSERT requires a D1 binding for its optional diff.
-        opts.diff ? JSON.stringify(opts.diff) : null,
         now(),
         opts.entityId,
         ctx.workspaceId,
@@ -69,11 +65,11 @@ export const buildActivityInsertStatement = Effect.fn('buildActivityInsertStatem
       fieldsInOrder([
         ['id', yield* commandUuid],
         ['workspaceId', ctx.workspaceId],
-        ['entityType', opts.entityType],
+        ['entityType', 'issue'],
         ['entityId', opts.entityId],
         ['actorId', ctx.userId],
         ['action', opts.action],
-        ['diff', opts.diff],
+        ['diff', opts.action === 'updated' ? opts.diff : undefined],
         ['createdAt', now()],
       ]),
     )
@@ -144,8 +140,7 @@ export interface ExistingIssue {
 
 export type SetValues = SQLiteUpdateSetSource<typeof schema.issues>
 
-export const buildSimpleFields = function buildSimpleFields(data: UpdateIssueData): SetValues {
-  const setValues: SetValues = {}
+export const applySimpleFields = function applySimpleFields(setValues: SetValues, data: UpdateIssueData): void {
   if (Predicate.isNotNullish(data.title)) {
     setValues.title = data.title
   }
@@ -159,18 +154,19 @@ export const buildSimpleFields = function buildSimpleFields(data: UpdateIssueDat
   if (Predicate.isNotNullish(data.priority)) {
     setValues.priority = data.priority
   }
-  if ('assigneeId' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- Drizzle needs SQL NULL to clear this issue column during an update.
-    setValues.assigneeId = data.assigneeId ?? null
+  if (data.clear?.includes('assigneeId') === true) {
+    setValues.assigneeId = sql`NULL`
+  } else if (Predicate.isNotNullish(data.assigneeId)) {
+    setValues.assigneeId = data.assigneeId
   }
   if (Predicate.isNotNullish(data.labels)) {
     setValues.labels = data.labels
   }
-  if ('parentId' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- Drizzle needs SQL NULL to clear this issue column during an update.
-    setValues.parentId = data.parentId ?? null
+  if (data.clear?.includes('parentId') === true) {
+    setValues.parentId = sql`NULL`
+  } else if (Predicate.isNotNullish(data.parentId)) {
+    setValues.parentId = data.parentId
   }
-  return setValues
 }
 
 /*
@@ -180,21 +176,18 @@ export const buildSimpleFields = function buildSimpleFields(data: UpdateIssueDat
  * either the configured status category or the legacy `status` enum, so it
  * works whether or not the workspace uses custom task statuses.
  */
-export const buildCompletedAtTransition = function buildCompletedAtTransition(
+export const applyCompletedAtTransition = function applyCompletedAtTransition(
+  setValues: SetValues,
   existing: ExistingIssue,
-  resolvedStatusKey: string,
-  newStatusCategory: string | undefined,
-): SetValues {
-  const wasDone = existing.statusCategory === 'done' || existing.status === 'done'
-  const isDone = newStatusCategory === 'done' || resolvedStatusKey === 'done'
+  status: Awaited<ReturnType<typeof resolveStatus>>,
+): void {
+  const wasDone = isDoneState(existing.statusCategory, existing.status)
+  const isDone = isDoneState(status.category, status.key)
   if (isDone && !wasDone) {
-    return { completedAt: now() }
+    setValues.completedAt = now()
+  } else if (!isDone && wasDone) {
+    setValues.completedAt = sql`NULL`
   }
-  if (!isDone && wasDone) {
-    // oxlint-disable-next-line unicorn/no-null -- Drizzle needs SQL NULL to clear this issue column during an update.
-    return { completedAt: null }
-  }
-  return {}
 }
 
 /*
@@ -220,12 +213,11 @@ export const isCancelledState = function isCancelledState(
   return category === 'cancelled' || key === 'cancelled'
 }
 
-export const buildFlowTimestampTransitions = function buildFlowTimestampTransitions(
+export const applyFlowTimestampTransitions = function applyFlowTimestampTransitions(
+  setValues: SetValues,
   existing: ExistingIssue,
   status: Awaited<ReturnType<typeof resolveStatus>>,
-): SetValues {
-  const setValues: SetValues = {}
-
+): void {
   if (!Predicate.isNotNullish(existing.readyAt) && isOpenPastBacklog(status.key, status.category)) {
     setValues.readyAt = now()
   }
@@ -241,8 +233,6 @@ export const buildFlowTimestampTransitions = function buildFlowTimestampTransiti
   if (isDone && !wasDone && !Predicate.isNotNullish(existing.doneAt)) {
     setValues.doneAt = now()
   }
-
-  return setValues
 }
 
 /*
@@ -260,7 +250,8 @@ export const buildFlowTimestampTransitions = function buildFlowTimestampTransiti
  * reason", so review -> cancelled (the issue was killed, not sent back for more work)
  * must not count here even though it still increments the aggregate.
  */
-export const buildReviewTransitions = function buildReviewTransitions(
+export const applyReviewTransitions = function applyReviewTransitions(
+  setValues: SetValues,
   existing: ExistingIssue,
   transition: Readonly<{
     resolvedStatusKey: string
@@ -269,9 +260,8 @@ export const buildReviewTransitions = function buildReviewTransitions(
     enteringInReview: boolean
     enteringDone: boolean
   }>,
-): { setValues: SetValues; isGateRejection: boolean } {
+): boolean {
   const { resolvedStatusKey, newStatusCategory, newIsReviewStep, enteringInReview, enteringDone } = transition
-  const setValues: SetValues = {}
   if (enteringInReview && !Predicate.isNotNullish(existing.inReviewAt)) {
     setValues.inReviewAt = now()
   }
@@ -282,12 +272,7 @@ export const buildReviewTransitions = function buildReviewTransitions(
     setValues.reviewBounceCount = existing.reviewBounceCount + REVIEW_BOUNCE_INCREMENT
   }
 
-  const isGateRejection =
-    leavingReviewNotDone && (newStatusCategory === 'in_progress' || resolvedStatusKey === 'in_progress')
-  return fieldsInOrder([
-    ['setValues', setValues],
-    ['isGateRejection', isGateRejection],
-  ])
+  return leavingReviewNotDone && (newStatusCategory === 'in_progress' || resolvedStatusKey === 'in_progress')
 }
 
 export const assertCompletionReportPresent = function assertCompletionReportPresent(data: UpdateIssueData): void {
@@ -333,31 +318,35 @@ export const classifyStatusTransition = function classifyStatusTransition(
  * table's growth. Record just that body changed, not the text itself; every other field
  * here is a small scalar, so those keep recording the actual (new) value.
  */
-export const buildIssueActivityDiff = function buildIssueActivityDiff(data: UpdateIssueData): Record<string, unknown> {
-  const diff: Record<string, unknown> = {}
+export const buildIssueActivityDiff = function buildIssueActivityDiff(
+  data: UpdateIssueData,
+): Option.Option<Record<string, unknown>> {
+  const entries: [string, unknown][] = []
   if (Predicate.isNotNullish(data.title)) {
-    diff.title = data.title
+    entries.push(['title', data.title])
   }
   if (Predicate.isNotNullish(data.body)) {
-    diff.bodyChanged = true
+    entries.push(['bodyChanged', true])
   }
   if (Predicate.isNotNullish(data.status)) {
-    diff.status = data.status
+    entries.push(['status', data.status])
   }
   if (Predicate.isNotNullish(data.priority)) {
-    diff.priority = data.priority
+    entries.push(['priority', data.priority])
   }
   if (Predicate.isNotNullish(data.labels)) {
-    diff.labels = data.labels
+    entries.push(['labels', data.labels])
   }
   Iterable.forEach(['statusId', 'assigneeId', 'parentId', 'typeId'] as const, (key) => {
-    if (key in data) {
-      // oxlint-disable-next-line unicorn/no-null -- The stored activity diff distinguishes cleared references from omitted fields.
-      diff[key] = data[key] ?? null
+    if (Predicate.isNotNullish(data[key])) {
+      entries.push([key, data[key]])
     }
   })
-  if (Predicate.isNotNullish(data.customFields)) {
-    diff.customFields = data.customFields
+  if (Predicate.isNotNullish(data.customFields) && Array.isArrayNonEmpty(Object.keys(data.customFields))) {
+    entries.push(['customFields', data.customFields])
   }
-  return diff
+  if (Predicate.isNotNullish(data.clear)) {
+    entries.push(['clear', data.clear])
+  }
+  return Array.isArrayNonEmpty(entries) ? Option.some(Object.fromEntries(entries)) : Option.none()
 }

@@ -1,18 +1,17 @@
+import { assert, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { Hono } from 'hono'
-import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { WorkspaceHub } from '#api/realtime/workspace-hub.ts'
 import type { SocketAttachment } from '#api/realtime/workspace-hub.ts'
-import { realtimeRouter } from '#api/routes/realtime.ts'
+import apiWorker from '#api/worker.ts'
 import { createIssue } from '#commands/issues.ts'
 import { broadcastWorkspaceEvent } from '#commands/realtime.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { CORE_ACTOR_HEADER } from '#core/contract.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
-import type { ApiEnv, HonoEnv, RealtimeEvent } from '#types'
+import { runTestEffect } from '#tests/run-effect.ts'
+import type { ApiEnv, RealtimeEvent } from '#types'
 
 import { env } from './fixture-api.ts'
 import {
@@ -59,7 +58,6 @@ const socket = function socket(initial: SocketAttachment): Socket {
   })
 }
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The native API test project binds CORE to the session proxy and FIXTURE_WORKSPACE_HUB to the configured workspace Durable Object.
 const apiBindings = env as typeof env & Pick<ApiEnv, 'CORE'> & { FIXTURE_WORKSPACE_HUB: DurableObjectNamespace }
 
 const socketClosed = async (client: WebSocket): Promise<CloseEvent> => {
@@ -79,7 +77,6 @@ const hubFor = function hubFor(sockets: Socket[] = []): {
     acceptWebSocket: vi.fn<(ws: WebSocket) => void>(),
     getWebSockets: vi.fn<(tag?: string) => Socket[]>(() => sockets),
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only workerd can construct a DurableObjectState; these tests observe its accepted and hibernating sockets.
   const hub = new WorkspaceHub(state as unknown as DurableObjectState, apiBindings)
   return { hub, state }
 }
@@ -105,7 +102,7 @@ const setupRealtime = async function setupRealtime(scenario: RealtimeFixture): P
 const attachmentFor = function attachmentFor(
   scenario: RealtimeFixture,
   principal: 'owner' | 'member' | 'viewer' = 'member',
-  overrides: Partial<SocketAttachment> = {},
+  overrides?: Partial<SocketAttachment>,
 ): SocketAttachment {
   return {
     actor: actorFor(scenario.roles[principal].token),
@@ -132,7 +129,7 @@ const upgradeRequest = function upgradeRequest(
   })
 }
 
-const event = function event(scenario: RealtimeFixture, overrides: Partial<RealtimeEvent> = {}): RealtimeEvent {
+const event = function event(scenario: RealtimeFixture, overrides?: Partial<RealtimeEvent>): RealtimeEvent {
   return {
     type: 'issue.created',
     workspaceId: scenario.roles.workspace.id,
@@ -147,13 +144,12 @@ describe('realtime WebSockets (Opt-In)', () => {
   beforeEach<RealtimeFixture>(setupRealtime)
 
   test<RealtimeFixture>('returns 501 when WORKSPACE_HUB is not configured (graceful degradation)', async (scenario) => {
-    const app = new Hono<HonoEnv>()
-    app.route('/api', realtimeRouter)
     const unconfigured = { ...apiBindings, WORKSPACE_HUB: undefined }
     const executionContext = createExecutionContext()
-    const response = await app.request(
-      `http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`,
-      { headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' } },
+    const response = await apiWorker.fetch(
+      new Request(`http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`, {
+        headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' },
+      }),
       unconfigured,
       executionContext,
     )
@@ -166,16 +162,15 @@ describe('realtime WebSockets (Opt-In)', () => {
   })
 
   test<RealtimeFixture>('completes an authenticated native Hub connection and close handshake when configured', async (scenario) => {
-    const app = new Hono<HonoEnv>()
-    app.route('/api', realtimeRouter)
     const configured = {
       ...apiBindings,
       WORKSPACE_HUB: apiBindings.FIXTURE_WORKSPACE_HUB,
     }
     const executionContext = createExecutionContext()
-    const response = await app.request(
-      `http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`,
-      { headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' } },
+    const response = await apiWorker.fetch(
+      new Request(`http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`, {
+        headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' },
+      }),
       configured,
       executionContext,
     )
@@ -442,10 +437,9 @@ describe('socket membership and credential revocation', () => {
         userId: scenario.roles.owner.user.id,
         role: 'owner',
       }),
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The workerd namespace returns a branded stub; this case records the outgoing issue broadcast fetch.
       workspaceHub: namespace as unknown as DurableObjectNamespace,
     }
-    const created = await runTestCrypto(
+    const created = await runTestEffect(
       createIssue(ctx, { projectId: scenario.projectId, title: 'Realtime test issue' }),
     )
     expect(isNonEmptyText(created.id)).toBe(true)
@@ -476,7 +470,7 @@ describe('covers WorkspaceHub native WebSocket close handling', () => {
     const closed = socketClosed(client)
     const { hub } = hubFor()
     try {
-      await expect(hub.webSocketClose(server, peerCode, 'Peer disconnected', false)).resolves.toBeUndefined()
+      hub.webSocketClose(server, peerCode)
       await expect(closed).resolves.toMatchObject({ code: expectedCode, reason: 'Closed' })
     } finally {
       client.close(1000, 'Finished')

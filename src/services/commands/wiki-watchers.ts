@@ -1,6 +1,6 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm'
-import { String, Array, Iterable, Predicate, Number, Crypto, Effect } from 'effect'
+import { Array, Iterable, Predicate, Number, Effect } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import {
@@ -122,30 +122,31 @@ export const watchWikiPage = Effect.fn('watchWikiPage')(function* (ctx: ServiceC
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
+  const subtree = parsed.data?.subtree === true
   const page = yield* Effect.promise(async () => resolveWatchTarget(ctx, idOrSlug))
 
   const orm = drizzle(ctx.db, { schema })
   const now = currentEpochSeconds()
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const cryptoService = yield* SecureRandom.SecureRandom
   const upsert = orm
     .insert(schema.wikiWatchers)
     .values(
       fieldsInOrder([
-        ['id', yield* cryptoService.randomUUIDv4()],
+        ['id', yield* cryptoService.uuidV4()],
         ['workspaceId', ctx.workspaceId],
         ['userId', ctx.userId],
         ['pageId', page.id],
-        ['subtree', parsed.data.subtree],
+        ['subtree', subtree],
         ['createdAt', now],
       ]),
     )
     .onConflictDoUpdate({
       target: [schema.wikiWatchers.workspaceId, schema.wikiWatchers.userId, schema.wikiWatchers.pageId],
-      set: { subtree: parsed.data.subtree },
+      set: { subtree },
     })
 
   yield* Effect.promise(async () => upsert.execute())
-  return { ok: true, pageId: page.id, subtree: parsed.data.subtree, url: wikiPagePath(page.slug) }
+  return { ok: true, pageId: page.id, subtree, url: wikiPagePath(page.slug) }
 })
 
 export const unwatchWikiPage = async function unwatchWikiPage(
@@ -220,24 +221,18 @@ const resolveAncestorChain = async function resolveAncestorChain(
   page: Pick<WikiPageChange, 'pageId' | 'parentId'>,
 ): Promise<string[]> {
   const chain = [page.pageId]
-  // oxlint-disable-next-line rules/no-let -- The cursor advances up the current parent chain until the depth or root limit.
-  let cur = page.parentId
-  while (
-    Predicate.isNotNullish(cur) &&
-    String.isNonEmpty(cur) &&
-    chain.length <= Number.increment(WIKI_MAX_NESTING_DEPTH)
-  ) {
+  const visitParent = async (cur: string | null | undefined): Promise<void> => {
+    if (!isNonEmptyText(cur) || chain.length > Number.increment(WIKI_MAX_NESTING_DEPTH)) {
+      return
+    }
     chain.push(cur)
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Each parent lookup supplies the next ancestor ID until the chain ends or reaches the depth limit.
     const row = await ctx.db
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
       .bind(cur, ctx.workspaceId)
       .first<{ parent_id: string | null }>()
-    if (!isNonEmptyText(row?.parent_id)) {
-      break
-    }
-    cur = row.parent_id
+    await visitParent(row?.parent_id)
   }
+  await visitParent(page.parentId)
   return chain
 }
 
@@ -314,8 +309,7 @@ const insertNotifications = async function insertNotifications(
   }
   const now = currentEpochSeconds()
   const values = deliverable.map((delivery) => ({
-    // oxlint-disable-next-line rules/no-raw-crypto -- Allocate notification IDs synchronously in delivery order before batch inserts.
-    id: crypto.randomUUID(),
+    id: SecureRandom.uuidV4Unsafe(),
     workspaceId: ctx.workspaceId,
     userId: delivery.userId,
     pageId: delivery.pageId,
@@ -333,11 +327,9 @@ const insertNotifications = async function insertNotifications(
    * multi-column inserts — same rationale as wiki-links.ts's LINK_INSERT_CHUNK_SIZE).
    */
   const NOTIFICATION_INSERT_CHUNK_SIZE = 8
-  // oxlint-disable-next-line rules/no-for-loops -- Insert eight recipients per D1 statement and stop issuing batches if a write fails.
-  for (const batch of Iterable.chunksOf(values, NOTIFICATION_INSERT_CHUNK_SIZE)) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Wait for this notification batch to commit before starting the next one.
+  await globalThis.Array.fromAsync(Iterable.chunksOf(values, NOTIFICATION_INSERT_CHUNK_SIZE), async (batch) => {
     await orm.insert(schema.wikiNotifications).values(batch)
-  }
+  })
 }
 
 /*
@@ -464,10 +456,15 @@ export const deleteWikiWatchersForPages = async function deleteWikiWatchersForPa
   })
 }
 
-type WikiNotificationResult = Pick<
-  typeof schema.wikiNotifications.$inferSelect,
-  'id' | 'pageId' | 'action' | 'actorId' | 'summary' | 'createdAt' | 'readAt'
-> & { slug: string; title: string; url: string }
+type WikiNotificationResult = Pick<typeof schema.wikiNotifications.$inferSelect, 'id' | 'action' | 'createdAt'> & {
+  slug: string
+  title: string
+  url: string
+  pageId?: string
+  actorId?: string
+  summary?: string
+  readAt?: number
+}
 
 export const listWikiNotifications = async function listWikiNotifications(
   ctx: ServiceCtx,
@@ -506,7 +503,13 @@ export const listWikiNotifications = async function listWikiNotifications(
     .limit(limit)
     .offset(offset)
 
-  return rows.map((row) => withWikiPageUrl(row))
+  return rows.map((row) =>
+    withWikiPageUrl({
+      ...row,
+      actorId: row.actorId ?? undefined,
+      readAt: row.readAt ?? undefined,
+    }),
+  )
 }
 
 export const markWikiNotificationsRead = async function markWikiNotificationsRead(
@@ -517,7 +520,7 @@ export const markWikiNotificationsRead = async function markWikiNotificationsRea
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
-  const { ids, all } = parsed.data
+  const selection = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
   const now = currentEpochSeconds()
@@ -526,8 +529,8 @@ export const markWikiNotificationsRead = async function markWikiNotificationsRea
     eq(schema.wikiNotifications.userId, ctx.userId),
   ]
   const markRead =
-    !all && ids
-      ? inChunks(ids, async (chunk) => {
+    selection.kind === 'ids'
+      ? inChunks(selection.ids, async (chunk) => {
           await orm
             .update(schema.wikiNotifications)
             .set({ readAt: now })

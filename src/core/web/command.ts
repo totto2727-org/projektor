@@ -8,17 +8,18 @@ import { requireDataWorkspace } from '#contracts/web-data.ts'
 import { coreFailure } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
+import type { BrowserAuthServices } from '#services/authentication.ts'
 import { checkRateLimit } from '#services/request-rate-limit.ts'
 
 import { loadBrowserScope, nativeRequest, publicWebFailure } from './authentication.ts'
 import { decodeBrowserCommand } from './command-contract.ts'
 import type { BrowserCommand } from './command-contract.ts'
 
-export const browserEffectCommand = function browserEffectCommand<A>(
+export const browserEffectCommand = function browserEffectCommand<A, R>(
   env: CoreEnvironment,
   input: BrowserCommand,
-  operation: (ctx: ServiceCtx) => Effect.Effect<A, unknown>,
-): Effect.Effect<A, unknown> {
+  operation: (ctx: ServiceCtx) => Effect.Effect<A, unknown, R>,
+): Effect.Effect<A, unknown, R | BrowserAuthServices> {
   return Effect.gen(function* () {
     const proof = yield* decodeBrowserCommand(input).pipe(
       Effect.mapError(() => coreFailure(HTTP_BAD_REQUEST, 'Invalid browser command.')),
@@ -74,12 +75,12 @@ export const browserEffectCommand = function browserEffectCommand<A>(
  * @param {CoreEnvironment} env The private Core bindings for the request.
  * @param {BrowserCommand} input The browser request proof and workspace and project selectors.
  * @param {(ctx: ServiceCtx) => Promise<A>} operation The command that receives the authorized workspace context.
- * @returns {Effect.Effect<A, unknown>} An effect that applies the request checks and runs the command.
+ * @returns {Effect.Effect<A, unknown, BrowserAuthServices>} An effect that applies the request checks and runs the command.
  */
 export const browserCommand = function browserCommand<A>(
   env: CoreEnvironment,
   input: BrowserCommand,
   operation: (ctx: ServiceCtx) => Promise<A>,
-): Effect.Effect<A, unknown> {
+): Effect.Effect<A, unknown, BrowserAuthServices> {
   return browserEffectCommand(env, input, (ctx) => Effect.promise(async () => operation(ctx)))
 }

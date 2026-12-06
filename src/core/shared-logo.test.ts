@@ -1,7 +1,8 @@
+import { afterEach, assert, describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { createShareToken } from '#commands/share.ts'
+import { streamR2Fixture } from '#tests/r2-stream.ts'
 import { inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -15,9 +16,9 @@ interface BinaryFixture {
   env: CoreEnvironment
   bytes: Uint8Array
   cancel: (reason?: unknown) => void
-  request: (method?: string) => Request<unknown, CfProperties>
-  get: () => Promise<Pick<R2ObjectBody, 'body' | 'arrayBuffer' | 'httpMetadata'>>
   buffer: () => never
+  request: (method?: string) => Request<unknown, CfProperties>
+  get: R2Bucket['get']
 }
 
 const fixture = async function fixture(): Promise<BinaryFixture> {
@@ -32,20 +33,7 @@ const fixture = async function fixture(): Promise<BinaryFixture> {
       VALUES ('i','w','p',1,'Issue','backlog','medium','u',1,1);
   `)
   const bytes = new Uint8Array([0, 255, 7, 128])
-  const cancel = vi.fn<(reason?: unknown) => void>()
-  const buffer = vi.fn<() => never>(() => assert.fail('Logo transfer must not buffer bytes'))
-  // oxlint-disable-next-line typescript/require-await -- R2 get returns a Promise and each call must allocate a fresh body so cancellation and reads stay independent.
-  const get = vi.fn<() => Promise<Pick<R2ObjectBody, 'body' | 'arrayBuffer' | 'httpMetadata'>>>(async () => ({
-    body: new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(bytes)
-      },
-      cancel,
-    }),
-    arrayBuffer: buffer,
-    httpMetadata: { contentType: 'image/png' },
-  }))
-  const streamBucket = { get }
+  const { bucket, get, cancel, buffer } = await streamR2Fixture({ key: 'w/logo', bytes, contentType: 'image/png' })
   const env: CoreEnvironment = {
     DB: database.db,
     KV: inMemoryKV(),
@@ -53,8 +41,7 @@ const fixture = async function fixture(): Promise<BinaryFixture> {
     ENVIRONMENT: 'production',
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The R2 test double supplies only the observed stream operations so each GET has its own cancellable body.
-    R2: streamBucket as unknown as R2Bucket,
+    R2: bucket,
   }
   const { token } = await createShareToken(
     { db: env.DB, kv: env.KV, r2: env.R2, workspaceId: 'w', userId: 'u', role: 'owner' },
@@ -75,9 +62,9 @@ describe('core shared logo binary delivery', () => {
   test('streams the exact body and forwards cancellation without buffering', async () => {
     const testFixture = await fixture()
     const response = await handleSharedLogoRequest(testFixture.request(), testFixture.env)
+    const other = await handleSharedLogoRequest(testFixture.request(), testFixture.env)
     assert.exists(response)
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-type')).toBe('image/png')
+    expect([response.status, response.headers.get('content-type')]).toStrictEqual([200, 'image/png'])
     const { body } = response
     assert.exists(body)
     const reader = body.getReader()
@@ -85,6 +72,11 @@ describe('core shared logo binary delivery', () => {
     expect(result.value).toStrictEqual(testFixture.bytes)
     await reader.cancel('disconnected')
     expect(testFixture.cancel).toHaveBeenCalledWith('disconnected')
+    assert.exists(other?.body)
+    const otherReader = other.body.getReader()
+    const otherResult = await otherReader.read()
+    expect(otherResult.value).toStrictEqual(testFixture.bytes)
+    await otherReader.cancel()
     expect(testFixture.buffer).not.toHaveBeenCalled()
   })
 

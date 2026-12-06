@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm'
-import type { Crypto } from 'effect'
-import { Predicate, Effect, Option } from 'effect'
+import { and, eq, sql } from 'drizzle-orm'
+import { Predicate, Effect } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import {
@@ -12,6 +12,7 @@ import {
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
+import type { DataQueryError } from '#services/errors.ts'
 import * as groupData from '#services/groups.ts'
 
 import { isWorkspaceAdmin } from './access.ts'
@@ -21,11 +22,15 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validati
 import type { ServiceCtx } from './types.ts'
 
 type GroupOrm = ReturnType<typeof drizzle<typeof schema>>
-type GroupDetails = groupData.GroupRow & {
+type GroupDetails = groupData.Group & {
   grants: Effect.Success<ReturnType<typeof groupData.listGroupGrants>>
   members: Effect.Success<ReturnType<typeof groupData.listGroupMembers>>
 }
-type CreatedGroup = Pick<groupData.GroupRow, 'name' | 'description'> & { id: string }
+interface CreatedGroup {
+  id: string
+  name: string
+  description?: string
+}
 
 const requireAdmin = function requireAdmin(ctx: ServiceCtx): void {
   if (!isWorkspaceAdmin(ctx.role)) {
@@ -33,24 +38,24 @@ const requireAdmin = function requireAdmin(ctx: ServiceCtx): void {
   }
 }
 
-/**
- * Load a group scoped to the workspace, or throw NotFound.
- *
- * @param {ReturnType<typeof drizzle>} orm The Drizzle connection.
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {string} groupId The group ID in the caller's workspace.
- * @returns {Promise<groupData.GroupRow>} The group row in the workspace.
- */
+const findScopedGroup = async function findScopedGroup(
+  orm: ReturnType<typeof drizzle>,
+  ctx: ServiceCtx,
+  groupId: string,
+): Promise<groupData.GroupRow | undefined> {
+  return orm
+    .select()
+    .from(schema.userGroups)
+    .where(and(eq(schema.userGroups.id, groupId), eq(schema.userGroups.workspaceId, ctx.workspaceId)))
+    .get()
+}
+
 const loadGroup = async function loadGroup(
   orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
   groupId: string,
 ): Promise<groupData.GroupRow> {
-  const group = await orm
-    .select()
-    .from(schema.userGroups)
-    .where(and(eq(schema.userGroups.id, groupId), eq(schema.userGroups.workspaceId, ctx.workspaceId)))
-    .get()
+  const group = await findScopedGroup(orm, ctx, groupId)
   if (!group) {
     throw new NotFoundError('Group not found')
   }
@@ -82,81 +87,70 @@ const requireAdminGroup = async function requireAdminGroup(
  * only the groups they belong to (ticket: "members see only their own groups").
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
- * @returns {Promise<Effect.Success<ReturnType<typeof groupData.listGroups>>>} The groups visible to the caller and their membership and grant counts.
+ * @returns {ReturnType<typeof groupData.listGroups>} The groups visible to the caller and their membership and grant counts.
  */
-export const listGroups = async function listGroups(
-  ctx: ServiceCtx,
-): Promise<Effect.Success<ReturnType<typeof groupData.listGroups>>> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The group list command returns the membership-filtered query as a Promise.
-  return Effect.runPromise(
-    groupData.listGroups(ctx.db, ctx.workspaceId, isWorkspaceAdmin(ctx.role) ? {} : { memberUserId: ctx.userId }),
-  )
-}
+export const listGroups = (ctx: ServiceCtx): ReturnType<typeof groupData.listGroups> =>
+  groupData.listGroups(ctx.db, ctx.workspaceId, isWorkspaceAdmin(ctx.role) ? undefined : ctx.userId)
 
 /**
  * Full group detail: members and project grants. Owner/admin may view any group;
  * a plain member may view only groups they belong to.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {string} groupId The group ID in the caller's workspace.
- * @returns {Promise<GroupDetails>} The group row with member and project-grant details.
  */
-export const getGroup = async function getGroup(ctx: ServiceCtx, groupId: string): Promise<GroupDetails> {
+export const getGroup = Effect.fn('getGroup')(function* (
+  ctx: ServiceCtx,
+  groupId: string,
+): Effect.fn.Return<GroupDetails, DataQueryError | ForbiddenError | NotFoundError> {
   const orm = drizzle(ctx.db, { schema })
-  await loadGroup(orm, ctx, groupId)
+  const existing = yield* Effect.promise(async () => findScopedGroup(orm, ctx, groupId))
+  if (!existing) {
+    return yield* Effect.fail(new NotFoundError('Group not found'))
+  }
 
   if (!isWorkspaceAdmin(ctx.role)) {
-    const own = await orm
-      .select({ userId: schema.userGroupMembers.userId })
-      .from(schema.userGroupMembers)
-      .where(and(eq(schema.userGroupMembers.groupId, groupId), eq(schema.userGroupMembers.userId, ctx.userId)))
-      .get()
+    const own = yield* Effect.promise(async () =>
+      orm
+        .select({ userId: schema.userGroupMembers.userId })
+        .from(schema.userGroupMembers)
+        .where(and(eq(schema.userGroupMembers.groupId, groupId), eq(schema.userGroupMembers.userId, ctx.userId)))
+        .get(),
+    )
     if (!own) {
-      throw new ForbiddenError()
+      return yield* Effect.fail(new ForbiddenError())
     }
   }
 
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The group detail command runs the authorized group, member and grant reads in order.
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const group = yield* groupData.findGroup(ctx.db, ctx.workspaceId, groupId)
-      if (!group) {
-        return yield* Effect.fail(new NotFoundError('Group not found'))
-      }
-      const members = yield* groupData.listGroupMembers(ctx.db, ctx.workspaceId, groupId)
-      const grants = yield* groupData.listGroupGrants(ctx.db, ctx.workspaceId, groupId)
+  const group = yield* groupData.findGroup(ctx.db, ctx.workspaceId, groupId)
+  if (!group) {
+    return yield* Effect.fail(new NotFoundError('Group not found'))
+  }
+  const members = yield* groupData.listGroupMembers(ctx.db, ctx.workspaceId, groupId)
+  const grants = yield* groupData.listGroupGrants(ctx.db, ctx.workspaceId, groupId)
 
-      return {
-        ...group,
-        ...fieldsInOrder([
-          ['members', members],
-          ['grants', grants],
-        ]),
-      }
-    }),
-  )
-}
+  return {
+    ...group,
+    ...fieldsInOrder([
+      ['members', members],
+      ['grants', grants],
+    ]),
+  }
+})
 
 /**
- * Per-member group membership for the whole workspace, driving the members-admin
- * screen (group chips + the "no groups / pending" badge). Owner/admin only.
+ * Per-member group membership for the whole workspace (owner/admin only).
  * Includes members with zero groups so the pending state is visible.
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
- * @returns {Promise<{userId: string, groups: {id: string, name: string}[] }[]>} The workspace members and each member's groups.
+ * @returns {Effect.Effect} The authorized workspace member and group lists, or a forbidden or query failure.
  */
-export const listMemberGroups = async function listMemberGroups(
+export const listMemberGroups = (
   ctx: ServiceCtx,
-): Promise<{ userId: string; groups: { id: string; name: string }[] }[]> {
-  requireAdmin(ctx)
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The member-groups command returns directory rows after the admin check.
-  return Effect.runPromise(groupData.listMemberGroups(ctx.db, ctx.workspaceId))
-}
+): Effect.Effect<Effect.Success<ReturnType<typeof groupData.listMemberGroups>>, DataQueryError | ForbiddenError> =>
+  isWorkspaceAdmin(ctx.role) ? groupData.listMemberGroups(ctx.db, ctx.workspaceId) : Effect.fail(new ForbiddenError())
 
 export const createGroup = Effect.fn('createGroup')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<CreatedGroup, unknown, Crypto.Crypto> {
+): Effect.fn.Return<CreatedGroup, unknown, SecureRandom.SecureRandom> {
   requireAdmin(ctx)
   const parsed = CreateGroupSchema.safeParse(input)
   if (!parsed.success) {
@@ -196,12 +190,7 @@ export const createGroup = Effect.fn('createGroup')(function* (
     entityId: id,
     entityType: 'group',
   })
-  return fieldsInOrder([
-    ['id', id],
-    ['name', name],
-    // oxlint-disable-next-line unicorn/no-null -- The created group response includes description even when it is absent.
-    ['description', description ?? null],
-  ])
+  return { id, name, ...(Predicate.isNullish(description) ? undefined : { description }) }
 }, Effect.uninterruptible)
 
 export const updateGroup = async function updateGroup(
@@ -215,28 +204,25 @@ export const updateGroup = async function updateGroup(
     throw new ValidationError(flattenError(parsed.error))
   }
 
-  const { name, description } = parsed.data
-  if (Predicate.isNullish(name) && Option.isNone(Option.fromUndefinedOr(description))) {
-    throw new ValidationError(validationIssues(['Nothing to update'], {}))
-  }
+  const { name, description, clear } = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
   await loadGroup(orm, ctx, groupId)
 
-  if (Predicate.isNotNullish(parsed.data.name)) {
+  if (Predicate.isNotNullish(name)) {
     const clash = await orm
       .select({ id: schema.userGroups.id })
       .from(schema.userGroups)
-      .where(and(eq(schema.userGroups.workspaceId, ctx.workspaceId), eq(schema.userGroups.name, parsed.data.name)))
+      .where(and(eq(schema.userGroups.workspaceId, ctx.workspaceId), eq(schema.userGroups.name, name)))
       .get()
     if (clash && clash.id !== groupId) {
-      throw new ConflictError(`Group "${parsed.data.name}" already exists`)
+      throw new ConflictError(`Group "${name}" already exists`)
     }
   }
 
   await orm
     .update(schema.userGroups)
-    .set(parsed.data)
+    .set({ name, description: clear ? sql`NULL` : description })
     .where(and(eq(schema.userGroups.id, groupId), eq(schema.userGroups.workspaceId, ctx.workspaceId)))
 
   await recordActivity(ctx, {
@@ -287,7 +273,7 @@ export const addGroupMember = async function addGroupMember(
     .where(and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, userId)))
     .get()
   if (!wsMember) {
-    throw new ValidationError(validationIssues(['User is not a workspace member'], {}))
+    throw new ValidationError(validationIssues(['User is not a workspace member']))
   }
 
   const now = currentEpochSeconds()

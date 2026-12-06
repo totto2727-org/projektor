@@ -1,9 +1,11 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
-import { authHeaders, seedTaskType, toolError, seedProjectFixture } from '#api/test/helpers.ts'
+import { env } from '#api/test/fixture-api.ts'
+import { authHeaders, seedIssue, seedTaskType, toolError, seedProjectFixture } from '#api/test/helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from '#api/test/native-fetch.ts'
 import { IdResponse, readNativeJson, parseNativeMcpText, readNativeMcpResultText } from '#api/test/response-json.ts'
+import { HTTP_INTERNAL_SERVER_ERROR, HTTP_OK } from '#contracts/http-status.ts'
 
 import { seedScenarioFixture, seedOwnerMcpFixture } from './scenario-fixture.ts'
 
@@ -38,7 +40,7 @@ describe('issues API', () => {
     expect(issue.parent_id).toBe(parentId)
   })
 
-  test('handles PATCH clears parentId by setting it to null', async () => {
+  test('handles PATCH explicitly clearing parentId', async () => {
     const { projectId, slug, token } = await seedScenarioFixture()
     const parentRes = await fetchNativeApi('http://localhost/api/issues', {
       body: JSON.stringify({ projectId, title: 'Parent to detach from' }),
@@ -55,8 +57,7 @@ describe('issues API', () => {
     const { id: childId } = await readNativeJson(childRes, IdResponse)
 
     await fetchNativeApi(`http://localhost/api/issues/${childId}`, {
-      // oxlint-disable-next-line unicorn/no-null -- PATCH must explicitly clear the stored parent link.
-      body: JSON.stringify({ parentId: null }),
+      body: JSON.stringify({ clear: ['parentId'] }),
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
@@ -64,8 +65,8 @@ describe('issues API', () => {
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${childId}`, {
       headers: authHeaders(token, slug),
     })
-    const issue = await readNativeJson(getRes, Schema.Struct({ parent_id: Schema.Union([Schema.String, Schema.Null]) }))
-    expect(issue.parent_id).toBeNull()
+    const issue = await readNativeJson(getRes, Schema.Struct({ parent_id: Schema.optionalKey(Schema.String) }))
+    expect(issue).not.toHaveProperty('parent_id')
   })
 
   test('handles POST rejects self as parent', async () => {
@@ -86,6 +87,43 @@ describe('issues API', () => {
     expect(patchRes.status).toBe(400)
   })
 })
+
+describe('issue parent clear transaction', () => {
+  test('rolls back an explicit parent clear if the native audit insert fails', async () => {
+    const { patch, projectId, userId, workspaceId } = await seedScenarioFixture()
+    const { id: parentId } = await seedIssue(workspaceId, projectId, userId)
+    const { id: childId } = await seedIssue(workspaceId, projectId, userId, { parentId })
+    const trigger = `fail_parent_clear_${childId.replaceAll('-', '')}`
+    await env.DB.prepare(`CREATE TRIGGER ${trigger} BEFORE INSERT ON activity
+    WHEN NEW.workspace_id = '${workspaceId}' AND NEW.entity_type = 'issue'
+      AND NEW.entity_id = '${childId}' AND NEW.action = 'updated'
+      AND EXISTS (SELECT 1 FROM issues WHERE id = NEW.entity_id AND workspace_id = NEW.workspace_id
+        AND parent_id IS NULL)
+    BEGIN SELECT RAISE(ABORT, 'parent clear audit failure'); END`).run()
+    const clear = { clear: ['parentId'] }
+    try {
+      const result = await patch(childId, clear)
+      expect(result.status).toBe(HTTP_INTERNAL_SERVER_ERROR)
+      await expect(result.text()).resolves.not.toContain('parent clear audit failure')
+      await expect(
+        env.DB.prepare('SELECT parent_id FROM issues WHERE workspace_id = ? AND id = ?')
+          .bind(workspaceId, childId)
+          .first('parent_id'),
+      ).resolves.toBe(parentId)
+    } finally {
+      await env.DB.prepare(`DROP TRIGGER ${trigger}`).run()
+    }
+
+    const retried = await patch(childId, clear)
+    expect(retried.status).toBe(HTTP_OK)
+    await expect(
+      env.DB.prepare('SELECT parent_id IS NULL AS cleared FROM issues WHERE workspace_id = ? AND id = ?')
+        .bind(workspaceId, childId)
+        .first('cleared'),
+    ).resolves.toBe(1)
+  })
+})
+
 describe('issues MCP — typeId', () => {
   /*
    * PROJ-571: changing an epic's type away from Epic while it still has children

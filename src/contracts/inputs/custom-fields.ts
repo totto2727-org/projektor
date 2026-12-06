@@ -1,4 +1,4 @@
-import { Array } from 'effect'
+import { Predicate } from 'effect'
 import { z } from 'zod'
 
 import { objectInOrder } from './common.ts'
@@ -25,15 +25,17 @@ export const CreateCustomFieldDefSchema = objectInOrder([
   ['label', z.string().nonempty().max(MAX_LABEL_LENGTH)],
   ['type', CustomFieldTypeEnum],
   ['options', z.array(z.string().nonempty().max(MAX_OPTION_LENGTH)).max(MAX_OPTION_COUNT).optional()],
-  ['projectId', z.uuid().nullable().optional()],
+  ['projectId', z.uuid().optional()],
 ])
 
 export const UpdateCustomFieldDefSchema = z
   .object({
     label: z.string().nonempty().max(MAX_LABEL_LENGTH).optional(),
-    options: z.array(z.string().nonempty().max(MAX_OPTION_LENGTH)).max(MAX_OPTION_COUNT).nullable().optional(),
+    options: z.array(z.string().nonempty().max(MAX_OPTION_LENGTH)).max(MAX_OPTION_COUNT).optional(),
   })
-  .refine((obj) => Array.isArrayNonEmpty(Object.keys(obj)), { message: 'Nothing to update' })
+  .refine((input) => Object.values(input).some((value) => Predicate.isNotNullish(value)), {
+    message: 'Nothing to update',
+  })
 
 export const CustomFieldFilterSchema = z.object({
   cfKey: z.string().optional(),

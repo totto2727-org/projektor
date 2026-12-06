@@ -3,7 +3,7 @@
  * total-issue count, and issues.status_category stays in sync with a status's
  * category on every write path that can change it.
  */
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { listProjectsAcrossWorkspaces } from '#commands/projects.ts'
 import m0066 from '#migrations/0066_repair_status_category.sql?raw'

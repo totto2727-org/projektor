@@ -1,0 +1,2 @@
+export const MAX_SPRINT_NAME_LENGTH = 255
+export const MAX_SPRINT_GOAL_LENGTH = 2000

@@ -1,5 +1,5 @@
+import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochMilliseconds } from '#contracts/time.ts'
@@ -15,7 +15,7 @@ import {
   browserHeaders,
   accessJwt,
   seedOAuthClientId,
-  pkce,
+  PKCE,
   authorizeUrl,
   consentTokenFrom,
   redirectLocation,
@@ -50,7 +50,7 @@ const revokeGrantOnCodeReplay = async ({ browser }: OAuthTestContext): Promise<v
    */
   const jwt = await accessJwt(browser, email)
   const clientId = await seedOAuthClientId()
-  const { verifier, challenge } = await pkce()
+  const { verifier, challenge } = PKCE
   const resource = `${HOST}/mcp/${workspaceId}`
 
   const consentPage = await fetchNativeApi(authorizeUrl({ challenge, clientId, resource }), {
@@ -95,7 +95,7 @@ const rejectWrongVerifier = async ({ browser }: OAuthTestContext): Promise<void>
   const { email, workspaceId } = await seedTokenMember()
   const jwt = await accessJwt(browser, email)
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
   const resource = `${HOST}/mcp/${workspaceId}`
 
   const consentPage = await fetchNativeApi(authorizeUrl({ challenge, clientId, resource }), {
@@ -113,7 +113,7 @@ const rejectWrongVerifier = async ({ browser }: OAuthTestContext): Promise<void>
    * A code intercepted from the redirect is worthless without the verifier that
    * only the client that started the flow holds.
    */
-  const { verifier: unrelatedVerifier } = await pkce()
+  const unrelatedVerifier = 'unrelated-verifier-for-rejecting-this-s256-challenge'
   const res = await exchange({
     grant_type: 'authorization_code',
     code,
@@ -245,7 +245,7 @@ describe('oauth authorization and grant lifecycle', () => {
        */
       const jwt = await accessJwt(browser, email)
       const clientId = await seedOAuthClientId()
-      const { challenge } = await pkce()
+      const { challenge } = PKCE
       const url = new URL(authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }))
       url.searchParams.delete('code_challenge_method')
 

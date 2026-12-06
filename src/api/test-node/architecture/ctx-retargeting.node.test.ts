@@ -6,7 +6,7 @@
  * tenants' workspaces). Runs in node because it reads source off disk.
  */
 
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { readArchitectureSources } from './source-files.ts'
 

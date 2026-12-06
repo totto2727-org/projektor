@@ -1,4 +1,5 @@
 import { and, asc, desc, eq } from 'drizzle-orm'
+import { Predicate } from 'effect'
 import type { Effect } from 'effect'
 
 import { drizzle, schema } from '#db'
@@ -98,14 +99,14 @@ export const listWorkspaceMembers = function listWorkspaceMembers(
 export const readWorkspaceBrand = function readWorkspaceBrand(
   db: D1Database,
   workspaceId: string,
-): Effect.Effect<WorkspaceBrand, DataQueryError> {
+): Effect.Effect<WorkspaceBrand | undefined, DataQueryError> {
   return queryEffect('readWorkspaceBrand', async () => {
     const row = await drizzle(db, { schema })
       .select({ brand: schema.workspaces.brand })
       .from(schema.workspaces)
       .where(eq(schema.workspaces.id, workspaceId))
       .get()
-    return row?.brand ?? {}
+    return row?.brand ?? undefined
   })
 }
 
@@ -120,8 +121,8 @@ export const listWorkspaceTokenMetadata = function listWorkspaceTokenMetadata(
   db: D1Database,
   workspaceId: string,
 ): Effect.Effect<WorkspaceTokenMetadata[], DataQueryError> {
-  return queryEffect('listWorkspaceTokenMetadata', () =>
-    drizzle(db, { schema })
+  return queryEffect('listWorkspaceTokenMetadata', async () => {
+    const rows = await drizzle(db, { schema })
       .select({
         id: schema.apiTokens.id,
         name: schema.apiTokens.name,
@@ -132,6 +133,16 @@ export const listWorkspaceTokenMetadata = function listWorkspaceTokenMetadata(
       })
       .from(schema.apiTokens)
       .where(eq(schema.apiTokens.workspaceId, workspaceId))
-      .orderBy(desc(schema.apiTokens.createdAt)),
-  )
+      .orderBy(desc(schema.apiTokens.createdAt))
+    return rows.map(({ lastUsedAt, expiresAt, ...row }) => {
+      const token: WorkspaceTokenMetadata = row
+      if (Predicate.isNotNullish(lastUsedAt)) {
+        token.lastUsedAt = lastUsedAt
+      }
+      if (Predicate.isNotNullish(expiresAt)) {
+        token.expiresAt = expiresAt
+      }
+      return token
+    })
+  })
 }

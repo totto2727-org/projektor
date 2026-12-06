@@ -1,6 +1,6 @@
-import { and, eq, or } from 'drizzle-orm'
-import type { Crypto } from 'effect'
+import { and, eq, or, sql } from 'drizzle-orm'
 import { Effect, Iterable } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -59,7 +59,7 @@ const issueChildrenInWorkspace = function issueChildrenInWorkspace(
 const finishIssueDeletion = Effect.fn('finishIssueDeletion')(function* (
   ctx: ServiceCtx,
   { id, affected, parentId }: { id: string; affected: { id: string }[]; parentId: string | null },
-): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   yield* insertActivity(ctx, { action: 'deleted', entityId: id, entityType: 'issue' })
   const toInvalidate = new Set([id, ...affected.map((result) => result.id)])
   if (isNonEmptyText(parentId)) {
@@ -99,7 +99,7 @@ const readIssueForDeletion = Effect.fn('readIssueForDeletion')(function* (
   const id = yield* resolveIssueReference(ctx, rawId, 'Issue not found')
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
   }
   const existing = yield* Effect.promise(async () =>
     orm
@@ -166,8 +166,11 @@ const buildIssueDeletionStatements = function buildIssueDeletionStatements(
     // ON DELETE SET NULL rows — null the referencing column instead.
     prepareQuery(
       ctx.db,
-      // oxlint-disable-next-line unicorn/no-null -- Deleting the issue must detach its surviving references.
-      orm.update(schema.agentSessions).set({ issueId: null }).where(issueSessionsInWorkspace(ctx, id)).toSQL(),
+      orm
+        .update(schema.agentSessions)
+        .set({ issueId: sql`NULL` })
+        .where(issueSessionsInWorkspace(ctx, id))
+        .toSQL(),
     ),
     ctx.db
       .prepare('UPDATE feedback SET linked_issue_id = NULL WHERE linked_issue_id = ? AND workspace_id = ?')
@@ -178,8 +181,11 @@ const buildIssueDeletionStatements = function buildIssueDeletionStatements(
      */
     prepareQuery(
       ctx.db,
-      // oxlint-disable-next-line unicorn/no-null -- Deleting the issue must detach its surviving references.
-      orm.update(schema.issues).set({ parentId: null }).where(issueChildrenInWorkspace(ctx, id)).toSQL(),
+      orm
+        .update(schema.issues)
+        .set({ parentId: sql`NULL` })
+        .where(issueChildrenInWorkspace(ctx, id))
+        .toSQL(),
     ),
   ]
 }
@@ -187,7 +193,7 @@ const buildIssueDeletionStatements = function buildIssueDeletionStatements(
 export const deleteIssue = Effect.fn('deleteIssue')(function* (
   ctx: ServiceCtx,
   rawId: string,
-): Effect.fn.Return<{ ok: boolean }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   const orm = drizzle(ctx.db, { schema })
   const { id, existing } = yield* readIssueForDeletion(ctx, orm, rawId)
 
@@ -250,7 +256,7 @@ export const deleteIssue = Effect.fn('deleteIssue')(function* (
 export const { ISSUE_REF_PATTERN } = issueQueries
 export { createIssue, createIssueFromFeedback } from './issue-creation.ts'
 export { resolveIssueIdParam } from './issue-lookup.ts'
-export { getIssueAsPromise as getIssue, getPrioritizedIssues, listIssues, searchIssues } from './issue-read.ts'
+export { getIssue, getPrioritizedIssues, listIssues, searchIssues } from './issue-read.ts'
 export { updateIssue } from './issue-update.ts'
 
 /*
@@ -273,7 +279,7 @@ export const getIssuesBatch = Effect.fn('getIssuesBatch')(function* (
   }
   Iterable.forEach(result.data.refs ?? [], (ref) => {
     if (!ISSUE_REF_PATTERN.test(ref)) {
-      throw new ValidationError(validationIssues([`Invalid ref: ${ref} (expected KEY-NUMBER)`], {}))
+      throw new ValidationError(validationIssues([`Invalid ref: ${ref} (expected KEY-NUMBER)`]))
     }
   })
   const page = yield* issueQueries.getIssuesBatch(ctx.db, ctx.workspaceId, {

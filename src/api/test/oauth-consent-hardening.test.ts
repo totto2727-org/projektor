@@ -1,12 +1,12 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedFixture, seedMember, seedUser, seedWorkspace } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import {
   HOST,
   CLIENT_REDIRECT,
@@ -74,19 +74,14 @@ const rejectCrossWorkspaceHeaders = async ({ browser }: OAuthTestContext): Promi
 
   const res = await fetchNativeApi(
     `${HOST}/mcp/${first.id}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      { name: 'list_projects' },
       {
         Authorization: `Bearer ${tokens.access_token}`,
         'Content-Type': 'application/json',
         'X-Workspace-Slug': second.slug,
       },
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { name: 'list_projects', arguments: {} },
-      }),
     ),
   )
 
@@ -109,11 +104,7 @@ const challengeAnonymousMcpClient = async ({ browser }: OAuthTestContext): Promi
   const fixture = await seedFixture()
   const res = await fetchNativeApi(
     `${HOST}/mcp/${fixture.workspace.id}`,
-    requestOptionsWithBody(
-      'POST',
-      browserHeaders(browser, { 'Content-Type': 'application/json' }),
-      JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'initialize' }),
-    ),
+    nativeMcpRequest('server/discover', undefined, browserHeaders(browser, { 'Content-Type': 'application/json' })),
   )
 
   expect(res.status).toBe(401)

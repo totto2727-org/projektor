@@ -1,11 +1,16 @@
-import { Predicate, String } from 'effect'
+import { Number, Predicate, String } from 'effect'
 
 import * as wikiWatchersService from '#api/services/wiki-watchers.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
+import {
+  objectInputSchema,
+  requiredObjectInputSchema,
+  describedInputProperty,
+  requireStringArgument,
+} from './input-schema.ts'
 import { capPage, toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
 
@@ -26,9 +31,8 @@ export const wikiWatchTools: MCPTool[] = [
       'Template pages (frontmatter template: true) never generate notifications even if ' +
       'watched directly or via a subtree.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; remaining watch options stay unknown for downstream validation.
-      const { slug, ...rest } = input as { slug: string; [key: string]: unknown }
-      return wikiWatchersService.watchWikiPage(ctx, slug, rest)
+      const { slug, ...rest } = input
+      return wikiWatchersService.watchWikiPage(ctx, requireStringArgument(slug, 'slug'), rest)
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
       slug: describedInputProperty('string', 'Page ID or slug'),
@@ -44,9 +48,7 @@ export const wikiWatchTools: MCPTool[] = [
     annotations: PLAIN_WRITE,
     description: 'Stop watching a wiki page by id or slug (a no-op if not currently watched).',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiWatchersService.unwatchWikiPage(ctx, slug)
+      return wikiWatchersService.unwatchWikiPage(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
     name: 'unwatch_wiki_page',
@@ -57,7 +59,7 @@ export const wikiWatchTools: MCPTool[] = [
     async handler(_input, ctx) {
       return wikiWatchersService.listWikiWatches(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_wiki_watches',
   },
   {
@@ -102,30 +104,30 @@ export const wikiWatchTools: MCPTool[] = [
       "is watching (directly or via a subtree watch). A `deleted` entry's slug/title/" +
       'projectId reflect the page as it was just before deletion (the row itself is gone).',
     async handler(input, ctx) {
-      const { cursor, ...rest } = Predicate.isObject(input) ? input : {}
+      const { cursor, ...rest } = input
       // Null / "" mean "no cursor", not "since the epoch".
-      if (Predicate.isNotNullish(cursor) && !(Predicate.isString(cursor) && String.isEmpty(cursor))) {
-        rest.since = Number(cursor)
-      }
-      if (Predicate.isNullish(rest.since) || Number.isNaN(rest.since)) {
+      const filters =
+        Predicate.isNullish(cursor) || (Predicate.isString(cursor) && String.isEmpty(cursor))
+          ? rest
+          : { ...rest, since: globalThis.Number(cursor) }
+      if (Predicate.isNullish(filters.since) || globalThis.Number.isNaN(filters.since)) {
         throw new ValidationError(
           validationIssues([], { since: ['pass since (unix seconds) or cursor from a previous `next`'] }),
         )
       }
-      const result = await wikiWatchersService.listWikiChanges(ctx, rest)
+      const result = await wikiWatchersService.listWikiChanges(ctx, filters)
       /*
        * `next` is present whenever the cursor moved (even if every row in the batch was filtered
        * out, so a poller keeps advancing); the feed is drained when it is absent.
        */
       const events = result.changes
-      const page = toPage(events, result.nextSince > Number(rest.since) ? result.nextSince : undefined)
+      const page = toPage(events, result.nextSince > globalThis.Number(filters.since) ? result.nextSince : undefined)
       // `since` is exclusive, so a cut must not split events sharing one second.
       return capPage(
         page,
         fieldsInOrder([
           ['cursorOf', (index: number) => globalThis.String(events[index].createdAt)],
-          // oxlint-disable-next-line eslint/no-magic-numbers -- Compare the last kept event with the next event to avoid splitting a second.
-          ['canCutAt', (kept: number) => events[kept - 1].createdAt !== events[kept]?.createdAt],
+          ['canCutAt', (kept: number) => events[Number.decrement(kept)].createdAt !== events[kept]?.createdAt],
         ]),
       )
     },

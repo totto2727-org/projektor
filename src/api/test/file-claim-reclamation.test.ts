@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -90,8 +90,8 @@ describe('covers PROJ-636: stale-holder reclaim', () => {
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Blocked' })
     const resolvedValue = await claimFiles({ issueId: issue2.id, paths: ['src/held.ts'] }, { slug, token })
     expect(resolvedValue.status).toBe(409)
-    // oxlint-disable-next-line unicorn/no-null -- An active claim has an explicit null release timestamp.
-    await expect(claimRow(workspaceId, 'src/held.ts')).resolves.toMatchObject({ released_at: null })
+    const held = await claimRow(workspaceId, 'src/held.ts')
+    expect(held?.released_at).toBeNull()
   })
 })
 
@@ -179,8 +179,8 @@ describe('mixed claims and heartbeat renewal', () => {
     expect(res.status).toBe(409)
 
     // The live path is untouched.
-    // oxlint-disable-next-line unicorn/no-null -- An active claim has an explicit null release timestamp.
-    await expect(claimRow(workspaceId, 'src/live-path.ts')).resolves.toMatchObject({ released_at: null })
+    const held = await claimRow(workspaceId, 'src/live-path.ts')
+    expect(held?.released_at).toBeNull()
     /*
      * The dead one was released on the way through. Documenting the actual behaviour
      * rather than asserting the tidier alternative: reclaim happens before conflict

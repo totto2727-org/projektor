@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 import {
   createLinkAttachment,
   deleteAttachment,
@@ -5,7 +7,7 @@ import {
   listAttachments,
   setAttachmentReviewStatus,
 } from '#api/services/files.ts'
-import { REVIEW_STATUSES } from '#contracts/review-targets.ts'
+import { SetAttachmentReviewStatusSchema } from '#contracts/inputs/files.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
 import { requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
@@ -21,21 +23,13 @@ export const filesTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description:
-      'Select or update an issue-owned file or URL review target. Set status to null to remove it from review targets. Wiki references are not eligible.',
+      'Change an issue-owned file or URL review target. Use action {kind:"set",status} to select or update it ' +
+      'or action {kind:"clear"} to remove it from review. Wiki references are not eligible.',
     async handler(input, ctx) {
       const result = await setAttachmentReviewStatus(ctx, input)
       return result
     },
-    inputSchema: requiredObjectInputSchema(['issueId', 'attachmentId', 'status'], {
-      issueId: { type: 'string' },
-      attachmentId: { type: 'string' },
-      status: {
-        type: ['string', 'null'],
-
-        // oxlint-disable-next-line unicorn/no-null -- A literal null clears the review status and must remain in the advertised enum.
-        enum: [...REVIEW_STATUSES, null],
-      },
-    }),
+    inputSchema: z.toJSONSchema(SetAttachmentReviewStatusSchema, { io: 'input' }),
     name: 'set_attachment_review_status',
   },
   {
