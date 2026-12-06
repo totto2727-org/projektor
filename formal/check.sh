@@ -74,5 +74,6 @@ sh formal/domains/arguments/check.sh "$log"
 sh formal/domains/taxonomy/check.sh "$log"
 sh formal/domains/fields/check.sh "$log"
 sh formal/domains/realtime/check.sh "$log"
+sh formal/domains/composition/check.sh "$log"
 python3 formal/readiness.py
 printf '%s\n' 'Model checks, vector regeneration, native replay, and interface drift check passed.'

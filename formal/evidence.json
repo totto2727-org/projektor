@@ -1,4 +1,24 @@
 {
+  "issue-aggregate": {
+    "model": "formal/domains/composition/aggregate.fsl",
+    "requirements": ["REQ-AGG-002", "REQ-AGG-004", "REQ-AGG-006", "INV-AGG-001"],
+    "reference": "formal/domains/composition/product.py",
+    "oracle": "formal/domains/composition/traces.ndjson",
+    "targetEvidence": "model-selected-http",
+    "meaning": "Two stable issue IDs, one directed edge and one text definition. Six aggregate actions synchronize exact actions from the issue relation and field models. REST UUID and MCP ref readbacks agree on title, edge identities and field values after writes and deletion. Does not add an entirely new port or certify arbitrary concurrent edits.",
+    "interfaces": {
+      "api": [
+        "GET /api/issues/:id",
+        "PATCH /api/issues/:id",
+        "DELETE /api/issues/:id",
+        "POST /api/issues/:issueId/links",
+        "DELETE /api/issues/:issueId/links/:linkId",
+        "POST /api/custom-fields",
+        "DELETE /api/custom-fields/:id"
+      ],
+      "mcp": ["get_issue"]
+    }
+  },
   "optional-realtime": {
     "model": "formal/domains/realtime/notifications.fsl",
     "requirements": ["REQ-HUB-002", "REQ-HUB-003", "REQ-HUB-005", "REQ-HUB-006", "INV-HUB-003"],

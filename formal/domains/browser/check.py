@@ -118,6 +118,7 @@ def check():
         print('MCP pre-handler wire outcomes matched',flush=True)
     # Keep the population/recovery scenario independent of unrelated suites' rate budgets.
     with preview(directory,env,'host.log'):
+        subprocess.run([sys.executable,'formal/domains/composition/host.py',str(directory),'--disposable-origin','http://127.0.0.1:4392','--workspace','projektor'],check=True)
         realtime = Path('formal/domains/realtime')
         selected = ['--vectors',str(realtime/'traces.ndjson'),'--scenario','without-a-hub']
         wire = subprocess.check_output([*checks,'requests',*selected])
