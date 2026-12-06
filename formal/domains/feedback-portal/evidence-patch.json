@@ -1,0 +1,117 @@
+{
+  "invocation": "sh formal/domains/feedback-portal/check.sh \"$log\"",
+  "entries": {
+    "feedback-source": {
+      "model": "formal/domains/feedback-portal/source.fsl",
+      "requirements": [
+        "REQ-FBSRC-001",
+        "REQ-FBSRC-002",
+        "REQ-FBSRC-003",
+        "REQ-FBSRC-004",
+        "REQ-FBSRC-005",
+        "REQ-FBSRC-006",
+        "INV-FBSRC-001",
+        "INV-FBSRC-002",
+        "INV-FBSRC-003",
+        "INV-FBSRC-004",
+        "INV-FBSRC-005",
+        "INV-FBSRC-006"
+      ],
+      "reference": "formal/domains/feedback-portal/source.replay.ts",
+      "oracle": "formal/domains/feedback-portal/oracle.py",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Feedback source lifecycle (create, origin allowlist, pause/resume, token rotation, permanent revocation) and public CORS preflight / rate-limited submission admission across native D1, 3-Worker REST, Web management forms, and MCP.",
+      "interfaces": {
+        "api": [
+          "POST /api/projects/:id/feedback-sources",
+          "GET /api/projects/:id/feedback-sources",
+          "GET /api/feedback-sources/:sourceId",
+          "PATCH /api/projects/:id/feedback-sources/:sourceId",
+          "POST /api/projects/:id/feedback-sources/:sourceId/rotate",
+          "DELETE /api/projects/:id/feedback-sources/:sourceId",
+          "OPTIONS /api/feedback/submit",
+          "POST /api/feedback/submit"
+        ],
+        "core-api": [
+          "apiCreateFeedbackSource",
+          "apiListFeedbackSources",
+          "apiGetFeedbackSource",
+          "apiUpdateFeedbackSource",
+          "apiRotateFeedbackSourceToken",
+          "apiRevokeFeedbackSource",
+          "apiSubmitFeedback"
+        ],
+        "mcp": [
+          "create_feedback_source",
+          "list_feedback_sources",
+          "get_feedback_source",
+          "update_feedback_source",
+          "rotate_feedback_source_token",
+          "revoke_feedback_source"
+        ],
+        "web": [
+          "GET /feedback",
+          "GET /feedback/:sourceId",
+          "POST /feedback/new",
+          "POST /feedback/:sourceId/manage"
+        ],
+        "core-web": [
+          "webFeedbackIndex",
+          "webFeedbackDetail",
+          "webCreateFeedbackSource",
+          "webUpdateFeedbackSource",
+          "webRotateFeedbackSourceToken",
+          "webRevokeFeedbackSource"
+        ]
+      }
+    },
+    "feedback-triage": {
+      "model": "formal/domains/feedback-portal/triage.fsl",
+      "requirements": [
+        "REQ-FBTRI-001",
+        "REQ-FBTRI-002",
+        "REQ-FBTRI-003",
+        "REQ-FBTRI-004",
+        "INV-FBTRI-001",
+        "INV-FBTRI-002",
+        "INV-FBTRI-003",
+        "INV-FBTRI-004"
+      ],
+      "reference": "formal/domains/feedback-portal/triage.replay.ts",
+      "oracle": "formal/domains/feedback-portal/oracle.py",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Authenticated feedback triage, viewer read-only isolation, bulk mark reviewed preserving Actioned items, single and atomic bulk conversion conflict handling, and project feedback summary across REST, Web, and MCP.",
+      "interfaces": {
+        "api": [
+          "GET /api/projects/:id/feedback",
+          "GET /api/projects/:id/feedback/summary",
+          "PATCH /api/projects/:id/feedback/:feedbackId",
+          "POST /api/projects/:id/feedback/bulk-mark-reviewed"
+        ],
+        "core-api": [
+          "apiListFeedback",
+          "apiGetFeedbackSummary",
+          "apiUpdateFeedbackStatus",
+          "apiConvertFeedbackToIssue"
+        ],
+        "mcp": [
+          "list_feedback",
+          "update_feedback_status",
+          "convert_feedback_to_issue"
+        ],
+        "web": [
+          "POST /feedback/:sourceId/review",
+          "POST /feedback/:sourceId/review-selected",
+          "POST /feedback/:sourceId/convert",
+          "POST /feedback/:sourceId/convert-selected"
+        ],
+        "core-web": [
+          "webUpdateFeedbackStatus",
+          "webBulkReviewFeedback",
+          "webConvertFeedback",
+          "webBulkConvertFeedback"
+        ]
+      }
+    }
+  }
+}
