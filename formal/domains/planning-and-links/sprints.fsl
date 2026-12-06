@@ -1,0 +1,124 @@
+fsl 5
+
+// Sprint lifecycle and issue assignment across core-api, core-web, and Web planning pages:
+// create, update, issue move with cross-project rejection, completion evicting open issues,
+// double-completion rejection, and deletion.
+spec SprintLifecycle {
+  enum SprintState {
+    Absent, Planned, Active, Completed, Deleted
+  }
+
+  enum IssueLoc {
+    Backlog, InSprint
+  }
+
+  enum Operation {
+    NoOp, Create, Update, MoveIn, MoveOut, Complete, Delete
+  }
+
+  enum Outcome {
+    NoOutcome, Accepted, AlreadyCompleted, CrossProjectRejected, Missing
+  }
+
+  state {
+    sprintState: SprintState,
+    issueLocation: IssueLoc,
+    op: Operation,
+    outcome: Outcome,
+  }
+
+  init {
+    sprintState = Absent
+    issueLocation = Backlog
+    op = NoOp
+    outcome = NoOutcome
+  }
+
+  // SRC: src/core/web/planning.ts; src/services/commands/sprints.ts
+  @requirement("REQ-SPRINTL-001", "Creating a sprint initializes it in Planned state with no assigned issues")
+  action create() {
+    requires sprintState == Absent
+    sprintState = Planned
+    issueLocation = Backlog
+    op = Create
+    outcome = Accepted
+  }
+
+  // SRC: src/services/commands/sprints.ts
+  @requirement("REQ-SPRINTL-002", "Updating a sprint status toggles Planned and Active only while not Completed or Deleted")
+  action updateStatus(activate: Bool) {
+    requires sprintState != Absent
+    let canUpdate = sprintState == Planned or sprintState == Active
+    sprintState = if not canUpdate then sprintState else if activate then Active else Planned
+    op = Update
+    outcome = if canUpdate then Accepted else if sprintState == Completed then AlreadyCompleted else Missing
+  }
+
+  // SRC: src/services/commands/sprints.ts
+  @requirement("REQ-SPRINTL-003", "Moving an issue into a sprint requires same project and an open sprint")
+  action moveIssue(sameProject: Bool, toSprint: Bool) {
+    let missing = sprintState == Absent or sprintState == Deleted
+    let completed = sprintState == Completed
+    let ok = not missing and not completed and sameProject
+    issueLocation = if not ok then issueLocation else if toSprint then InSprint else Backlog
+    op = if toSprint then MoveIn else MoveOut
+    outcome = if missing then Missing else if completed then AlreadyCompleted else if not sameProject then CrossProjectRejected else Accepted
+  }
+
+  // SRC: src/services/commands/sprints.ts
+  @requirement("REQ-SPRINTL-004", "Completing an open sprint moves incomplete issues to backlog and rejects repeat completion")
+  action complete() {
+    let missing = sprintState == Absent or sprintState == Deleted
+    let already = sprintState == Completed
+    let ok = not missing and not already
+    sprintState = if ok then Completed else sprintState
+    issueLocation = if ok then Backlog else issueLocation
+    op = Complete
+    outcome = if missing then Missing else if already then AlreadyCompleted else Accepted
+  }
+
+  // SRC: src/services/commands/sprints.ts
+  @requirement("REQ-SPRINTL-005", "Deleting a sprint is permanent and detaches assigned issues back to backlog")
+  action deleteSprint() {
+    let missing = sprintState == Absent or sprintState == Deleted
+    sprintState = if missing then sprintState else Deleted
+    issueLocation = if missing then issueLocation else Backlog
+    op = Delete
+    outcome = if missing then Missing else Accepted
+  }
+
+  @requirement("INV-SPRINTL-001", "An absent, completed, or deleted sprint never retains an open issue")
+  invariant closedSprintHasNoIssue {
+    (sprintState == Planned or sprintState == Active) or issueLocation == Backlog
+  }
+
+  @requirement("INV-SPRINTL-002", "Rejected sprint operations never mutate sprint state or issue placement")
+  trans rejectedOpNoWrite {
+    (outcome == NoOutcome or outcome == Accepted) or(sprintState == old(sprintState) and issueLocation == old(issueLocation))
+  }
+
+  @requirement("INV-SPRINTL-003", "Once deleted, a sprint remains deleted permanently")
+  trans deletedIsPermanent {
+    old(sprintState) != Deleted or sprintState == Deleted
+  }
+
+  @requirement("REQ-SPRINTL-006", "Active assignment, completion eviction, double-complete rejection, and cross-project rejection are reachable")
+  reachable issueAssignedToActive {
+    sprintState == Active and issueLocation == InSprint
+  }
+
+  @requirement("REQ-SPRINTL-006", "Active assignment, completion eviction, double-complete rejection, and cross-project rejection are reachable")
+  reachable completedEvictsIssue {
+    op == Complete and outcome == Accepted and sprintState == Completed and issueLocation == Backlog
+  }
+
+  @requirement("REQ-SPRINTL-006", "Active assignment, completion eviction, double-complete rejection, and cross-project rejection are reachable")
+  reachable doubleCompleteRejected {
+    op == Complete and outcome == AlreadyCompleted
+  }
+
+  @requirement("REQ-SPRINTL-006", "Active assignment, completion eviction, double-complete rejection, and cross-project rejection are reachable")
+  reachable crossProjectMoveRejected {
+    op == MoveIn and outcome == CrossProjectRejected
+  }
+}
