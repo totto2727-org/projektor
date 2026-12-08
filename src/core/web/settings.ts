@@ -192,13 +192,13 @@ const makeSettingsReadHandlers = function makeSettingsReadHandlers<R>(
           Effect.gen(function* () {
             const { ctx, workspace } = yield* readContext(env, proof)
             const tokens = admin(ctx.role) ? yield* listWorkspaceTokenMetadata(env.DB, ctx.workspaceId) : []
-            const grants = yield* Effect.tryPromise({
+            const provider = yield* Effect.tryPromise({
               catch: publicDomainFailure,
-              try: async () => {
-                const provider = await import('#services/oauth-provider.ts')
-                return listConnectorGrants(provider.oauthApi(env), ctx.userId, ctx.workspaceId)
-              },
+              try: async () => import('#services/oauth-provider.ts'),
             })
+            const grants = yield* listConnectorGrants(provider.oauthApi(env), ctx.userId, ctx.workspaceId).pipe(
+              Effect.mapError(publicDomainFailure),
+            )
             return {
               tokens,
               tokensDenied: !admin(ctx.role),

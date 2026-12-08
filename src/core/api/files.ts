@@ -75,14 +75,10 @@ export const handleApiBinaryRequest = function handleApiBinaryRequest(
     const requiredCapability = request.method === 'POST' ? 'write' : 'read'
     const ctx = yield* resolveCoreServiceCtx(actor, { workspaceId, requiredCapability }, env)
     if (url.pathname === '/wiki-export') {
-      const { filename, stream } = yield* Effect.tryPromise({
-        try: async () =>
-          exportWiki(ctx, {
-            scope: url.searchParams.get('scope') ?? undefined,
-            projectId: url.searchParams.get('projectId') ?? undefined,
-            pageId: url.searchParams.get('pageId') ?? undefined,
-          }),
-        catch: identity,
+      const { filename, stream } = yield* exportWiki(ctx, {
+        scope: url.searchParams.get('scope') ?? undefined,
+        projectId: url.searchParams.get('projectId') ?? undefined,
+        pageId: url.searchParams.get('pageId') ?? undefined,
       })
       return new Response(stream, {
         headers: {

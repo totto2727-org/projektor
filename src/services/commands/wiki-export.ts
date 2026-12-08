@@ -1,4 +1,4 @@
-import { Array, Iterable, Option, Predicate, Number } from 'effect'
+import { Array, Effect, Iterable, Number, Option, Predicate, identity } from 'effect'
 import { Zip, ZipDeflate } from 'fflate'
 import { stringify as stringifyYaml } from 'yaml'
 import { flattenError } from 'zod'
@@ -212,36 +212,45 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
   })
 }
 
-export const exportWiki = async function exportWiki(
+export const exportWiki = Effect.fn('exportWiki')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ filename: string; stream: ReadableStream<Uint8Array> }> {
+): Effect.fn.Return<{ filename: string; stream: ReadableStream<Uint8Array> }, unknown> {
   const parsed = ExportWikiInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { data } = parsed
 
   if (data.scope === 'space') {
-    await requireSpaceVisible(ctx, data.projectId)
+    yield* Effect.tryPromise({ catch: identity, try: async () => requireSpaceVisible(ctx, data.projectId) })
 
-    const pages = await pagesInSpace(ctx, data.projectId, Number.increment(MAX_EXPORT_PAGES))
+    const pages = yield* Effect.tryPromise({
+      catch: identity,
+      try: async () => pagesInSpace(ctx, data.projectId, Number.increment(MAX_EXPORT_PAGES)),
+    })
     assertPageCountAllowed(pages.length)
 
-    const stream = await buildZip(ctx, pages)
+    const stream = yield* Effect.tryPromise({ catch: identity, try: async () => buildZip(ctx, pages) })
     const projectId = data.projectId ?? ''
     const filename = projectId ? `wiki-export-${projectId}.zip` : 'wiki-export-workspace.zip'
     return { filename, stream }
   }
 
-  const root = await findExportRoot(ctx, data.pageId)
+  const root = yield* Effect.tryPromise({ catch: identity, try: async () => findExportRoot(ctx, data.pageId) })
   if (!root) {
-    throw new NotFoundError('Wiki page not found')
+    return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
-  await requireSpaceVisible(ctx, root.projectId)
-  const descendantIds = await collectDescendantIds(ctx, root.id, root.projectId)
-  const pages = await pagesByIds(ctx, [root.id, ...descendantIds])
+  yield* Effect.tryPromise({ catch: identity, try: async () => requireSpaceVisible(ctx, root.projectId) })
+  const descendantIds = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => collectDescendantIds(ctx, root.id, root.projectId),
+  })
+  const pages = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => pagesByIds(ctx, [root.id, ...descendantIds]),
+  })
 
-  const stream = await buildZip(ctx, pages)
+  const stream = yield* Effect.tryPromise({ catch: identity, try: async () => buildZip(ctx, pages) })
   return { filename: `wiki-export-${root.slug}.zip`, stream }
-}
+})
