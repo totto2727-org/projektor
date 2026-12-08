@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
 
 import { createProject, deleteProject, getProject, listProjects, updateProject } from '#api/services/projects.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -18,7 +18,7 @@ export const projectsTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List projects in the workspace. Archived projects are excluded by default.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const includeArchived = Predicate.isBoolean(input.includeArchived) ? input.includeArchived : undefined
       return listProjects(ctx, { includeArchived })
     },
@@ -30,9 +30,11 @@ export const projectsTools: MCPTool[] = [
   {
     annotations: CREATE,
     description: 'Create a new project in the workspace',
-    async handler(input, ctx) {
-      const result = await createProject(ctx, input)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const result = yield* createProject(ctx, input)
+        return result
+      })
     },
     inputSchema: requiredObjectInputSchema(
       ['name', 'key'],
@@ -48,7 +50,7 @@ export const projectsTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'Get a project by ID',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return getProject(ctx, requireStringArgument(input.id, 'id'))
     },
     inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Project ID') }),
@@ -58,7 +60,7 @@ export const projectsTools: MCPTool[] = [
     annotations: IDEMPOTENT_WRITE,
     description:
       'Update a project name, description, agent WIP limit, or archived state (owner/admin only). Set archived: true to hide it from the default project list, false to restore it.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const { id, ...fields } = input
       return updateProject(ctx, requireStringArgument(id, 'id'), fields)
     },
@@ -87,7 +89,7 @@ export const projectsTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Delete a project and all its issues (owner only)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return deleteProject(ctx, requireStringArgument(input.id, 'id'))
     },
     inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Project ID') }),

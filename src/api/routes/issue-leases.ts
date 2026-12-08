@@ -1,4 +1,5 @@
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
+import { Effect } from 'effect'
+
 import { firstQueryValues, workspaceRoute, jsonResponse } from '#api/http/route.ts'
 import { listIssueLeases } from '#api/services/issue-leases.ts'
 import { serviceContext } from '#api/services/types.ts'
@@ -8,13 +9,12 @@ import { serviceContext } from '#api/services/types.ts'
 // /api/file-claims and /api/agents for leases.
 
 export const issueLeasesRoutes = [
-  workspaceRoute('GET', '/api/issue-leases', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const { issueId, agentId, projectId, includeStale } = firstQueryValues(httpContext)
-    try {
-      return jsonResponse(await listIssueLeases(ctx, { issueId, agentId, projectId, includeStale }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+  workspaceRoute('GET', '/api/issue-leases', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const { issueId, agentId, projectId, includeStale } = firstQueryValues(httpContext)
+
+      return jsonResponse(yield* listIssueLeases(ctx, { issueId, agentId, projectId, includeStale }))
+    }),
+  ),
 ]

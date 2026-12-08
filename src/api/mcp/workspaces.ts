@@ -1,6 +1,8 @@
+import { Effect } from 'effect'
 import { flattenError } from 'zod'
 
 import { apiReply } from '#api/services/reply.ts'
+import type { ApiEffect } from '#api/services/reply.ts'
 import {
   deleteWorkspace,
   getWorkspaceBrand,
@@ -26,20 +28,19 @@ import {
 } from './input-schema.ts'
 import type { MCPTool, PluginContext } from './types.ts'
 
-const currentWorkspace = async function currentWorkspace(ctx: PluginContext): Promise<typeof ApiWorkspace.Type> {
+const currentWorkspace = function currentWorkspace(ctx: PluginContext): ApiEffect<typeof ApiWorkspace.Type> {
   return apiReply(ApiWorkspace, ctx.core.apiResolveWorkspace(ctx.actor, { kind: 'id', value: ctx.workspaceId }))
 }
 
-const currentWorkspaceSlug = async function currentWorkspaceSlug(ctx: PluginContext): Promise<string> {
-  const result = await currentWorkspace(ctx)
-  return result.slug
+const currentWorkspaceSlug = function currentWorkspaceSlug(ctx: PluginContext): ApiEffect<string> {
+  return Effect.map(currentWorkspace(ctx), (result) => result.slug)
 }
 
 export const workspacesTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List all workspaces the authenticated user belongs to, with their role in each',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return apiReply(ApiResults.apiListWorkspaces, ctx.core.apiListWorkspaces(ctx.actor))
     },
     inputSchema: objectInputSchema(),
@@ -49,7 +50,7 @@ export const workspacesTools: MCPTool[] = [
     annotations: CREATE,
     description:
       'Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return apiReply(ApiResults.apiCreateWorkspace, ctx.core.apiCreateWorkspace(ctx.actor, input))
     },
     inputSchema: requiredObjectInputSchema(['slug', 'name'], {
@@ -63,21 +64,23 @@ export const workspacesTools: MCPTool[] = [
     description:
       'Permanently delete a workspace. Owner-only. The default workspace cannot be deleted. ' +
       'All projects must be removed first.',
-    async handler(input, ctx) {
-      const parsed = DeleteWorkspaceInput.safeParse(input)
-      if (!parsed.success) {
-        throw new ValidationError(flattenError(parsed.error))
-      }
-      const { workspaceSlug } = parsed.data
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const parsed = DeleteWorkspaceInput.safeParse(input)
+        if (!parsed.success) {
+          return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
+        }
+        const { workspaceSlug } = parsed.data
 
-      /*
-       * PROJ-884: only the workspace named in the MCP URL (ctx.workspaceId, set by
-       * middleware) can be deleted. Never retarget ctx at a slug-resolved workspace —
-       * ctx.role and token confinement belong to the URL's workspace, not the target.
-       * deleteWorkspace 404s when workspaceSlug isn't ctx's workspace.
-       */
-      const result = await deleteWorkspace(ctx, workspaceSlug, 'projektor')
-      return result
+        /*
+         * PROJ-884: only the workspace named in the MCP URL (ctx.workspaceId, set by
+         * middleware) can be deleted. Never retarget ctx at a slug-resolved workspace —
+         * ctx.role and token confinement belong to the URL's workspace, not the target.
+         * deleteWorkspace 404s when workspaceSlug isn't ctx's workspace.
+         */
+        const result = yield* deleteWorkspace(ctx, workspaceSlug, 'projektor')
+        return result
+      })
     },
     inputSchema: requiredObjectInputSchema(['workspaceSlug'], {
       workspaceSlug: describedInputProperty('string', 'Slug of the workspace to delete'),
@@ -87,9 +90,11 @@ export const workspacesTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description: 'Rename the current workspace. Admin+ only.',
-    async handler(input, ctx) {
-      const result = await updateWorkspace(ctx, input)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const result = yield* updateWorkspace(ctx, input)
+        return result
+      })
     },
     inputSchema: requiredObjectInputSchema(['name'], {
       name: describedInputProperty('string', 'New display name for the workspace'),
@@ -99,10 +104,12 @@ export const workspacesTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List all members of the current workspace with their roles',
-    async handler(_input, ctx) {
-      const ws = await currentWorkspace(ctx)
-      const result = await getWorkspaceWithMembers(ctx, ws)
-      return result.members
+    handler(_input, ctx) {
+      return Effect.gen(function* () {
+        const ws = yield* currentWorkspace(ctx)
+        const result = yield* getWorkspaceWithMembers(ctx, ws)
+        return result.members
+      })
     },
     inputSchema: objectInputSchema(),
     name: 'list_members',
@@ -111,7 +118,7 @@ export const workspacesTools: MCPTool[] = [
     annotations: PLAIN_WRITE,
     description:
       'Invite a user to the workspace by email. Admin+ only. Creates the user record if they do not exist yet.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return inviteMember(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['email', 'role'], {
@@ -127,7 +134,7 @@ export const workspacesTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Remove a member from the workspace. Owner only. Cannot remove yourself.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return removeMember(ctx, requireStringArgument(input.userId, 'userId'))
     },
     inputSchema: requiredObjectInputSchema(['userId'], {
@@ -138,7 +145,7 @@ export const workspacesTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: "Change a workspace member's role. Owner only.",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const { userId, role } = input
       return updateMemberRole(ctx, requireStringArgument(userId, 'userId'), { role })
     },
@@ -152,8 +159,10 @@ export const workspacesTools: MCPTool[] = [
     annotations: READ,
     description:
       "Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are omitted.",
-    async handler(_input, ctx) {
-      return getWorkspaceBrand(ctx, await currentWorkspaceSlug(ctx))
+    handler(_input, ctx) {
+      return Effect.gen(function* () {
+        return getWorkspaceBrand(ctx, yield* currentWorkspaceSlug(ctx))
+      })
     },
     inputSchema: objectInputSchema(),
     name: 'get_workspace_brand',
@@ -162,8 +171,10 @@ export const workspacesTools: MCPTool[] = [
     annotations: IDEMPOTENT_WRITE,
     description:
       "Update the current workspace's white-label branding overrides. Admin+ only. List fields in clear to restore their deployment defaults. Leave a field out to keep it unchanged.",
-    async handler(input, ctx) {
-      return updateWorkspaceBrand(ctx, await currentWorkspaceSlug(ctx), input)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        return updateWorkspaceBrand(ctx, yield* currentWorkspaceSlug(ctx), input)
+      })
     },
     inputSchema: objectInputSchema({
       displayName: { type: 'string', description: 'Workspace display name override' },

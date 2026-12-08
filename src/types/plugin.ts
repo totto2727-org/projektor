@@ -1,3 +1,5 @@
+import type { Effect } from 'effect'
+
 export interface Migration {
   version: number
   sql: string
@@ -28,7 +30,7 @@ export interface MCPTool {
   description: string
   inputSchema: Record<string, unknown>
   annotations?: MCPToolAnnotations
-  handler: (input: unknown, ctx: PluginContext) => Promise<unknown>
+  handler: (input: unknown, ctx: PluginContext) => Effect.Effect<unknown, unknown>
 }
 
 /**

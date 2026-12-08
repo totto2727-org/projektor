@@ -3,7 +3,7 @@ import { Effect, Iterable, Layer } from 'effect'
 import { apiCryptoLayer } from '#api/runtime-platform.ts'
 import { corePlatformLayer } from '#contracts/runtime-platform.ts'
 
-const testPlatformLayer = Layer.merge(corePlatformLayer, apiCryptoLayer)
+export const testPlatformLayer = Layer.merge(corePlatformLayer, apiCryptoLayer)
 export type TestPlatformServices = Layer.Success<typeof testPlatformLayer>
 
 export const runTestEffect = async <A, E>(

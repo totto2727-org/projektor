@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { Effect, String, Predicate } from 'effect'
 
 import { createTaskType, deleteTaskType, listTaskTypes, updateTaskType } from '#api/services/task-types.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
@@ -12,7 +12,7 @@ export const taskTypesTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List all task types configured for the workspace',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return listTaskTypes(ctx)
     },
     inputSchema: objectInputSchema(),
@@ -21,7 +21,7 @@ export const taskTypesTools: MCPTool[] = [
   {
     annotations: CREATE,
     description: 'Create a new task type for the workspace (owner/admin only)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return createTaskType(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['key', 'name'], {
@@ -37,12 +37,14 @@ export const taskTypesTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description: 'Update a task type (owner/admin only)',
-    async handler(input, ctx) {
-      const { id, ...fields } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return updateTaskType(ctx, id, fields)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id, ...fields } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return updateTaskType(ctx, id, fields)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },
@@ -64,12 +66,14 @@ export const taskTypesTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Delete a task type (owner/admin only). Fails if the type is in use by any issues.',
-    async handler(input, ctx) {
-      const { id } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return deleteTaskType(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return deleteTaskType(ctx, id)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },

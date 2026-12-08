@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { z } from 'zod'
 
 import {
@@ -25,9 +26,11 @@ export const filesTools: MCPTool[] = [
     description:
       'Change an issue-owned file or URL review target. Use action {kind:"set",status} to select or update it ' +
       'or action {kind:"clear"} to remove it from review. Wiki references are not eligible.',
-    async handler(input, ctx) {
-      const result = await setAttachmentReviewStatus(ctx, input)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const result = yield* setAttachmentReviewStatus(ctx, input)
+        return result
+      })
     },
     inputSchema: z.toJSONSchema(SetAttachmentReviewStatusSchema, { io: 'input' }),
     name: 'set_attachment_review_status',
@@ -35,7 +38,7 @@ export const filesTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List attachments (files, wiki-page links, URLs) on an issue or wiki page',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return listAttachments(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['entityType', 'entityId'], {
@@ -49,7 +52,7 @@ export const filesTools: MCPTool[] = [
     description:
       "Get attachment metadata by id. For kind 'file' the bytes themselves are only " +
       "available over REST (GET /api/files/:id) — binary content can't cross JSON-RPC.",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return getAttachment(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['id'], { id: { type: 'string' } }),
@@ -58,9 +61,11 @@ export const filesTools: MCPTool[] = [
   {
     annotations: CREATE,
     description: 'Attach a wiki-page reference or an external URL to an issue or wiki page',
-    async handler(input, ctx) {
-      const result = await createLinkAttachment(ctx, input)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const result = yield* createLinkAttachment(ctx, input)
+        return result
+      })
     },
     inputSchema: requiredObjectInputSchema(['kind', 'entityType', 'entityId'], {
       kind: { type: 'string', enum: ['wiki_ref', 'url'] },
@@ -75,9 +80,11 @@ export const filesTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Delete an attachment by id',
-    async handler(input, ctx) {
-      await deleteAttachment(ctx, input)
-      return { ok: true }
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        yield* deleteAttachment(ctx, input)
+        return { ok: true }
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], { id: { type: 'string' } }),
     name: 'delete_attachment',

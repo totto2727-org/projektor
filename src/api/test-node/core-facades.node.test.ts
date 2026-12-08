@@ -1,6 +1,6 @@
 import { makeRpcStub } from '@alchemy.run/cloudflare/Workers'
-import { assert, describe, expect, onTestFinished, test, vi } from '@effect/vitest'
-import { Effect, Result, Schema, pipe } from 'effect'
+import { assert, describe, expect, it, onTestFinished, test, vi } from '@effect/vitest'
+import { Cause, Effect, Exit, Result, Schema, pipe } from 'effect'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 
 import { ApiResults } from '#contracts/api-results.ts'
@@ -217,116 +217,126 @@ describe('workflow and maintenance wire schemas', () => {
 })
 
 describe('issue facade dispatch', () => {
-  test('dispatches a concrete issue operation with the current actor and workspace only', async () => {
-    expect.hasAssertions()
+  it.effect('dispatches a concrete issue operation with the current actor and workspace only', () =>
+    Effect.gen(function* () {
+      expect.hasAssertions()
 
-    const actor = { requestUrl: 'https://example.test/api/workspaces/team/issues/issue', method: 'GET' }
-    const publicIssue = {
-      id: 'issue',
-      workspace_id: 'workspace',
-      project_id: 'project',
-      number: 1,
-      title: 'Title',
-      body: 'Body',
-      status: 'todo',
-      priority: 'high',
-      labels: '["public"]',
-      created_by_id: 'user',
-      created_at: 1,
-      updated_at: 2,
-      needs_audit: false,
-      project_key: 'PROJ',
-      project_name: 'Project',
-      rollup: { total: 1, byStatus: { todo: 1 }, done: 0, remaining: 1 },
-      links: [
-        {
-          id: 'link',
-          type: 'blocks',
-          linkedIssueId: 'linked',
-          linkedIssueTitle: 'Linked',
-          linkedIssueNumber: 2,
-          linkedIssueProjectKey: 'PROJ',
-          linkedIssueStatusCategory: 'todo',
-          createdById: 'user',
-          createdAt: 1,
+      const actor = { requestUrl: 'https://example.test/api/workspaces/team/issues/issue', method: 'GET' }
+      const publicIssue = {
+        id: 'issue',
+        workspace_id: 'workspace',
+        project_id: 'project',
+        number: 1,
+        title: 'Title',
+        body: 'Body',
+        status: 'todo',
+        priority: 'high',
+        labels: '["public"]',
+        created_by_id: 'user',
+        created_at: 1,
+        updated_at: 2,
+        needs_audit: false,
+        project_key: 'PROJ',
+        project_name: 'Project',
+        rollup: { total: 1, byStatus: { todo: 1 }, done: 0, remaining: 1 },
+        links: [
+          {
+            id: 'link',
+            type: 'blocks',
+            linkedIssueId: 'linked',
+            linkedIssueTitle: 'Linked',
+            linkedIssueNumber: 2,
+            linkedIssueProjectKey: 'PROJ',
+            linkedIssueStatusCategory: 'todo',
+            createdById: 'user',
+            createdAt: 1,
+          },
+        ],
+        customFields: [{ key: 'scope', label: 'Scope', type: 'text', value: 'Public' }],
+        url: '/workspaces/team/issues/PROJ-1',
+      }
+      const core = makeCoreClient({
+        apiGetIssue: async (actualActor: unknown, workspaceId: unknown, input: unknown) => {
+          expect({ actor: actualActor, workspaceId, input }).toStrictEqual({
+            actor,
+            input: { id: 'issue' },
+            workspaceId: 'workspace',
+          })
+
+          return runTestEffect(coreReply('getIssue', ApiResults.apiGetIssue, Effect.succeed(publicIssue)))
         },
-      ],
-      customFields: [{ key: 'scope', label: 'Scope', type: 'text', value: 'Public' }],
-      url: '/workspaces/team/issues/PROJ-1',
-    }
-    const core = makeCoreClient({
-      apiGetIssue: async (actualActor: unknown, workspaceId: unknown, input: unknown) => {
-        expect({ actor: actualActor, workspaceId, input }).toStrictEqual({
-          actor,
-          input: { id: 'issue' },
-          workspaceId: 'workspace',
-        })
+      })
 
-        return runTestEffect(coreReply('getIssue', ApiResults.apiGetIssue, Effect.succeed(publicIssue)))
-      },
-    })
-
-    await expect(
-      getIssue({ core, actor, workspaceId: 'workspace', userId: 'presentation-user' }, { id: 'issue' }),
-    ).resolves.toStrictEqual(publicIssue)
-  })
+      expect(
+        yield* getIssue({ core, actor, workspaceId: 'workspace', userId: 'presentation-user' }, { id: 'issue' }),
+      ).toStrictEqual(publicIssue)
+    }),
+  )
 })
 
 describe('domain result projection', () => {
-  test('preserves custom-field casing, options and internal metadata', async () => {
-    const fields = [
-      {
-        id: 'field',
+  it.effect('preserves custom-field casing, options and internal metadata', () =>
+    Effect.gen(function* () {
+      const fields = [
+        {
+          id: 'field',
+          workspaceId: 'workspace',
+          key: 'size',
+          label: 'Size',
+          type: 'select',
+          options: ['small', 'large'],
+          createdAt: 1,
+          isInternal: true,
+        },
+      ]
+      const wire = coreReply('fields', ApiResults.apiListCustomFieldDefs, Effect.succeed(fields))
+
+      expect(yield* apiReply(ApiResults.apiListCustomFieldDefs, wire)).toStrictEqual(fields)
+    }),
+  )
+
+  it.effect('preserves displaced and reclaimed claim snapshots rather than just their paths', () =>
+    Effect.gen(function* () {
+      const snapshot = {
+        id: 'claim',
         workspaceId: 'workspace',
-        key: 'size',
-        label: 'Size',
-        type: 'select',
-        options: ['small', 'large'],
-        createdAt: 1,
-        isInternal: true,
-      },
-    ]
-    const wire = coreReply('fields', ApiResults.apiListCustomFieldDefs, Effect.succeed(fields))
+        issueId: 'issue',
+        path: 'src/file.ts',
+        claimedAt: 1,
+        releasedAt: 2,
+        releaseReason: 'overridden',
+        live: true,
+      }
+      const result = {
+        created: [],
+        overridden: [snapshot],
+        reclaimed: [{ ...snapshot, releaseReason: 'expired', live: false }],
+      }
+      const wire = coreReply('claimFiles', ApiResults.apiClaimFiles, Effect.succeed(result))
 
-    await expect(apiReply(ApiResults.apiListCustomFieldDefs, wire)).resolves.toStrictEqual(fields)
-  })
+      expect(yield* apiReply(ApiResults.apiClaimFiles, wire)).toStrictEqual(result)
+    }),
+  )
 
-  test('preserves displaced and reclaimed claim snapshots rather than just their paths', async () => {
-    const snapshot = {
-      id: 'claim',
-      workspaceId: 'workspace',
-      issueId: 'issue',
-      path: 'src/file.ts',
-      claimedAt: 1,
-      releasedAt: 2,
-      releaseReason: 'overridden',
-      live: true,
-    }
-    const result = {
-      created: [],
-      overridden: [snapshot],
-      reclaimed: [{ ...snapshot, releaseReason: 'expired', live: false }],
-    }
-    const wire = coreReply('claimFiles', ApiResults.apiClaimFiles, Effect.succeed(result))
+  it.effect('retains membership creation timestamps in the workspace catalog', () =>
+    Effect.gen(function* () {
+      const workspaces = [{ id: 'workspace', name: 'Workspace', slug: 'team', role: 'member', createdAt: 1 }]
+      const wire = coreReply('listWorkspaces', ApiResults.apiListWorkspaces, Effect.succeed(workspaces))
 
-    await expect(apiReply(ApiResults.apiClaimFiles, wire)).resolves.toStrictEqual(result)
-  })
+      expect(yield* apiReply(ApiResults.apiListWorkspaces, wire)).toStrictEqual(workspaces)
+    }),
+  )
 
-  test('retains membership creation timestamps in the workspace catalog', async () => {
-    const workspaces = [{ id: 'workspace', name: 'Workspace', slug: 'team', role: 'member', createdAt: 1 }]
-    const wire = coreReply('listWorkspaces', ApiResults.apiListWorkspaces, Effect.succeed(workspaces))
-
-    await expect(apiReply(ApiResults.apiListWorkspaces, wire)).resolves.toStrictEqual(workspaces)
-  })
-
-  test('round trips a command that deliberately returns no data', async () => {
-    await expect(
-      apiReply(
-        ApiResults.apiRevokeShareToken,
-        coreReply('revokeShareToken', ApiResults.apiRevokeShareToken, Effect.void),
-      ),
-    ).resolves.toBeUndefined()
-  })
+  it.effect('round trips a command that deliberately returns no data', () =>
+    Effect.gen(function* () {
+      expect(
+        yield* apiReply(
+          ApiResults.apiRevokeShareToken,
+          coreReply('revokeShareToken', ApiResults.apiRevokeShareToken, Effect.void),
+        ),
+      ).toBeUndefined()
+    }),
+  )
 })
 
 describe('wiki tree validation', () => {
@@ -337,99 +347,126 @@ describe('wiki tree validation', () => {
     url: '/wiki/root',
   } satisfies Omit<(typeof ApiResults.apiGetWikiTree.Type)[number], 'children'>
 
-  test('preserves the complete recursive Wiki tree', async () => {
-    const tree = [
-      {
-        ...rootPage,
-        children: [{ id: 'child', slug: 'child', title: 'Child', url: '/wiki/child', type: 'guide', children: [] }],
-      },
-    ]
-    const wire = coreReply('tree', ApiResults.apiGetWikiTree, Effect.succeed(tree))
+  it.effect('preserves the complete recursive Wiki tree', () =>
+    Effect.gen(function* () {
+      const tree = [
+        {
+          ...rootPage,
+          children: [{ id: 'child', slug: 'child', title: 'Child', url: '/wiki/child', type: 'guide', children: [] }],
+        },
+      ]
+      const wire = coreReply('tree', ApiResults.apiGetWikiTree, Effect.succeed(tree))
 
-    await expect(apiReply(ApiResults.apiGetWikiTree, wire)).resolves.toStrictEqual(tree)
-  })
+      expect(yield* apiReply(ApiResults.apiGetWikiTree, wire)).toStrictEqual(tree)
+    }),
+  )
 
-  test('validates nested Wiki children instead of trusting the outer array', async () => {
-    const page = { ...rootPage, children: [{ privateDiagnostic: 'not a page' }] }
-    const wire = `{"_tag":"Success","success":[${JSON.stringify(page)}]}`
-    const operation = apiReply(ApiResults.apiGetWikiTree, Effect.succeed(wire))
+  it.effect('validates nested Wiki children instead of trusting the outer array', () =>
+    Effect.gen(function* () {
+      const page = { ...rootPage, children: [{ privateDiagnostic: 'not a page' }] }
+      const wire = `{"_tag":"Success","success":[${JSON.stringify(page)}]}`
+      const failure = yield* Effect.flip(apiReply(ApiResults.apiGetWikiTree, Effect.succeed(wire)))
 
-    await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
-    await expect(operation).rejects.toMatchObject({
-      message: 'The Core service returned an invalid response.',
-      status: 502,
-    })
-  })
+      expect(failure).toHaveProperty('_tag', 'CorePublicError')
+      expect(failure).toMatchObject({
+        message: 'The Core service returned an invalid response.',
+        status: 502,
+      })
+    }),
+  )
 })
 
 describe('rPC transport and public errors', () => {
-  test('does not turn cancellation into an application or transport error', async () => {
-    await expect(apiReply(PublicIssue, Effect.interrupt)).rejects.not.toHaveProperty('_tag', 'CorePublicError')
-  })
+  it.effect('does not turn cancellation into an application or transport error', () =>
+    Effect.gen(function* () {
+      const exit = yield* Effect.exit(apiReply(PublicIssue, Effect.interrupt))
 
-  test('preserves the declared public success fields', async () => {
-    const client = clientFor(async () => runTestEffect(coreReply('load', PublicIssue, Effect.succeed(issue))))
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+    }),
+  )
 
-    await expect(apiReply(PublicIssue, client.load())).resolves.toStrictEqual(issue)
-  })
+  it.effect('preserves the declared public success fields', () =>
+    Effect.gen(function* () {
+      const client = clientFor(async () => runTestEffect(coreReply('load', PublicIssue, Effect.succeed(issue))))
 
-  test('rejects a success value that violates the operation output codec', async () => {
-    const invalidIssue = { ...issue, links: 'private SQL' }
-    const client = clientFor(vi.fn().mockResolvedValue(`{"_tag":"Success","success":${JSON.stringify(invalidIssue)}}`))
-    const operation = apiReply(PublicIssue, client.load())
+      expect(yield* apiReply(PublicIssue, client.load())).toStrictEqual(issue)
+    }),
+  )
 
-    await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
-    await expect(operation).rejects.toMatchObject({
-      message: 'The Core service returned an invalid response.',
-      status: 502,
-    })
-  })
+  it.effect('rejects a success value that violates the operation output codec', () =>
+    Effect.gen(function* () {
+      const invalidIssue = { ...issue, links: 'private SQL' }
+      const client = clientFor(
+        vi.fn().mockResolvedValue(`{"_tag":"Success","success":${JSON.stringify(invalidIssue)}}`),
+      )
+      const failure = yield* Effect.flip(apiReply(PublicIssue, client.load()))
 
-  test('preserves selected public conflict details without reviving an original error', async () => {
-    const failure = coreFailure(409, 'Revision changed', {
-      kind: 'conflict',
-      details: { currentRevisionId: 'revision', diff: 'public diff' },
-      retryAfter: 4,
-    })
-    const client = clientFor(async () => runTestEffect(coreReply('update', PublicIssue, Effect.fail(failure))))
-    const operation = apiReply(PublicIssue, client.load())
+      expect(failure).toHaveProperty('_tag', 'CorePublicError')
+      expect(failure).toMatchObject({
+        message: 'The Core service returned an invalid response.',
+        status: 502,
+      })
+    }),
+  )
 
-    await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
-    await expect(operation).rejects.toMatchObject({
-      status: 409,
-      kind: 'conflict',
-      message: 'Revision changed',
-      details: { currentRevisionId: 'revision', diff: 'public diff' },
-      retryAfter: 4,
-      occurrenceId: failure.occurrenceId,
-    })
-    await expect(apiReply(PublicIssue, client.load())).rejects.not.toHaveProperty('originalError')
-  })
+  it.effect('preserves selected public conflict details without reviving an original error', () =>
+    Effect.gen(function* () {
+      const failure = coreFailure(409, 'Revision changed', {
+        kind: 'conflict',
+        details: { currentRevisionId: 'revision', diff: 'public diff' },
+        retryAfter: 4,
+      })
+      const client = clientFor(async () => runTestEffect(coreReply('update', PublicIssue, Effect.fail(failure))))
+      const result = yield* Effect.flip(apiReply(PublicIssue, client.load()))
 
-  test('sanitizes a transport failure instead of exposing native diagnostics', async () => {
-    const client = clientFor(vi.fn().mockRejectedValue(new DOMException('private storage diagnostic', 'NetworkError')))
-    const operation = apiReply(PublicIssue, client.load())
+      expect(result).toHaveProperty('_tag', 'CorePublicError')
+      expect(result).toMatchObject({
+        status: 409,
+        kind: 'conflict',
+        message: 'Revision changed',
+        details: { currentRevisionId: 'revision', diff: 'public diff' },
+        retryAfter: 4,
+        occurrenceId: failure.occurrenceId,
+      })
+      expect(result).not.toHaveProperty('originalError')
+    }),
+  )
 
-    await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
-    await expect(operation).rejects.toMatchObject({
-      message: 'The Core service is temporarily unavailable.',
-      status: 502,
-    })
-    await expect(apiReply(PublicIssue, client.load())).rejects.not.toHaveProperty('originalError')
-  })
+  it.effect('sanitizes a transport failure instead of exposing native diagnostics', () =>
+    Effect.gen(function* () {
+      const client = clientFor(
+        vi.fn().mockRejectedValue(new DOMException('private storage diagnostic', 'NetworkError')),
+      )
+      const result = yield* Effect.flip(apiReply(PublicIssue, client.load()))
 
-  test('keeps concurrent contexts bound to their respective services', async () => {
-    const first = clientFor(async () =>
-      runTestEffect(coreReply('load', PublicIssue, Effect.succeed({ ...issue, id: 'first' }))),
-    )
-    const second = clientFor(async () =>
-      runTestEffect(coreReply('load', PublicIssue, Effect.succeed({ ...issue, id: 'second' }))),
-    )
-    const concurrent = Promise.all([apiReply(PublicIssue, first.load()), apiReply(PublicIssue, second.load())])
+      expect(result).toHaveProperty('_tag', 'CorePublicError')
+      expect(result).toMatchObject({
+        message: 'The Core service is temporarily unavailable.',
+        status: 502,
+      })
+      expect(result).not.toHaveProperty('originalError')
+    }),
+  )
 
-    await expect(concurrent).resolves.toStrictEqual([
-      { ...issue, id: 'first' },
-      { ...issue, id: 'second' },
-    ])
-  })
+  it.effect('keeps concurrent contexts bound to their respective services', () =>
+    Effect.gen(function* () {
+      const first = clientFor(async () =>
+        runTestEffect(coreReply('load', PublicIssue, Effect.succeed({ ...issue, id: 'first' }))),
+      )
+      const second = clientFor(async () =>
+        runTestEffect(coreReply('load', PublicIssue, Effect.succeed({ ...issue, id: 'second' }))),
+      )
+      const concurrent = yield* Effect.all(
+        [apiReply(PublicIssue, first.load()), apiReply(PublicIssue, second.load())],
+        {
+          concurrency: 'unbounded',
+        },
+      )
+
+      expect(concurrent).toStrictEqual([
+        { ...issue, id: 'first' },
+        { ...issue, id: 'second' },
+      ])
+    }),
+  )
 })

@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import { composePlaybook } from '#api/services/playbook-compose.ts'
 import { getPlaybook, listPlaybooks } from '#api/services/playbooks.ts'
@@ -18,7 +18,7 @@ export const playbooksTools: MCPTool[] = [
     description:
       'List shipped agent playbooks — generic, reusable working patterns (e.g. epic-goal). ' +
       'Returns name/title/description/whenToUse for each; call get_playbook(name) for the full body.',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return listPlaybooks(ctx)
     },
     inputSchema: objectInputSchema(),
@@ -27,12 +27,14 @@ export const playbooksTools: MCPTool[] = [
   {
     annotations: READ,
     description: "Fetch a shipped playbook's full content by name.",
-    async handler(input, ctx) {
-      const { name } = input
-      if (!isNonEmptyText(name)) {
-        throw new ValidationError(validationIssues(['name is required']))
-      }
-      return getPlaybook(ctx, name)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { name } = input
+        if (!isNonEmptyText(name)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['name is required'])))
+        }
+        return getPlaybook(ctx, name)
+      })
     },
     inputSchema: {
       type: 'object',
@@ -50,9 +52,11 @@ export const playbooksTools: MCPTool[] = [
       'count, agent WIP limit). For "epic-goal": params.epicRef is required; ' +
       'params.variant (bounded|full, default bounded), params.reviewModel (default "opus"), ' +
       'params.cadence (default 2), and params.checkpointInterval (default 10) are optional.',
-    async handler(input, ctx) {
-      const result = await composePlaybook(ctx, input)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const result = yield* composePlaybook(ctx, input)
+        return result
+      })
     },
     inputSchema: composeInputSchema,
     name: 'compose_playbook',

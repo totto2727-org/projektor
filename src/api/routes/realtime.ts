@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 
 import { workspaceRoute, jsonResponse } from '#api/http/route.ts'
@@ -42,49 +43,37 @@ const buildHubRequest = function buildHubRequest(httpContext: WorkspaceInput): R
 
 // GET /api/realtime (workspace resolved via header or fallback query param)
 
+const connectWorkspaceHub = (
+  httpContext: WorkspaceInput,
+): Effect.Effect<Response | HttpServerResponse.HttpServerResponse, unknown> => {
+  if (!httpContext.env.WORKSPACE_HUB) {
+    return Effect.succeed(
+      jsonResponse(
+        {
+          error:
+            'Realtime WebSockets are not enabled on this instance. Configure WORKSPACE_HUB in wrangler.toml to enable.',
+        },
+        HTTP_NOT_IMPLEMENTED,
+      ),
+    )
+  }
+
+  const upgradeHeader = httpContext.request.headers.get('Upgrade') ?? undefined
+  if (upgradeHeader !== 'websocket') {
+    return Effect.succeed(HttpServerResponse.text('Expected Upgrade: websocket', { status: HTTP_UPGRADE_REQUIRED }))
+  }
+
+  const { workspace } = httpContext
+  const id = httpContext.env.WORKSPACE_HUB.idFromName(workspace.id)
+  const stub = httpContext.env.WORKSPACE_HUB.get(id)
+
+  return Effect.tryPromise({
+    try: async () => stub.fetch(buildHubRequest(httpContext)),
+    catch: (error) => error,
+  })
+}
+
 export const realtimeRoutes = [
-  workspaceRoute('GET', '/api/workspaces/:slug/realtime', async (httpContext) => {
-    if (!httpContext.env.WORKSPACE_HUB) {
-      return jsonResponse(
-        {
-          error:
-            'Realtime WebSockets are not enabled on this instance. Configure WORKSPACE_HUB in wrangler.toml to enable.',
-        },
-        HTTP_NOT_IMPLEMENTED,
-      )
-    }
-
-    const upgradeHeader = httpContext.request.headers.get('Upgrade') ?? undefined
-    if (upgradeHeader !== 'websocket') {
-      return HttpServerResponse.text('Expected Upgrade: websocket', { status: HTTP_UPGRADE_REQUIRED })
-    }
-
-    const { workspace } = httpContext
-    const id = httpContext.env.WORKSPACE_HUB.idFromName(workspace.id)
-    const stub = httpContext.env.WORKSPACE_HUB.get(id)
-
-    return stub.fetch(buildHubRequest(httpContext))
-  }),
-  workspaceRoute('GET', '/api/realtime', async (httpContext) => {
-    if (!httpContext.env.WORKSPACE_HUB) {
-      return jsonResponse(
-        {
-          error:
-            'Realtime WebSockets are not enabled on this instance. Configure WORKSPACE_HUB in wrangler.toml to enable.',
-        },
-        HTTP_NOT_IMPLEMENTED,
-      )
-    }
-
-    const upgradeHeader = httpContext.request.headers.get('Upgrade') ?? undefined
-    if (upgradeHeader !== 'websocket') {
-      return HttpServerResponse.text('Expected Upgrade: websocket', { status: HTTP_UPGRADE_REQUIRED })
-    }
-
-    const { workspace } = httpContext
-    const id = httpContext.env.WORKSPACE_HUB.idFromName(workspace.id)
-    const stub = httpContext.env.WORKSPACE_HUB.get(id)
-
-    return stub.fetch(buildHubRequest(httpContext))
-  }),
+  workspaceRoute('GET', '/api/workspaces/:slug/realtime', connectWorkspaceHub),
+  workspaceRoute('GET', '/api/realtime', connectWorkspaceHub),
 ]

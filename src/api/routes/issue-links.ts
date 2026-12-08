@@ -1,7 +1,6 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import { createLink, deleteLink, listLinksForIssue } from '#api/services/issue-links.ts'
 import { resolveIssueIdParam } from '#api/services/issues.ts'
@@ -24,32 +23,31 @@ const IssueLinkBody = Schema.Struct({
 // DELETE /api/issues/:issueId/links/:linkId
 
 export const issueLinksRoutes = [
-  workspaceRoute('GET', '/api/issues/:issueId/links', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const issueId = await resolveIssueIdParam(ctx, pathParam(httpContext, 'issueId'))
-      return jsonResponse(await listLinksForIssue(ctx, { issueId }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('POST', '/api/issues/:issueId/links', {
-    payload: HttpServerRequest.schemaBodyJson(IssueLinkBody, { onExcessProperty: 'error' }),
-    handle: async (httpContext, payload) => {
+  workspaceRoute('GET', '/api/issues/:issueId/links', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
 
-      return jsonResponse(
-        await createLink(ctx, { ...payload, sourceIssueId: pathParam(httpContext, 'issueId') }),
-        HTTP_CREATED,
-      )
-    },
+      const issueId = yield* resolveIssueIdParam(ctx, pathParam(httpContext, 'issueId'))
+      return jsonResponse(yield* listLinksForIssue(ctx, { issueId }))
+    }),
+  ),
+  workspaceRoute('POST', '/api/issues/:issueId/links', {
+    payload: HttpServerRequest.schemaBodyJson(IssueLinkBody, { onExcessProperty: 'error' }),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+
+        return jsonResponse(
+          yield* createLink(ctx, { ...payload, sourceIssueId: pathParam(httpContext, 'issueId') }),
+          HTTP_CREATED,
+        )
+      }),
   }),
-  workspaceRoute('DELETE', '/api/issues/:issueId/links/:linkId', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await deleteLink(ctx, { id: pathParam(httpContext, 'linkId') }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+  workspaceRoute('DELETE', '/api/issues/:issueId/links/:linkId', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(yield* deleteLink(ctx, { id: pathParam(httpContext, 'linkId') }))
+    }),
+  ),
 ]

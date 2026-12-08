@@ -1,7 +1,6 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
   createCustomFieldDef,
@@ -13,35 +12,35 @@ import { serviceContext } from '#api/services/types.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
 
 export const customFieldsRoutes = [
-  workspaceRoute('GET', '/api/custom-fields', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
-    try {
-      return jsonResponse(await listCustomFieldDefs(ctx, projectId))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+  workspaceRoute('GET', '/api/custom-fields', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
+
+      return jsonResponse(yield* listCustomFieldDefs(ctx, projectId))
+    }),
+  ),
   workspaceRoute('POST', '/api/custom-fields', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
-      const ctx = serviceContext(httpContext)
-      return jsonResponse(await createCustomFieldDef(ctx, payload), HTTP_CREATED)
-    },
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* createCustomFieldDef(ctx, payload), HTTP_CREATED)
+      }),
   }),
   workspaceRoute('PATCH', '/api/custom-fields/:id', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* updateCustomFieldDef(ctx, pathParam(httpContext, 'id'), payload))
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/custom-fields/:id', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
-      return jsonResponse(await updateCustomFieldDef(ctx, pathParam(httpContext, 'id'), payload))
-    },
-  }),
-  workspaceRoute('DELETE', '/api/custom-fields/:id', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await deleteCustomFieldDef(ctx, pathParam(httpContext, 'id')))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+
+      return jsonResponse(yield* deleteCustomFieldDef(ctx, pathParam(httpContext, 'id')))
+    }),
+  ),
 ]

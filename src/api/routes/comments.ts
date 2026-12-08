@@ -1,7 +1,6 @@
 import { Effect } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import { addComment, deleteComment, listComments, updateComment } from '#api/services/comments.ts'
 import { resolveIssueIdParam } from '#api/services/issues.ts'
@@ -21,42 +20,42 @@ const commentPayload = HttpServerRequest.schemaBodyJson(CommentBody).pipe(
  */
 
 export const commentsRoutes = [
-  workspaceRoute('GET', '/api/issues/:issueId/comments', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const issueId = await resolveIssueIdParam(ctx, pathParam(httpContext, 'issueId'))
-      return jsonResponse(await listComments(ctx, { issueId }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+  workspaceRoute('GET', '/api/issues/:issueId/comments', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      const issueId = yield* resolveIssueIdParam(ctx, pathParam(httpContext, 'issueId'))
+      return jsonResponse(yield* listComments(ctx, { issueId }))
+    }),
+  ),
   workspaceRoute('POST', '/api/issues/:issueId/comments', {
     payload: commentPayload,
-    handle: async (httpContext, payload) => {
-      const ctx = serviceContext(httpContext)
-      const issueId = pathParam(httpContext, 'issueId')
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        const issueId = pathParam(httpContext, 'issueId')
 
-      return jsonResponse(await addComment(ctx, { issueId, body: payload.body }), HTTP_CREATED)
-    },
+        return jsonResponse(yield* addComment(ctx, { issueId, body: payload.body }), HTTP_CREATED)
+      }),
   }),
   workspaceRoute('PATCH', '/api/issues/:issueId/comments/:id', {
     payload: commentPayload,
-    handle: async (httpContext, payload) => {
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        const issueId = pathParam(httpContext, 'issueId')
+        const commentId = pathParam(httpContext, 'id')
+
+        return jsonResponse(yield* updateComment(ctx, { issueId, commentId, body: payload.body }))
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/issues/:issueId/comments/:id', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
       const issueId = pathParam(httpContext, 'issueId')
       const commentId = pathParam(httpContext, 'id')
 
-      return jsonResponse(await updateComment(ctx, { issueId, commentId, body: payload.body }))
-    },
-  }),
-  workspaceRoute('DELETE', '/api/issues/:issueId/comments/:id', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const issueId = pathParam(httpContext, 'issueId')
-    const commentId = pathParam(httpContext, 'id')
-    try {
-      return jsonResponse(await deleteComment(ctx, { issueId, commentId }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+      return jsonResponse(yield* deleteComment(ctx, { issueId, commentId }))
+    }),
+  ),
 ]

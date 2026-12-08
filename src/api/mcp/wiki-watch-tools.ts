@@ -1,4 +1,4 @@
-import { Number, Predicate, String } from 'effect'
+import { Effect, Number, Predicate, String } from 'effect'
 
 import * as wikiWatchersService from '#api/services/wiki-watchers.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
@@ -30,7 +30,7 @@ export const wikiWatchTools: MCPTool[] = [
       'for the same page updates the subtree flag rather than creating a duplicate watch. ' +
       'Template pages (frontmatter template: true) never generate notifications even if ' +
       'watched directly or via a subtree.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const { slug, ...rest } = input
       return wikiWatchersService.watchWikiPage(ctx, requireStringArgument(slug, 'slug'), rest)
     },
@@ -47,7 +47,7 @@ export const wikiWatchTools: MCPTool[] = [
   {
     annotations: PLAIN_WRITE,
     description: 'Stop watching a wiki page by id or slug (a no-op if not currently watched).',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiWatchersService.unwatchWikiPage(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
@@ -56,7 +56,7 @@ export const wikiWatchTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List the pages the calling user is currently watching.',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return wikiWatchersService.listWikiWatches(ctx)
     },
     inputSchema: objectInputSchema(),
@@ -69,7 +69,7 @@ export const wikiWatchTools: MCPTool[] = [
       'records the page (denormalised slug/title, so a notification about a page ' +
       "that's since been deleted still shows what it was about), the action " +
       "(created|updated|deleted), the actor, and whether it's been read.",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiWatchersService.listWikiNotifications(ctx, input)
     },
     inputSchema: objectInputSchema({
@@ -82,7 +82,7 @@ export const wikiWatchTools: MCPTool[] = [
   {
     annotations: PLAIN_WRITE,
     description: 'Mark wiki notifications as read, by id, or all: true for every unread one.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiWatchersService.markWikiNotificationsRead(ctx, input)
     },
     inputSchema: objectInputSchema({
@@ -103,33 +103,37 @@ export const wikiWatchTools: MCPTool[] = [
       'list_wiki_pages/search_wiki) — pass watchedOnly=true to narrow to pages the caller ' +
       "is watching (directly or via a subtree watch). A `deleted` entry's slug/title/" +
       'projectId reflect the page as it was just before deletion (the row itself is gone).',
-    async handler(input, ctx) {
-      const { cursor, ...rest } = input
-      // Null / "" mean "no cursor", not "since the epoch".
-      const filters =
-        Predicate.isNullish(cursor) || (Predicate.isString(cursor) && String.isEmpty(cursor))
-          ? rest
-          : { ...rest, since: globalThis.Number(cursor) }
-      if (Predicate.isNullish(filters.since) || globalThis.Number.isNaN(filters.since)) {
-        throw new ValidationError(
-          validationIssues([], { since: ['pass since (unix seconds) or cursor from a previous `next`'] }),
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { cursor, ...rest } = input
+        // Null / "" mean "no cursor", not "since the epoch".
+        const filters =
+          Predicate.isNullish(cursor) || (Predicate.isString(cursor) && String.isEmpty(cursor))
+            ? rest
+            : { ...rest, since: globalThis.Number(cursor) }
+        if (Predicate.isNullish(filters.since) || globalThis.Number.isNaN(filters.since)) {
+          return yield* Effect.fail(
+            new ValidationError(
+              validationIssues([], { since: ['pass since (unix seconds) or cursor from a previous `next`'] }),
+            ),
+          )
+        }
+        const result = yield* wikiWatchersService.listWikiChanges(ctx, filters)
+        /*
+         * `next` is present whenever the cursor moved (even if every row in the batch was filtered
+         * out, so a poller keeps advancing); the feed is drained when it is absent.
+         */
+        const events = result.changes
+        const page = toPage(events, result.nextSince > globalThis.Number(filters.since) ? result.nextSince : undefined)
+        // `since` is exclusive, so a cut must not split events sharing one second.
+        return capPage(
+          page,
+          fieldsInOrder([
+            ['cursorOf', (index: number) => globalThis.String(events[index].createdAt)],
+            ['canCutAt', (kept: number) => events[Number.decrement(kept)].createdAt !== events[kept]?.createdAt],
+          ]),
         )
-      }
-      const result = await wikiWatchersService.listWikiChanges(ctx, filters)
-      /*
-       * `next` is present whenever the cursor moved (even if every row in the batch was filtered
-       * out, so a poller keeps advancing); the feed is drained when it is absent.
-       */
-      const events = result.changes
-      const page = toPage(events, result.nextSince > globalThis.Number(filters.since) ? result.nextSince : undefined)
-      // `since` is exclusive, so a cut must not split events sharing one second.
-      return capPage(
-        page,
-        fieldsInOrder([
-          ['cursorOf', (index: number) => globalThis.String(events[index].createdAt)],
-          ['canCutAt', (kept: number) => events[Number.decrement(kept)].createdAt !== events[kept]?.createdAt],
-        ]),
-      )
+      })
     },
     inputSchema: objectInputSchema({
       since: describedInputProperty('number', 'Unix seconds; only changes strictly after this are returned'),

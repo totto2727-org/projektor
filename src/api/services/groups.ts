@@ -6,6 +6,7 @@ import { ApiResults } from '#contracts/api-results.ts'
 import type { CoreRpcShape } from '#core/contract.ts'
 
 import { apiReply } from './reply.ts'
+import type { ApiEffect } from './reply.ts'
 import type { ApiOperationArgs, ApiServiceCtx } from './types.ts'
 
 export const listGroups = function listGroups(
@@ -29,45 +30,45 @@ export const listMemberGroups = function listMemberGroups(
     ctx.core.apiListMemberGroups(ctx.actor, ctx.workspaceId, ...args),
   )
 }
-export const createGroup = async function createGroup(
+export const createGroup = function createGroup(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiCreateGroup']>
-): Promise<typeof ApiResults.apiCreateGroup.Type> {
+): ApiEffect<typeof ApiResults.apiCreateGroup.Type> {
   return apiReply(ApiResults.apiCreateGroup, ctx.core.apiCreateGroup(ctx.actor, ctx.workspaceId, ...args))
 }
-export const updateGroup = async function updateGroup(
+export const updateGroup = function updateGroup(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiUpdateGroup']>
-): Promise<typeof ApiResults.apiUpdateGroup.Type> {
+): ApiEffect<typeof ApiResults.apiUpdateGroup.Type> {
   return apiReply(ApiResults.apiUpdateGroup, ctx.core.apiUpdateGroup(ctx.actor, ctx.workspaceId, ...args))
 }
-export const deleteGroup = async function deleteGroup(
+export const deleteGroup = function deleteGroup(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiDeleteGroup']>
-): Promise<typeof ApiResults.apiDeleteGroup.Type> {
+): ApiEffect<typeof ApiResults.apiDeleteGroup.Type> {
   return apiReply(ApiResults.apiDeleteGroup, ctx.core.apiDeleteGroup(ctx.actor, ctx.workspaceId, ...args))
 }
-export const addGroupMember = async function addGroupMember(
+export const addGroupMember = function addGroupMember(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiAddGroupMember']>
-): Promise<typeof ApiResults.apiAddGroupMember.Type> {
+): ApiEffect<typeof ApiResults.apiAddGroupMember.Type> {
   return apiReply(ApiResults.apiAddGroupMember, ctx.core.apiAddGroupMember(ctx.actor, ctx.workspaceId, ...args))
 }
-export const removeGroupMember = async function removeGroupMember(
+export const removeGroupMember = function removeGroupMember(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiRemoveGroupMember']>
-): Promise<typeof ApiResults.apiRemoveGroupMember.Type> {
+): ApiEffect<typeof ApiResults.apiRemoveGroupMember.Type> {
   return apiReply(ApiResults.apiRemoveGroupMember, ctx.core.apiRemoveGroupMember(ctx.actor, ctx.workspaceId, ...args))
 }
-export const setGroupGrant = async function setGroupGrant(
+export const setGroupGrant = function setGroupGrant(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiSetGroupGrant']>
-): Promise<typeof ApiResults.apiSetGroupGrant.Type> {
+): ApiEffect<typeof ApiResults.apiSetGroupGrant.Type> {
   return apiReply(ApiResults.apiSetGroupGrant, ctx.core.apiSetGroupGrant(ctx.actor, ctx.workspaceId, ...args))
 }
-export const removeGroupGrant = async function removeGroupGrant(
+export const removeGroupGrant = function removeGroupGrant(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiRemoveGroupGrant']>
-): Promise<typeof ApiResults.apiRemoveGroupGrant.Type> {
+): ApiEffect<typeof ApiResults.apiRemoveGroupGrant.Type> {
   return apiReply(ApiResults.apiRemoveGroupGrant, ctx.core.apiRemoveGroupGrant(ctx.actor, ctx.workspaceId, ...args))
 }

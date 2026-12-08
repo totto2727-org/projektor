@@ -23,7 +23,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       '`baseRevisionId` to update_wiki_page or patch_wiki_page as `baseRevision: {kind:"matches", revisionId}`. ' +
       'If the draft omits `baseRevisionId`, pass `baseRevision: {kind:"no-revision"}`. ' +
       'Updates reject a stale base. Section patches check only the target section for conflicts.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiDraftsService.getWikiDraft(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
@@ -37,7 +37,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       'creating a new one. Not a revision and not visible to other users. Callers should ' +
       'debounce their own call frequency (e.g. ~1s after the last edit) — this tool does ' +
       'no server-side throttling.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const { slug, ...rest } = input
       return wikiDraftsService.saveWikiDraft(ctx, requireStringArgument(slug, 'slug'), rest)
     },
@@ -58,7 +58,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       "Delete the calling user's draft for a wiki page by id or slug (a no-op if there " +
       'is none). Call this after a successful publish, or whenever the user explicitly ' +
       'discards unsaved changes.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiDraftsService.discardWikiDraft(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
@@ -72,7 +72,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       'only appears for callers who could see that project. Each result includes ' +
       '`purgeAfter` (unix seconds) — the page is permanently removed by purge_wiki_trash ' +
       'once that time passes (30 days after deletion).',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.listWikiTrash(ctx, input)
     },
     inputSchema: objectInputSchema({
@@ -95,7 +95,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       'conflict names the colliding slug; rename that page first, then retry. The ' +
       "restored page's parent may itself still be trashed; if so the page appears as a " +
       'root until the parent is also restored.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.undeleteWikiPage(ctx, requireStringArgument(input.id, 'id'))
     },
     inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Trashed page ID') }),
@@ -110,7 +110,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       'any live child left pointing at a purged page. Irreversible. Owner/admin only. Also ' +
       'runs automatically once daily via a Workers Cron Trigger — call this manually only ' +
       'to force an off-cycle purge.',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return wikiService.purgeExpiredWikiPages(ctx)
     },
     inputSchema: objectInputSchema(),

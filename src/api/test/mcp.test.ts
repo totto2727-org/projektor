@@ -1,5 +1,5 @@
 import { describe, expect, test, beforeAll } from '@effect/vitest'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import { pluginRegistry } from '#api/plugins/registry.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -86,8 +86,8 @@ const seedMcpPlugin = async (): Promise<McpPluginFixture> => {
           },
           required: ['requiredString'],
         },
-        async handler(input) {
-          return Promise.try(() => {
+        handler(input) {
+          return Effect.sync(() => {
             received.push(input)
             return input
           })

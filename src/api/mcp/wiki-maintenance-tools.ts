@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+
 import * as wikiService from '#api/services/wiki.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
@@ -20,8 +22,10 @@ export const wikiMaintenanceTools: MCPTool[] = [
     description:
       'Get the wiki page hierarchy as a nested tree, optionally filtered by project. Returns ' +
       '`{items}` — the root nodes (see /projektor/agents/response-conventions/).',
-    async handler(input, ctx) {
-      return toPage(await wikiService.getWikiTree(ctx, input))
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        return toPage(yield* wikiService.getWikiTree(ctx, input))
+      })
     },
     inputSchema: objectInputSchema({
       projectId: describedInputProperty('string', 'Filter to pages belonging to this project ID'),
@@ -35,7 +39,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'List pages that link to the given page via a resolved [[wikilink]] or same-workspace ' +
       'URL (id-backed, so renames never break a backlink). Each result includes a snippet of ' +
       "the citing text when it can still be located in the source page's current content.",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.getWikiBacklinks(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
@@ -51,7 +55,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'A broken link auto-resolves when a page matching its title/slug is created, ' +
       'renamed to match it, or restored from the trash (PROJ-814); backfill_wiki_links ' +
       '(or re-saving the linking page) also still re-resolves it.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.listBrokenWikiLinks(ctx, input)
     },
     inputSchema: objectInputSchema({
@@ -67,9 +71,11 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'incrementally and resume after a timeout. Skips trashed pages. Pass back `nextCursor` ' +
       'as `cursor` to continue; call repeatedly until `nextCursor` is absent. `updatedSince` ' +
       '(unix seconds) limits the scope to pages touched at/after that time. Owner/admin only.',
-    async handler(input, ctx) {
-      const result = await wikiService.backfillWikiLinks(ctx, input)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const result = yield* wikiService.backfillWikiLinks(ctx, input)
+        return result
+      })
     },
     inputSchema: objectInputSchema({
       cursor: {
@@ -86,7 +92,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List revision history for a wiki page',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.listWikiRevisions(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], { slug: { type: 'string' } }),
@@ -95,7 +101,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'Get the content of a specific wiki revision by its ID',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const slug = requireStringArgument(input.slug, 'slug')
       const revisionId = requireStringArgument(input.revisionId, 'revisionId')
       return wikiService.getWikiRevision(ctx, slug, revisionId)
@@ -114,7 +120,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'string "current" (default when omitted). Same unified diff format as ' +
       "update_wiki_page/patch_wiki_page's conflict responses (--- base / +++ current, " +
       '@@ hunk headers).',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const slug = requireStringArgument(input.slug, 'slug')
       const revisionId = requireStringArgument(input.revisionId, 'revisionId')
       return wikiService.getWikiRevisionDiff(ctx, slug, revisionId, { against: input.against })
@@ -134,7 +140,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'frontmatter block (creating one if it had none) and records a revision, same as any ' +
       'other content edit — including its conflict check, so a concurrent edit racing the ' +
       'stamp is rejected rather than reverted. Not allowed for viewers.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.verifyWikiPage(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
@@ -149,7 +155,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       '(verify_interval elapsed since verified_at), unverified (verify_interval declared but ' +
       'never verified), or explicitly status: stale|deprecated. Same rule search_wiki uses to ' +
       'demote results (R7).',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.listStaleWikiPages(ctx, input)
     },
     inputSchema: objectInputSchema({
@@ -168,7 +174,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       "workspace-global (living under a workspace 'Templates' page) but a project-scoped " +
       'template is allowed and follows the same project-visibility rule as any other ' +
       'project-scoped page.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.listWikiTemplates(ctx, input)
     },
     inputSchema: objectInputSchema({

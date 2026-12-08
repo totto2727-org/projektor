@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
@@ -37,20 +37,25 @@ export const githubPlugin = definePlugin({
       description: 'Link a GitHub pull request to an issue',
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       inputSchema,
-      async handler(input, ctx) {
-        if (!isGitHubLinkInput(input)) {
-          throw new ValidationError(validationIssues(['Invalid pull request link']))
-        }
-        const { issueId, prUrl, prNumber, repo } = input
-        const id = SecureRandom.uuidV4Unsafe()
-        await ctx.db
-          .prepare(
-            'INSERT INTO github_links (id, issue_id, pr_url, pr_number, repo, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-          )
-          .bind(id, issueId, prUrl, prNumber, repo, currentEpochSeconds())
-          .run()
-        return { id }
-      },
+      handler: (input, ctx) =>
+        Effect.gen(function* () {
+          if (!isGitHubLinkInput(input)) {
+            return yield* Effect.fail(new ValidationError(validationIssues(['Invalid pull request link'])))
+          }
+          const { issueId, prUrl, prNumber, repo } = input
+          const id = SecureRandom.uuidV4Unsafe()
+          yield* Effect.tryPromise({
+            try: async () =>
+              ctx.db
+                .prepare(
+                  'INSERT INTO github_links (id, issue_id, pr_url, pr_number, repo, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+                )
+                .bind(id, issueId, prUrl, prNumber, repo, currentEpochSeconds())
+                .run(),
+            catch: (error) => error,
+          })
+          return { id }
+        }),
     }),
   ],
 })

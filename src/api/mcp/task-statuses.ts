@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { Effect, String, Predicate } from 'effect'
 
 import { createTaskStatus, deleteTaskStatus, listTaskStatuses, updateTaskStatus } from '#api/services/task-statuses.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
@@ -11,7 +11,7 @@ export const taskStatusesTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List all task statuses configured for the workspace',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return listTaskStatuses(ctx)
     },
     inputSchema: objectInputSchema(),
@@ -20,7 +20,7 @@ export const taskStatusesTools: MCPTool[] = [
   {
     annotations: CREATE,
     description: 'Create a new task status for the workspace (owner/admin only)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return createTaskStatus(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['key', 'name', 'category'], {
@@ -40,12 +40,14 @@ export const taskStatusesTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description: 'Update a task status (owner/admin only)',
-    async handler(input, ctx) {
-      const { id, ...fields } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return updateTaskStatus(ctx, id, fields)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id, ...fields } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return updateTaskStatus(ctx, id, fields)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },
@@ -71,12 +73,14 @@ export const taskStatusesTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Delete a task status (owner/admin only). Fails if the status is in use or is the default.',
-    async handler(input, ctx) {
-      const { id } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return deleteTaskStatus(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return deleteTaskStatus(ctx, id)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },

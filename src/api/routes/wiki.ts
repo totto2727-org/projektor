@@ -1,8 +1,7 @@
-import { Iterable, Predicate, Schema } from 'effect'
+import { Effect, Iterable, Predicate, Schema } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 
 import { coreFileRequest } from '#api/http/core-files.ts'
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse, optionalJsonObject } from '#api/http/route.ts'
 import { serviceContext } from '#api/services/types.ts'
 import * as wikiWatchersService from '#api/services/wiki-watchers.ts'
@@ -31,9 +30,10 @@ import * as wikiService from '#api/services/wiki.ts'
  */
 
 export const wikiRoutes = [
-  workspaceRoute('GET', '/api/wiki', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
+  workspaceRoute('GET', '/api/wiki', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
       const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
       const parentId = httpContext.url.searchParams.get('parentId') ?? undefined
       const type = httpContext.url.searchParams.get('type') ?? undefined
@@ -46,7 +46,7 @@ export const wikiRoutes = [
       const includeTemplatesParam = httpContext.url.searchParams.get('includeTemplates') ?? undefined
       const includeTemplates = includeTemplatesParam === 'true' || includeTemplatesParam === '1' ? true : undefined
       return jsonResponse(
-        await wikiService.listWikiPages(ctx, {
+        yield* wikiService.listWikiPages(ctx, {
           parentId,
           projectId,
           type,
@@ -56,37 +56,35 @@ export const wikiRoutes = [
           includeWorkspacePages: httpContext.url.searchParams.get('includeWorkspacePages') ?? undefined,
         }),
       )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/wiki/tree', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/tree', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
       const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
       return jsonResponse(
-        await wikiService.getWikiTree(ctx, {
+        yield* wikiService.getWikiTree(ctx, {
           projectId,
           includeWorkspacePages: httpContext.url.searchParams.get('includeWorkspacePages') ?? undefined,
         }),
       )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/wiki/search', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const searchTerm = httpContext.url.searchParams.get('q') ?? ''
-    const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
-    const limit = httpContext.url.searchParams.get('limit') ?? undefined
-    const offset = httpContext.url.searchParams.get('offset') ?? undefined
-    const updatedSince = httpContext.url.searchParams.get('updatedSince') ?? undefined
-    const type = httpContext.url.searchParams.get('type') ?? undefined
-    const status = httpContext.url.searchParams.get('status') ?? undefined
-    const tags = httpContext.url.searchParams.get('tags') ?? undefined
-    try {
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/search', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const searchTerm = httpContext.url.searchParams.get('q') ?? ''
+      const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
+      const limit = httpContext.url.searchParams.get('limit') ?? undefined
+      const offset = httpContext.url.searchParams.get('offset') ?? undefined
+      const updatedSince = httpContext.url.searchParams.get('updatedSince') ?? undefined
+      const type = httpContext.url.searchParams.get('type') ?? undefined
+      const status = httpContext.url.searchParams.get('status') ?? undefined
+      const tags = httpContext.url.searchParams.get('tags') ?? undefined
+
       return jsonResponse(
-        await wikiService.searchWiki(ctx, {
+        yield* wikiService.searchWiki(ctx, {
           query: searchTerm,
           projectId,
           limit,
@@ -98,121 +96,112 @@ export const wikiRoutes = [
           includeWorkspacePages: httpContext.url.searchParams.get('includeWorkspacePages') ?? undefined,
         }),
       )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/wiki/broken-links', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/broken-links', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
       const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
-      return jsonResponse(await wikiService.listBrokenWikiLinks(ctx, { projectId }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/wiki/stale-pages', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
+      return jsonResponse(yield* wikiService.listBrokenWikiLinks(ctx, { projectId }))
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/stale-pages', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
       const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
       const limit = httpContext.url.searchParams.get('limit') ?? undefined
       const offset = httpContext.url.searchParams.get('offset') ?? undefined
       return jsonResponse(
-        await wikiService.listStaleWikiPages(ctx, {
+        yield* wikiService.listStaleWikiPages(ctx, {
           projectId,
           limit,
           offset,
           includeWorkspacePages: httpContext.url.searchParams.get('includeWorkspacePages') ?? undefined,
         }),
       )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/wiki/templates', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
-      return jsonResponse(await wikiService.listWikiTemplates(ctx, { projectId }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('POST', '/api/wiki/backfill-links', {
-    payload: optionalJsonObject,
-    handle: async (httpContext, payload) => {
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/templates', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
 
-      return jsonResponse(await wikiService.backfillWikiLinks(ctx, payload))
-    },
+      const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
+      return jsonResponse(yield* wikiService.listWikiTemplates(ctx, { projectId }))
+    }),
+  ),
+  workspaceRoute('POST', '/api/wiki/backfill-links', {
+    payload: optionalJsonObject,
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+
+        return jsonResponse(yield* wikiService.backfillWikiLinks(ctx, payload))
+      }),
   }),
-  workspaceRoute('GET', '/api/wiki/watches', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await wikiWatchersService.listWikiWatches(ctx))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/wiki/notifications', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
+  workspaceRoute('GET', '/api/wiki/watches', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(yield* wikiWatchersService.listWikiWatches(ctx))
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/notifications', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
       const unreadOnly = httpContext.url.searchParams.get('unreadOnly') ?? undefined
       const limit = httpContext.url.searchParams.get('limit') ?? undefined
       const offset = httpContext.url.searchParams.get('offset') ?? undefined
-      return jsonResponse(await wikiWatchersService.listWikiNotifications(ctx, { unreadOnly, limit, offset }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+      return jsonResponse(yield* wikiWatchersService.listWikiNotifications(ctx, { unreadOnly, limit, offset }))
+    }),
+  ),
   workspaceRoute('POST', '/api/wiki/notifications/read', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+
+        return jsonResponse(yield* wikiWatchersService.markWikiNotificationsRead(ctx, payload))
+      }),
+  }),
+  workspaceRoute('GET', '/api/wiki/trash', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
 
-      return jsonResponse(await wikiWatchersService.markWikiNotificationsRead(ctx, payload))
-    },
-  }),
-  workspaceRoute('GET', '/api/wiki/trash', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
       const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
       const limit = httpContext.url.searchParams.get('limit') ?? undefined
       const offset = httpContext.url.searchParams.get('offset') ?? undefined
-      return jsonResponse(await wikiService.listWikiTrash(ctx, { projectId, limit, offset }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('POST', '/api/wiki/trash/:id/undelete', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await wikiService.undeleteWikiPage(ctx, pathParam(httpContext, 'id')))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('POST', '/api/wiki/purge-trash', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await wikiService.purgeExpiredWikiPages(ctx))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/wiki/changes', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
+      return jsonResponse(yield* wikiService.listWikiTrash(ctx, { projectId, limit, offset }))
+    }),
+  ),
+  workspaceRoute('POST', '/api/wiki/trash/:id/undelete', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(yield* wikiService.undeleteWikiPage(ctx, pathParam(httpContext, 'id')))
+    }),
+  ),
+  workspaceRoute('POST', '/api/wiki/purge-trash', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(yield* wikiService.purgeExpiredWikiPages(ctx))
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/changes', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
       const since = httpContext.url.searchParams.get('since') ?? undefined
       const limit = httpContext.url.searchParams.get('limit') ?? undefined
       const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
       const watchedOnly = httpContext.url.searchParams.get('watchedOnly') ?? undefined
-      return jsonResponse(await wikiWatchersService.listWikiChanges(ctx, { since, limit, projectId, watchedOnly }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/wiki/export', async (httpContext) => {
+      return jsonResponse(yield* wikiWatchersService.listWikiChanges(ctx, { since, limit, projectId, watchedOnly }))
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/export', (httpContext) => {
     const query = new URLSearchParams()
     Iterable.forEach(['scope', 'projectId', 'pageId'], (name) => {
       const value = httpContext.url.searchParams.get(name) ?? undefined

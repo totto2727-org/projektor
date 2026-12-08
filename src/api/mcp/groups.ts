@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+
 import {
   addGroupMember,
   createGroup,
@@ -54,9 +56,11 @@ export const groupsTools: MCPTool[] = [
   {
     annotations: CREATE,
     description: 'Create an access group (owner/admin only)',
-    async handler(input, ctx) {
-      const result = await createGroup(ctx, input)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const result = yield* createGroup(ctx, input)
+        return result
+      })
     },
     inputSchema: requiredObjectInputSchema(['name'], {
       name: describedInputProperty('string', 'Group name, unique per workspace (max 100)'),
@@ -67,7 +71,7 @@ export const groupsTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description: 'Rename an access group or change its description (owner/admin only)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const { id, ...fields } = input
       return updateGroup(ctx, requireStringArgument(id, 'id'), fields)
     },
@@ -88,7 +92,7 @@ export const groupsTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Delete an access group; its memberships and project grants cascade (owner/admin only)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return deleteGroup(ctx, requireStringArgument(input.id, 'id'))
     },
     inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Group ID') }),
@@ -97,7 +101,7 @@ export const groupsTools: MCPTool[] = [
   {
     annotations: PLAIN_WRITE,
     description: 'Add a workspace member to an access group (owner/admin only)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const { groupId, ...fields } = input
       return addGroupMember(ctx, requireStringArgument(groupId, 'groupId'), fields)
     },
@@ -110,7 +114,7 @@ export const groupsTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Remove a member from an access group (owner/admin only)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const groupId = requireStringArgument(input.groupId, 'groupId')
       const userId = requireStringArgument(input.userId, 'userId')
       return removeGroupMember(ctx, groupId, userId)
@@ -125,7 +129,7 @@ export const groupsTools: MCPTool[] = [
     annotations: IDEMPOTENT_WRITE,
     description:
       'Grant an access group a role on a project (upsert — changes the role if a grant already exists). Owner/admin only.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const { groupId, ...fields } = input
       return setGroupGrant(ctx, requireStringArgument(groupId, 'groupId'), fields)
     },
@@ -143,7 +147,7 @@ export const groupsTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: "Remove an access group's grant on a project (owner/admin only)",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const groupId = requireStringArgument(input.groupId, 'groupId')
       const projectId = requireStringArgument(input.projectId, 'projectId')
       return removeGroupGrant(ctx, groupId, projectId)

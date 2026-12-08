@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { Effect, String, Predicate } from 'effect'
 
 import {
   createIssue,
@@ -160,25 +160,27 @@ export const issuesTools: MCPTool[] = [
       ...VIEW_FIELDS_PROPS,
     }),
     annotations: READ,
-    async handler(input, ctx) {
-      const { rest: shapeRest, ...shape } = splitShapeOpts(input)
-      const { rest, bodyChars } = splitBodyChars(shapeRest)
-      const result = await listIssues(ctx, rest)
-      /*
-       * The cursor is derived from the raw rows so a capped page can resume exactly
-       * after its last kept item (PROJ-857's (created_at,id) compound cursor).
-       */
-      const raw = result.items
-      const page = toPage(
-        raw.map((issue) => shapeIssue(withBodyPreview(issue, bodyChars), shape)),
-        result.nextCursor,
-        Predicate.isNullish(result.total) ? undefined : { total: result.total },
-      )
-      return capPage(page, {
-        cursorOf: (index) => {
-          const row = raw.at(index)
-          return Predicate.isNullish(row) ? undefined : `${row.created_at}:${row.id}`
-        },
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { rest: shapeRest, ...shape } = splitShapeOpts(input)
+        const { rest, bodyChars } = splitBodyChars(shapeRest)
+        const result = yield* listIssues(ctx, rest)
+        /*
+         * The cursor is derived from the raw rows so a capped page can resume exactly
+         * after its last kept item (PROJ-857's (created_at,id) compound cursor).
+         */
+        const raw = result.items
+        const page = toPage(
+          raw.map((issue) => shapeIssue(withBodyPreview(issue, bodyChars), shape)),
+          result.nextCursor,
+          Predicate.isNullish(result.total) ? undefined : { total: result.total },
+        )
+        return capPage(page, {
+          cursorOf: (index) => {
+            const row = raw.at(index)
+            return Predicate.isNullish(row) ? undefined : `${row.created_at}:${row.id}`
+          },
+        })
       })
     },
   },
@@ -195,25 +197,27 @@ export const issuesTools: MCPTool[] = [
       ...VIEW_FIELDS_PROPS,
     }),
     annotations: READ,
-    async handler(input, ctx) {
-      const { rest: shapeRest, ...shape } = splitShapeOpts(input)
-      const { cursor, ...rest } = shapeRest as { cursor?: string } & Record<string, unknown>
-      const issue = (await getIssue(ctx, rest)) as Record<string, unknown>
-      const shaped = shapeIssue(issue, shape)
-      if (!Predicate.isString(shaped.body)) {
-        return shaped
-      }
-      // PROJ-892: a long body is windowed; \`next\` continues it.
-      const bodyWindow = windowText(shaped.body, { cursor, max: ISSUE_BODY_MAX_CHARS })
-      if (!isNonEmptyText(bodyWindow.next) && Predicate.isNullish(cursor)) {
-        return shaped
-      }
-      return {
-        ...shaped,
-        body: bodyWindow.text,
-        bodyTotalChars: bodyWindow.totalChars,
-        ...(isNonEmptyText(bodyWindow.next) ? { bodyTruncated: true, next: bodyWindow.next } : undefined),
-      }
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { rest: shapeRest, ...shape } = splitShapeOpts(input)
+        const { cursor, ...rest } = shapeRest as { cursor?: string } & Record<string, unknown>
+        const issue = (yield* getIssue(ctx, rest)) as Record<string, unknown>
+        const shaped = shapeIssue(issue, shape)
+        if (!Predicate.isString(shaped.body)) {
+          return shaped
+        }
+        // PROJ-892: a long body is windowed; \`next\` continues it.
+        const bodyWindow = windowText(shaped.body, { cursor, max: ISSUE_BODY_MAX_CHARS })
+        if (!isNonEmptyText(bodyWindow.next) && Predicate.isNullish(cursor)) {
+          return shaped
+        }
+        return {
+          ...shaped,
+          body: bodyWindow.text,
+          bodyTotalChars: bodyWindow.totalChars,
+          ...(isNonEmptyText(bodyWindow.next) ? { bodyTruncated: true, next: bodyWindow.next } : undefined),
+        }
+      })
     },
   },
   {
@@ -234,17 +238,19 @@ export const issuesTools: MCPTool[] = [
       ...VIEW_FIELDS_PROPS,
     }),
     annotations: READ,
-    async handler(input, ctx) {
-      const { rest: shapeRest, ...shape } = splitShapeOpts(input)
-      const { rest, bodyChars } = splitBodyChars(shapeRest)
-      const result = (await getIssuesBatch(ctx, rest)) as {
-        items: Record<string, unknown>[]
-        missing: string[]
-      }
-      return {
-        items: result.items.map((item) => shapeIssue(withBodyPreview(item, bodyChars), shape)),
-        missing: result.missing,
-      }
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { rest: shapeRest, ...shape } = splitShapeOpts(input)
+        const { rest, bodyChars } = splitBodyChars(shapeRest)
+        const result = (yield* getIssuesBatch(ctx, rest)) as {
+          items: Record<string, unknown>[]
+          missing: string[]
+        }
+        return {
+          items: result.items.map((item) => shapeIssue(withBodyPreview(item, bodyChars), shape)),
+          missing: result.missing,
+        }
+      })
     },
   },
   {
@@ -255,7 +261,7 @@ export const issuesTools: MCPTool[] = [
       "— see get_workflow's definition of ready. get_prioritized_issues excludes issues " +
       "missing these by default. Verification isn't part of the readiness bar (PROJ-738) — " +
       "it's required later, in the completionReport when entering review/done.",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return createIssue(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['projectId', 'title'], {
@@ -280,12 +286,14 @@ export const issuesTools: MCPTool[] = [
       'an agent requires completionReport. Agents CAN transition directly to done (no human ' +
       "approval gate) — but if the completionReport.verification isn't externally checkable (no " +
       'CI run/PR/commit link), the issue is flagged needsAudit:true for after-the-fact human review.',
-    async handler(input, ctx) {
-      const { id, ...fields } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return updateIssue(ctx, id, fields)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id, ...fields } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return updateIssue(ctx, id, fields)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: describedInputProperty('string', 'UUID of the issue, or a ref like PROJ-42'),
@@ -319,8 +327,10 @@ export const issuesTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'Search issues by keyword in title or body',
-    async handler(input, ctx) {
-      return toPage((await searchIssues(ctx, input)) as unknown[])
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        return toPage((yield* searchIssues(ctx, input)) as unknown[])
+      })
     },
     inputSchema: requiredObjectInputSchema(['query'], {
       query: { type: 'string', minLength: MIN_ISSUE_SEARCH_QUERY_LENGTH },
@@ -335,12 +345,14 @@ export const issuesTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Delete an issue by ID or ref (e.g. PROJ-42)',
-    async handler(input, ctx) {
-      const { id } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return deleteIssue(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return deleteIssue(ctx, id)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: describedInputProperty('string', 'UUID of the issue, or a ref like PROJ-42'),
@@ -356,7 +368,7 @@ export const issuesTools: MCPTool[] = [
       'If none of the open issues pass, the ranked (not-ready) list is returned anyway with ' +
       '`degraded: true` on the response and `needsGrooming`/`missingCriteria` on each issue, rather than ' +
       'an empty array — empty otherwise means "no open work", which would be a lie.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return getPrioritizedIssues(ctx, input)
     },
     inputSchema: objectInputSchema({

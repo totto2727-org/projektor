@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+
 import { listProjectActivity } from '#api/services/project-activity.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
@@ -15,8 +17,10 @@ export const projectActivityTools: MCPTool[] = [
       'List recent activity events for a project across issues, comments, wiki pages, and sprints. ' +
       'Returns `{items}` ordered most-recent first; a result over ~20,000 chars is cut to fit with ' +
       '`truncated:true` (lower `limit` or raise `since`). See /projektor/agents/response-conventions/.',
-    async handler(input, ctx) {
-      return capPage(toPage(await listProjectActivity(ctx, input)))
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        return capPage(toPage(yield* listProjectActivity(ctx, input)))
+      })
     },
     inputSchema: requiredObjectInputSchema(
       ['projectId'],

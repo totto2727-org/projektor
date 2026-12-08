@@ -35,7 +35,7 @@ export type ApiResponse = HttpServerResponse.HttpServerResponse | Response
 
 type Method = HttpMethod.HttpMethod | '*'
 type RoutePolicy = Readonly<{ method: Method; conditional?: boolean; allowQueryWorkspaceFallback?: boolean }>
-type HandlerResult<R> = ApiResponse | Promise<ApiResponse> | Effect.Effect<ApiResponse, unknown, R>
+type HandlerResult<R> = ApiResponse | Effect.Effect<ApiResponse, unknown, R>
 type Handler<Input, R> = (input: Input) => HandlerResult<R>
 type PayloadHandler<Input, A, R, D> = Readonly<{
   payload: Effect.Effect<A, unknown, D>
@@ -98,13 +98,7 @@ const runHandler = <Input, R, HandlerR, A = never, D = never>(
       : Effect.map(Effect.mapError(handler.payload, payloadError), (payload): HandlerResult<HandlerR> =>
           handler.handle(request, payload),
         )
-    if (Effect.isEffect(result)) {
-      return yield* result
-    }
-    if (HttpServerResponse.isHttpServerResponse(result) || result instanceof Response) {
-      return result
-    }
-    return yield* Effect.tryPromise({ try: async () => result, catch: (error) => error })
+    return Effect.isEffect(result) ? yield* result : result
   }).pipe(Effect.map(fromApiResponse), Effect.catchDefect(Effect.fail))
   return Effect.matchEffect(response, { onFailure: requestErrorResponse, onSuccess: Effect.succeed })
 }

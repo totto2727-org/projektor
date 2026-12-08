@@ -1,7 +1,6 @@
-import { Array } from 'effect'
+import { Effect, Array } from 'effect'
 import { makeCoreClient } from 'projektor/core-client'
 
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { authenticatedRoute, jsonResponse } from '#api/http/route.ts'
 import { getWorkflow } from '#api/services/workflow.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
@@ -14,8 +13,8 @@ const workflowVersionParameter = function workflowVersionParameter(values: strin
 }
 
 export const workflowRoutes = [
-  authenticatedRoute('GET', '/api/workflow', async (httpContext) => {
-    try {
+  authenticatedRoute('GET', '/api/workflow', (httpContext) =>
+    Effect.gen(function* () {
       /*
        * Normally a single string; a repeated `?ifVersion=` is passed through as an
        * array so the service's Zod schema rejects it as an invalid type (400), the
@@ -23,13 +22,11 @@ export const workflowRoutes = [
        */
       const ifVersion = workflowVersionParameter(httpContext.url.searchParams.getAll('ifVersion'))
       return jsonResponse(
-        await getWorkflow(
+        yield* getWorkflow(
           { core: makeCoreClient(httpContext.env.CORE), actor: httpContext.identity.actor },
           { ifVersion },
         ),
       )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+    }),
+  ),
 ]

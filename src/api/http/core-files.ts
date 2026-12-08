@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
 
 import { CORE_ACTOR_HEADER } from '#core/contract.ts'
 
@@ -10,13 +10,13 @@ import type { WorkspaceInput } from './route.ts'
  * @param {WorkspaceInput} input The API request with its verified actor and selected workspace.
  * @param {string} pathname Internal Core file route.
  * @param {Request} [upload] Original upload request supplying its stream and Content-Type.
- * @returns {Promise<Response>} The unbuffered response from Core.
+ * @returns {Effect.Effect<Response, unknown>} An effect yielding the unbuffered response from Core.
  */
-export const coreFileRequest = async (
+export const coreFileRequest = (
   { request, env, identity, workspace }: WorkspaceInput,
   pathname: string,
   upload?: Request,
-): Promise<Response> => {
+): Effect.Effect<Response, unknown> => {
   const url = new URL(pathname, 'https://core.internal')
   url.searchParams.set('workspaceId', workspace.id)
   const headers = new Headers({ [CORE_ACTOR_HEADER]: JSON.stringify(identity.actor) })
@@ -24,7 +24,9 @@ export const coreFileRequest = async (
   if (Predicate.isNotNullish(contentType)) {
     headers.set('Content-Type', contentType)
   }
-  return env.CORE.fetch(
-    new Request(url, { method: request.method, headers, body: upload?.body, signal: request.signal }),
-  )
+  return Effect.tryPromise({
+    try: async () =>
+      env.CORE.fetch(new Request(url, { method: request.method, headers, body: upload?.body, signal: request.signal })),
+    catch: (error) => error,
+  })
 }

@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { Effect, String, Predicate } from 'effect'
 
 import {
   completeSprint,
@@ -20,7 +20,7 @@ export const sprintsTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List sprints for a project, ordered by creation date',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return listSprints(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['projectId'], {
@@ -31,12 +31,14 @@ export const sprintsTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'Get a sprint by ID',
-    async handler(input, ctx) {
-      const { id } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return getSprint(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return getSprint(ctx, id)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: describedInputProperty('string', 'Sprint UUID'),
@@ -46,7 +48,7 @@ export const sprintsTools: MCPTool[] = [
   {
     annotations: CREATE,
     description: 'Create a new sprint in a project',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return createSprint(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['projectId', 'name'], {
@@ -61,12 +63,14 @@ export const sprintsTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description: 'Update sprint name, goal, status or dates. Use clear to remove optional fields.',
-    async handler(input, ctx) {
-      const { id, ...fields } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return updateSprint(ctx, id, fields)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id, ...fields } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return updateSprint(ctx, id, fields)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },
@@ -88,12 +92,14 @@ export const sprintsTools: MCPTool[] = [
   {
     annotations: PLAIN_WRITE,
     description: 'Mark an active sprint as completed',
-    async handler(input, ctx) {
-      const { id } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return completeSprint(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return completeSprint(ctx, id)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: describedInputProperty('string', 'Sprint UUID'),
@@ -103,12 +109,14 @@ export const sprintsTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Delete a sprint (issues in the sprint will have their sprint_id cleared)',
-    async handler(input, ctx) {
-      const { id } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return deleteSprint(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return deleteSprint(ctx, id)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: describedInputProperty('string', 'Sprint UUID'),
@@ -118,7 +126,7 @@ export const sprintsTools: MCPTool[] = [
   {
     annotations: PLAIN_WRITE,
     description: 'Bulk move issues into a sprint by setting their sprint_id',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return moveIssuesToSprint(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['sprintId', 'issueIds'], {

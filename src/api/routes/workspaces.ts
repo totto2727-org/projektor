@@ -1,9 +1,8 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 import type { HttpServerResponse } from 'effect/http'
 
 import { coreFileRequest } from '#api/http/core-files.ts'
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import type { WorkspaceInput } from '#api/http/route.ts'
 import { requireInteractiveHuman } from '#api/middleware/auth.ts'
@@ -60,153 +59,148 @@ const connectorsDenied = function connectorsDenied(
 }
 
 export const workspacesRoutes = [
-  workspaceRoute('GET', '/api/workspaces/:slug', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const { workspace } = httpContext
-    try {
-      return jsonResponse(await getWorkspaceWithMembers(ctx, workspace))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+  workspaceRoute('GET', '/api/workspaces/:slug', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const { workspace } = httpContext
+
+      return jsonResponse(yield* getWorkspaceWithMembers(ctx, workspace))
+    }),
+  ),
   workspaceRoute('PATCH', '/api/workspaces/:slug', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
-      const ctx = serviceContext(httpContext)
-      return jsonResponse(await updateWorkspace(ctx, payload))
-    },
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* updateWorkspace(ctx, payload))
+      }),
   }),
   workspaceRoute('POST', '/api/workspaces/:slug/members', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* inviteMember(ctx, payload), HTTP_CREATED)
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/workspaces/:slug/members/:userId', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
-      return jsonResponse(await inviteMember(ctx, payload), HTTP_CREATED)
-    },
-  }),
-  workspaceRoute('DELETE', '/api/workspaces/:slug/members/:userId', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await removeMember(ctx, pathParam(httpContext, 'userId')))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+
+      return jsonResponse(yield* removeMember(ctx, pathParam(httpContext, 'userId')))
+    }),
+  ),
   workspaceRoute('PATCH', '/api/workspaces/:slug/members/:userId', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
-      const ctx = serviceContext(httpContext)
-      return jsonResponse(await updateMemberRole(ctx, pathParam(httpContext, 'userId'), payload))
-    },
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* updateMemberRole(ctx, pathParam(httpContext, 'userId'), payload))
+      }),
   }),
   workspaceRoute('POST', '/api/workspaces/:slug/tokens', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const denied = requireInteractiveHuman(httpContext.identity.principal.auth, WORKSPACE_TOKEN_HUMAN_ONLY)
+        if (denied) {
+          return denied
+        }
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* createToken(ctx, payload), HTTP_CREATED)
+      }),
+  }),
+  workspaceRoute('GET', '/api/workspaces/:slug/tokens', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(yield* listTokens(ctx))
+    }),
+  ),
+  workspaceRoute('DELETE', '/api/workspaces/:slug/tokens/:tokenId', (httpContext) =>
+    Effect.gen(function* () {
       const denied = requireInteractiveHuman(httpContext.identity.principal.auth, WORKSPACE_TOKEN_HUMAN_ONLY)
       if (denied) {
         return denied
       }
       const ctx = serviceContext(httpContext)
-      return jsonResponse(await createToken(ctx, payload), HTTP_CREATED)
-    },
-  }),
-  workspaceRoute('GET', '/api/workspaces/:slug/tokens', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await listTokens(ctx))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('DELETE', '/api/workspaces/:slug/tokens/:tokenId', async (httpContext) => {
-    const denied = requireInteractiveHuman(httpContext.identity.principal.auth, WORKSPACE_TOKEN_HUMAN_ONLY)
-    if (denied) {
-      return denied
-    }
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await revokeToken(ctx, pathParam(httpContext, 'tokenId')))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/workspaces/:slug/connectors', async (httpContext) => {
-    const denied = connectorsDenied(httpContext)
-    if (denied) {
-      return denied
-    }
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await listConnectorGrants(ctx))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('DELETE', '/api/workspaces/:slug/connectors/:grantId', async (httpContext) => {
-    const denied = connectorsDenied(httpContext)
-    if (denied) {
-      return denied
-    }
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await revokeConnectorGrant(ctx, pathParam(httpContext, 'grantId')))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('DELETE', '/api/workspaces/:slug', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
+
+      return jsonResponse(yield* revokeToken(ctx, pathParam(httpContext, 'tokenId')))
+    }),
+  ),
+  workspaceRoute('GET', '/api/workspaces/:slug/connectors', (httpContext) =>
+    Effect.gen(function* () {
+      const denied = connectorsDenied(httpContext)
+      if (denied) {
+        return denied
+      }
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(yield* listConnectorGrants(ctx))
+    }),
+  ),
+  workspaceRoute('DELETE', '/api/workspaces/:slug/connectors/:grantId', (httpContext) =>
+    Effect.gen(function* () {
+      const denied = connectorsDenied(httpContext)
+      if (denied) {
+        return denied
+      }
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(yield* revokeConnectorGrant(ctx, pathParam(httpContext, 'grantId')))
+    }),
+  ),
+  workspaceRoute('DELETE', '/api/workspaces/:slug', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
       return jsonResponse(
-        await deleteWorkspace(
+        yield* deleteWorkspace(
           ctx,
           pathParam(httpContext, 'slug'),
           httpContext.env.DEFAULT_WORKSPACE_SLUG ?? 'projektor',
         ),
       )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/workspaces/:slug/brand', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const { workspace } = httpContext
-    try {
-      return jsonResponse(await getWorkspaceBrand(ctx, workspace.slug))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('PATCH', '/api/workspaces/:slug/brand', {
-    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
+    }),
+  ),
+  workspaceRoute('GET', '/api/workspaces/:slug/brand', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
       const { workspace } = httpContext
-      return jsonResponse(await updateWorkspaceBrand(ctx, workspace.slug, payload))
-    },
+
+      return jsonResponse(yield* getWorkspaceBrand(ctx, workspace.slug))
+    }),
+  ),
+  workspaceRoute('PATCH', '/api/workspaces/:slug/brand', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        const { workspace } = httpContext
+        return jsonResponse(yield* updateWorkspaceBrand(ctx, workspace.slug, payload))
+      }),
   }),
-  workspaceRoute('POST', '/api/workspaces/:slug/brand/logo', async (httpContext) =>
+  workspaceRoute('POST', '/api/workspaces/:slug/brand/logo', (httpContext) =>
     coreFileRequest(httpContext, '/workspace-logo', httpContext.request),
   ),
-  workspaceRoute('DELETE', '/api/workspaces/:slug/brand/logo', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      await deleteWorkspaceLogo(ctx)
+  workspaceRoute('DELETE', '/api/workspaces/:slug/brand/logo', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      yield* deleteWorkspaceLogo(ctx)
       return new Response(undefined, { status: 204 })
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/workspaces/:slug/brand/logo', async (httpContext) =>
+    }),
+  ),
+  workspaceRoute('GET', '/api/workspaces/:slug/brand/logo', (httpContext) =>
     coreFileRequest(httpContext, '/workspace-logo'),
   ),
-  workspaceRoute('GET', '/api/workspaces/:slug/mcp-info', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const { workspace } = httpContext
-    const { origin } = new URL(httpContext.request.url)
-    try {
-      return jsonResponse(await getWorkspaceMcpInfo(ctx, workspace, origin))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+  workspaceRoute('GET', '/api/workspaces/:slug/mcp-info', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const { workspace } = httpContext
+      const { origin } = new URL(httpContext.request.url)
+
+      return jsonResponse(yield* getWorkspaceMcpInfo(ctx, workspace, origin))
+    }),
+  ),
 ]

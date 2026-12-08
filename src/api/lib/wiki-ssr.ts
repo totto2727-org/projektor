@@ -46,8 +46,9 @@ export const resolveWikiPageForSsr = (slugOrId: string): Effect.Effect<WikiSsrPa
       return Option.none<WikiSsrPage>()
     }
     const workspace = yield* resolveWorkspace(invocation.env, identity.actor, { kind: 'slug', value: slug })
-    const { title, content, url } = yield* Effect.tryPromise(async () =>
-      getWikiPage(serviceContext({ env: invocation.env, identity, workspace }), slugOrId),
+    const { title, content, url } = yield* getWikiPage(
+      serviceContext({ env: invocation.env, identity, workspace }),
+      slugOrId,
     )
     return Option.some({ title, content, url })
   }).pipe(Effect.orElseSucceed(Option.none<WikiSsrPage>), Effect.map(Option.getOrUndefined))

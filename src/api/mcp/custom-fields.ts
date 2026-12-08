@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { Effect, String, Predicate } from 'effect'
 
 import {
   createCustomFieldDef,
@@ -21,7 +21,7 @@ export const customFieldsTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List all custom field definitions for the workspace',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return listCustomFieldDefs(ctx, optionalStringArgument(input.projectId, 'projectId'))
     },
     inputSchema: objectInputSchema({
@@ -35,7 +35,7 @@ export const customFieldsTools: MCPTool[] = [
   {
     annotations: CREATE,
     description: 'Create a new custom field definition (owner/admin only)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return createCustomFieldDef(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['key', 'label', 'type'], {
@@ -50,12 +50,14 @@ export const customFieldsTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description: 'Update a custom field definition label or options (owner/admin only)',
-    async handler(input, ctx) {
-      const { id, ...fields } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return updateCustomFieldDef(ctx, id, fields)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id, ...fields } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return updateCustomFieldDef(ctx, id, fields)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },
@@ -71,12 +73,14 @@ export const customFieldsTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Delete a custom field definition (owner/admin only). Fails if any issues have values for this field.',
-    async handler(input, ctx) {
-      const { id } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return deleteCustomFieldDef(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return deleteCustomFieldDef(ctx, id)
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },

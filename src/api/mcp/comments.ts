@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import { addComment, deleteComment, listComments, updateComment } from '#api/services/comments.ts'
 import {
@@ -16,8 +16,10 @@ export const commentsTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List comments on an issue. Returns `{items}` (see /projektor/agents/response-conventions/).',
-    async handler(input, ctx) {
-      return toPage(await listComments(ctx, input))
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        return toPage(yield* listComments(ctx, input))
+      })
     },
     inputSchema: Schema.toJsonSchemaDocument(ListCommentsSchema).schema,
     name: 'list_comments',
@@ -25,7 +27,7 @@ export const commentsTools: MCPTool[] = [
   {
     annotations: PLAIN_WRITE,
     description: 'Add a comment to an issue',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return addComment(ctx, input)
     },
     inputSchema: Schema.toJsonSchemaDocument(AddCommentSchema).schema,
@@ -34,7 +36,7 @@ export const commentsTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description: 'Update the body of a comment (author only)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return updateComment(ctx, input)
     },
     inputSchema: Schema.toJsonSchemaDocument(UpdateCommentSchema).schema,
@@ -43,7 +45,7 @@ export const commentsTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Delete a comment (author, admin, or owner)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return deleteComment(ctx, input)
     },
     inputSchema: Schema.toJsonSchemaDocument(DeleteCommentSchema).schema,

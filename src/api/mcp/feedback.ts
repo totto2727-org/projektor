@@ -36,7 +36,7 @@ export const feedbackTools: MCPTool[] = [
       'retrieved later — relay it to the user immediately. Admin/owner only. Optionally restrict ' +
       'browser callers with allowedOrigins (a list of allowed CORS origins); omit it for ' +
       'server-to-server callers.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return createFeedbackSource(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['projectId', 'name'], {
@@ -57,7 +57,7 @@ export const feedbackTools: MCPTool[] = [
       "List a project's feedback sources. Each entry includes id, name, description, whether " +
       'it is active, its allowed origins, a truncated token preview (never the raw token), and ' +
       'created/revoked timestamps. Admin/owner only.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return listFeedbackSources(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['projectId'], { projectId: { type: 'string' } }),
@@ -68,7 +68,7 @@ export const feedbackTools: MCPTool[] = [
     description:
       'Look up a single feedback source by id, including its projectId. Workspace-scoped: a ' +
       'sourceId from another workspace 404s. Any workspace member can read.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return getFeedbackSource(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['sourceId'], { sourceId: { type: 'string' } }),
@@ -81,7 +81,7 @@ export const feedbackTools: MCPTool[] = [
       "is a kill switch: submissions against the source's token are immediately rejected (this is " +
       'reversible — set it back to true to resume; contrast with revoke_feedback_source, which is ' +
       'permanent). Admin/owner only.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return updateFeedbackSource(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['sourceId'], {
@@ -100,7 +100,7 @@ export const feedbackTools: MCPTool[] = [
       "stops working immediately. The source's identity (id), name, description, and all its " +
       'historical feedback are preserved — use this when a token has leaked or needs periodic ' +
       'rotation. Relay the new token to the user so they can update their product code. Admin/owner only.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return rotateFeedbackSourceToken(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['sourceId'], { sourceId: { type: 'string' } }),
@@ -112,7 +112,7 @@ export const feedbackTools: MCPTool[] = [
       'Permanently revoke a feedback source. Its token stops working for good and it can never ' +
       'accept another submission (its historical feedback is retained for reference). To replace ' +
       'a revoked source, create a new one. Admin/owner only.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return revokeFeedbackSource(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['sourceId'], { sourceId: { type: 'string' } }),
@@ -126,7 +126,7 @@ export const feedbackTools: MCPTool[] = [
       "('new'/'reviewed'/'actioned'), linkedIssueId (set once converted to an issue), and " +
       'createdAt. Optionally filter by status or sourceId. Any project member (including ' +
       'viewer) can read.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return listFeedback(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['projectId'], {
@@ -139,7 +139,7 @@ export const feedbackTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description: "Update a feedback item's triage status ('new'/'reviewed'/'actioned'). Member+ (not viewer).",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return updateFeedbackStatus(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['feedbackId', 'status'], {
@@ -155,7 +155,7 @@ export const feedbackTools: MCPTool[] = [
       "body (or a rating-based fallback when there's no body); the feedback item is stamped " +
       "linkedIssueId and its status set to 'actioned'. Rejects (409) if the item was already " +
       'converted. Member+ (not viewer).',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return convertFeedbackToIssue(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['feedbackId'], { feedbackId: { type: 'string' } }),

@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { Effect, String, Predicate } from 'effect'
 
 import { createLink, deleteLink, listLinksForIssue } from '#api/services/issue-links.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
@@ -12,7 +12,7 @@ export const issueLinksTools: MCPTool[] = [
   {
     annotations: CREATE,
     description: 'Create a typed link between two issues (blocks, blocked_by, relates_to, duplicates)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return createLink(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['sourceIssueId', 'targetIssueId', 'type'], {
@@ -29,12 +29,14 @@ export const issueLinksTools: MCPTool[] = [
   {
     annotations: DESTRUCTIVE,
     description: 'Delete an issue link by ID',
-    async handler(input, ctx) {
-      const { id } = input
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required']))
-      }
-      return deleteLink(ctx, { id })
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = input
+        if (!Predicate.isString(id) || String.isEmpty(id)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
+        }
+        return deleteLink(ctx, { id })
+      })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: describedInputProperty('string', 'UUID of the link to delete'),
@@ -44,7 +46,7 @@ export const issueLinksTools: MCPTool[] = [
   {
     annotations: READ,
     description: "List all links for an issue (shows effective type from this issue's perspective)",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return listLinksForIssue(ctx, input)
     },
     inputSchema: requiredObjectInputSchema(['issueId'], {

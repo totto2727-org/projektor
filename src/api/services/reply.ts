@@ -1,18 +1,19 @@
-import { Effect } from 'effect'
-import type { Schema } from 'effect'
+import type { Effect, Schema } from 'effect'
 import { decodeCoreReply } from 'projektor/core-client'
+import type { CorePublicError } from 'projektor/core-client'
+
+export type ApiEffect<A> = Effect.Effect<A, CorePublicError>
 
 /**
  * The only shared adapter machinery is envelope decoding, never operation dispatch.
  *
  * @param {S} schema The expected successful RPC payload schema.
  * @param {Effect.Effect<string, E>} invocation An effect that returns the Core JSON envelope.
- * @returns {Promise<S['Type']>} The decoded success payload. A public Core failure rejects the promise.
+ * @returns {ApiEffect<S['Type']>} An effect yielding the decoded success payload or a public Core failure.
  */
-export const apiReply = async function apiReply<S extends Schema.Top & Readonly<{ DecodingServices: never }>, E>(
+export const apiReply = function apiReply<S extends Schema.Top & Readonly<{ DecodingServices: never }>, E>(
   schema: S,
   invocation: Effect.Effect<string, E>,
-): Promise<S['Type']> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The async API service facades and native Worker hooks await the decoded reply.
-  return Effect.runPromise(decodeCoreReply(schema, invocation))
+): ApiEffect<S['Type']> {
+  return decodeCoreReply(schema, invocation)
 }

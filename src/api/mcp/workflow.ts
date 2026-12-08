@@ -16,7 +16,7 @@ export const workflowTools: MCPTool[] = [
       'content `version` (a stable hash — unchanged unless the spec content changes). Pass a ' +
       'previously-returned version back as `ifVersion` to skip re-reading an unchanged spec: a ' +
       'match returns just `{ unchanged: true, version }` instead of the full content.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return getWorkflow(ctx, input)
     },
     inputSchema: objectInputSchema({

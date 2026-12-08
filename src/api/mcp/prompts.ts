@@ -24,22 +24,17 @@ export const epicGoalPrompt = McpServer.prompt({
   content: (args) =>
     Effect.gen(function* () {
       const { service } = yield* McpInvocation
-      return yield* Effect.tryPromise({
-        try: async () => {
-          const { cadence: cadenceText, checkpointInterval: checkpointText, ...params } = args
-          const cadence = optionalCount(cadenceText)
-          const checkpointInterval = optionalCount(checkpointText)
-          const { directive } = await composePlaybook(service, {
-            name: 'epic-goal',
-            params: {
-              ...params,
-              ...(Predicate.isNotNullish(cadence) ? { cadence } : undefined),
-              ...(Predicate.isNotNullish(checkpointInterval) ? { checkpointInterval } : undefined),
-            },
-          })
-          return directive
+      const { cadence: cadenceText, checkpointInterval: checkpointText, ...params } = args
+      const cadence = optionalCount(cadenceText)
+      const checkpointInterval = optionalCount(checkpointText)
+      const { directive } = yield* composePlaybook(service, {
+        name: 'epic-goal',
+        params: {
+          ...params,
+          ...(Predicate.isNotNullish(cadence) ? { cadence } : undefined),
+          ...(Predicate.isNotNullish(checkpointInterval) ? { checkpointInterval } : undefined),
         },
-        catch: (error) => new McpSchema.McpErrorBase(publicMcpFailure(error)),
-      })
+      }).pipe(Effect.mapError((error) => new McpSchema.McpErrorBase(publicMcpFailure(error))))
+      return directive
     }),
 })

@@ -1,7 +1,6 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { firstQueryValues, workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
   endAgent,
@@ -19,48 +18,48 @@ import { HTTP_CREATED } from '#contracts/http-status.ts'
 export const agentsRoutes = [
   workspaceRoute('POST', '/api/agents/start-work', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
-      const ctx = serviceContext(httpContext)
-      return jsonResponse(await startWork(ctx, payload), HTTP_CREATED)
-    },
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* startWork(ctx, payload), HTTP_CREATED)
+      }),
   }),
   workspaceRoute('POST', '/api/agents/finish-work', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* finishWork(ctx, payload))
+      }),
+  }),
+  workspaceRoute('GET', '/api/agents', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
-      return jsonResponse(await finishWork(ctx, payload))
-    },
-  }),
-  workspaceRoute('GET', '/api/agents', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const { issueId, projectId, includeStale } = firstQueryValues(httpContext)
-    try {
-      return jsonResponse(await listActiveAgents(ctx, { issueId, projectId, includeStale }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+      const { issueId, projectId, includeStale } = firstQueryValues(httpContext)
+
+      return jsonResponse(yield* listActiveAgents(ctx, { issueId, projectId, includeStale }))
+    }),
+  ),
   workspaceRoute('POST', '/api/agents', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* registerAgent(ctx, payload), HTTP_CREATED)
+      }),
+  }),
+  workspaceRoute('POST', '/api/agents/:id/heartbeat', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
-      return jsonResponse(await registerAgent(ctx, payload), HTTP_CREATED)
-    },
-  }),
-  workspaceRoute('POST', '/api/agents/:id/heartbeat', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await heartbeatAgent(ctx, { id: pathParam(httpContext, 'id') }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('POST', '/api/agents/:id/end', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await endAgent(ctx, { id: pathParam(httpContext, 'id') }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+
+      return jsonResponse(yield* heartbeatAgent(ctx, { id: pathParam(httpContext, 'id') }))
+    }),
+  ),
+  workspaceRoute('POST', '/api/agents/:id/end', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(yield* endAgent(ctx, { id: pathParam(httpContext, 'id') }))
+    }),
+  ),
 ]

@@ -2,29 +2,30 @@ import { ApiResults } from '#contracts/api-results.ts'
 import type { CoreRpcShape } from '#core/contract.ts'
 
 import { apiReply } from './reply.ts'
+import type { ApiEffect } from './reply.ts'
 import type { ApiOperationArgs, ApiServiceCtx } from './types.ts'
 
-export const listTaskStatuses = async function listTaskStatuses(
+export const listTaskStatuses = function listTaskStatuses(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiListTaskStatuses']>
-): Promise<typeof ApiResults.apiListTaskStatuses.Type> {
+): ApiEffect<typeof ApiResults.apiListTaskStatuses.Type> {
   return apiReply(ApiResults.apiListTaskStatuses, ctx.core.apiListTaskStatuses(ctx.actor, ctx.workspaceId, ...args))
 }
-export const createTaskStatus = async function createTaskStatus(
+export const createTaskStatus = function createTaskStatus(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiCreateTaskStatus']>
-): Promise<typeof ApiResults.apiCreateTaskStatus.Type> {
+): ApiEffect<typeof ApiResults.apiCreateTaskStatus.Type> {
   return apiReply(ApiResults.apiCreateTaskStatus, ctx.core.apiCreateTaskStatus(ctx.actor, ctx.workspaceId, ...args))
 }
-export const updateTaskStatus = async function updateTaskStatus(
+export const updateTaskStatus = function updateTaskStatus(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiUpdateTaskStatus']>
-): Promise<typeof ApiResults.apiUpdateTaskStatus.Type> {
+): ApiEffect<typeof ApiResults.apiUpdateTaskStatus.Type> {
   return apiReply(ApiResults.apiUpdateTaskStatus, ctx.core.apiUpdateTaskStatus(ctx.actor, ctx.workspaceId, ...args))
 }
-export const deleteTaskStatus = async function deleteTaskStatus(
+export const deleteTaskStatus = function deleteTaskStatus(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiDeleteTaskStatus']>
-): Promise<typeof ApiResults.apiDeleteTaskStatus.Type> {
+): ApiEffect<typeof ApiResults.apiDeleteTaskStatus.Type> {
   return apiReply(ApiResults.apiDeleteTaskStatus, ctx.core.apiDeleteTaskStatus(ctx.actor, ctx.workspaceId, ...args))
 }

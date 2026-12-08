@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
 
 import * as wikiService from '#api/services/wiki.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
@@ -29,7 +29,7 @@ export const wikiReadTools: MCPTool[] = [
     description:
       'List wiki pages in the workspace, optionally filtered by parent, project, ' +
       'frontmatter type/status, or tags (any-of match)',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.listWikiPages(ctx, input)
     },
     inputSchema: objectInputSchema({
@@ -69,23 +69,25 @@ export const wikiReadTools: MCPTool[] = [
       'each tier) when the page is computed-stale/unverified OR has an explicit ' +
       'status: stale|deprecated (R7). Returns `{items, next?}` — pass `next` back as `cursor`. ' +
       'See /projektor/agents/response-conventions/.',
-    async handler(input, ctx) {
-      const { cursor, ...rest } = input
-      const cursorOffset = Predicate.isNullish(cursor) ? undefined : Number(cursor)
-      if (
-        Predicate.isNotNullish(cursorOffset) &&
-        (!Number.isInteger(cursorOffset) || cursorOffset < DEFAULT_WIKI_SEARCH_OFFSET)
-      ) {
-        throw new ValidationError(validationIssues([], { cursor: ['invalid cursor'] }))
-      }
-      const filters = Predicate.isNullish(cursorOffset) ? rest : { ...rest, offset: cursorOffset }
-      const items = await wikiService.searchWiki(ctx, filters)
-      // A full page means there may be more: the cursor is the next offset.
-      const limit = Predicate.isNumber(filters.limit) ? filters.limit : DEFAULT_WIKI_SEARCH_LIMIT
-      const offset = Predicate.isNumber(filters.offset) ? filters.offset : DEFAULT_WIKI_SEARCH_OFFSET
-      const page = toPage(items, items.length >= limit ? offset + limit : undefined)
-      // A cut page resumes at the first dropped result.
-      return capPage(page, { cursorOf: (index) => globalThis.String(offset + index + CURSOR_OFFSET_STEP) })
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { cursor, ...rest } = input
+        const cursorOffset = Predicate.isNullish(cursor) ? undefined : Number(cursor)
+        if (
+          Predicate.isNotNullish(cursorOffset) &&
+          (!Number.isInteger(cursorOffset) || cursorOffset < DEFAULT_WIKI_SEARCH_OFFSET)
+        ) {
+          return yield* Effect.fail(new ValidationError(validationIssues([], { cursor: ['invalid cursor'] })))
+        }
+        const filters = Predicate.isNullish(cursorOffset) ? rest : { ...rest, offset: cursorOffset }
+        const items = yield* wikiService.searchWiki(ctx, filters)
+        // A full page means there may be more: the cursor is the next offset.
+        const limit = Predicate.isNumber(filters.limit) ? filters.limit : DEFAULT_WIKI_SEARCH_LIMIT
+        const offset = Predicate.isNumber(filters.offset) ? filters.offset : DEFAULT_WIKI_SEARCH_OFFSET
+        const page = toPage(items, items.length >= limit ? offset + limit : undefined)
+        // A cut page resumes at the first dropped result.
+        return capPage(page, { cursorOf: (index) => globalThis.String(offset + index + CURSOR_OFFSET_STEP) })
+      })
     },
     inputSchema: requiredObjectInputSchema(['query'], {
       query: { type: 'string' },
@@ -122,51 +124,57 @@ export const wikiReadTools: MCPTool[] = [
       '`contentTruncated:true` means `content` is only part of the page: NEVER pass it back to ' +
       'update_wiki_page (that would overwrite the page with the fragment) — use patch_wiki_page. ' +
       'See /projektor/agents/response-conventions/.',
-    async handler(input, ctx) {
-      const slug = requireStringArgument(input.slug, 'slug')
-      const cursor = optionalStringArgument(input.cursor, 'cursor')
-      const section = optionalStringArgument(input.section, 'section')
-      const max = input.maxChars ?? WIKI_DEFAULT_MAX_CHARS
-      if (!Predicate.isNumber(max) || !Number.isInteger(max) || max < MIN_WIKI_WINDOW_CHARS || max > WIKI_MAX_CHARS) {
-        throw new ValidationError(
-          validationIssues([], { maxChars: [`must be an integer from ${MIN_WIKI_WINDOW_CHARS} to ${WIKI_MAX_CHARS}`] }),
-        )
-      }
-      const page = await wikiService.getWikiPage(ctx, slug)
-      const { content: full, ...rest } = page
-      const outline = outlineOf(full)
-      if (Predicate.isNotNullish(section)) {
-        const body = sectionOf(full, section)
-        // A miss is not an error: the outline says what sections exist.
-        if (Predicate.isNullish(body)) {
-          return { ...rest, outline, section, sectionFound: false }
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const slug = requireStringArgument(input.slug, 'slug')
+        const cursor = optionalStringArgument(input.cursor, 'cursor')
+        const section = optionalStringArgument(input.section, 'section')
+        const max = input.maxChars ?? WIKI_DEFAULT_MAX_CHARS
+        if (!Predicate.isNumber(max) || !Number.isInteger(max) || max < MIN_WIKI_WINDOW_CHARS || max > WIKI_MAX_CHARS) {
+          return yield* Effect.fail(
+            new ValidationError(
+              validationIssues([], {
+                maxChars: [`must be an integer from ${MIN_WIKI_WINDOW_CHARS} to ${WIKI_MAX_CHARS}`],
+              }),
+            ),
+          )
         }
-        const sectionWindow = windowText(body, { cursor, max })
+        const page = yield* wikiService.getWikiPage(ctx, slug)
+        const { content: full, ...rest } = page
+        const outline = outlineOf(full)
+        if (Predicate.isNotNullish(section)) {
+          const body = sectionOf(full, section)
+          // A miss is not an error: the outline says what sections exist.
+          if (Predicate.isNullish(body)) {
+            return { ...rest, outline, section, sectionFound: false }
+          }
+          const sectionWindow = windowText(body, { cursor, max })
+          return {
+            ...rest,
+            ...fieldsInOrder([
+              ['outline', outline],
+              ['section', section],
+              ['content', sectionWindow.text],
+              ['totalChars', sectionWindow.totalChars],
+              ['contentTruncated', true],
+            ]),
+            ...(isNonEmptyText(sectionWindow.next) ? { next: sectionWindow.next } : undefined),
+          }
+        }
+        const contentWindow = windowText(full, { cursor, max })
         return {
           ...rest,
           ...fieldsInOrder([
             ['outline', outline],
-            ['section', section],
-            ['content', sectionWindow.text],
-            ['totalChars', sectionWindow.totalChars],
-            ['contentTruncated', true],
+            ['content', contentWindow.text],
+            ['totalChars', contentWindow.totalChars],
           ]),
-          ...(isNonEmptyText(sectionWindow.next) ? { next: sectionWindow.next } : undefined),
+          ...(isNonEmptyText(contentWindow.next) || Predicate.isNotNullish(cursor)
+            ? { contentTruncated: true }
+            : undefined),
+          ...(isNonEmptyText(contentWindow.next) ? { next: contentWindow.next } : undefined),
         }
-      }
-      const contentWindow = windowText(full, { cursor, max })
-      return {
-        ...rest,
-        ...fieldsInOrder([
-          ['outline', outline],
-          ['content', contentWindow.text],
-          ['totalChars', contentWindow.totalChars],
-        ]),
-        ...(isNonEmptyText(contentWindow.next) || Predicate.isNotNullish(cursor)
-          ? { contentTruncated: true }
-          : undefined),
-        ...(isNonEmptyText(contentWindow.next) ? { next: contentWindow.next } : undefined),
-      }
+      })
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
       slug: { type: 'string' },

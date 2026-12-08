@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
 import { z } from 'zod'
 
 import * as wikiService from '#api/services/wiki.ts'
@@ -67,9 +67,11 @@ export const wikiEditTools: MCPTool[] = [
       projectId: describedInputProperty('string', 'Project ID to scope this page to'),
     }),
     ...fieldsInOrder([['annotations', CREATE]]),
-    async handler(input, ctx) {
-      const result = await wikiService.createWikiPage(ctx, input)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const result = yield* wikiService.createWikiPage(ctx, input)
+        return result
+      })
     },
   },
   {
@@ -87,15 +89,17 @@ export const wikiEditTools: MCPTool[] = [
       "frontmatter block (see create_wiki_page); it's re-parsed on every content edit, " +
       "replacing the page's previously-stored metadata. Omitting `content` leaves the " +
       "page's existing frontmatter metadata unchanged.",
-    async handler(input, ctx) {
-      const { id, slug, newSlug, ...rest } = input
-      const idOrSlug = id ?? slug
-      if (!isNonEmptyText(idOrSlug)) {
-        throw new ValidationError(validationIssues(['Either id or slug must be provided']))
-      }
-      const payload = Predicate.isNotNullish(newSlug) ? { ...rest, slug: newSlug } : rest
-      const result = await wikiService.updateWikiPage(ctx, idOrSlug, payload)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id, slug, newSlug, ...rest } = input
+        const idOrSlug = id ?? slug
+        if (!isNonEmptyText(idOrSlug)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['Either id or slug must be provided'])))
+        }
+        const payload = Predicate.isNotNullish(newSlug) ? { ...rest, slug: newSlug } : rest
+        const result = yield* wikiService.updateWikiPage(ctx, idOrSlug, payload)
+        return result
+      })
     },
     inputSchema: objectInputSchema({
       id: describedInputProperty('string', 'Page ID'),
@@ -144,14 +148,16 @@ export const wikiEditTools: MCPTool[] = [
       'a caller can retry against reality. Creates a revision like update_wiki_page; ' +
       'ops other than set_frontmatter leave frontmatter metadata untouched beyond ' +
       'reparsing it (never stamps verified_at).',
-    async handler(input, ctx) {
-      const { id, slug, ...rest } = input
-      const idOrSlug = id ?? slug
-      if (!isNonEmptyText(idOrSlug)) {
-        throw new ValidationError(validationIssues(['Either id or slug must be provided']))
-      }
-      const result = await wikiService.patchWikiPage(ctx, idOrSlug, rest)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id, slug, ...rest } = input
+        const idOrSlug = id ?? slug
+        if (!isNonEmptyText(idOrSlug)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['Either id or slug must be provided'])))
+        }
+        const result = yield* wikiService.patchWikiPage(ctx, idOrSlug, rest)
+        return result
+      })
     },
     inputSchema: requiredObjectInputSchema(['op', 'baseRevision'], {
       id: describedInputProperty('string', 'Page ID'),
@@ -188,7 +194,7 @@ export const wikiEditTools: MCPTool[] = [
     description:
       'Delete a wiki page by slug (not allowed for viewers). By default any child pages are ' +
       "promoted to the deleted page's parent; pass cascade=true to delete the whole subtree instead.",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       const { slug, cascade } = input
       return wikiService.deleteWikiPage(ctx, requireStringArgument(slug, 'slug'), { cascade })
     },

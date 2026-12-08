@@ -1,7 +1,6 @@
-import { Predicate, String, Schema } from 'effect'
+import { Effect, Predicate, String, Schema } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { firstQueryValues, workspaceRoute, pathParam, jsonResponse, optionalJsonObject } from '#api/http/route.ts'
 import { claimIssue, listIssueLeases, releaseIssue } from '#api/services/issue-leases.ts'
 import {
@@ -26,38 +25,39 @@ import { ISSUE_REF_PATTERN } from '#contracts/issue-ref.ts'
 // Issue leasing for parallel agents (PROJ-184)
 
 export const issuesRoutes = [
-  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const {
-      status,
-      statusId,
-      statusIds,
-      category,
-      priority,
-      priorities,
-      project: projectId,
-      assignee,
-      parentId,
-      noParent,
-      typeId,
-      excludeTypeIds,
-      sprintId,
-      cfKey,
-      cfOp,
-      cfValue,
-      completedAfter,
-      completedBefore,
-      updatedAfter,
-      updatedBefore,
-      needsAudit,
-      includeRollups,
-      includeBody,
-      cursor,
-      limit,
-    } = firstQueryValues(httpContext)
-    try {
+  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const {
+        status,
+        statusId,
+        statusIds,
+        category,
+        priority,
+        priorities,
+        project: projectId,
+        assignee,
+        parentId,
+        noParent,
+        typeId,
+        excludeTypeIds,
+        sprintId,
+        cfKey,
+        cfOp,
+        cfValue,
+        completedAfter,
+        completedBefore,
+        updatedAfter,
+        updatedBefore,
+        needsAudit,
+        includeRollups,
+        includeBody,
+        cursor,
+        limit,
+      } = firstQueryValues(httpContext)
+
       return jsonResponse(
-        await listIssues(ctx, {
+        yield* listIssues(ctx, {
           status,
           statusId,
           statusIds,
@@ -85,16 +85,15 @@ export const issuesRoutes = [
           limit,
         }),
       )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/prioritized', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const { limit, includeBacklog, excludeClaimed, includeNotReady, projectId } = firstQueryValues(httpContext)
-    try {
+    }),
+  ),
+  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/prioritized', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const { limit, includeBacklog, excludeClaimed, includeNotReady, projectId } = firstQueryValues(httpContext)
+
       return jsonResponse(
-        await getPrioritizedIssues(ctx, {
+        yield* getPrioritizedIssues(ctx, {
           limit: Predicate.isNotNullish(limit) ? Number(limit) : undefined,
           includeBacklog: Predicate.isNotNullish(includeBacklog) ? includeBacklog !== 'false' : undefined,
           excludeClaimed: Predicate.isNotNullish(excludeClaimed) ? excludeClaimed === 'true' : undefined,
@@ -102,90 +101,87 @@ export const issuesRoutes = [
           projectId,
         }),
       )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/search', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const { q, projectId, limit } = firstQueryValues(httpContext)
-    try {
+    }),
+  ),
+  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/search', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const { q, projectId, limit } = firstQueryValues(httpContext)
+
       return jsonResponse(
-        await searchIssues(ctx, {
+        yield* searchIssues(ctx, {
           query: q,
           projectId,
           limit: Predicate.isNotNullish(limit) && String.isNonEmpty(limit) ? Number(limit) : undefined,
         }),
       )
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/batch', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const { refs, ids, includeBody } = firstQueryValues(httpContext)
-    try {
-      return jsonResponse(await getIssuesBatch(ctx, { refs, ids, includeBody }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/:id', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const param = pathParam(httpContext, 'id')
-    // Accept KEY-NUMBER refs (e.g. PROJ-42) as well as UUIDs
-    const input = ISSUE_REF_PATTERN.test(param) ? { ref: param } : { id: param }
-    try {
-      return jsonResponse(await getIssue(ctx, input))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+    }),
+  ),
+  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/batch', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const { refs, ids, includeBody } = firstQueryValues(httpContext)
+
+      return jsonResponse(yield* getIssuesBatch(ctx, { refs, ids, includeBody }))
+    }),
+  ),
+  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/:id', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const param = pathParam(httpContext, 'id')
+      // Accept KEY-NUMBER refs (e.g. PROJ-42) as well as UUIDs
+      const input = ISSUE_REF_PATTERN.test(param) ? { ref: param } : { id: param }
+
+      return jsonResponse(yield* getIssue(ctx, input))
+    }),
+  ),
   workspaceRoute('POST', '/api/issues', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
-      const ctx = serviceContext(httpContext)
-      return jsonResponse(await createIssue(ctx, payload), HTTP_CREATED)
-    },
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* createIssue(ctx, payload), HTTP_CREATED)
+      }),
   }),
   workspaceRoute('PATCH', '/api/issues/:id', {
     payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
-    handle: async (httpContext, payload) => {
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* updateIssue(ctx, pathParam(httpContext, 'id'), payload))
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/issues/:id', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
-      return jsonResponse(await updateIssue(ctx, pathParam(httpContext, 'id'), payload))
-    },
-  }),
-  workspaceRoute('DELETE', '/api/issues/:id', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await deleteIssue(ctx, pathParam(httpContext, 'id')))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+
+      return jsonResponse(yield* deleteIssue(ctx, pathParam(httpContext, 'id')))
+    }),
+  ),
   workspaceRoute('POST', '/api/issues/:id/claim', {
     payload: optionalJsonObject,
-    handle: async (httpContext, payload) => {
-      const ctx = serviceContext(httpContext)
-      const agentId = payload?.agentId
-      return jsonResponse(await claimIssue(ctx, { issueId: pathParam(httpContext, 'id'), agentId }), HTTP_CREATED)
-    },
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        const agentId = payload?.agentId
+        return jsonResponse(yield* claimIssue(ctx, { issueId: pathParam(httpContext, 'id'), agentId }), HTTP_CREATED)
+      }),
   }),
   workspaceRoute('POST', '/api/issues/:id/release', {
     payload: optionalJsonObject,
-    handle: async (httpContext, payload) => {
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        const agentId = payload?.agentId
+        return jsonResponse(yield* releaseIssue(ctx, { issueId: pathParam(httpContext, 'id'), agentId }))
+      }),
+  }),
+  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/:id/leases', (httpContext) =>
+    Effect.gen(function* () {
       const ctx = serviceContext(httpContext)
-      const agentId = payload?.agentId
-      return jsonResponse(await releaseIssue(ctx, { issueId: pathParam(httpContext, 'id'), agentId }))
-    },
-  }),
-  workspaceRoute({ method: 'GET', conditional: true }, '/api/issues/:id/leases', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    const { includeStale } = firstQueryValues(httpContext)
-    try {
-      return jsonResponse(await listIssueLeases(ctx, { issueId: pathParam(httpContext, 'id'), includeStale }))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+      const { includeStale } = firstQueryValues(httpContext)
+
+      return jsonResponse(yield* listIssueLeases(ctx, { issueId: pathParam(httpContext, 'id'), includeStale }))
+    }),
+  ),
 ]
