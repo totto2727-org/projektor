@@ -13,9 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
       - uses: totto2727-org/monorepo/.github/actions/setup-nix@main
         with:
           dev-shell: ci
@@ -28,9 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
       - uses: totto2727-org/monorepo/.github/actions/setup-nix@main
         with:
           dev-shell: ci

@@ -22,11 +22,10 @@ jobs:
       cancel-in-progress: false
     environment: production
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v7.0.1
         with:
           # Deploy the revision that passed CI, not a newer unverified main HEAD.
           ref: ${{ github.event.workflow_run.head_sha }}
-          persist-credentials: false
       - uses: totto2727-org/monorepo/.github/actions/setup-nix@main
         with:
           dev-shell: ci
