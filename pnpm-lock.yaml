@@ -194,13 +194,7 @@ importers:
       '@comark/html':
         specifier: ^0.6.2
         version: 0.6.2(beautiful-mermaid@1.1.3)(katex@0.19.1)(shiki@4.6.1)
-      '@effect/platform-browser':
-        specifier: ^4.2.1
-        version: 4.2.1(effect@4.2.1)
       '@totto2727/effect-http':
-        specifier: ^0.1.1
-        version: 0.1.1(effect@4.2.1)
-      '@totto2727/effect-identify':
         specifier: ^0.1.1
         version: 0.1.1(effect@4.2.1)
       alchemy:
@@ -542,11 +536,6 @@ packages:
     resolution: {integrity: sha512-XjUJ/vEOylhIZbAm85O9H6YqXKWGfVROT5BE9BGA/RXvo0bLK2+sUcjC6BoN77a99lImJkrXJuvbHBhNebObEA==}
     peerDependencies:
       effect: ^4.0.5
-
-  '@effect/platform-browser@4.2.1':
-    resolution: {integrity: sha512-fb/98o5bprBBYPA1QmsQs8Ce4r/A0Atlz7p7Z2LqtJ8ZRqAMicGQWzgXOuV6y8Rt9hP8pE1NNanHbYhzBNRRbw==}
-    peerDependencies:
-      effect: ^4.2.1
 
   '@effect/platform-node-shared@4.2.1':
     resolution: {integrity: sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ==}
@@ -1710,12 +1699,6 @@ packages:
 
   '@totto2727/effect-http@0.1.1':
     resolution: {integrity: sha512-xfza0caa+VeObB8R1JDj5TlYBF/guSTFUfbmtTY6HeKaw2UNdNdReBOliMdyA4B+kvN5tArBEVTk+QPo/6NKDA==}
-    engines: {node: '>=24'}
-    peerDependencies:
-      effect: ^4.1.4
-
-  '@totto2727/effect-identify@0.1.1':
-    resolution: {integrity: sha512-v6UayYyPNh0TA53LEzQg/mPyZygebmsOC86Kyefh1b3AQ3sZY2kyh3ikIqk4c4Lr3IEHa4/7XA+8xr5b6LeygA==}
     engines: {node: '>=24'}
     peerDependencies:
       effect: ^4.1.4
@@ -3289,10 +3272,6 @@ snapshots:
       '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.1)
       effect: 4.2.1
 
-  '@effect/platform-browser@4.2.1(effect@4.2.1)':
-    dependencies:
-      effect: 4.2.1
-
   '@effect/platform-node-shared@4.2.1(effect@4.2.1)':
     dependencies:
       '@types/ws': 8.18.2
@@ -3989,10 +3968,6 @@ snapshots:
       '@testing-library/dom': 10.4.2
 
   '@totto2727/effect-http@0.1.1(effect@4.2.1)':
-    dependencies:
-      effect: 4.2.1
-
-  '@totto2727/effect-identify@0.1.1(effect@4.2.1)':
     dependencies:
       effect: 4.2.1
 
