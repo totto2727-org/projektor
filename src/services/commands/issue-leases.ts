@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull } from 'drizzle-orm'
-import { Effect, String, Predicate } from 'effect'
+import { Effect, Predicate, String, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -315,15 +315,21 @@ export const claimIssue = Effect.fn('claimIssue')(function* (
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} raw The input containing the issue ID and optional holder session ID.
- * @returns {Promise<{ok: boolean}>} A success marker after the lease is released.
+ * @returns {Effect.Effect<{ok: boolean}, unknown>} A success marker after the lease is released.
  */
-export const releaseIssue = async function releaseIssue(ctx: ServiceCtx, raw: unknown): Promise<{ ok: boolean }> {
+export const releaseIssue = Effect.fn('releaseIssue')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   const result = ReleaseIssueSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { issueId, agentId } = result.data
-  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
+  const projectId = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => assertIssueAccess(ctx, issueId, 'edit'),
+  })
 
   const orm = drizzle(ctx.db, { schema })
   const now = currentEpochSeconds()
@@ -337,32 +343,47 @@ export const releaseIssue = async function releaseIssue(ctx: ServiceCtx, raw: un
     conditions.push(eq(schema.issueLeases.agentSessionId, agentId))
   }
 
-  const active = await orm
-    .select({
-      id: schema.issueLeases.id,
-      agentSessionId: schema.issueLeases.agentSessionId,
-    })
-    .from(schema.issueLeases)
-    .where(and(...conditions))
-    .get()
+  const active = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({
+          id: schema.issueLeases.id,
+          agentSessionId: schema.issueLeases.agentSessionId,
+        })
+        .from(schema.issueLeases)
+        .where(and(...conditions))
+        .get(),
+  })
   if (!active) {
-    throw new NotFoundError('No active lease on this issue')
+    return yield* Effect.fail(new NotFoundError('No active lease on this issue'))
   }
-  await assertAgentSessionAccess(ctx, active.agentSessionId, { allowAdministrativeOverride: true })
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => assertAgentSessionAccess(ctx, active.agentSessionId, { allowAdministrativeOverride: true }),
+  })
 
-  await orm
-    .update(schema.issueLeases)
-    .set({ releaseReason: 'released', releasedAt: now })
-    .where(eq(schema.issueLeases.id, active.id))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .update(schema.issueLeases)
+        .set({ releaseReason: 'released', releasedAt: now })
+        .where(eq(schema.issueLeases.id, active.id)),
+  })
 
-  await broadcastWorkspaceEvent(ctx, {
-    type: 'lease.released',
-    projectId,
-    data: { issueId, agentId },
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      broadcastWorkspaceEvent(ctx, {
+        type: 'lease.released',
+        projectId,
+        data: { issueId, agentId },
+      }),
   })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 /**
  * Build (without executing) the UPDATE that releases the active lease on an issue when

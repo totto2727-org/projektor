@@ -41,7 +41,7 @@ describe('covers PROJ-923: explicit cleanup on delete', () => {
     const { ctx, workspace, user } = await ownerCtx()
     const project = await seedProject(workspace.id, 'GRP')
     const { groupId } = await seedGroupGrant(workspace.id, user.id, project.id)
-    await deleteGroup(ctx, groupId)
+    await runTestEffect(deleteGroup(ctx, groupId))
 
     await expect(count('SELECT COUNT(*) AS n FROM user_group_members WHERE group_id = ?', groupId)).resolves.toBe(0)
     await expect(count('SELECT COUNT(*) AS n FROM group_project_grants WHERE group_id = ?', groupId)).resolves.toBe(0)

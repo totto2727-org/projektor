@@ -204,25 +204,18 @@ const makeFeedbackMutationHandlers = function makeFeedbackMutationHandlers<R>(
         ),
       )
   }
-  const mutation = function mutation<S extends Schema.Top, A>(
-    name: string,
-    schema: S,
-    operation: (ctx: ServiceCtx, input: unknown) => Promise<A>,
-  ): (proof: BrowserCommand, input: unknown) => CoreReply<R | CorePlatformServices, S> {
-    return effectMutation(name, schema, (ctx, input) => Effect.promise(async () => operation(ctx, input)))
-  }
   return {
     webCreateFeedbackSource: effectMutation('webCreateFeedbackSource', CreatedSource, sources.createFeedbackSource),
-    webUpdateFeedbackSource: mutation('webUpdateFeedbackSource', Ok, sources.updateFeedbackSource),
+    webUpdateFeedbackSource: effectMutation('webUpdateFeedbackSource', Ok, sources.updateFeedbackSource),
     webRotateFeedbackSourceToken: effectMutation(
       'webRotateFeedbackSourceToken',
       Schema.Struct({ token: Schema.String }),
       sources.rotateFeedbackSourceToken,
     ),
-    webRevokeFeedbackSource: mutation('webRevokeFeedbackSource', Ok, sources.revokeFeedbackSource),
-    webUpdateFeedbackStatus: mutation('webUpdateFeedbackStatus', Ok, commands.updateFeedbackStatus),
+    webRevokeFeedbackSource: effectMutation('webRevokeFeedbackSource', Ok, sources.revokeFeedbackSource),
+    webUpdateFeedbackStatus: effectMutation('webUpdateFeedbackStatus', Ok, commands.updateFeedbackStatus),
     webConvertFeedback: effectMutation('webConvertFeedback', Converted, commands.convertFeedbackToIssue),
-    webBulkReviewFeedback: mutation(
+    webBulkReviewFeedback: effectMutation(
       'webBulkReviewFeedback',
       Schema.Struct({ updated: Schema.Number }),
       commands.bulkMarkReviewed,

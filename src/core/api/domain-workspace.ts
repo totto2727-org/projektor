@@ -52,14 +52,16 @@ export const workspaceOperations = fieldsInOrder([
   effectOperation('apiListTokens', 'read', workspaces.listTokens),
   personalCredential('apiCreateToken', 'write', (_env, ctx, input: unknown) => workspaces.createToken(ctx, input)),
   personalCredential('apiRevokeToken', 'write', (_env, ctx, tokenId: string) => workspaces.revokeToken(ctx, tokenId)),
-  personalCredential('apiListConnectorGrants', 'read', async (env, ctx) => {
-    const { oauthApi } = await import('#contracts/oauth-provider.ts')
-    return oauth.listConnectorGrants(oauthApi(env), ctx.userId, ctx.workspaceId)
-  }),
-  personalCredential('apiRevokeConnectorGrant', 'write', async (env, ctx, grantId: string) => {
-    const { oauthApi } = await import('#contracts/oauth-provider.ts')
-    return oauth.revokeConnectorGrant(oauthApi(env), ctx, grantId)
-  }),
+  personalCredential('apiListConnectorGrants', 'read', (env, ctx) =>
+    Effect.promise(async () => import('#contracts/oauth-provider.ts')).pipe(
+      Effect.flatMap(({ oauthApi }) => oauth.listConnectorGrants(oauthApi(env), ctx.userId, ctx.workspaceId)),
+    ),
+  ),
+  personalCredential('apiRevokeConnectorGrant', 'write', (env, ctx, grantId: string) =>
+    Effect.promise(async () => import('#contracts/oauth-provider.ts')).pipe(
+      Effect.flatMap(({ oauthApi }) => oauth.revokeConnectorGrant(oauthApi(env), ctx, grantId)),
+    ),
+  ),
   effectOperation('apiDeleteWorkspace', 'write', workspaces.deleteWorkspace),
   effectOperation('apiGetWorkspaceMcpInfo', 'read', (...args: Parameters<typeof workspaces.getWorkspaceMcpInfo>) =>
     Effect.sync(() => workspaces.getWorkspaceMcpInfo(...args)),

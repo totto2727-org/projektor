@@ -58,7 +58,7 @@ describe('coordination project authorization', () => {
       })
     })
 
-    await expect(releaseFiles(testFixture.ctx, { paths: ['src/shared.ts'] })).rejects.toMatchObject({
+    await expect(runTestEffect(releaseFiles(testFixture.ctx, { paths: ['src/shared.ts'] }))).rejects.toMatchObject({
       kind: 'not_found',
     })
 
@@ -79,15 +79,17 @@ describe('coordination project authorization', () => {
     await expectHidden(runTestEffect(registerAgent(testFixture.ctx, { name: 'agent', issueId: testFixture.issue.id })))
     const agentId = await runTestEffect(fixtureUuid)
     await expectHidden(runTestEffect(claimIssue(testFixture.ctx, { issueId: testFixture.issue.id, agentId })))
-    await expectHidden(releaseIssue(testFixture.ctx, { issueId: testFixture.issue.id }))
+    await expectHidden(runTestEffect(releaseIssue(testFixture.ctx, { issueId: testFixture.issue.id })))
     await expectHidden(
       runTestEffect(claimFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] })),
     )
-    await expectHidden(releaseFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] }))
+    await expectHidden(
+      runTestEffect(releaseFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] })),
+    )
     await expectHidden(
       runTestEffect(postMessage(testFixture.ctx, { scope: `issue:${testFixture.issue.id}`, body: 'secret' })),
     )
-    await expectHidden(listMessages(testFixture.ctx, { scope: `issue:${testFixture.issue.id}` }))
+    await expectHidden(runTestEffect(listMessages(testFixture.ctx, { scope: `issue:${testFixture.issue.id}` })))
     await runInOrder(
       ['agent_sessions', 'issue_leases', 'issue_file_claims', 'agent_messages'],
       async (table): Promise<void> => {
@@ -120,13 +122,17 @@ describe('coordination project authorization', () => {
     ).rejects.toMatchObject({
       kind: 'forbidden',
     })
-    await expect(releaseFiles(testFixture.ctx, { paths: ['src/a.ts'] })).rejects.toMatchObject({ kind: 'forbidden' })
+    await expect(runTestEffect(releaseFiles(testFixture.ctx, { paths: ['src/a.ts'] }))).rejects.toMatchObject({
+      kind: 'forbidden',
+    })
     await expect(
       runTestEffect(postMessage(testFixture.ctx, { scope: `issue:${testFixture.issue.id}`, body: 'blocked' })),
     ).rejects.toMatchObject({
       kind: 'forbidden',
     })
-    await expect(listMessages(testFixture.ctx, { scope: `issue:${testFixture.issue.id}` })).resolves.toMatchObject({
+    await expect(
+      runTestEffect(listMessages(testFixture.ctx, { scope: `issue:${testFixture.issue.id}` })),
+    ).resolves.toMatchObject({
       items: [{ body: 'visible' }],
     })
   })

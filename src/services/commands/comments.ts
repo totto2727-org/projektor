@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { Effect, Result, Schema } from 'effect'
+import { Effect, Result, Schema, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 
 import { AddCommentSchema, DeleteCommentSchema, UpdateCommentSchema } from '#contracts/inputs/comments.ts'
@@ -76,67 +76,102 @@ export const addComment = Effect.fn('addComment')(function* (
   return { id }
 }, Effect.uninterruptible)
 
-export const updateComment = async function updateComment(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {
+export const updateComment = Effect.fn('updateComment')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<{ ok: true }, unknown> {
   const { issueId, commentId, body } = Result.getOrThrowWith(decodeUpdate(input), ValidationError.fromSchemaError)
 
-  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
+  const projectId = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => assertIssueAccess(ctx, issueId, 'edit'),
+  })
 
   const orm = drizzle(ctx.db, { schema })
-  const comment = await orm
-    .select({
-      id: schema.issueComments.id,
-      authorId: schema.issueComments.authorId,
-    })
-    .from(schema.issueComments)
-    .where(and(eq(schema.issueComments.id, commentId), eq(schema.issueComments.issueId, issueId)))
-    .get()
+  const comment = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({
+          id: schema.issueComments.id,
+          authorId: schema.issueComments.authorId,
+        })
+        .from(schema.issueComments)
+        .where(and(eq(schema.issueComments.id, commentId), eq(schema.issueComments.issueId, issueId)))
+        .get(),
+  })
 
   if (!comment) {
-    throw new NotFoundError('Comment not found')
+    return yield* Effect.fail(new NotFoundError('Comment not found'))
   }
   if (comment.authorId !== ctx.userId) {
-    throw new ForbiddenError('Forbidden')
+    return yield* Effect.fail(new ForbiddenError('Forbidden'))
   }
 
-  await orm
-    .update(schema.issueComments)
-    .set({ body, updatedAt: currentEpochSeconds() })
-    .where(eq(schema.issueComments.id, commentId))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .update(schema.issueComments)
+        .set({ body, updatedAt: currentEpochSeconds() })
+        .where(eq(schema.issueComments.id, commentId)),
+  })
 
-  await broadcastWorkspaceEvent(ctx, { type: 'comment.updated', projectId, data: { id: commentId, issueId } })
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      broadcastWorkspaceEvent(ctx, { type: 'comment.updated', projectId, data: { id: commentId, issueId } }),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const deleteComment = async function deleteComment(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {
+export const deleteComment = Effect.fn('deleteComment')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<{ ok: true }, unknown> {
   const { issueId, commentId } = Result.getOrThrowWith(decodeDelete(input), ValidationError.fromSchemaError)
 
-  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
+  const projectId = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => assertIssueAccess(ctx, issueId, 'edit'),
+  })
 
   const orm = drizzle(ctx.db, { schema })
-  const comment = await orm
-    .select({
-      id: schema.issueComments.id,
-      authorId: schema.issueComments.authorId,
-    })
-    .from(schema.issueComments)
-    .where(and(eq(schema.issueComments.id, commentId), eq(schema.issueComments.issueId, issueId)))
-    .get()
+  const comment = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({
+          id: schema.issueComments.id,
+          authorId: schema.issueComments.authorId,
+        })
+        .from(schema.issueComments)
+        .where(and(eq(schema.issueComments.id, commentId), eq(schema.issueComments.issueId, issueId)))
+        .get(),
+  })
 
   if (!comment) {
-    throw new NotFoundError('Comment not found')
+    return yield* Effect.fail(new NotFoundError('Comment not found'))
   }
 
   const canDelete = comment.authorId === ctx.userId || ctx.role === 'admin' || ctx.role === 'owner'
   if (!canDelete) {
-    throw new ForbiddenError('Forbidden')
+    return yield* Effect.fail(new ForbiddenError('Forbidden'))
   }
 
-  await orm.delete(schema.issueComments).where(eq(schema.issueComments.id, commentId))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => orm.delete(schema.issueComments).where(eq(schema.issueComments.id, commentId)),
+  })
 
-  await broadcastWorkspaceEvent(ctx, { type: 'comment.deleted', projectId, data: { id: commentId, issueId } })
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      broadcastWorkspaceEvent(ctx, { type: 'comment.deleted', projectId, data: { id: commentId, issueId } }),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 export { listComments } from './comment-read.ts'

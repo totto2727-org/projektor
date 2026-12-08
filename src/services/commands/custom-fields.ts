@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Iterable, Array, Predicate, Effect, String } from 'effect'
+import { Array, Effect, Iterable, Predicate, String, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -153,75 +153,95 @@ const buildCustomFieldUpdateSet = function buildCustomFieldUpdateSet(
   return { label, options: options ? (serializeFieldOptions(options) ?? sql`NULL`) : undefined }
 }
 
-export const updateCustomFieldDef = async function updateCustomFieldDef(
+export const updateCustomFieldDef = Effect.fn('updateCustomFieldDef')(function* (
   ctx: ServiceCtx,
   id: string,
   raw: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
   const result = UpdateCustomFieldDefSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { data } = result
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await getCustomFieldDefForUpdate(orm, ctx.workspaceId, id)
+  const existing = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => getCustomFieldDefForUpdate(orm, ctx.workspaceId, id),
+  })
   const setObj = buildCustomFieldUpdateSet(data, existing.type)
 
-  await orm
-    .update(schema.customFieldDefinitions)
-    .set(setObj)
-    .where(
-      and(eq(schema.customFieldDefinitions.id, id), eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)),
-    )
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .update(schema.customFieldDefinitions)
+        .set(setObj)
+        .where(
+          and(eq(schema.customFieldDefinitions.id, id), eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)),
+        ),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const deleteCustomFieldDef = async function deleteCustomFieldDef(
+export const deleteCustomFieldDef = Effect.fn('deleteCustomFieldDef')(function* (
   ctx: ServiceCtx,
   id: string,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors))
+    const { formErrors } = flattenError(idCheck.error)
+    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
   }
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.customFieldDefinitions.id })
-    .from(schema.customFieldDefinitions)
-    .where(
-      and(eq(schema.customFieldDefinitions.id, id), eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)),
-    )
-    .get()
+  const existing = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ id: schema.customFieldDefinitions.id })
+        .from(schema.customFieldDefinitions)
+        .where(
+          and(eq(schema.customFieldDefinitions.id, id), eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)),
+        )
+        .get(),
+  })
   if (!existing) {
-    throw new NotFoundError('Custom field not found')
+    return yield* Effect.fail(new NotFoundError('Custom field not found'))
   }
 
-  const inUse = await orm
-    .select({ issueId: schema.customFieldValues.issueId })
-    .from(schema.customFieldValues)
-    .where(eq(schema.customFieldValues.fieldId, id))
-    .get()
+  const inUse = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ issueId: schema.customFieldValues.issueId })
+        .from(schema.customFieldValues)
+        .where(eq(schema.customFieldValues.fieldId, id))
+        .get(),
+  })
   if (inUse) {
-    throw new ConflictError('Custom field is in use by one or more issues')
+    return yield* Effect.fail(new ConflictError('Custom field is in use by one or more issues'))
   }
 
-  await orm
-    .delete(schema.customFieldDefinitions)
-    .where(
-      and(eq(schema.customFieldDefinitions.id, id), eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)),
-    )
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .delete(schema.customFieldDefinitions)
+        .where(
+          and(eq(schema.customFieldDefinitions.id, id), eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)),
+        ),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 export const buildDefaultCustomFieldStatements = Effect.fn('buildDefaultCustomFieldStatements')(function* (
   db: D1Database,

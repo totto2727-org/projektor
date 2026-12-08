@@ -303,10 +303,12 @@ describe('release_files write batching', () => {
     expect(claimRes.status).toBe(201)
 
     const tracker = trackD1RoundTrips()
-    const body = await releaseFiles(createFixtureServiceContext({ workspaceId, userId, role: 'member' }), {
-      issueId,
-      paths,
-    })
+    const body = await runTestEffect(
+      releaseFiles(createFixtureServiceContext({ workspaceId, userId, role: 'member' }), {
+        issueId,
+        paths,
+      }),
+    )
     const roundTrips = tracker.count()
     tracker.restore()
 
@@ -332,7 +334,7 @@ describe('release_files write batching', () => {
       userId,
       role: 'member',
     })
-    const body = await releaseFiles(ctx, { issueId, paths })
+    const body = await runTestEffect(releaseFiles(ctx, { issueId, paths }))
     vi.restoreAllMocks()
 
     expect({

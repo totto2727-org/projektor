@@ -169,25 +169,32 @@ const requireWritableFeedbackProject = async function requireWritableFeedbackPro
   return feedbackProject
 }
 
-export const updateFeedbackStatus = async function updateFeedbackStatus(
+export const updateFeedbackStatus = Effect.fn('updateFeedbackStatus')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ ok: true }> {
+): Effect.fn.Return<{ ok: true }, unknown> {
   const parsed = UpdateFeedbackSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId, feedbackId, status } = parsed.data
 
-  await requireWritableFeedbackProject(ctx, feedbackId, projectId)
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () => requireWritableFeedbackProject(ctx, feedbackId, projectId),
+  })
 
-  await ctx.db
-    .prepare('UPDATE feedback SET status = ? WHERE id = ? AND workspace_id = ?')
-    .bind(status, feedbackId, ctx.workspaceId)
-    .run()
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      ctx.db
+        .prepare('UPDATE feedback SET status = ? WHERE id = ? AND workspace_id = ?')
+        .bind(status, feedbackId, ctx.workspaceId)
+        .run(),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 const ratingLabel = function ratingLabel(rating: number | null, scale: string | null): string {
   if (Predicate.isNullish(rating)) {
@@ -265,32 +272,36 @@ export const convertFeedbackToIssue = Effect.fn('convertFeedbackToIssue')(functi
   )
 })
 
-export const bulkMarkReviewed = async function bulkMarkReviewed(
+export const bulkMarkReviewed = Effect.fn('bulkMarkReviewed')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ updated: number }> {
+): Effect.fn.Return<{ updated: number }, unknown> {
   const parsed = BulkFeedbackIdsSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId, feedbackIds } = parsed.data
 
-  await requireProjectWriteAccess(ctx, projectId)
+  yield* Effect.tryPromise({ catch: Function.identity, try: async () => requireProjectWriteAccess(ctx, projectId) })
 
-  const changes = await inChunks(feedbackIds, async (chunk) => {
-    const placeholders = chunk.map(() => '?').join(', ')
-    const result = await ctx.db
-      .prepare(
-        `UPDATE feedback SET status = 'reviewed'
+  const changes = yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      inChunks(feedbackIds, async (chunk) => {
+        const placeholders = chunk.map(() => '?').join(', ')
+        const result = await ctx.db
+          .prepare(
+            `UPDATE feedback SET status = 'reviewed'
          WHERE id IN (${placeholders}) AND project_id = ? AND workspace_id = ?`,
-      )
-      .bind(...chunk, projectId, ctx.workspaceId)
-      .run()
-    return [result.meta.changes]
+          )
+          .bind(...chunk, projectId, ctx.workspaceId)
+          .run()
+        return [result.meta.changes]
+      }),
   })
 
   return { updated: Number.sumAll(changes) }
-}
+}, Effect.uninterruptible)
 
 export const bulkConvertToIssue = Effect.fn('bulkConvertToIssue')(function* (
   ctx: ServiceCtx,

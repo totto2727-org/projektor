@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
-import { Predicate, Effect } from 'effect'
+import { Effect, Predicate, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -193,191 +193,255 @@ export const createGroup = Effect.fn('createGroup')(function* (
   return { id, name, ...(Predicate.isNullish(description) ? undefined : { description }) }
 }, Effect.uninterruptible)
 
-export const updateGroup = async function updateGroup(
+export const updateGroup = Effect.fn('updateGroup')(function* (
   ctx: ServiceCtx,
   groupId: string,
   input: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   requireAdmin(ctx)
   const parsed = UpdateGroupSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
 
   const { name, description, clear } = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
-  await loadGroup(orm, ctx, groupId)
+  yield* Effect.tryPromise({ catch: identity, try: async () => loadGroup(orm, ctx, groupId) })
 
   if (Predicate.isNotNullish(name)) {
-    const clash = await orm
-      .select({ id: schema.userGroups.id })
-      .from(schema.userGroups)
-      .where(and(eq(schema.userGroups.workspaceId, ctx.workspaceId), eq(schema.userGroups.name, name)))
-      .get()
+    const clash = yield* Effect.tryPromise({
+      catch: identity,
+      try: async () =>
+        orm
+          .select({ id: schema.userGroups.id })
+          .from(schema.userGroups)
+          .where(and(eq(schema.userGroups.workspaceId, ctx.workspaceId), eq(schema.userGroups.name, name)))
+          .get(),
+    })
     if (clash && clash.id !== groupId) {
-      throw new ConflictError(`Group "${name}" already exists`)
+      return yield* Effect.fail(new ConflictError(`Group "${name}" already exists`))
     }
   }
 
-  await orm
-    .update(schema.userGroups)
-    .set({ name, description: clear ? sql`NULL` : description })
-    .where(and(eq(schema.userGroups.id, groupId), eq(schema.userGroups.workspaceId, ctx.workspaceId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .update(schema.userGroups)
+        .set({ name, description: clear ? sql`NULL` : description })
+        .where(and(eq(schema.userGroups.id, groupId), eq(schema.userGroups.workspaceId, ctx.workspaceId))),
+  })
 
-  await recordActivity(ctx, {
-    action: 'updated',
-    diff: parsed.data,
-    entityId: groupId,
-    entityType: 'group',
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      recordActivity(ctx, {
+        action: 'updated',
+        diff: parsed.data,
+        entityId: groupId,
+        entityType: 'group',
+      }),
   })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const deleteGroup = async function deleteGroup(ctx: ServiceCtx, groupId: string): Promise<{ ok: boolean }> {
-  await requireAdminGroup(ctx, groupId)
+export const deleteGroup = Effect.fn('deleteGroup')(function* (
+  ctx: ServiceCtx,
+  groupId: string,
+): Effect.fn.Return<{ ok: boolean }, unknown> {
+  yield* Effect.tryPromise({ catch: identity, try: async () => requireAdminGroup(ctx, groupId) })
 
   /*
    * PROJ-923: D1 doesn't guarantee the FK cascades (PROJ-407) — remove the group's
    * members and project grants explicitly, in the same batch as the group itself.
    */
-  await ctx.db.batch([
-    ctx.db.prepare('DELETE FROM user_group_members WHERE group_id = ?').bind(groupId),
-    ctx.db.prepare('DELETE FROM group_project_grants WHERE group_id = ?').bind(groupId),
-    ctx.db.prepare('DELETE FROM user_groups WHERE id = ? AND workspace_id = ?').bind(groupId, ctx.workspaceId),
-  ])
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      ctx.db.batch([
+        ctx.db.prepare('DELETE FROM user_group_members WHERE group_id = ?').bind(groupId),
+        ctx.db.prepare('DELETE FROM group_project_grants WHERE group_id = ?').bind(groupId),
+        ctx.db.prepare('DELETE FROM user_groups WHERE id = ? AND workspace_id = ?').bind(groupId, ctx.workspaceId),
+      ]),
+  })
 
-  await recordActivity(ctx, { action: 'deleted', entityId: groupId, entityType: 'group' })
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => recordActivity(ctx, { action: 'deleted', entityId: groupId, entityType: 'group' }),
+  })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const addGroupMember = async function addGroupMember(
+export const addGroupMember = Effect.fn('addGroupMember')(function* (
   ctx: ServiceCtx,
   groupId: string,
   input: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   requireAdmin(ctx)
   const parsed = AddGroupMemberSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { userId } = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
-  await loadGroup(orm, ctx, groupId)
+  yield* Effect.tryPromise({ catch: identity, try: async () => loadGroup(orm, ctx, groupId) })
 
   // The target must already be a member of this workspace.
-  const wsMember = await orm
-    .select({ userId: schema.workspaceMembers.userId })
-    .from(schema.workspaceMembers)
-    .where(and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, userId)))
-    .get()
+  const wsMember = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ userId: schema.workspaceMembers.userId })
+        .from(schema.workspaceMembers)
+        .where(
+          and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, userId)),
+        )
+        .get(),
+  })
   if (!wsMember) {
-    throw new ValidationError(validationIssues(['User is not a workspace member']))
+    return yield* Effect.fail(new ValidationError(validationIssues(['User is not a workspace member'])))
   }
 
   const now = currentEpochSeconds()
-  await orm
-    .insert(schema.userGroupMembers)
-    .values(
-      fieldsInOrder([
-        ['groupId', groupId],
-        ['userId', userId],
-        ['addedBy', ctx.userId],
-        ['addedAt', now],
-      ]),
-    )
-    .onConflictDoNothing()
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .insert(schema.userGroupMembers)
+        .values(
+          fieldsInOrder([
+            ['groupId', groupId],
+            ['userId', userId],
+            ['addedBy', ctx.userId],
+            ['addedAt', now],
+          ]),
+        )
+        .onConflictDoNothing(),
+  })
 
-  await recordActivity(ctx, {
-    action: 'updated',
-    diff: { addedMember: userId },
-    entityId: groupId,
-    entityType: 'group',
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      recordActivity(ctx, {
+        action: 'updated',
+        diff: { addedMember: userId },
+        entityId: groupId,
+        entityType: 'group',
+      }),
   })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const removeGroupMember = async function removeGroupMember(
+export const removeGroupMember = Effect.fn('removeGroupMember')(function* (
   ctx: ServiceCtx,
   groupId: string,
   userId: string,
-): Promise<{ ok: boolean }> {
-  const { orm } = await requireAdminGroup(ctx, groupId)
+): Effect.fn.Return<{ ok: boolean }, unknown> {
+  const { orm } = yield* Effect.tryPromise({ catch: identity, try: async () => requireAdminGroup(ctx, groupId) })
 
-  await orm
-    .delete(schema.userGroupMembers)
-    .where(and(eq(schema.userGroupMembers.groupId, groupId), eq(schema.userGroupMembers.userId, userId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .delete(schema.userGroupMembers)
+        .where(and(eq(schema.userGroupMembers.groupId, groupId), eq(schema.userGroupMembers.userId, userId))),
+  })
 
-  await recordActivity(ctx, {
-    action: 'updated',
-    diff: { removedMember: userId },
-    entityId: groupId,
-    entityType: 'group',
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      recordActivity(ctx, {
+        action: 'updated',
+        diff: { removedMember: userId },
+        entityId: groupId,
+        entityType: 'group',
+      }),
   })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const setGroupGrant = async function setGroupGrant(
+export const setGroupGrant = Effect.fn('setGroupGrant')(function* (
   ctx: ServiceCtx,
   groupId: string,
   input: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   requireAdmin(ctx)
   const parsed = SetGroupGrantSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId, role } = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
-  await loadGroup(orm, ctx, groupId)
+  yield* Effect.tryPromise({ catch: identity, try: async () => loadGroup(orm, ctx, groupId) })
 
   // The project must belong to this workspace.
-  const project = await orm
-    .select({ id: schema.projects.id })
-    .from(schema.projects)
-    .where(and(eq(schema.projects.id, projectId), eq(schema.projects.workspaceId, ctx.workspaceId)))
-    .get()
+  const project = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ id: schema.projects.id })
+        .from(schema.projects)
+        .where(and(eq(schema.projects.id, projectId), eq(schema.projects.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
   if (!project) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  await orm
-    .insert(schema.groupProjectGrants)
-    .values({ groupId, projectId, role })
-    .onConflictDoUpdate({
-      target: [schema.groupProjectGrants.groupId, schema.groupProjectGrants.projectId],
-      set: { role },
-    })
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .insert(schema.groupProjectGrants)
+        .values({ groupId, projectId, role })
+        .onConflictDoUpdate({
+          target: [schema.groupProjectGrants.groupId, schema.groupProjectGrants.projectId],
+          set: { role },
+        }),
+  })
 
-  await recordActivity(ctx, {
-    action: 'updated',
-    diff: { grant: { projectId, role } },
-    entityId: groupId,
-    entityType: 'group',
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      recordActivity(ctx, {
+        action: 'updated',
+        diff: { grant: { projectId, role } },
+        entityId: groupId,
+        entityType: 'group',
+      }),
   })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const removeGroupGrant = async function removeGroupGrant(
+export const removeGroupGrant = Effect.fn('removeGroupGrant')(function* (
   ctx: ServiceCtx,
   groupId: string,
   projectId: string,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   requireAdmin(ctx)
   const orm = drizzle(ctx.db, { schema })
-  await loadGroup(orm, ctx, groupId)
+  yield* Effect.tryPromise({ catch: identity, try: async () => loadGroup(orm, ctx, groupId) })
 
-  await orm
-    .delete(schema.groupProjectGrants)
-    .where(and(eq(schema.groupProjectGrants.groupId, groupId), eq(schema.groupProjectGrants.projectId, projectId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .delete(schema.groupProjectGrants)
+        .where(and(eq(schema.groupProjectGrants.groupId, groupId), eq(schema.groupProjectGrants.projectId, projectId))),
+  })
 
-  await recordActivity(ctx, {
-    action: 'updated',
-    diff: { removedGrant: projectId },
-    entityId: groupId,
-    entityType: 'group',
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      recordActivity(ctx, {
+        action: 'updated',
+        diff: { removedGrant: projectId },
+        entityId: groupId,
+        entityType: 'group',
+      }),
   })
   return { ok: true }
-}
+}, Effect.uninterruptible)

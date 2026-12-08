@@ -81,19 +81,6 @@ export const effectOperation = function effectOperation<Name extends ApiOperatio
   ]
 }
 
-export const operation = function operation<Name extends ApiOperation, Args extends unknown[], A>(
-  name: Name,
-  capability: Capability,
-  command: (ctx: ServiceCtx, ...args: Args) => Promise<A>,
-): RegistrationEntry<Name, WorkspaceArguments<Args>> {
-  return effectOperation(name, capability, (ctx, ...args: Args) =>
-    Effect.tryPromise({
-      try: async () => command(ctx, ...args),
-      catch: identity,
-    }),
-  )
-}
-
 type PersonalOperations = 'apiListConnectorGrants' | 'apiRevokeConnectorGrant' | 'apiCreateToken' | 'apiRevokeToken'
 
 export const personalCredential = function personalCredential<
@@ -103,11 +90,7 @@ export const personalCredential = function personalCredential<
 >(
   name: Name,
   capability: Capability,
-  command: (
-    env: CoreEnvironment,
-    ctx: ServiceCtx,
-    ...args: Args
-  ) => Promise<A> | Effect.Effect<A, unknown, CorePlatformServices>,
+  command: (env: CoreEnvironment, ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown, CorePlatformServices>,
 ): RegistrationEntry<Name, WorkspaceArguments<Args>> {
   return [
     name,
@@ -126,10 +109,7 @@ export const personalCredential = function personalCredential<
                   coreFailure(HTTP_FORBIDDEN, 'Personal credentials require a signed-in browser session'),
                 )
               }
-              const result = command(env, ctx, ...args)
-              return Effect.isEffect(result)
-                ? yield* result
-                : yield* Effect.tryPromise({ try: async () => result, catch: identity })
+              return yield* command(env, ctx, ...args)
             }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
           ),
     },

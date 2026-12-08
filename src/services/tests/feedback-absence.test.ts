@@ -64,15 +64,15 @@ describe('feedback absence at the Core boundary', () => {
   test('clears description only on request, leaving an empty string and omission distinct', async () => {
     const { ctx, sqlite } = seed()
     const row = sqlite.prepare("SELECT name, description FROM feedback_sources WHERE id = 'absent'")
-    await updateFeedbackSource(ctx, { sourceId: 'absent', name: 'Renamed' })
+    await runTestEffect(updateFeedbackSource(ctx, { sourceId: 'absent', name: 'Renamed' }))
 
     expect(row.get()).toMatchObject({ name: 'Renamed', description: 'Existing description' })
 
-    await updateFeedbackSource(ctx, { sourceId: 'absent', description: '' })
+    await runTestEffect(updateFeedbackSource(ctx, { sourceId: 'absent', description: '' }))
 
     expect(row.get()).toMatchObject({ name: 'Renamed', description: '' })
 
-    await updateFeedbackSource(ctx, { sourceId: 'absent', clearDescription: true })
+    await runTestEffect(updateFeedbackSource(ctx, { sourceId: 'absent', clearDescription: true }))
 
     expect(row.get()?.description).toBeNull()
 
@@ -85,7 +85,9 @@ describe('feedback absence at the Core boundary', () => {
     const { ctx, sqlite } = seed()
 
     await expect(
-      updateFeedbackSource(ctx, { sourceId: 'absent', description: 'Not written', clearDescription: true }),
+      runTestEffect(
+        updateFeedbackSource(ctx, { sourceId: 'absent', description: 'Not written', clearDescription: true }),
+      ),
     ).rejects.toThrow('Validation failed')
 
     const row = sqlite.prepare("SELECT description FROM feedback_sources WHERE id = 'absent'")

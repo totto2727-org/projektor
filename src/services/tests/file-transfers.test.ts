@@ -149,7 +149,7 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
       contentType: testFixture.file.type,
     })
 
-    await deleteStoredAttachment(testFixture.ctx, uploaded.id)
+    await runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))
 
     expect(testFixture.sqlite.prepare('SELECT id FROM attachments WHERE id = ?').get(uploaded.id)).toBeUndefined()
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 0)
@@ -236,7 +236,9 @@ describe('attachment access control', () => {
     testFixture.ctx.role = role
 
     await expect(getStoredAttachment(testFixture.ctx, uploaded.id)).rejects.toMatchObject({ kind: 'not_found' })
-    await expect(deleteStoredAttachment(testFixture.ctx, uploaded.id)).rejects.toMatchObject({ kind: 'not_found' })
+    await expect(runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))).rejects.toMatchObject({
+      kind: 'not_found',
+    })
     expect(testFixture.get).not.toHaveBeenCalled()
     expect(testFixture.remove).not.toHaveBeenCalled()
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 1)
@@ -253,12 +255,14 @@ describe('attachment access control', () => {
   `)
 
     await expect(getStoredAttachment(testFixture.ctx, uploaded.id)).resolves.not.toBeNull()
-    await expect(deleteStoredAttachment(testFixture.ctx, uploaded.id)).rejects.toMatchObject({ kind: 'forbidden' })
+    await expect(runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))).rejects.toMatchObject({
+      kind: 'forbidden',
+    })
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 1)
 
     testFixture.sqlite.exec("UPDATE group_project_grants SET role = 'member' WHERE group_id = 'g1'")
     testFixture.ctx.role = 'viewer'
-    await deleteStoredAttachment(testFixture.ctx, uploaded.id)
+    await runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))
 
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 0)
   })
@@ -299,7 +303,7 @@ describe('attachment access control', () => {
         url: 'https://example.test',
       }),
     )
-    await deleteStoredAttachment(testFixture.ctx, link.id)
+    await runTestEffect(deleteStoredAttachment(testFixture.ctx, link.id))
 
     expect(testFixture.remove).not.toHaveBeenCalled()
   })
@@ -311,7 +315,7 @@ describe('storage deletion and recovery', () => {
     const uploaded = await upload(testFixture.ctx, input(testFixture.file))
     testFixture.remove.mockRejectedValueOnce(new DOMException('R2 unavailable', 'NetworkError'))
 
-    await expect(deleteStoredAttachment(testFixture.ctx, uploaded.id)).rejects.toThrow('R2 unavailable')
+    await expect(runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))).rejects.toThrow('R2 unavailable')
     expect(
       testFixture.sqlite.prepare('SELECT r2_key,size FROM attachments WHERE id = ?').get(uploaded.id),
     ).toMatchObject({
@@ -319,7 +323,7 @@ describe('storage deletion and recovery', () => {
     })
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 1)
 
-    await deleteStoredAttachment(testFixture.ctx, uploaded.id)
+    await runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))
 
     expect(testFixture.sqlite.prepare('SELECT id FROM attachments WHERE id = ?').get(uploaded.id)).toBeUndefined()
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 0)

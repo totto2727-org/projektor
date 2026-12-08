@@ -210,17 +210,20 @@ const requireActiveSourceAdmin = async function requireActiveSourceAdmin(
   }
 }
 
-export const updateFeedbackSource = async function updateFeedbackSource(
+export const updateFeedbackSource = Effect.fn('updateFeedbackSource')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ ok: true }> {
+): Effect.fn.Return<{ ok: true }, unknown> {
   const parsed = UpdateFeedbackSourceSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { sourceId, projectId, name, description, clearDescription, isActive } = parsed.data
 
-  await requireActiveSourceAdmin(ctx, sourceId, projectId)
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () => requireActiveSourceAdmin(ctx, sourceId, projectId),
+  })
 
   const sets: string[] = []
   const binds: unknown[] = []
@@ -240,13 +243,17 @@ export const updateFeedbackSource = async function updateFeedbackSource(
   }
   binds.push(sourceId, ctx.workspaceId)
 
-  await ctx.db
-    .prepare(`UPDATE feedback_sources SET ${sets.join(', ')} WHERE id = ? AND workspace_id = ?`)
-    .bind(...binds)
-    .run()
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      ctx.db
+        .prepare(`UPDATE feedback_sources SET ${sets.join(', ')} WHERE id = ? AND workspace_id = ?`)
+        .bind(...binds)
+        .run(),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 export const rotateFeedbackSourceToken = Effect.fn('rotateFeedbackSourceToken')(function* (
   ctx: ServiceCtx,
@@ -275,26 +282,30 @@ export const rotateFeedbackSourceToken = Effect.fn('rotateFeedbackSourceToken')(
   return { token }
 }, Effect.uninterruptible)
 
-export const revokeFeedbackSource = async function revokeFeedbackSource(
+export const revokeFeedbackSource = Effect.fn('revokeFeedbackSource')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ ok: true }> {
+): Effect.fn.Return<{ ok: true }, unknown> {
   const parsed = RevokeFeedbackSourceSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { sourceId, projectId } = parsed.data
 
-  await requireSource(ctx, sourceId, projectId)
+  yield* Effect.tryPromise({ catch: Function.identity, try: async () => requireSource(ctx, sourceId, projectId) })
   if (!isWorkspaceAdmin(ctx.role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
 
   const now = currentEpochSeconds()
-  await ctx.db
-    .prepare('UPDATE feedback_sources SET revoked_at = ? WHERE id = ? AND workspace_id = ?')
-    .bind(now, sourceId, ctx.workspaceId)
-    .run()
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      ctx.db
+        .prepare('UPDATE feedback_sources SET revoked_at = ? WHERE id = ? AND workspace_id = ?')
+        .bind(now, sourceId, ctx.workspaceId)
+        .run(),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)

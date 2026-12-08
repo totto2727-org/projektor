@@ -46,16 +46,13 @@ export const makeIssueCommandHandlers = <R>(
   const reply = function reply<S extends Schema.Top, A>(
     { name, schema }: { name: string; schema: S },
     proof: BrowserCommand,
-    operation: (ctx: ServiceCtx) => Promise<A> | Effect.Effect<A, unknown, SecureRandom.SecureRandom>,
+    operation: (ctx: ServiceCtx) => Effect.Effect<A, unknown, SecureRandom.SecureRandom>,
   ): CoreReply<R | BrowserAuthServices, S> {
     return Effect.flatMap(envSource, (env) =>
       coreReply(
         name,
         schema,
-        browserEffectCommand(env, proof, (ctx) => {
-          const result = operation(ctx)
-          return Effect.isEffect(result) ? result : Effect.promise(async () => result)
-        }),
+        browserEffectCommand(env, proof, (ctx) => operation(ctx)),
       ),
     )
   }
@@ -67,19 +64,13 @@ export const makeIssueCommandHandlers = <R>(
     webAddComment: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
       reply({ name: 'webAddComment', schema: CommandIdSchema }, proof, (ctx) => comments.addComment(ctx, input)),
     webUpdateComment: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
-      reply({ name: 'webUpdateComment', schema: CommandOkSchema }, proof, async (ctx) =>
-        comments.updateComment(ctx, input),
-      ),
+      reply({ name: 'webUpdateComment', schema: CommandOkSchema }, proof, (ctx) => comments.updateComment(ctx, input)),
     webDeleteComment: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
-      reply({ name: 'webDeleteComment', schema: CommandOkSchema }, proof, async (ctx) =>
-        comments.deleteComment(ctx, input),
-      ),
+      reply({ name: 'webDeleteComment', schema: CommandOkSchema }, proof, (ctx) => comments.deleteComment(ctx, input)),
     webCreateIssueLink: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
       reply({ name: 'webCreateIssueLink', schema: CommandIdSchema }, proof, (ctx) => links.createLink(ctx, input)),
     webDeleteIssueLink: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
-      reply({ name: 'webDeleteIssueLink', schema: CommandOkSchema }, proof, async (ctx) =>
-        links.deleteLink(ctx, input),
-      ),
+      reply({ name: 'webDeleteIssueLink', schema: CommandOkSchema }, proof, (ctx) => links.deleteLink(ctx, input)),
     webCreateShareToken: (proof: BrowserCommand, issueId: string): CoreReply<R | CorePlatformServices> =>
       reply({ name: 'webCreateShareToken', schema: ShareTokenSchema }, proof, (ctx) => createShareToken(ctx, issueId)),
     webCreateLinkAttachment: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
@@ -87,12 +78,11 @@ export const makeIssueCommandHandlers = <R>(
         files.createLinkAttachment(ctx, input),
       ),
     webDeleteStoredAttachment: (proof: BrowserCommand, id: string): CoreReply<R | CorePlatformServices> =>
-      reply({ name: 'webDeleteStoredAttachment', schema: CommandOkSchema }, proof, async (ctx) => {
-        await files.deleteStoredAttachment(ctx, id)
-        return { ok: true }
-      }),
+      reply({ name: 'webDeleteStoredAttachment', schema: CommandOkSchema }, proof, (ctx) =>
+        files.deleteStoredAttachment(ctx, id).pipe(Effect.as({ ok: true })),
+      ),
     webSetAttachmentReviewStatus: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
-      reply({ name: 'webSetAttachmentReviewStatus', schema: CommandOkSchema }, proof, async (ctx) =>
+      reply({ name: 'webSetAttachmentReviewStatus', schema: CommandOkSchema }, proof, (ctx) =>
         files.setAttachmentReviewStatus(ctx, input),
       ),
     webUpdateSprint: (proof: BrowserCommand, id: string, input: unknown): CoreReply<R | CorePlatformServices> =>

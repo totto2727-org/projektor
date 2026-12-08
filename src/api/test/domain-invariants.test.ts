@@ -105,10 +105,12 @@ describe('native D1 domain invariants (continued)', () => {
       .run()
 
     await expect(
-      updateComment(testFixture.ctx, { issueId: testFixture.issue.id, commentId: comment.id, body: 'Changed' }),
+      runTestEffect(
+        updateComment(testFixture.ctx, { issueId: testFixture.issue.id, commentId: comment.id, body: 'Changed' }),
+      ),
     ).rejects.toMatchObject({ kind: 'forbidden' })
     await expect(
-      deleteComment(testFixture.ctx, { issueId: testFixture.issue.id, commentId: comment.id }),
+      runTestEffect(deleteComment(testFixture.ctx, { issueId: testFixture.issue.id, commentId: comment.id })),
     ).rejects.toMatchObject({
       kind: 'forbidden',
     })

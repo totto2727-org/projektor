@@ -49,7 +49,7 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> & {
     role: 'member',
   }
   const set = async (attachmentId: string, status: string, issueId = 'i'): Promise<{ ok: true }> =>
-    setAttachmentReviewStatus(ctx, { issueId, attachmentId, action: { kind: 'set', status } })
+    runTestEffect(setAttachmentReviewStatus(ctx, { issueId, attachmentId, action: { kind: 'set', status } }))
   return { ...database, ctx, set }
 }
 
@@ -70,8 +70,8 @@ describe('issue attachment review target persistence', () => {
     })
     const clear = { issueId: 'i', attachmentId: 'a', action: { kind: 'clear' } }
 
-    await expect(setAttachmentReviewStatus(testFixture.ctx, clear)).resolves.toStrictEqual({ ok: true })
-    await expect(setAttachmentReviewStatus(testFixture.ctx, clear)).resolves.toStrictEqual({ ok: true })
+    await expect(runTestEffect(setAttachmentReviewStatus(testFixture.ctx, clear))).resolves.toStrictEqual({ ok: true })
+    await expect(runTestEffect(setAttachmentReviewStatus(testFixture.ctx, clear))).resolves.toStrictEqual({ ok: true })
     await expect(readAttachment(testFixture.db, 'a')).resolves.not.toHaveProperty('reviewStatus')
     await expect(runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ['i']))).resolves.toStrictEqual(new Map())
   })
@@ -149,14 +149,16 @@ describe('issue attachment review target authorization and validation', () => {
 
     await expect(testFixture.set('a', 'review')).rejects.toBeInstanceOf(ValidationError)
     await expect(
-      setAttachmentReviewStatus(testFixture.ctx, { issueId: 'i', attachmentId: 'a', status: 'done' }),
+      runTestEffect(setAttachmentReviewStatus(testFixture.ctx, { issueId: 'i', attachmentId: 'a', status: 'done' })),
     ).rejects.toBeInstanceOf(ValidationError)
     await expect(
-      setAttachmentReviewStatus(testFixture.ctx, {
-        issueId: 'i',
-        attachmentId: 'a',
-        action: { kind: 'clear', status: 'done' },
-      }),
+      runTestEffect(
+        setAttachmentReviewStatus(testFixture.ctx, {
+          issueId: 'i',
+          attachmentId: 'a',
+          action: { kind: 'clear', status: 'done' },
+        }),
+      ),
     ).rejects.toBeInstanceOf(ValidationError)
     await expect(readAttachment(testFixture.db, 'a')).resolves.toMatchObject({ reviewStatus: 'fixing' })
   })

@@ -1,5 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import { Predicate, Effect } from 'effect'
+import { Effect, Predicate, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
@@ -150,54 +150,79 @@ export const createLink = Effect.fn('createLink')(function* (
   return { id }
 }, Effect.uninterruptible)
 
-export const deleteLink = async function deleteLink(ctx: ServiceCtx, raw: unknown): Promise<{ ok: boolean }> {
+export const deleteLink = Effect.fn('deleteLink')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   if (ctx.role === 'viewer') {
-    throw new ForbiddenError('Insufficient permissions')
+    return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
   const result = DeleteIssueLinkSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
   }
   const { id } = result.data
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({
-      id: schema.issueLinks.id,
-      sourceIssueId: schema.issueLinks.sourceIssueId,
-      targetIssueId: schema.issueLinks.targetIssueId,
-    })
-    .from(schema.issueLinks)
-    .where(and(eq(schema.issueLinks.id, id), eq(schema.issueLinks.workspaceId, ctx.workspaceId)))
-    .get()
+  const existing = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({
+          id: schema.issueLinks.id,
+          sourceIssueId: schema.issueLinks.sourceIssueId,
+          targetIssueId: schema.issueLinks.targetIssueId,
+        })
+        .from(schema.issueLinks)
+        .where(and(eq(schema.issueLinks.id, id), eq(schema.issueLinks.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
   if (!existing) {
-    throw new NotFoundError('Link not found')
+    return yield* Effect.fail(new NotFoundError('Link not found'))
   }
 
   if (!isWorkspaceAdmin(ctx.role)) {
-    const endpoints = await orm
-      .select(endpointColumns)
-      .from(schema.issues)
-      .where(
-        and(
-          eq(schema.issues.workspaceId, ctx.workspaceId),
-          inArray(schema.issues.id, [existing.sourceIssueId, existing.targetIssueId]),
+    const endpoints = yield* Effect.tryPromise({
+      catch: identity,
+      try: async () =>
+        orm
+          .select(endpointColumns)
+          .from(schema.issues)
+          .where(
+            and(
+              eq(schema.issues.workspaceId, ctx.workspaceId),
+              inArray(schema.issues.id, [existing.sourceIssueId, existing.targetIssueId]),
+            ),
+          ),
+    })
+    yield* Effect.tryPromise({
+      catch: identity,
+      try: async () =>
+        globalThis.Array.fromAsync(endpoints, async ({ projectId }) =>
+          requireIssueProjectWrite(ctx, projectId, 'Link not found'),
         ),
-      )
-    await globalThis.Array.fromAsync(endpoints, async ({ projectId }) =>
-      requireIssueProjectWrite(ctx, projectId, 'Link not found'),
-    )
+    })
   }
 
-  await orm
-    .delete(schema.issueLinks)
-    .where(and(eq(schema.issueLinks.id, id), eq(schema.issueLinks.workspaceId, ctx.workspaceId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .delete(schema.issueLinks)
+        .where(and(eq(schema.issueLinks.id, id), eq(schema.issueLinks.workspaceId, ctx.workspaceId))),
+  })
 
-  await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${existing.sourceIssueId}`)
-  await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${existing.targetIssueId}`)
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${existing.sourceIssueId}`),
+  })
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${existing.targetIssueId}`),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 export const listLinksForIssue = Effect.fn('listLinksForIssue')(function* (ctx: ServiceCtx, raw: unknown) {
   const result = ListIssueLinksSchema.safeParse(raw)

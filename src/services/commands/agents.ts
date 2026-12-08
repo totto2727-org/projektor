@@ -1,5 +1,5 @@
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
-import { Effect, Array, Predicate } from 'effect'
+import { Array, Effect, Predicate, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -113,47 +113,62 @@ export const registerAgent = Effect.fn('registerAgent')(function* (
   return readAgentSession(row)
 }, Effect.uninterruptible)
 
-export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession> {
+export const endAgent = Effect.fn('endAgent')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<AgentSession, unknown> {
   const result = AgentSessionIdSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
-  const id = await resolveAgentSessionId(ctx, result.data.id, {
-    idField: 'id',
-    includeStale: true,
-    allowAdministrativeOverride: true,
+  const id = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      resolveAgentSessionId(ctx, result.data.id, {
+        idField: 'id',
+        includeStale: true,
+        allowAdministrativeOverride: true,
+      }),
   })
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.agentSessions.id })
-    .from(schema.agentSessions)
-    .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
-    .get()
+  const existing = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ id: schema.agentSessions.id })
+        .from(schema.agentSessions)
+        .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
   if (!existing) {
-    throw new NotFoundError('Agent session not found')
+    return yield* Effect.fail(new NotFoundError('Agent session not found'))
   }
 
   const now = currentEpochSeconds()
-  await orm
-    .update(schema.agentSessions)
-    .set({ endedAt: now, status: 'ended' })
-    .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .update(schema.agentSessions)
+        .set({ endedAt: now, status: 'ended' })
+        .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId))),
+  })
 
-  await releaseClaimsForAgent(ctx, id)
-  await releaseLeasesForAgent(ctx, id)
+  yield* Effect.tryPromise({ catch: identity, try: async () => releaseClaimsForAgent(ctx, id) })
+  yield* Effect.tryPromise({ catch: identity, try: async () => releaseLeasesForAgent(ctx, id) })
 
-  const row = await orm
-    .select(AGENT_SESSION_COLUMNS)
-    .from(schema.agentSessions)
-    .where(eq(schema.agentSessions.id, id))
-    .get()
+  const row = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm.select(AGENT_SESSION_COLUMNS).from(schema.agentSessions).where(eq(schema.agentSessions.id, id)).get(),
+  })
 
   if (!row) {
-    throw new NotFoundError('Agent session not found')
+    return yield* Effect.fail(new NotFoundError('Agent session not found'))
   }
   return readAgentSession(row)
-}
+}, Effect.uninterruptible)
 
 /**
  * PROJ-929: register_agent + claim_issue + claim_files (if paths given) + post_message
@@ -208,61 +223,76 @@ export const startWork = Effect.fn('startWork')(function* (
     ])
   }).pipe(
     Effect.onError(() =>
-      Effect.promise(async () => {
-        try {
-          await endAgent(ctx, { id: session.id })
-        } catch (compensationError) {
-          hostDiagnostics.error('startWork: compensating endAgent failed', compensationError)
-        }
-      }),
+      endAgent(ctx, { id: session.id }).pipe(
+        Effect.tapError((compensationError) =>
+          Effect.sync(() => {
+            hostDiagnostics.error('startWork: compensating endAgent failed', compensationError)
+          }),
+        ),
+        Effect.ignore,
+      ),
     ),
   )
 }, Effect.uninterruptible)
 
-export const heartbeatAgent = async function heartbeatAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession> {
+export const heartbeatAgent = Effect.fn('heartbeatAgent')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<AgentSession, unknown> {
   const result = AgentSessionIdSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   /*
    * PROJ-894: heartbeat resolves against still-active sessions (not only live ones) —
    * this call is what revives a session that just went stale.
    */
-  const id = await resolveAgentSessionId(ctx, result.data.id, { idField: 'id', includeStale: true })
+  const id = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => resolveAgentSessionId(ctx, result.data.id, { idField: 'id', includeStale: true }),
+  })
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.agentSessions.id })
-    .from(schema.agentSessions)
-    .where(
-      and(
-        eq(schema.agentSessions.id, id),
-        eq(schema.agentSessions.workspaceId, ctx.workspaceId),
-        eq(schema.agentSessions.status, 'active'),
-      ),
-    )
-    .get()
+  const existing = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ id: schema.agentSessions.id })
+        .from(schema.agentSessions)
+        .where(
+          and(
+            eq(schema.agentSessions.id, id),
+            eq(schema.agentSessions.workspaceId, ctx.workspaceId),
+            eq(schema.agentSessions.status, 'active'),
+          ),
+        )
+        .get(),
+  })
   if (!existing) {
-    throw new NotFoundError('Agent session not found')
+    return yield* Effect.fail(new NotFoundError('Agent session not found'))
   }
 
   const now = currentEpochSeconds()
-  await orm
-    .update(schema.agentSessions)
-    .set({ lastHeartbeatAt: now })
-    .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .update(schema.agentSessions)
+        .set({ lastHeartbeatAt: now })
+        .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId))),
+  })
 
-  const row = await orm
-    .select(AGENT_SESSION_COLUMNS)
-    .from(schema.agentSessions)
-    .where(eq(schema.agentSessions.id, id))
-    .get()
+  const row = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm.select(AGENT_SESSION_COLUMNS).from(schema.agentSessions).where(eq(schema.agentSessions.id, id)).get(),
+  })
 
   if (!row) {
-    throw new NotFoundError('Agent session not found')
+    return yield* Effect.fail(new NotFoundError('Agent session not found'))
   }
   return readAgentSession(row)
-}
+}, Effect.uninterruptible)
 
 /**
  * PROJ-929: optionally transitions the issue via the existing updateIssue path (so
@@ -300,7 +330,7 @@ export const finishWork = Effect.fn('finishWork')(function* (
     })
   }
 
-  return yield* Effect.promise(async () => endAgent(ctx, { id: sessionId }))
+  return yield* endAgent(ctx, { id: sessionId })
 }, Effect.uninterruptible)
 
 /**

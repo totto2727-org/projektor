@@ -24,7 +24,6 @@ import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { schema } from '#db'
 import { apiOrigin } from '#deployment'
-import type { BrowserAuthServices } from '#services/authentication.ts'
 import type { DataQueryError } from '#services/errors.ts'
 import * as groupQueries from '#services/groups.ts'
 import { listProjects } from '#services/projects.ts'
@@ -33,7 +32,7 @@ import { listWorkspaceMembers, listWorkspaceTokenMetadata } from '#services/work
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
 import { decodeBrowserCommand } from './command-contract.ts'
 import type { BrowserCommand } from './command-contract.ts'
-import { browserCommand, browserEffectCommand } from './command.ts'
+import { browserEffectCommand } from './command.ts'
 import { checkedPageRead, requireDataWorkspace, visibleProjectPredicate } from './data-context.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest, WorkspaceMembership } from './scope.ts'
@@ -218,13 +217,13 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
   const mutation = function mutation<S extends Schema.Top, A>(
     { name, codec }: { name: string; codec: S },
     proof: BrowserCommand,
-    operation: (ctx: ServiceCtx, env: CoreEnvironment) => Promise<A>,
-  ): CoreReply<R | BrowserAuthServices, S> {
+    operation: (ctx: ServiceCtx, env: CoreEnvironment) => Effect.Effect<A, unknown, CorePlatformServices>,
+  ): CoreReply<R | CorePlatformServices, S> {
     return Effect.flatMap(envSource, (env) =>
       coreReply(
         name,
         codec,
-        browserCommand(env, proof, async (ctx) => operation(ctx, env)),
+        browserEffectCommand(env, proof, (ctx) => operation(ctx, env)),
       ),
     )
   }
@@ -240,7 +239,7 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
         Effect.gen(function* () {
           const context = yield* readContext(env, proof)
           yield* authorizeGrantProject(context, projectId)
-          return yield* browserCommand(env, proof, async (ctx) =>
+          return yield* browserEffectCommand(env, proof, (ctx) =>
             Predicate.isNullish(role)
               ? groups.removeGroupGrant(ctx, groupId, projectId)
               : groups.setGroupGrant(ctx, groupId, { projectId, role }),
@@ -251,23 +250,15 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
   }
   return {
     webCreateGroup: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          'webCreateGroup',
-          CreatedGroupSchema,
-          browserEffectCommand(env, proof, (ctx) => groups.createGroup(ctx, input)),
-        ),
-      ),
+      mutation({ name: 'webCreateGroup', codec: CreatedGroupSchema }, proof, (ctx) => groups.createGroup(ctx, input)),
     webUpdateGroup: (proof: BrowserCommand, groupId: string, input: unknown): CoreReply<R | CorePlatformServices> =>
-      mutation({ name: 'webUpdateGroup', codec: SettingsOkSchema }, proof, async (ctx) =>
+      mutation({ name: 'webUpdateGroup', codec: SettingsOkSchema }, proof, (ctx) =>
         groups.updateGroup(ctx, groupId, input),
       ),
     webDeleteGroup: (proof: BrowserCommand, groupId: string): CoreReply<R | CorePlatformServices> =>
-      mutation({ name: 'webDeleteGroup', codec: SettingsOkSchema }, proof, async (ctx) =>
-        groups.deleteGroup(ctx, groupId),
-      ),
+      mutation({ name: 'webDeleteGroup', codec: SettingsOkSchema }, proof, (ctx) => groups.deleteGroup(ctx, groupId)),
     webAddGroupMember: (proof: BrowserCommand, groupId: string, input: unknown): CoreReply<R | CorePlatformServices> =>
-      mutation({ name: 'webAddGroupMember', codec: SettingsOkSchema }, proof, async (ctx) =>
+      mutation({ name: 'webAddGroupMember', codec: SettingsOkSchema }, proof, (ctx) =>
         groups.addGroupMember(ctx, groupId, input),
       ),
     webRemoveGroupMember: (
@@ -275,7 +266,7 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
       groupId: string,
       userId: string,
     ): CoreReply<R | CorePlatformServices> =>
-      mutation({ name: 'webRemoveGroupMember', codec: SettingsOkSchema }, proof, async (ctx) =>
+      mutation({ name: 'webRemoveGroupMember', codec: SettingsOkSchema }, proof, (ctx) =>
         groups.removeGroupMember(ctx, groupId, userId),
       ),
     webSetGroupGrant: (proof, input) => grant('webSetGroupGrant', proof, input),
@@ -285,26 +276,17 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
       projectId: string,
     ): CoreReply<R | CorePlatformServices> => grant('webRemoveGroupGrant', proof, { groupId, projectId }),
     webCreateToken: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          'webCreateToken',
-          NewTokenSchema,
-          browserEffectCommand(env, proof, (ctx) => workspaces.createToken(ctx, input)),
-        ),
-      ),
+      mutation({ name: 'webCreateToken', codec: NewTokenSchema }, proof, (ctx) => workspaces.createToken(ctx, input)),
     webRevokeToken: (proof: BrowserCommand, tokenId: string): CoreReply<R | CorePlatformServices> =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          'webRevokeToken',
-          SettingsOkSchema,
-          browserEffectCommand(env, proof, (ctx) => workspaces.revokeToken(ctx, tokenId)),
-        ),
+      mutation({ name: 'webRevokeToken', codec: SettingsOkSchema }, proof, (ctx) =>
+        workspaces.revokeToken(ctx, tokenId),
       ),
     webDisconnectConnector: (proof: BrowserCommand, connectorId: string): CoreReply<R | CorePlatformServices> =>
-      mutation({ name: 'webDisconnectConnector', codec: SettingsOkSchema }, proof, async (ctx, env) => {
-        const provider = await import('#services/oauth-provider.ts')
-        return revokeConnectorGrant(provider.oauthApi(env), ctx, connectorId)
-      }),
+      mutation({ name: 'webDisconnectConnector', codec: SettingsOkSchema }, proof, (ctx, env) =>
+        Effect.promise(async () => import('#services/oauth-provider.ts')).pipe(
+          Effect.flatMap((provider) => revokeConnectorGrant(provider.oauthApi(env), ctx, connectorId)),
+        ),
+      ),
   }
 }
 

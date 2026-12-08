@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
-import { Effect, Array, Predicate, Number } from 'effect'
+import { Array, Effect, Number, Predicate, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -159,30 +159,40 @@ const afterMessageCursor = function afterMessageCursor(cursor?: string): ReturnT
 				(${schema.agentMessages.createdAt} = ${cursorTime} AND ${schema.agentMessages.id} > ${cursorId}))`
 }
 
-export const listMessages = async function listMessages(ctx: ServiceCtx, raw: unknown): Promise<MessagePage> {
+export const listMessages = Effect.fn('listMessages')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<MessagePage, unknown> {
   const result = ListMessagesSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { scope, cursor, limit } = result.data
   if (scope.startsWith('issue:')) {
-    await assertIssueAccess(ctx, scope.slice('issue:'.length), 'read')
+    yield* Effect.tryPromise({
+      catch: identity,
+      try: async () => assertIssueAccess(ctx, scope.slice('issue:'.length), 'read'),
+    })
   }
 
   const orm = drizzle(ctx.db, { schema })
 
-  const rows = await orm
-    .select()
-    .from(schema.agentMessages)
-    .where(
-      and(
-        eq(schema.agentMessages.workspaceId, ctx.workspaceId),
-        eq(schema.agentMessages.scope, scope),
-        afterMessageCursor(cursor),
-      ),
-    )
-    .orderBy(asc(schema.agentMessages.createdAt), asc(schema.agentMessages.id))
-    .limit(Number.increment(limit))
+  const rows = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select()
+        .from(schema.agentMessages)
+        .where(
+          and(
+            eq(schema.agentMessages.workspaceId, ctx.workspaceId),
+            eq(schema.agentMessages.scope, scope),
+            afterMessageCursor(cursor),
+          ),
+        )
+        .orderBy(asc(schema.agentMessages.createdAt), asc(schema.agentMessages.id))
+        .limit(Number.increment(limit)),
+  })
 
   const hasMore = rows.length > limit
   const items = hasMore ? Array.take(rows, limit) : rows
@@ -191,4 +201,4 @@ export const listMessages = async function listMessages(ctx: ServiceCtx, raw: un
     items: items.map((row) => readAgentMessage(row)),
     ...(hasMore && lastItem && { nextCursor: `${lastItem.createdAt}:${lastItem.id}` }),
   }
-}
+})

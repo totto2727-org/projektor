@@ -170,11 +170,11 @@ describe('current effective grants at shared command boundaries', () => {
       kind: 'forbidden',
     })
     await expect(
-      updateComment(testFixture.ctx, { issueId: 'i', commentId: id, body: 'Changed' }),
+      runTestEffect(updateComment(testFixture.ctx, { issueId: 'i', commentId: id, body: 'Changed' })),
     ).rejects.toMatchObject({
       kind: 'forbidden',
     })
-    await expect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id })).rejects.toMatchObject({
+    await expect(runTestEffect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id }))).rejects.toMatchObject({
       kind: 'forbidden',
     })
     expect(testFixture.sqlite.prepare('SELECT body FROM issue_comments WHERE id = ?').get(id)).toMatchObject({
@@ -187,15 +187,15 @@ describe('current effective grants at shared command boundaries', () => {
     const testFixture = fixture()
     testFixture.ctx.role = 'viewer'
     const { id } = await runTestEffect(addComment(testFixture.ctx, { issueId: 'i', body: 'Allowed' }))
-    await updateComment(testFixture.ctx, { issueId: 'i', commentId: id, body: 'Updated' })
+    await runTestEffect(updateComment(testFixture.ctx, { issueId: 'i', commentId: id, body: 'Updated' }))
     testFixture.ctx.auth = { kind: 'human', method: 'public' }
 
-    await expect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id })).rejects.toMatchObject({
+    await expect(runTestEffect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id }))).rejects.toMatchObject({
       kind: 'forbidden',
     })
 
     testFixture.ctx.auth = { kind: 'human', method: 'access' }
-    await deleteComment(testFixture.ctx, { issueId: 'i', commentId: id })
+    await runTestEffect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id }))
 
     expect(testFixture.sqlite.prepare('SELECT id FROM issue_comments').get()).toBeUndefined()
   })

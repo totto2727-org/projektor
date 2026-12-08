@@ -65,13 +65,13 @@ describe('planning updates and optional metadata', () => {
 
   test('keeps custom field options on a label update and removes them on an empty list', async () => {
     const ctx = fixture()
-    await updateCustomFieldDef(ctx, 'field', { label: 'Sizes' })
+    await runTestEffect(updateCustomFieldDef(ctx, 'field', { label: 'Sizes' }))
 
     await expect(runTestEffect(listCustomFieldDefs(ctx))).resolves.toMatchObject([
       { label: 'Sizes', options: ['small'] },
     ])
 
-    await updateCustomFieldDef(ctx, 'field', { options: [] })
+    await runTestEffect(updateCustomFieldDef(ctx, 'field', { options: [] }))
 
     const [field] = await runTestEffect(listCustomFieldDefs(ctx))
 

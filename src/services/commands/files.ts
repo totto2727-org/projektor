@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { Array, Effect, Option, Predicate } from 'effect'
+import { Array, Effect, Option, Predicate, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -187,32 +187,36 @@ export const listAttachments = Effect.fn('listAttachments')(function* (
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} input The issue ID, attachment ID and explicit review action.
- * @returns {Promise<{ok: true}>} A success marker after updating the attachment.
+ * @returns {Effect.Effect<{ok: true}, unknown>} A success marker after updating the attachment.
  */
-export const setAttachmentReviewStatus = async function setAttachmentReviewStatus(
+export const setAttachmentReviewStatus = Effect.fn('setAttachmentReviewStatus')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ ok: true }> {
+): Effect.fn.Return<{ ok: true }, unknown> {
   const parsed = SetAttachmentReviewStatusSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { issueId, attachmentId, action } = parsed.data
-  await assertIssueAccess(ctx, issueId, 'edit')
+  yield* Effect.tryPromise({ catch: identity, try: async () => assertIssueAccess(ctx, issueId, 'edit') })
   const status = action.kind === 'set' ? action.status : sql`NULL`
-  const updated = await drizzle(ctx.db).all<{ id: string }>(sql`UPDATE attachments SET review_status = ${status}
+  const updated = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      drizzle(ctx.db).all<{ id: string }>(sql`UPDATE attachments SET review_status = ${status}
     WHERE id = ${attachmentId} AND workspace_id = ${ctx.workspaceId} AND entity_type = 'issue' AND entity_id = ${issueId}
       AND kind IN ('file', 'url')
       AND EXISTS (SELECT 1 FROM issues i INNER JOIN projects p ON p.id = i.project_id
         AND p.workspace_id = i.workspace_id
         WHERE i.id = attachments.entity_id AND i.workspace_id = attachments.workspace_id
           AND p.archived_at IS NULL)
-    RETURNING id`)
+    RETURNING id`),
+  })
   if (Array.isArrayEmpty(updated)) {
-    throw new NotFoundError('Review target not found')
+    return yield* Effect.fail(new NotFoundError('Review target not found'))
   }
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 const LINK_ATTACHMENT_SIZE_BYTES = 0
 
@@ -490,54 +494,66 @@ export const getStoredAttachment = async function getStoredAttachment(
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} input The request containing the attachment ID.
- * @returns {Promise<{r2Key: string}>} The storage key from the deleted attachment metadata.
+ * @returns {Effect.Effect<{r2Key: string}, unknown>} The storage key from the deleted attachment metadata.
  */
-export const deleteAttachment = async function deleteAttachment(
+export const deleteAttachment = Effect.fn('deleteAttachment')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ r2Key: string }> {
+): Effect.fn.Return<{ r2Key: string }, unknown> {
   const parsed = DeleteAttachmentSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
 
   const owner = ownerVisibleFilter(ctx)
 
-  const row = await ctx.db
-    .prepare(
-      `SELECT a.r2_key, a.entity_type, a.entity_id FROM attachments a
+  const row = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      ctx.db
+        .prepare(
+          `SELECT a.r2_key, a.entity_type, a.entity_id FROM attachments a
 	     WHERE a.id = ? AND a.workspace_id = ? ${owner ? `AND ${owner.sql}` : ''}`,
-    )
-    .bind(parsed.data.id, ctx.workspaceId, ...(owner ? owner.params : []))
-    .first<{ r2_key: string; entity_type: 'issue' | 'wiki_page'; entity_id: string }>()
+        )
+        .bind(parsed.data.id, ctx.workspaceId, ...(owner ? owner.params : []))
+        .first<{ r2_key: string; entity_type: 'issue' | 'wiki_page'; entity_id: string }>(),
+  })
 
   if (!row) {
-    throw new NotFoundError('Not found')
+    return yield* Effect.fail(new NotFoundError('Not found'))
   }
-  await assertEntityWritable(ctx, row.entity_type, row.entity_id)
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => assertEntityWritable(ctx, row.entity_type, row.entity_id),
+  })
   if (row.r2_key) {
-    await ctx.r2.delete(row.r2_key)
+    yield* Effect.tryPromise({ catch: identity, try: async () => ctx.r2.delete(row.r2_key) })
   }
 
-  await ctx.db
-    .prepare('DELETE FROM attachments WHERE id = ? AND workspace_id = ?')
-    .bind(parsed.data.id, ctx.workspaceId)
-    .run()
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      ctx.db
+        .prepare('DELETE FROM attachments WHERE id = ? AND workspace_id = ?')
+        .bind(parsed.data.id, ctx.workspaceId)
+        .run(),
+  })
 
   return { r2Key: row.r2_key }
-}
+}, Effect.uninterruptible)
 
 /**
  * The shared deletion owns both storage and metadata cleanup.
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {string} id The attachment ID in the caller's workspace.
+ * @returns {Effect.Effect<void, unknown>} Completes once storage and metadata are removed.
  */
-export const deleteStoredAttachment = async function deleteStoredAttachment(
+export const deleteStoredAttachment = function deleteStoredAttachment(
   ctx: ServiceCtx,
   id: string,
-): Promise<void> {
-  await deleteAttachment(ctx, { id })
+): Effect.Effect<void, unknown> {
+  return Effect.asVoid(deleteAttachment(ctx, { id }))
 }
 
 /**

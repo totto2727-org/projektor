@@ -1,5 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm'
-import { Effect, String, Array, Iterable, Predicate } from 'effect'
+import { Array, Effect, Iterable, Predicate, String, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -438,13 +438,13 @@ export const listFileClaims = Effect.fn('listFileClaims')(function* (ctx: Servic
   return yield* Effect.promise(async () => listFileClaimsQuery(ctx, { issueId, path, includeStale, projectId }))
 })
 
-export const releaseFiles = async function releaseFiles(
+export const releaseFiles = Effect.fn('releaseFiles')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): ReturnType<typeof releaseValidatedFiles> {
+): Effect.fn.Return<Awaited<ReturnType<typeof releaseValidatedFiles>>, unknown> {
   const result = ReleaseFilesSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
-  return releaseValidatedFiles(ctx, result.data)
-}
+  return yield* Effect.tryPromise({ catch: identity, try: async () => releaseValidatedFiles(ctx, result.data) })
+})
