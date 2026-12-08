@@ -164,7 +164,7 @@ describe('workspace notification and taxonomy invariants', () => {
           ),
         ),
       )
-      await markWikiNotificationsRead(testFixture.ctx, { ids })
+      await runTestEffect(markWikiNotificationsRead(testFixture.ctx, { ids }))
 
       await expect(
         env.DB.prepare('SELECT COUNT(*) AS n FROM wiki_notifications WHERE workspace_id = ? AND read_at IS NOT NULL')
@@ -184,9 +184,9 @@ describe('workspace notification and taxonomy invariants', () => {
       testFixture.ctx.role = 'owner'
       const target = await seed(testFixture.workspace.id, { isDefault: true })
 
-      await expect(
-        update(testFixture.ctx, await runTestEffect(fixtureUuid), { isDefault: true }),
-      ).rejects.toMatchObject({
+      const missingId = await runTestEffect(fixtureUuid)
+
+      await expect(runTestEffect(update(testFixture.ctx, missingId, { isDefault: true }))).rejects.toMatchObject({
         kind: 'not_found',
       })
       await expect(

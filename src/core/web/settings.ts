@@ -293,8 +293,12 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
         ),
       ),
     webRevokeToken: (proof: BrowserCommand, tokenId: string): CoreReply<R | CorePlatformServices> =>
-      mutation({ name: 'webRevokeToken', codec: SettingsOkSchema }, proof, async (ctx) =>
-        workspaces.revokeToken(ctx, tokenId),
+      Effect.flatMap(envSource, (env) =>
+        coreReply(
+          'webRevokeToken',
+          SettingsOkSchema,
+          browserEffectCommand(env, proof, (ctx) => workspaces.revokeToken(ctx, tokenId)),
+        ),
       ),
     webDisconnectConnector: (proof: BrowserCommand, connectorId: string): CoreReply<R | CorePlatformServices> =>
       mutation({ name: 'webDisconnectConnector', codec: SettingsOkSchema }, proof, async (ctx, env) => {

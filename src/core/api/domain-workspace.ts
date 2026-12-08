@@ -9,16 +9,16 @@ import * as wiki from '#commands/wiki.ts'
 import * as workspaces from '#commands/workspaces.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
-import { effectOperation, operation, personalCredential } from './domain-bindings.ts'
+import { effectOperation, personalCredential } from './domain-bindings.ts'
 
 export const wikiOperations = fieldsInOrder([
   effectOperation('apiListWikiPages', 'read', wiki.listWikiPages),
   effectOperation('apiSearchWiki', 'read', wiki.searchWiki),
   effectOperation('apiGetWikiPage', 'read', readWikiPage),
-  operation('apiGetWikiBacklinks', 'read', wiki.getWikiBacklinks),
-  operation('apiListBrokenWikiLinks', 'read', wikiLinks.listBrokenWikiLinks),
-  operation('apiBackfillWikiLinks', 'write', wikiLinks.backfillWikiLinks),
-  operation('apiPurgeExpiredWikiPages', 'write', wiki.purgeExpiredWikiPages),
+  effectOperation('apiGetWikiBacklinks', 'read', wiki.getWikiBacklinks),
+  effectOperation('apiListBrokenWikiLinks', 'read', wikiLinks.listBrokenWikiLinks),
+  effectOperation('apiBackfillWikiLinks', 'write', wikiLinks.backfillWikiLinks),
+  effectOperation('apiPurgeExpiredWikiPages', 'write', wiki.purgeExpiredWikiPages),
   effectOperation('apiCreateWikiPage', 'write', wiki.createWikiPage),
   effectOperation('apiUpdateWikiPage', 'write', wiki.updateWikiPage),
   effectOperation('apiVerifyWikiPage', 'write', wiki.verifyWikiPage),
@@ -26,7 +26,7 @@ export const wikiOperations = fieldsInOrder([
   effectOperation('apiPatchWikiPage', 'write', wiki.patchWikiPage),
   effectOperation('apiListWikiTemplates', 'read', wiki.listWikiTemplates),
   effectOperation('apiDeleteWikiPage', 'write', wiki.deleteWikiPage),
-  operation('apiUndeleteWikiPage', 'write', wiki.undeleteWikiPage),
+  effectOperation('apiUndeleteWikiPage', 'write', wiki.undeleteWikiPage),
   effectOperation('apiListWikiTrash', 'read', wiki.listWikiTrash),
   effectOperation('apiGetWikiTree', 'read', wiki.getWikiTree),
   effectOperation('apiListWikiRevisions', 'read', wiki.listWikiRevisions),
@@ -36,24 +36,22 @@ export const wikiOperations = fieldsInOrder([
   effectOperation('apiSaveWikiDraft', 'write', drafts.saveWikiDraft),
   effectOperation('apiDiscardWikiDraft', 'write', drafts.discardWikiDraft),
   effectOperation('apiWatchWikiPage', 'write', watchers.watchWikiPage),
-  operation('apiUnwatchWikiPage', 'write', watchers.unwatchWikiPage),
-  operation('apiListWikiWatches', 'read', watchers.listWikiWatches),
-  operation('apiListWikiNotifications', 'read', watchers.listWikiNotifications),
-  operation('apiMarkWikiNotificationsRead', 'write', watchers.markWikiNotificationsRead),
-  operation('apiListWikiChanges', 'read', watchers.listWikiChanges),
+  effectOperation('apiUnwatchWikiPage', 'write', watchers.unwatchWikiPage),
+  effectOperation('apiListWikiWatches', 'read', watchers.listWikiWatches),
+  effectOperation('apiListWikiNotifications', 'read', watchers.listWikiNotifications),
+  effectOperation('apiMarkWikiNotificationsRead', 'write', watchers.markWikiNotificationsRead),
+  effectOperation('apiListWikiChanges', 'read', watchers.listWikiChanges),
 ])
 
 export const workspaceOperations = fieldsInOrder([
   effectOperation('apiGetWorkspaceWithMembers', 'read', workspaces.getWorkspaceWithMembers),
-  operation('apiUpdateWorkspace', 'write', workspaces.updateWorkspace),
+  effectOperation('apiUpdateWorkspace', 'write', workspaces.updateWorkspace),
   effectOperation('apiInviteMember', 'write', workspaces.inviteMember),
-  operation('apiRemoveMember', 'write', workspaces.removeMember),
-  operation('apiUpdateMemberRole', 'write', workspaces.updateMemberRole),
+  effectOperation('apiRemoveMember', 'write', workspaces.removeMember),
+  effectOperation('apiUpdateMemberRole', 'write', workspaces.updateMemberRole),
   effectOperation('apiListTokens', 'read', workspaces.listTokens),
   personalCredential('apiCreateToken', 'write', (_env, ctx, input: unknown) => workspaces.createToken(ctx, input)),
-  personalCredential('apiRevokeToken', 'write', async (_env, ctx, tokenId: string) =>
-    workspaces.revokeToken(ctx, tokenId),
-  ),
+  personalCredential('apiRevokeToken', 'write', (_env, ctx, tokenId: string) => workspaces.revokeToken(ctx, tokenId)),
   personalCredential('apiListConnectorGrants', 'read', async (env, ctx) => {
     const { oauthApi } = await import('#contracts/oauth-provider.ts')
     return oauth.listConnectorGrants(oauthApi(env), ctx.userId, ctx.workspaceId)

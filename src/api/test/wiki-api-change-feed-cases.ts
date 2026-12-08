@@ -77,19 +77,21 @@ export const limitD1ChangeProjection = async (): Promise<void> => {
   const captured: unknown[] = []
   const wrappedDb = wrapD1CapturingReads(env.DB, captured)
 
-  await listWikiChanges(
-    fieldsInOrder([
-      ['db', wrappedDb],
-      ['kv', env.KV],
-      ['r2', env.R2],
-      ['workspaceId', workspaceId],
-      ['userId', userId],
-      ['role', 'admin'],
-    ]),
-    fieldsInOrder([
-      ['since', t0],
-      ['limit', changeFeedLimit],
-    ]),
+  await runTestEffect(
+    listWikiChanges(
+      fieldsInOrder([
+        ['db', wrappedDb],
+        ['kv', env.KV],
+        ['r2', env.R2],
+        ['workspaceId', workspaceId],
+        ['userId', userId],
+        ['role', 'admin'],
+      ]),
+      fieldsInOrder([
+        ['since', t0],
+        ['limit', changeFeedLimit],
+      ]),
+    ),
   )
 
   const capturedText = JSON.stringify(captured)

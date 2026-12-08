@@ -307,9 +307,7 @@ const drainWikiTrashQueue = Effect.fn('drainWikiTrashQueue')(function* (
         userId: 'cron',
         role: 'owner',
       }
-      const result = yield* Effect.result(
-        Effect.tryPromise({ try: async () => purgeExpiredWikiPages(ctx), catch: identity }),
-      )
+      const result = yield* Effect.result(purgeExpiredWikiPages(ctx))
       if (Result.isFailure(result)) {
         progress.failedWorkspaces.add(id)
         hostDiagnostics.error('scheduled wiki trash purge failed for one workspace', {

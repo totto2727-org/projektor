@@ -4,7 +4,7 @@ import { describe, expect, test } from '@effect/vitest'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { purgeExpiredWikiPages } from '#commands/wiki.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture } from './helpers.ts'
@@ -226,7 +226,7 @@ describe('covers PROJ-814: trash and purge link resolution', () => {
       userId: user.id,
       role: 'owner',
     }
-    await purgeExpiredWikiPages(ctx)
+    await runTestEffect(purgeExpiredWikiPages(ctx))
     const rows = await env.DB.prepare(
       'SELECT target_title AS t, target_page_id AS id FROM wiki_links WHERE source_page_id = ?',
     )

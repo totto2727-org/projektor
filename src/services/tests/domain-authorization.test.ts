@@ -271,14 +271,14 @@ describe('bounded and atomic shared mutations', () => {
     })
     insert.run('foreign-user', 'w', 'other')
     insert.run('foreign-tenant', 'other', 'u')
-    await markWikiNotificationsRead(testFixture.ctx, { ids })
+    await runTestEffect(markWikiNotificationsRead(testFixture.ctx, { ids }))
 
     expect(
       testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM wiki_notifications WHERE read_at IS NOT NULL').get(),
     ).toMatchObject({ n: count })
     expect(Math.max(...testFixture.binds)).toBeLessThanOrEqual(100)
 
-    await markWikiNotificationsRead(testFixture.ctx, { all: true })
+    await runTestEffect(markWikiNotificationsRead(testFixture.ctx, { all: true }))
 
     expect(
       testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM wiki_notifications WHERE read_at IS NULL').get(),

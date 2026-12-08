@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm'
-import { Array, Iterable, Predicate, Number } from 'effect'
+import { Array, Effect, Iterable, Number, Predicate, identity } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -200,12 +200,12 @@ const purgeWikiPageRows = async function purgeWikiPageRows(
   })
 }
 
-export const purgeExpiredWikiPages = async function purgeExpiredWikiPages(
+export const purgeExpiredWikiPages = Effect.fn('purgeExpiredWikiPages')(function* (
   ctx: ServiceCtx,
   options?: { limit?: number },
-): Promise<{ purgedCount: number; purgedIds: string[]; moreExpired: boolean }> {
+): Effect.fn.Return<{ purgedCount: number; purgedIds: string[]; moreExpired: boolean }, unknown> {
   if (!isWorkspaceAdmin(ctx.role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
 
   const limit = options?.limit ?? WIKI_TRASH_PURGE_DEFAULT_PAGE_LIMIT
@@ -217,18 +217,22 @@ export const purgeExpiredWikiPages = async function purgeExpiredWikiPages(
    * query. Oldest-first also means a workspace that's never been purged before works
    * through its backlog in FIFO order across repeated runs.
    */
-  const expiredPlusOne = await orm
-    .select({ id: schema.wikiPages.id, parentId: schema.wikiPages.parentId })
-    .from(schema.wikiPages)
-    .where(
-      and(
-        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-        isNotNull(schema.wikiPages.deletedAt),
-        lte(schema.wikiPages.deletedAt, cutoff),
-      ),
-    )
-    .orderBy(asc(schema.wikiPages.deletedAt))
-    .limit(Number.increment(limit))
+  const expiredPlusOne = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ id: schema.wikiPages.id, parentId: schema.wikiPages.parentId })
+        .from(schema.wikiPages)
+        .where(
+          and(
+            eq(schema.wikiPages.workspaceId, ctx.workspaceId),
+            isNotNull(schema.wikiPages.deletedAt),
+            lte(schema.wikiPages.deletedAt, cutoff),
+          ),
+        )
+        .orderBy(asc(schema.wikiPages.deletedAt))
+        .limit(Number.increment(limit)),
+  })
   const moreExpired = expiredPlusOne.length > limit
   const expired = moreExpired ? expiredPlusOne.slice(PREFIX_START_INDEX, limit) : expiredPlusOne
   const ids = expired.map((expiredPage) => expiredPage.id)
@@ -248,16 +252,16 @@ export const purgeExpiredWikiPages = async function purgeExpiredWikiPages(
    * any other page that's ALSO being purged in this batch, mirroring deleteWikiPage's
    * re-parent-to-nearest-surviving-ancestor behavior.
    */
-  await reparentChildrenOfPurgedPages(orm, expired)
+  yield* Effect.tryPromise({ catch: identity, try: async () => reparentChildrenOfPurgedPages(orm, expired) })
 
-  await purgeWikiPageRows(ctx, orm, ids)
+  yield* Effect.tryPromise({ catch: identity, try: async () => purgeWikiPageRows(ctx, orm, ids) })
 
   return fieldsInOrder([
     ['purgedCount', ids.length],
     ['purgedIds', ids],
     ['moreExpired', moreExpired],
   ])
-}
+})
 
 export { newSearchRowid } from './wiki-page-search-rowid.ts'
 export { buildDefaultWikiTemplateStatements, seedDefaultWikiTemplates } from './wiki-template-seed.ts'

@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { String, Array, Predicate, Effect } from 'effect'
+import { Array, Effect, Predicate, String, identity } from 'effect'
 import { flattenError } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -179,27 +179,13 @@ const resolveRestoredWikiLinks = async function resolveRestoredWikiLinks(
   ])
 }
 
-export const undeleteWikiPage = async function undeleteWikiPage(
+const restoreWikiPageSubtree = async function restoreWikiPageSubtree(
   ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle<typeof schema>>,
   id: string,
 ): Promise<RestoredWikiPage> {
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors))
-  }
-
-  const orm = drizzle(ctx.db, { schema })
   const page = await loadTrashedWikiPage(ctx, orm, id)
-
   await requireWikiDelete(ctx, page.projectId)
-
-  /*
-   * PROJ-496 follow-up: restore the whole cascade-trashed subtree, not just the root —
-   * a page trashed via deleteWikiPage's cascade branch stamps every descendant with the
-   * same trash_batch_id, so walking descendants that share that exact id recovers
-   * exactly the batch that was trashed together (see collectDescendantIds).
-   * Independently-trashed descendants (a different batch id) are left alone.
-   */
   const descendantIds = await collectDescendantIds(
     ctx.db,
     page.id,
@@ -210,7 +196,6 @@ export const undeleteWikiPage = async function undeleteWikiPage(
     ]),
   )
   const allIds = [page.id, ...descendantIds]
-
   const descendantRows = Array.isArrayNonEmpty(descendantIds)
     ? await selectInChunks(orm, descendantIds, (chunk) =>
         orm
@@ -226,17 +211,7 @@ export const undeleteWikiPage = async function undeleteWikiPage(
           .where(and(inArray(schema.wikiPages.id, chunk), eq(schema.wikiPages.workspaceId, ctx.workspaceId))),
       )
     : []
-
-  /*
-   * PROJ-496 follow-up: every id in the cascade batch must clear the slug check, not
-   * just the root — the partial-unique slug index only enforces uniqueness among LIVE
-   * pages, so a descendant's slug can have been taken by an unrelated new page while
-   * the whole subtree sat in the trash. Checking only the root let that case fall
-   * through to a raw SQLite constraint violation on the batch UPDATE below (a 500)
-   * instead of the structured ConflictError the design here promises.
-   */
   await assertRestoreSlugsAvailable(ctx, orm, { page, descendants: descendantRows })
-
   const now = currentEpochSeconds()
   await inChunks(allIds, async (chunk) => {
     await orm
@@ -251,18 +226,8 @@ export const undeleteWikiPage = async function undeleteWikiPage(
       .where(inArray(schema.wikiPages.id, chunk))
     return []
   })
-
   await resolveRestoredWikiLinks(ctx, page, descendantRows)
-
-  /*
-   * PROJ-496: recorded as "updated" (not a new activity/notification action) so it
-   * slots into the existing typed action union (recordActivity, WikiChangeEvent,
-   * notifyWikiWatchers) rather than widening it repo-wide for a single edge case — a
-   * restore genuinely IS "this page changed state and is worth telling watchers about",
-   * which is exactly what an "updated" event already means to every consumer.
-   */
   await finalizeWikiPageRestore(ctx, { page, descendantRows, restoredCount: allIds.length })
-
   return fieldsInOrder([
     ['ok', true],
     ['id', page.id],
@@ -271,6 +236,20 @@ export const undeleteWikiPage = async function undeleteWikiPage(
     ['restoredCount', allIds.length],
   ])
 }
+
+export const undeleteWikiPage = Effect.fn('undeleteWikiPage')(function* (
+  ctx: ServiceCtx,
+  id: string,
+): Effect.fn.Return<RestoredWikiPage, unknown> {
+  const idCheck = IdSchema.safeParse(id)
+  if (!idCheck.success) {
+    const { formErrors } = flattenError(idCheck.error)
+    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
+  }
+
+  const orm = drizzle(ctx.db, { schema })
+  return yield* Effect.tryPromise({ catch: identity, try: async () => restoreWikiPageSubtree(ctx, orm, id) })
+})
 
 const MISSING_DELETION_TIMESTAMP = 0
 

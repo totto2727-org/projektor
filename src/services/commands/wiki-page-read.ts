@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import { String, Array, Iterable, Predicate, Effect } from 'effect'
+import { Array, Effect, Iterable, Predicate, String, identity } from 'effect'
 import { flattenError } from 'zod'
 
 import {
@@ -159,30 +159,39 @@ export const readWikiPage = Effect.fn('getWikiPage')(function* (
  * row. Resolves the target the same way getWikiPage does (live slug/id, then redirect
  * fallback) and enforces the same visibility check before exposing anything.
  */
-export const getWikiBacklinks = async function getWikiBacklinks(
+export const getWikiBacklinks = Effect.fn('getWikiBacklinks')(function* (
   ctx: ServiceCtx,
   slugOrId: string,
-): Promise<WikiBacklink[]> {
+): Effect.fn.Return<WikiBacklink[], unknown> {
   const orm = drizzle(ctx.db, { schema })
-  const direct = await orm
-    .select({ id: schema.wikiPages.id, project_id: schema.wikiPages.projectId })
-    .from(schema.wikiPages)
-    .where(
-      and(
-        idOrSlugMatch(slugOrId),
-        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-    .orderBy(idFirst(slugOrId))
-    .get()
-  const page = direct ?? (await resolveWikiPageByRedirect(orm, ctx.workspaceId, slugOrId))
+  const direct = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ id: schema.wikiPages.id, project_id: schema.wikiPages.projectId })
+        .from(schema.wikiPages)
+        .where(
+          and(
+            idOrSlugMatch(slugOrId),
+            eq(schema.wikiPages.workspaceId, ctx.workspaceId),
+            isNull(schema.wikiPages.deletedAt),
+          ),
+        )
+        .orderBy(idFirst(slugOrId))
+        .get(),
+  })
+  const page =
+    direct ??
+    (yield* Effect.tryPromise({
+      catch: identity,
+      try: async () => resolveWikiPageByRedirect(orm, ctx.workspaceId, slugOrId),
+    }))
   if (!page) {
-    throw new NotFoundError('Wiki page not found')
+    return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
-  await assertWikiPageVisible(ctx, page.project_id)
-  return backlinksForResolvedPage(ctx, { id: page.id })
-}
+  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.project_id) })
+  return yield* Effect.tryPromise({ catch: identity, try: async () => backlinksForResolvedPage(ctx, { id: page.id }) })
+})
 
 export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
   ctx: ServiceCtx,

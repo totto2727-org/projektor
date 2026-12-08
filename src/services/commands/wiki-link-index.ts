@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import { Array, Iterable, Predicate, Number } from 'effect'
+import { Array, Effect, Iterable, Number, Predicate, identity } from 'effect'
 import { flattenError } from 'zod'
 
 import { BackfillWikiLinksInputSchema } from '#contracts/inputs/wiki.ts'
@@ -117,40 +117,44 @@ const healPendingTitleFolds = async function healPendingTitleFolds(ctx: ServiceC
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} [input] The cursor, page budget and optional update-time filter.
- * @returns {Promise<BackfillWikiLinksResult>} The processed page count and next cursor, when available.
+ * @returns {Effect.Effect<BackfillWikiLinksResult, unknown>} The processed page count and next cursor, when available.
  */
-export const backfillWikiLinks = async function backfillWikiLinks(
+export const backfillWikiLinks = Effect.fn('backfillWikiLinks')(function* (
   ctx: ServiceCtx,
   input?: unknown,
-): Promise<BackfillWikiLinksResult> {
+): Effect.fn.Return<BackfillWikiLinksResult, unknown> {
   if (!isWorkspaceAdmin(ctx.role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
   const parsed = BackfillWikiLinksInputSchema.safeParse(input ?? undefined)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { cursor, pageBudget, updatedSince } = parsed.data
   // PROJ-818: drain unhealed folds (bounded) so this backfill resolves against them.
-  await healPendingTitleFolds(ctx, MAX_TITLE_HEAL_ROUNDS)
+  yield* Effect.tryPromise({ catch: identity, try: async () => healPendingTitleFolds(ctx, MAX_TITLE_HEAL_ROUNDS) })
 
   const orm = drizzle(ctx.db, { schema })
   const conditions = backfillPageConditions(ctx.workspaceId, updatedSince, cursor)
 
-  const pages = await orm
-    .select({
-      id: schema.wikiPages.id,
-      content: schema.wikiPages.content,
-      updatedAt: schema.wikiPages.updatedAt,
-    })
-    .from(schema.wikiPages)
-    .where(and(...conditions))
-    .orderBy(asc(schema.wikiPages.updatedAt), asc(schema.wikiPages.id))
-    .limit(pageBudget)
+  const pages = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({
+          id: schema.wikiPages.id,
+          content: schema.wikiPages.content,
+          updatedAt: schema.wikiPages.updatedAt,
+        })
+        .from(schema.wikiPages)
+        .where(and(...conditions))
+        .orderBy(asc(schema.wikiPages.updatedAt), asc(schema.wikiPages.id))
+        .limit(pageBudget),
+  })
 
   const hasPages = Array.isArrayNonEmpty(pages)
   if (hasPages) {
-    await reindexBackfillPages(ctx, orm, pages)
+    yield* Effect.tryPromise({ catch: identity, try: async () => reindexBackfillPages(ctx, orm, pages) })
   }
 
   const processed = pages.length
@@ -159,4 +163,4 @@ export const backfillWikiLinks = async function backfillWikiLinks(
   return Predicate.isNotNullish(last) && processed >= pageBudget
     ? { processed, nextCursor: { updatedAt: last.updatedAt, id: last.id } }
     : { processed }
-}
+})

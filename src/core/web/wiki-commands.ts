@@ -240,9 +240,7 @@ const mutationWikiCommandHandlers = function mutationWikiCommandHandlers<R>(
     }),
     webVerifyWikiPage: mutation('webVerifyWikiPage', Verified, wiki.verifyWikiPage),
     webDeleteWikiPage: mutation('webDeleteWikiPage', Deleted, wiki.deleteWikiPage),
-    webUndeleteWikiPage: mutation('webUndeleteWikiPage', Restored, (ctx, id: string) =>
-      Effect.promise(async () => wiki.undeleteWikiPage(ctx, id)),
-    ),
+    webUndeleteWikiPage: mutation('webUndeleteWikiPage', Restored, (ctx, id: string) => wiki.undeleteWikiPage(ctx, id)),
     webRestoreWikiRevision: mutation('webRestoreWikiRevision', Ok, restoreWikiRevision),
   }
 }

@@ -1,5 +1,5 @@
 import { and, countDistinct, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
-import { String, Array, Predicate } from 'effect'
+import { Array, Effect, Predicate, String, identity } from 'effect'
 import { flattenError } from 'zod'
 
 import { ListBrokenWikiLinksInputSchema } from '#contracts/inputs/wiki.ts'
@@ -177,15 +177,15 @@ export interface BrokenWikiLink {
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} input The request containing an optional source project filter.
- * @returns {Promise<BrokenWikiLink[]>} The visible links whose targets are missing, trashed or hidden.
+ * @returns {Effect.Effect<BrokenWikiLink[], unknown>} The visible links whose targets are missing, trashed or hidden.
  */
-export const listBrokenWikiLinks = async function listBrokenWikiLinks(
+export const listBrokenWikiLinks = Effect.fn('listBrokenWikiLinks')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<BrokenWikiLink[]> {
+): Effect.fn.Return<BrokenWikiLink[], unknown> {
   const parsed = ListBrokenWikiLinksInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId } = parsed.data
 
@@ -236,19 +236,23 @@ export const listBrokenWikiLinks = async function listBrokenWikiLinks(
     conditions.push(visible)
   }
 
-  const rows = await orm
-    .select({
-      linkId: schema.wikiLinks.id,
-      sourcePageId: schema.wikiPages.id,
-      sourceSlug: schema.wikiPages.slug,
-      sourceTitle: schema.wikiPages.title,
-      targetTitle: schema.wikiLinks.targetTitle,
-      targetText: schema.wikiLinks.targetText,
-      hidden: sql<number>`${targetHidden}`,
-    })
-    .from(schema.wikiLinks)
-    .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiLinks.sourcePageId))
-    .where(and(...conditions))
+  const rows = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({
+          linkId: schema.wikiLinks.id,
+          sourcePageId: schema.wikiPages.id,
+          sourceSlug: schema.wikiPages.slug,
+          sourceTitle: schema.wikiPages.title,
+          targetTitle: schema.wikiLinks.targetTitle,
+          targetText: schema.wikiLinks.targetText,
+          hidden: sql<number>`${targetHidden}`,
+        })
+        .from(schema.wikiLinks)
+        .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiLinks.sourcePageId))
+        .where(and(...conditions)),
+  })
 
   // For a hidden target, show the link as written, never the hidden page's own title
   // (a slug link's target_title is the resolved page's title).
@@ -261,4 +265,4 @@ export const listBrokenWikiLinks = async function listBrokenWikiLinks(
       targetTitle: hidden ? (targetText ?? '') : columns.targetTitle,
     }),
   )
-}
+})

@@ -164,11 +164,11 @@ describe('wiki absence contracts', () => {
   test('starts a link backfill without a cursor and stops when there is no next cursor', async () => {
     const { db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
-    const start = await apiWiki.backfillWikiLinks(ctx, { pageBudget: 2 })
+    const start = await runTestEffect(apiWiki.backfillWikiLinks(ctx, { pageBudget: 2 }))
 
     expect(start.nextCursor).toStrictEqual({ id: 'child', updatedAt: 20 })
 
-    const end = await apiWiki.backfillWikiLinks(ctx, { cursor: start.nextCursor, pageBudget: 2 })
+    const end = await runTestEffect(apiWiki.backfillWikiLinks(ctx, { cursor: start.nextCursor, pageBudget: 2 }))
 
     expect(end.processed).toBe(1)
     expect(end.nextCursor).toBeUndefined()

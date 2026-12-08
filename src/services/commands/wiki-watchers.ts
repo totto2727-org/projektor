@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm'
-import { Array, Iterable, Predicate, Number, Effect } from 'effect'
+import { Array, Effect, Iterable, Number, Predicate, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -149,56 +149,66 @@ export const watchWikiPage = Effect.fn('watchWikiPage')(function* (ctx: ServiceC
   return { ok: true, pageId: page.id, subtree, url: wikiPagePath(page.slug) }
 })
 
-export const unwatchWikiPage = async function unwatchWikiPage(
+export const unwatchWikiPage = Effect.fn('unwatchWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
-): Promise<{ ok: boolean }> {
-  const page = await resolveWatchTarget(ctx, idOrSlug)
+): Effect.fn.Return<{ ok: boolean }, unknown> {
+  const page = yield* Effect.tryPromise({ catch: identity, try: async () => resolveWatchTarget(ctx, idOrSlug) })
   const orm = drizzle(ctx.db, { schema })
-  await orm
-    .delete(schema.wikiWatchers)
-    .where(
-      and(
-        eq(schema.wikiWatchers.workspaceId, ctx.workspaceId),
-        eq(schema.wikiWatchers.userId, ctx.userId),
-        eq(schema.wikiWatchers.pageId, page.id),
-      ),
-    )
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .delete(schema.wikiWatchers)
+        .where(
+          and(
+            eq(schema.wikiWatchers.workspaceId, ctx.workspaceId),
+            eq(schema.wikiWatchers.userId, ctx.userId),
+            eq(schema.wikiWatchers.pageId, page.id),
+          ),
+        ),
+  })
   return { ok: true }
-}
+})
 
 type WikiWatchResult = Pick<typeof schema.wikiWatchers.$inferSelect, 'id' | 'pageId' | 'subtree' | 'createdAt'> &
   Pick<typeof schema.wikiPages.$inferSelect, 'slug' | 'title'> & { url: string }
 
-export const listWikiWatches = async function listWikiWatches(ctx: ServiceCtx): Promise<WikiWatchResult[]> {
+export const listWikiWatches = Effect.fn('listWikiWatches')(function* (
+  ctx: ServiceCtx,
+): Effect.fn.Return<WikiWatchResult[], unknown> {
   const orm = drizzle(ctx.db, { schema })
-  const rows = await orm
-    .select({
-      id: schema.wikiWatchers.id,
-      pageId: schema.wikiWatchers.pageId,
-      subtree: schema.wikiWatchers.subtree,
-      createdAt: schema.wikiWatchers.createdAt,
-      slug: schema.wikiPages.slug,
-      title: schema.wikiPages.title,
-    })
-    .from(schema.wikiWatchers)
-    .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiWatchers.pageId))
-    .where(
-      and(
-        eq(schema.wikiWatchers.workspaceId, ctx.workspaceId),
-        eq(schema.wikiWatchers.userId, ctx.userId),
-        /*
-         * PROJ-496: a watch row on a page that's since been trashed lingers until
-         * purge (deleteWikiWatchersForPages now only runs at purge time) — filtered
-         * out here so the caller's watch list doesn't show a page they can't open.
-         */
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-    .orderBy(desc(schema.wikiWatchers.createdAt))
+  const rows = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({
+          id: schema.wikiWatchers.id,
+          pageId: schema.wikiWatchers.pageId,
+          subtree: schema.wikiWatchers.subtree,
+          createdAt: schema.wikiWatchers.createdAt,
+          slug: schema.wikiPages.slug,
+          title: schema.wikiPages.title,
+        })
+        .from(schema.wikiWatchers)
+        .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiWatchers.pageId))
+        .where(
+          and(
+            eq(schema.wikiWatchers.workspaceId, ctx.workspaceId),
+            eq(schema.wikiWatchers.userId, ctx.userId),
+            /*
+             * PROJ-496: a watch row on a page that's since been trashed lingers until
+             * purge (deleteWikiWatchersForPages now only runs at purge time) — filtered
+             * out here so the caller's watch list doesn't show a page they can't open.
+             */
+            isNull(schema.wikiPages.deletedAt),
+          ),
+        )
+        .orderBy(desc(schema.wikiWatchers.createdAt)),
+  })
 
   return rows.map((row) => withWikiPageUrl(row))
-}
+})
 
 type WikiPageChange = Readonly<{
   pageId: string
@@ -464,13 +474,13 @@ type WikiNotificationResult = Pick<typeof schema.wikiNotifications.$inferSelect,
   readAt?: number
 }
 
-export const listWikiNotifications = async function listWikiNotifications(
+export const listWikiNotifications = Effect.fn('listWikiNotifications')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<WikiNotificationResult[]> {
+): Effect.fn.Return<WikiNotificationResult[], unknown> {
   const parsed = ListWikiNotificationsInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { unreadOnly, limit, offset } = parsed.data
 
@@ -483,23 +493,27 @@ export const listWikiNotifications = async function listWikiNotifications(
     conditions.push(isNull(schema.wikiNotifications.readAt))
   }
 
-  const rows = await orm
-    .select({
-      id: schema.wikiNotifications.id,
-      pageId: schema.wikiNotifications.pageId,
-      slug: schema.wikiNotifications.pageSlug,
-      title: schema.wikiNotifications.pageTitle,
-      action: schema.wikiNotifications.action,
-      actorId: schema.wikiNotifications.actorId,
-      summary: schema.wikiNotifications.summary,
-      createdAt: schema.wikiNotifications.createdAt,
-      readAt: schema.wikiNotifications.readAt,
-    })
-    .from(schema.wikiNotifications)
-    .where(and(...conditions))
-    .orderBy(desc(schema.wikiNotifications.createdAt))
-    .limit(limit)
-    .offset(offset)
+  const rows = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({
+          id: schema.wikiNotifications.id,
+          pageId: schema.wikiNotifications.pageId,
+          slug: schema.wikiNotifications.pageSlug,
+          title: schema.wikiNotifications.pageTitle,
+          action: schema.wikiNotifications.action,
+          actorId: schema.wikiNotifications.actorId,
+          summary: schema.wikiNotifications.summary,
+          createdAt: schema.wikiNotifications.createdAt,
+          readAt: schema.wikiNotifications.readAt,
+        })
+        .from(schema.wikiNotifications)
+        .where(and(...conditions))
+        .orderBy(desc(schema.wikiNotifications.createdAt))
+        .limit(limit)
+        .offset(offset),
+  })
 
   return rows.map((row) =>
     withWikiPageUrl({
@@ -508,15 +522,15 @@ export const listWikiNotifications = async function listWikiNotifications(
       readAt: row.readAt ?? undefined,
     }),
   )
-}
+})
 
-export const markWikiNotificationsRead = async function markWikiNotificationsRead(
+export const markWikiNotificationsRead = Effect.fn('markWikiNotificationsRead')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   const parsed = MarkWikiNotificationsReadInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const selection = parsed.data
 
@@ -526,32 +540,34 @@ export const markWikiNotificationsRead = async function markWikiNotificationsRea
     eq(schema.wikiNotifications.workspaceId, ctx.workspaceId),
     eq(schema.wikiNotifications.userId, ctx.userId),
   ]
-  const markRead =
-    selection.kind === 'ids'
-      ? inChunks(selection.ids, async (chunk) => {
-          await orm
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      selection.kind === 'ids'
+        ? inChunks(selection.ids, async (chunk) => {
+            await orm
+              .update(schema.wikiNotifications)
+              .set({ readAt: now })
+              .where(and(...conditions, inArray(schema.wikiNotifications.id, chunk)))
+            return []
+          })
+        : orm
             .update(schema.wikiNotifications)
             .set({ readAt: now })
-            .where(and(...conditions, inArray(schema.wikiNotifications.id, chunk)))
-          return []
-        })
-      : orm
-          .update(schema.wikiNotifications)
-          .set({ readAt: now })
-          .where(and(...conditions))
-  await markRead
+            .where(and(...conditions)),
+  })
 
   return { ok: true }
-}
+})
 
-export const listWikiChanges = async function listWikiChanges(
+export const listWikiChanges = Effect.fn('listWikiChanges')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<Awaited<ReturnType<typeof listValidatedWikiChanges>>> {
+): Effect.fn.Return<Awaited<ReturnType<typeof listValidatedWikiChanges>>, unknown> {
   const parsed = ListWikiChangesInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
-  return listValidatedWikiChanges(ctx, parsed.data)
-}
+  return yield* Effect.tryPromise({ catch: identity, try: async () => listValidatedWikiChanges(ctx, parsed.data) })
+})
 export type { WikiChangeEvent } from './wiki-changes.ts'

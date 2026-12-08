@@ -114,21 +114,25 @@ export const getWorkspaceWithMembers = Effect.fn('getWorkspaceWithMembers')(func
   }
 })
 
-export const updateWorkspace = async function updateWorkspace(
+export const updateWorkspace = Effect.fn('updateWorkspace')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
   const parsed = UpdateWorkspaceSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const orm = drizzle(ctx.db, { schema })
-  await orm.update(schema.workspaces).set({ name: parsed.data.name }).where(eq(schema.workspaces.id, ctx.workspaceId))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm.update(schema.workspaces).set({ name: parsed.data.name }).where(eq(schema.workspaces.id, ctx.workspaceId)),
+  })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 export const inviteMember = Effect.fn('inviteMember')(function* (
   ctx: ServiceCtx,
@@ -186,68 +190,87 @@ export const inviteMember = Effect.fn('inviteMember')(function* (
   return { ok: true }
 }, Effect.uninterruptible)
 
-export const removeMember = async function removeMember(
+export const removeMember = Effect.fn('removeMember')(function* (
   ctx: ServiceCtx,
   targetUserId: string,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   const idCheck = IdSchema.safeParse(targetUserId)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors))
+    const { formErrors } = flattenError(idCheck.error)
+    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
   }
   if (ctx.role !== 'owner') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
   if (ctx.userId === targetUserId) {
-    throw new ValidationError(validationIssues(['Cannot remove yourself as owner']))
+    return yield* Effect.fail(new ValidationError(validationIssues(['Cannot remove yourself as owner'])))
   }
   const orm = drizzle(ctx.db, { schema })
-  await orm
-    .delete(schema.workspaceMembers)
-    .where(
-      and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, targetUserId)),
-    )
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .delete(schema.workspaceMembers)
+        .where(
+          and(
+            eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
+            eq(schema.workspaceMembers.userId, targetUserId),
+          ),
+        ),
+  })
   /*
    * PROJ-436: tombstone the removal so ensureUserProvisioned (ADMIN_EMAILS / AUTO_JOIN_ROLE /
    * WORKSPACE_DOMAIN_MAP) doesn't silently re-add this user once their provisioning cache
    * expires. Cleared by inviteMember above.
    */
-  await orm
-    .insert(schema.provisioningRemovals)
-    .values(
-      fieldsInOrder([
-        ['workspaceId', ctx.workspaceId],
-        ['userId', targetUserId],
-        ['removedAt', currentEpochSeconds()],
-      ]),
-    )
-    .onConflictDoUpdate({
-      target: [schema.provisioningRemovals.workspaceId, schema.provisioningRemovals.userId],
-      set: { removedAt: currentEpochSeconds() },
-    })
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .insert(schema.provisioningRemovals)
+        .values(
+          fieldsInOrder([
+            ['workspaceId', ctx.workspaceId],
+            ['userId', targetUserId],
+            ['removedAt', currentEpochSeconds()],
+          ]),
+        )
+        .onConflictDoUpdate({
+          target: [schema.provisioningRemovals.workspaceId, schema.provisioningRemovals.userId],
+          set: { removedAt: currentEpochSeconds() },
+        }),
+  })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const updateMemberRole = async function updateMemberRole(
+export const updateMemberRole = Effect.fn('updateMemberRole')(function* (
   ctx: ServiceCtx,
   targetUserId: string,
   input: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   if (ctx.role !== 'owner') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
   const parsed = UpdateRoleSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const orm = drizzle(ctx.db, { schema })
-  await orm
-    .update(schema.workspaceMembers)
-    .set({ role: parsed.data.role })
-    .where(
-      and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, targetUserId)),
-    )
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .update(schema.workspaceMembers)
+        .set({ role: parsed.data.role })
+        .where(
+          and(
+            eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
+            eq(schema.workspaceMembers.userId, targetUserId),
+          ),
+        ),
+  })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 interface CreatedWorkspaceToken {
   id: string
@@ -304,25 +327,32 @@ export const listTokens = Effect.fn('listTokens')(function* (
   return yield* data.listWorkspaceTokenMetadata(ctx.db, ctx.workspaceId)
 })
 
-export const revokeToken = async function revokeToken(ctx: ServiceCtx, tokenId: string): Promise<{ ok: boolean }> {
+export const revokeToken = Effect.fn('revokeToken')(function* (
+  ctx: ServiceCtx,
+  tokenId: string,
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
   /*
    * PROJ-923: agent_sessions.token_id is ON DELETE SET NULL, which D1 doesn't
    * guarantee (PROJ-407) — null it explicitly in the same batch.
    */
-  await ctx.db.batch([
-    ctx.db
-      .prepare(
-        `UPDATE agent_sessions SET token_id = NULL WHERE token_id IN (
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      ctx.db.batch([
+        ctx.db
+          .prepare(
+            `UPDATE agent_sessions SET token_id = NULL WHERE token_id IN (
 				   SELECT id FROM api_tokens WHERE id = ? AND workspace_id = ?)`,
-      )
-      .bind(tokenId, ctx.workspaceId),
-    ctx.db.prepare('DELETE FROM api_tokens WHERE id = ? AND workspace_id = ?').bind(tokenId, ctx.workspaceId),
-  ])
+          )
+          .bind(tokenId, ctx.workspaceId),
+        ctx.db.prepare('DELETE FROM api_tokens WHERE id = ? AND workspace_id = ?').bind(tokenId, ctx.workspaceId),
+      ]),
+  })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 // PROJ-923: ?1 = workspace id. Children before parents.
 const WS_PAGES = 'SELECT id FROM wiki_pages WHERE workspace_id = ?1'

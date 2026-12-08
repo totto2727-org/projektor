@@ -59,7 +59,7 @@ describe('covers PROJ-923: explicit cleanup on delete', () => {
     )
       .bind(sessionId, workspace.id, tokenRow.id)
       .run()
-    await revokeToken(ctx, tokenRow.id)
+    await runTestEffect(revokeToken(ctx, tokenRow.id))
     const row = await env.DB.prepare('SELECT token_id AS t FROM agent_sessions WHERE id = ?')
       .bind(sessionId)
       .first<{ t: string | null }>()
