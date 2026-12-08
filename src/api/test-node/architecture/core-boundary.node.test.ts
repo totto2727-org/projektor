@@ -194,13 +194,13 @@ const resolveModule = Effect.fn('coreBoundary.resolveModule')(function* (
 
 const violations = Effect.fn('coreBoundary.violations')(function* (
   graph: ReadonlyMap<string, ModuleInfo>,
-  entrypoints: Readonly<string[]>,
+  entrypoints: string[],
 ): Effect.fn.Return<string[], never, FileSystem.FileSystem> {
   const failures: string[] = []
   const visited = new Set<string>()
   const walk = Effect.fn('coreBoundary.walk')(function* (
     path: string,
-    chain: Readonly<string[]>,
+    chain: string[],
   ): Effect.fn.Return<void, never, FileSystem.FileSystem> {
     if (visited.has(path)) {
       return
@@ -313,6 +313,7 @@ describe('private Core ownership', () => {
         return [...forward, ...reverse]
       }),
     )
+
     expect(failures).toStrictEqual([])
   })
 
@@ -379,6 +380,7 @@ describe('private Core package and test dependencies', () => {
       })
       return runSourceEffect(reverseViolations(graph))
     }
+
     await expect(inspect("import type { value } from '../web/boundary-fixture'")).resolves.toStrictEqual([])
     await expect(inspect("export { value } from '../web/boundary-fixture'")).resolves.toStrictEqual([
       'src/contracts/boundary-fixture.ts -> src/web/boundary-fixture.ts: shared implementation depends on a public adapter',
@@ -395,6 +397,7 @@ describe('private Core package and test dependencies', () => {
       [client]: "export { query } from '../services/boundary-fixture'",
       [domain]: 'export const query = () => undefined',
     })
+
     await expect(runSourceEffect(violations(graph, [entry]))).resolves.toStrictEqual([
       'src/api/boundary-fixture.ts -> src/core/client.ts -> src/services/boundary-fixture.ts: Core implementation reached from a public adapter',
     ])

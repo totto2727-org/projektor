@@ -71,7 +71,7 @@ const backfillPageConditions = function backfillPageConditions(
 const reindexBackfillPages = async function reindexBackfillPages(
   ctx: ServiceCtx,
   orm: Orm,
-  pages: Readonly<BackfillWikiPage[]>,
+  pages: BackfillWikiPage[],
 ): Promise<void> {
   const parsedPages = pages.map((page) => ({ id: page.id, targets: parseWikiLinkTargets(page.content) }))
   const resolvedByPage = await resolveLinkTargetsForPages(orm, ctx.workspaceId, parsedPages)

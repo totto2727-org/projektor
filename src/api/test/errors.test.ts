@@ -11,6 +11,7 @@ describe('covers ValidationError', () => {
   test('carries the zod-flattened issues and a fixed message', () => {
     const issues = { formErrors: ['bad'], fieldErrors: { title: ['required'] } }
     const err = new ValidationError(issues)
+
     expect(err.kind).toBe('validation')
     expect(err.message).toBe('Validation failed')
     expect(err.issues).toStrictEqual(issues)
@@ -21,12 +22,14 @@ describe('covers ValidationError', () => {
 describe('covers NotFoundError', () => {
   test('defaults to a generic message', () => {
     const err = new NotFoundError()
+
     expect(err.kind).toBe('not_found')
     expect(err.message).toBe('Not found')
   })
 
   test('accepts a custom message', () => {
     const err = new NotFoundError('Issue not found')
+
     expect(err.message).toBe('Issue not found')
   })
 })
@@ -34,12 +37,14 @@ describe('covers NotFoundError', () => {
 describe('covers ForbiddenError', () => {
   test('defaults to a generic message', () => {
     const err = new ForbiddenError()
+
     expect(err.kind).toBe('forbidden')
     expect(err.message).toBe('Forbidden')
   })
 
   test('accepts a custom message', () => {
     const err = new ForbiddenError('Not a workspace member')
+
     expect(err.message).toBe('Not a workspace member')
   })
 })
@@ -47,12 +52,14 @@ describe('covers ForbiddenError', () => {
 describe('covers ConflictError', () => {
   test('defaults to a generic message', () => {
     const err = new ConflictError()
+
     expect(err.kind).toBe('conflict')
     expect(err.message).toBe('Conflict')
   })
 
   test('accepts a custom message', () => {
     const err = new ConflictError('Slug already taken')
+
     expect(err.message).toBe('Slug already taken')
   })
 })
@@ -66,30 +73,35 @@ describe('http/error-adapter: serviceErrToResponse', () => {
   test('maps ValidationError to 400 with the issues payload', async () => {
     const issues = { formErrors: [], fieldErrors: { name: ['required'] } }
     const res = HttpServerResponse.toWeb(serviceErrToResponse(new ValidationError(issues)))
+
     expect(res.status).toBe(400)
     await expect(res.json()).resolves.toStrictEqual({ error: issues })
   })
 
   test('maps NotFoundError to 404 with the message', async () => {
     const res = HttpServerResponse.toWeb(serviceErrToResponse(new NotFoundError('Issue not found')))
+
     expect(res.status).toBe(404)
     await expect(res.json()).resolves.toStrictEqual({ error: 'Issue not found' })
   })
 
   test('maps ForbiddenError to 403 with the message', async () => {
     const res = HttpServerResponse.toWeb(serviceErrToResponse(new ForbiddenError('nope')))
+
     expect(res.status).toBe(403)
     await expect(res.json()).resolves.toStrictEqual({ error: 'nope' })
   })
 
   test('maps ConflictError to 409 with the message', async () => {
     const res = HttpServerResponse.toWeb(serviceErrToResponse(new ConflictError('taken')))
+
     expect(res.status).toBe(409)
     await expect(res.json()).resolves.toStrictEqual({ error: 'taken' })
   })
 
   test("rethrows anything that isn't a ServiceError", async () => {
     const failure = { message: 'boom', details: 'private driver diagnostic' }
+
     await expect(Promise.try(() => serviceErrToResponse(failure))).rejects.toBe(failure)
   })
 })
@@ -104,6 +116,7 @@ describe('mcp/error-adapter: toMcpError', () => {
   test('maps ValidationError to -32602 with the issues in error.data and a message summary', () => {
     const issues = { formErrors: ['ambiguous heading'] }
     const result = toMcpError(new ValidationError(issues), 'req-1')
+
     expect(result).toStrictEqual({
       code: -32_602,
       data: issues,
@@ -129,6 +142,7 @@ describe('mcp/error-adapter: toMcpError', () => {
       new NotFoundError("Heading 'Nope' not found", { currentHeadings: ['Alpha', 'Beta'] }),
       'req-1',
     )
+
     expect(result).toStrictEqual({
       code: -32_000,
       data: { currentHeadings: ['Alpha', 'Beta'] },
@@ -181,6 +195,7 @@ describe('conflicts and internal MCP errors', () => {
       new ConflictError('Revision conflict', { currentRevisionId: 'rev-2', diff: '...' }),
       'req-1',
     )
+
     expect(result).toStrictEqual({
       code: -32_000,
       data: { currentRevisionId: 'rev-2', diff: '...' },
@@ -195,6 +210,7 @@ describe('conflicts and internal MCP errors', () => {
   test('truncates a long detail value in the message summary but not in error.data', () => {
     const longDiff = 'x'.repeat(500)
     const result = toMcpError(new ConflictError('Revision conflict', { diff: longDiff }), 'req-1')
+
     expect(result.data).toStrictEqual({ diff: longDiff })
     expect(result.message.length).toBeLessThan(150)
     expect(result.message).toContain('diff: xxx')
@@ -219,6 +235,7 @@ describe('conflicts and internal MCP errors', () => {
       details: 'private driver diagnostic',
     })
     const result = toMcpError(lookalike, 'req-42')
+
     expect(result.code).toBe(-32_000)
     expect(result.message).toBe('Internal error (request: req-42)')
     expect(result.message).not.toContain('stack trace with secrets')

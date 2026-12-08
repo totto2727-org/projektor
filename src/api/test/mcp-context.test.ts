@@ -28,10 +28,15 @@ describe('covers PROJ-889: MCP mutations broadcast like REST', () => {
       { arguments: { issueId: testFixture.issueId, body: 'hi' }, name: 'add_comment' },
       { Authorization: `Bearer ${testFixture.token}`, 'Content-Type': 'application/json' },
     )
+
     expect(res.status).toBe(200)
+
     const rpc = await readNativeJson(res, McpRpcResponse)
+
     expect(rpc.error).toBeUndefined()
+
     assert.isDefined(rpc.result)
+
     expect(rpc.result.isError).not.toBe(true)
 
     await expect
@@ -40,9 +45,11 @@ describe('covers PROJ-889: MCP mutations broadcast like REST', () => {
         return observations.broadcasts.length
       })
       .toBeGreaterThan(0)
+
     const { broadcasts } = await getCoreObservations()
     const [broadcast] = broadcasts
     assert.isDefined(broadcast, 'expected a recorded workspace broadcast')
+
     expect(broadcast.url).toMatch(/\/broadcast$/u)
     expect(JSON.parse(broadcast.body)).toMatchObject({
       workspaceId: testFixture.workspaceId,
@@ -67,12 +74,15 @@ const whoami = async function whoami(headers?: Record<string, string>): Promise<
     Effect.provideService(ApiRequest, { request, env, executionCtx }),
   )
   const res = await HttpEffect.toWebHandler(handler)(request)
+
   expect(res.status).toBe(200)
+
   return readNativeJson(res, ApiAuthInfo)
 }
 
 describe('covers PROJ-889: auth middleware records method + credential', () => {
   const prevDev = env.DEV_USER_EMAIL
+
   afterEach(() => {
     env.DEV_USER_EMAIL = prevDev
   })
@@ -90,6 +100,7 @@ describe('covers PROJ-889: auth middleware records method + credential', () => {
       .run()
 
     const auth = await whoami({ Authorization: `Bearer ${raw}` })
+
     expect(auth).toMatchObject({ credentialId: id, kind: 'agent', method: 'pk' })
     expect(auth.scopes).toContain('read')
   })
@@ -98,6 +109,7 @@ describe('covers PROJ-889: auth middleware records method + credential', () => {
     const { user } = await seedFixture()
     const pat = await seedUserToken(user.id)
     const auth = await whoami({ Authorization: `Bearer ${pat}` })
+
     expect(auth.kind).toBe('agent')
     expect(auth.method).toBe('pat')
     expect(auth.credentialId).toBeTypeOf('string')
@@ -106,6 +118,7 @@ describe('covers PROJ-889: auth middleware records method + credential', () => {
   test('the dev bypass → method dev', async () => {
     const { user } = await seedFixture()
     env.DEV_USER_EMAIL = user.email
+
     await expect(whoami()).resolves.toStrictEqual({ kind: 'human', method: 'dev' })
   })
 })

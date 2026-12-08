@@ -30,6 +30,7 @@ describe('feedback triage read/patch — triage listings', () => {
       all,
       Schema.Array(Schema.Struct({ sourceName: Schema.String, status: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(allRows).toHaveLength(2)
     expect(allRows[0].sourceName).toBe('Onboarding')
 
@@ -43,6 +44,7 @@ describe('feedback triage read/patch — triage listings', () => {
       filtered,
       Schema.Array(Schema.Struct({ status: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(rows).toHaveLength(1)
     expect(rows[0].status).toBe('new')
   })
@@ -55,6 +57,7 @@ describe('feedback triage read/patch — triage listings', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${owner.projectId}/feedback`, {
       headers: authHeaders(stranger.token, stranger.slug),
     })
+
     expect(res.status).toBe(404)
   })
 })
@@ -88,6 +91,7 @@ describe('feedback triage read/patch — triage permissions and filters', () => 
         JSON.stringify({ status: 'reviewed' }),
       ),
     )
+
     expect(viewerRes.status).toBe(403)
 
     const memberRes = await fetchNativeApi(
@@ -98,19 +102,27 @@ describe('feedback triage read/patch — triage permissions and filters', () => 
         JSON.stringify({ status: 'reviewed' }),
       ),
     )
+
     expect(memberRes.status).toBe(200)
+
     const row = await env.DB.prepare('SELECT status FROM feedback WHERE id = ?').bind(fbId).first<{ status: string }>()
+
     expect(row?.status).toBe('reviewed')
   })
+})
 
+describe('feedback triage read/patch — triage permissions and filters (continued)', () => {
   test('handles GET is readable by a viewer (read visibility, not a write action)', async () => {
     const testFixture = await seedProjectFixture({ role: 'viewer' })
     const rejected = await postSource(testFixture)
+
     expect(rejected.status).toBe(403)
+
     await readNativeJson(rejected, ErrorMessageResponse)
     const res = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
+
     expect(res.status).toBe(200)
   })
 
@@ -135,6 +147,7 @@ describe('feedback triage read/patch — triage permissions and filters', () => 
       res,
       Schema.Array(Schema.Struct({ sourceId: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(rows).toHaveLength(1)
     expect(rows[0].sourceId).toBe(srcA.id)
   })
@@ -156,6 +169,7 @@ describe('feedback triage read/patch — triage permissions and filters', () => 
         JSON.stringify({ status: 'bogus' }),
       ),
     )
+
     expect(res.status).toBe(400)
   })
 })
@@ -179,13 +193,17 @@ describe('feedback convert-to-issue — issue creation and permissions', () => {
         method: 'POST',
       },
     )
+
     expect(res.status).toBe(201)
+
     const issue = await readNativeJson(res, IdResponse)
+
     expect(isNonEmptyText(issue.id)).toBe(true)
 
     const row = await env.DB.prepare('SELECT status, linked_issue_id FROM feedback WHERE id = ?')
       .bind(fbId)
       .first<{ status: string; linked_issue_id: string | null }>()
+
     expect(row?.status).toBe('actioned')
     expect(row?.linked_issue_id).toBe(issue.id)
   })
@@ -213,6 +231,7 @@ describe('feedback convert-to-issue — issue creation and permissions', () => {
       headers: authHeaders(roles.viewer.token, roles.workspace.slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -243,6 +262,7 @@ describe('feedback convert-to-issue — issue creation and permissions', () => {
       headers: authHeaders(roles.member.token, roles.workspace.slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
   })
 })
@@ -271,11 +291,14 @@ describe('feedback convert-to-issue — generated titles and repeat conversions'
         method: 'POST',
       },
     )
+
     expect(res.status).toBe(201)
+
     const issue = await readNativeJson(res, IdResponse)
     const issueRow = await env.DB.prepare('SELECT title FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ title: string }>()
+
     expect(issueRow?.title).toBe('👍 Positive feedback')
   })
 
@@ -295,6 +318,7 @@ describe('feedback convert-to-issue — generated titles and repeat conversions'
         method: 'POST',
       },
     )
+
     expect(first.status).toBe(201)
 
     const second = await fetchNativeApi(
@@ -304,6 +328,7 @@ describe('feedback convert-to-issue — generated titles and repeat conversions'
         method: 'POST',
       },
     )
+
     expect(second.status).toBe(409)
   })
 })

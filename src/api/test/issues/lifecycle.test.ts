@@ -25,12 +25,14 @@ const gateRejectionCountOf = async function gateRejectionCountOf(id: string): Pr
     .first<{ n: number }>()
   return row?.n ?? 0
 }
+
 describe('issues API', () => {
   test('stamps completed_at when an issue enters a done status and clears it on exit (PROJ-212)', async () => {
     const { patch, projectId, userId, workspaceId } = await seedScenarioFixture()
     // 3 API requests (DB seed + 3 patch), under the rate-limit window.
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Will complete' })
     const { id } = issue
+
     await expect(completedAtOf(id)).resolves.toBeNull()
 
     await patch(id, {
@@ -38,14 +40,17 @@ describe('issues API', () => {
       completionReport: { summary: 'Done', verification: 'pnpm test' },
     })
     const completed = await completedAtOf(id)
+
     expect(completed).toSatisfy(Predicate.isNumber)
 
     // Re-saving while still done keeps the original completion time.
     await patch(id, { priority: 'high' })
+
     await expect(completedAtOf(id)).resolves.toBe(completed)
 
     // Leaving done clears it.
     await patch(id, { status: 'in_progress' })
+
     await expect(completedAtOf(id)).resolves.toBeNull()
   })
 
@@ -64,12 +69,16 @@ describe('issues API', () => {
     const cutoff = now - 86_400
 
     const before = await listIssues(`http://localhost/api/issues?completedBefore=${cutoff}`)
+
     expect((before.page.items as { title: string }[]).map((issue) => issue.title)).toStrictEqual(['Completed long ago'])
 
     const after = await listIssues(`http://localhost/api/issues?completedAfter=${cutoff}`)
+
     expect((after.page.items as { title: string }[]).map((issue) => issue.title)).toStrictEqual(['Completed just now'])
   })
+})
 
+describe('issues API (continued)', () => {
   test('filters by updatedAfter / updatedBefore (PROJ-212)', async () => {
     const { listIssues, projectId, userId, workspaceId } = await seedScenarioFixture()
     const now = currentEpochSeconds()
@@ -83,9 +92,11 @@ describe('issues API', () => {
     const cutoff = now - 86_400
 
     const before = await listIssues(`http://localhost/api/issues?updatedBefore=${cutoff}`)
+
     expect((before.page.items as { title: string }[]).map((issue) => issue.title)).toStrictEqual(['Edited long ago'])
 
     const after = await listIssues(`http://localhost/api/issues?updatedAfter=${cutoff}`)
+
     expect((after.page.items as { title: string }[]).map((issue) => issue.title)).toStrictEqual(['Edited just now'])
   })
 
@@ -101,9 +112,12 @@ describe('issues API', () => {
     await patch(rejected.id, { status: 'in_progress' })
     await patch(rejected.id, { status: 'in_review' })
     await patch(rejected.id, { status: 'in_progress' })
+
     await expect(gateRejectionCountOf(rejected.id)).resolves.toBe(1)
+
     // The review_bounce_count metric still counts it (PROJ-328's aggregate is unchanged).
     const result = await reviewFieldsOf(rejected.id)
+
     expect(result.review_bounce_count).toBe(1)
   })
 
@@ -113,15 +127,19 @@ describe('issues API', () => {
     await patch(killed.id, { status: 'in_progress' })
     await patch(killed.id, { status: 'in_review' })
     await patch(killed.id, { status: 'cancelled' })
+
     /*
      * Not a gate rejection — the issue was cancelled, not sent back for rework —
      * even though the aggregate reviewBounceCount still increments for it.
      */
     await expect(gateRejectionCountOf(killed.id)).resolves.toBe(0)
+
     const resolvedValue = await reviewFieldsOf(killed.id)
+
     expect(resolvedValue.review_bounce_count).toBe(1)
   })
 })
+
 describe('get_prioritized_issues MCP tool', () => {
   test('scores issues with story points correctly (smaller SP = higher score)', async () => {
     const { callPrioritized, projectId, userId, workspaceId } = await seedPrioritizedMcpFixture()
@@ -142,7 +160,9 @@ describe('get_prioritized_issues MCP tool', () => {
     await seedCustomFieldValue(large.id, field.id, '8')
 
     const body = await callPrioritized({ includeNotReady: true })
+
     expect(body.error).toBeUndefined()
+
     const scoredIssue = Schema.Struct({ _score: Schema.Number, title: Schema.String })
     const data = parseNativeMcpText(
       readNativeMcpResultText(body.result),
@@ -156,6 +176,7 @@ describe('get_prioritized_issues MCP tool', () => {
     assert.exists(smallRow)
     const { _score: smallScore } = smallRow
     const { _score: largeScore } = largeRow
+
     expect(smallScore).toBeGreaterThan(largeScore)
   })
 
@@ -189,6 +210,7 @@ describe('get_prioritized_issues MCP tool', () => {
       }),
     )
     const defaultTitles = defaultParsed.issues.map((issue) => issue.title)
+
     expect(defaultTitles).toContain('Ready')
     expect(defaultTitles).not.toContain('Not ready')
     // PROJ-291: dropped not-ready issues are surfaced as a count, not silently gone.
@@ -207,11 +229,15 @@ describe('get_prioritized_issues MCP tool', () => {
       }),
     )
     const notReadyRow = data.issues.find((issue) => issue.title === 'Not ready')
+
     expect(notReadyRow?.missingCriteria).toStrictEqual(expect.arrayContaining(['acceptance criteria', 'scope/files']))
+
     const readyRow = data.issues.find((issue) => issue.title === 'Ready')
+
     expect([notReadyRow?.needsGrooming, readyRow?.needsGrooming]).toStrictEqual([true, undefined])
   })
 })
+
 describe('covers MCP endpoint', () => {
   test('get_prioritized_issues respects limit parameter', async () => {
     const { headers, projectId, workspaceId } = await seedTestData()
@@ -229,6 +255,7 @@ describe('covers MCP endpoint', () => {
       res.result.content[0].text,
       Schema.Struct({ issues: Schema.Array(Schema.Unknown).pipe(Schema.mutable) }),
     )
+
     expect(data.issues).toHaveLength(2)
   })
 
@@ -258,6 +285,7 @@ describe('covers MCP endpoint', () => {
     const data = parseNativeMcpText(res.result.content[0].text, rankedDetails)
     const targetRow = data.issues.find((issue) => issue.title === 'Target')
     const blockerRow = data.issues.find((issue) => issue.title === 'Blocker')
+
     expect(targetRow).toMatchObject({ _score_breakdown: { centrality: 1 } })
     expect(blockerRow).toMatchObject({ _score_breakdown: { centrality: 0 } })
   })
@@ -294,6 +322,7 @@ describe('covers MCP endpoint', () => {
     assert.exists(smallRow)
     const { _score: smallScore } = smallRow
     const { _score: largeScore } = largeRow
+
     expect(smallScore).toBeGreaterThan(largeScore)
   })
 })

@@ -55,7 +55,9 @@ const readMetadata = async function readMetadata(
   const response = await fetchNativeApi(`http://localhost/api/files/${scenario.attachmentId}/metadata`, {
     headers: authHeaders(scenario.fixture.token, scenario.fixture.slug),
   })
+
   expect(response.status).toBe(200)
+
   return readNativeJson(response, attachmentMetadata)
 }
 
@@ -63,6 +65,7 @@ const expectUnselectedAttachment = async function expectUnselectedAttachment(att
   const row = await env.DB.prepare('SELECT review_status FROM attachments WHERE id=?')
     .bind(attachmentId)
     .first<{ review_status: string | null }>()
+
   expect(row?.review_status).toBeNull()
 }
 
@@ -81,19 +84,25 @@ const mcpUpdate = async function mcpUpdate(
       authHeaders(scenario.fixture.token, scenario.fixture.slug),
     ),
   )
+
   expect(response.status).toBe(200)
+
   return response.json()
 }
 
 describe('review target MCP tool through the real API and Core Workers', () => {
   test('sets all review statuses and clears selection with canonical metadata readback', async () => {
     expect.hasAssertions()
+
     const scenario = await seedReviewTarget()
     await runInOrder(REVIEW_STATUSES, async (status): Promise<void> => {
       await resetRateLimits()
       const reply = await mcpUpdate(scenario, { kind: 'set', status })
+
       expect(reply).not.toHaveProperty('error')
+
       assert(!('error' in reply), 'Expected a successful JSON-RPC response')
+
       expect(reply.result.isError).not.toBe(true)
       expect(reply.result.content).toHaveLength(1)
       expect(JSON.parse(reply.result.content[0].text)).toStrictEqual({ ok: true })
@@ -102,16 +111,21 @@ describe('review target MCP tool through the real API and Core Workers', () => {
     await resetRateLimits()
     const cleared = await mcpUpdate(scenario, { kind: 'clear' })
     assert(!('error' in cleared), 'Expected a successful JSON-RPC response')
+
     expect(cleared.result.isError).not.toBe(true)
     await expect(readMetadata(scenario)).resolves.not.toHaveProperty('reviewStatus')
+
     await expectUnselectedAttachment(scenario.attachmentId)
   })
 
   test('returns a safe validation tool error without changing selection', async () => {
     const scenario = await seedReviewTarget()
     const reply = await mcpUpdate(scenario, { kind: 'set', status: 'invalid' })
+
     expect(toolError(reply)?.code).toBe('validation')
+
     const metadata = await readMetadata(scenario)
+
     expect(metadata).not.toHaveProperty('reviewStatus')
   })
 
@@ -120,9 +134,13 @@ describe('review target MCP tool through the real API and Core Workers', () => {
     await env.DB.prepare("UPDATE group_project_grants SET role='viewer' WHERE project_id=?")
       .bind(scenario.fixture.projectId)
       .run()
+
     expect(toolError(await mcpUpdate(scenario, { kind: 'clear' }))?.code).toBe('forbidden')
+
     await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id=?').bind(scenario.fixture.projectId).run()
+
     expect(toolError(await mcpUpdate(scenario, { kind: 'set', status: 'fixing' }))?.code).toBe('not_found')
+
     await expectUnselectedAttachment(scenario.attachmentId)
   })
 })
@@ -130,13 +148,17 @@ describe('review target MCP tool through the real API and Core Workers', () => {
 describe('review target selection over REST', () => {
   test('selects, updates and removes a review target and exposes canonical attachment metadata', async () => {
     expect.hasAssertions()
+
     const scenario = await seedReviewTarget()
     const initial = await readMetadata(scenario)
+
     expect(initial).toMatchObject({ id: scenario.attachmentId, kind: 'url' })
     expect(initial).not.toHaveProperty('reviewStatus')
+
     await runInOrder(REVIEW_STATUSES, async (status): Promise<void> => {
       await resetRateLimits()
       const response = await update(scenario, { kind: 'set', status })
+
       expect(response.status).toBe(200)
       await expect(response.json()).resolves.toStrictEqual({ ok: true })
       await expect(readMetadata(scenario)).resolves.toMatchObject({
@@ -146,9 +168,11 @@ describe('review target selection over REST', () => {
     })
     await resetRateLimits()
     const cleared = await update(scenario, { kind: 'clear' })
+
     expect(cleared.status).toBe(200)
     await expect(cleared.json()).resolves.toStrictEqual({ ok: true })
     await expect(readMetadata(scenario)).resolves.not.toHaveProperty('reviewStatus')
+
     await expectUnselectedAttachment(scenario.attachmentId)
   })
 
@@ -157,8 +181,11 @@ describe('review target selection over REST', () => {
     async (action) => {
       const scenario = await seedReviewTarget()
       const selected = await update(scenario, { kind: 'set', status: 'fixing' })
+
       expect(selected.status).toBe(200)
+
       const result = await update(scenario, action)
+
       expect(result.status).toBe(400)
       await expect(readMetadata(scenario)).resolves.toMatchObject({ reviewStatus: 'fixing' })
     },
@@ -166,6 +193,7 @@ describe('review target selection over REST', () => {
 
   test('rejects malformed JSON and a legacy status-only request without an action', async () => {
     expect.hasAssertions()
+
     const scenario = await seedReviewTarget()
     await runInOrder(
       ['{', JSON.stringify({ issueId: scenario.fixture.issueId, status: 'done' })],
@@ -175,10 +203,12 @@ describe('review target selection over REST', () => {
           headers: authHeaders(scenario.fixture.token, scenario.fixture.slug),
           method: 'PATCH',
         })
+
         expect(response.status).toBe(400)
       },
     )
     const metadata = await readMetadata(scenario)
+
     expect(metadata).not.toHaveProperty('reviewStatus')
   })
 })
@@ -188,8 +218,11 @@ describe('issue and attachment identity over REST', () => {
     const scenario = await seedReviewTarget()
     const sibling = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
     const resolvedValue = await update(scenario, { kind: 'set', status: 'fixing' }, { issueId: sibling.id })
+
     expect(resolvedValue.status).toBe(404)
+
     const metadata = await readMetadata(scenario)
+
     expect(metadata).not.toHaveProperty('reviewStatus')
   })
 
@@ -207,8 +240,11 @@ describe('issue and attachment identity over REST', () => {
         ]),
       ),
     )
+
     expect(response.status).toBe(404)
+
     const metadata = await readMetadata(scenario)
+
     expect(metadata).not.toHaveProperty('reviewStatus')
   })
 
@@ -226,7 +262,9 @@ describe('issue and attachment identity over REST', () => {
       { kind: 'set', status: 'fixing' },
       { issueId: other.issueId, id: foreignAttachmentId },
     )
+
     expect(response.status).toBe(404)
+
     await expectUnselectedAttachment(foreignAttachmentId)
   })
 })
@@ -238,10 +276,14 @@ describe('review target authorization over REST', () => {
       .bind(scenario.fixture.projectId)
       .run()
     const response = await update(scenario, { kind: 'set', status: 'fixing' })
+
     expect(response.status).toBe(403)
+
     await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id=?').bind(scenario.fixture.projectId).run()
     const apiResponse = await update(scenario, { kind: 'set', status: 'fixing' })
+
     expect(apiResponse.status).toBe(404)
+
     await expectUnselectedAttachment(scenario.attachmentId)
   })
 
@@ -251,8 +293,11 @@ describe('review target authorization over REST', () => {
       scopes: ['projektor:read'],
     })
     const response = await update(scenario, { kind: 'set', status: 'fixing' }, { token: readOnly })
+
     expect(response.status).toBe(403)
+
     const metadata = await readMetadata(scenario)
+
     expect(metadata).not.toHaveProperty('reviewStatus')
   })
 
@@ -262,7 +307,9 @@ describe('review target authorization over REST', () => {
       .bind(scenario.fixture.workspaceId, scenario.fixture.userId)
       .run()
     const response = await update(scenario, { kind: 'set', status: 'fixing' })
+
     expect(response.status).toBe(403)
+
     await expectUnselectedAttachment(scenario.attachmentId)
   })
 })
@@ -272,8 +319,11 @@ describe('review target eligibility over REST', () => {
     const scenario = await seedReviewTarget()
     await env.DB.prepare("UPDATE attachments SET kind='wiki_ref' WHERE id=?").bind(scenario.attachmentId).run()
     const response = await update(scenario, { kind: 'set', status: 'fixing' })
+
     expect(response.status).toBe(404)
+
     const metadata = await readMetadata(scenario)
+
     expect(metadata).not.toHaveProperty('reviewStatus')
   })
 
@@ -281,8 +331,11 @@ describe('review target eligibility over REST', () => {
     const scenario = await seedReviewTarget()
     await env.DB.prepare('UPDATE projects SET archived_at=2 WHERE id=?').bind(scenario.fixture.projectId).run()
     const response = await update(scenario, { kind: 'set', status: 'fixing' })
+
     expect(response.status).toBe(404)
+
     const metadata = await readMetadata(scenario)
+
     expect(metadata).not.toHaveProperty('reviewStatus')
   })
 })

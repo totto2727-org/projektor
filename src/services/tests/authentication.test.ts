@@ -61,8 +61,10 @@ const callApi = function callApi(
     apiAuthenticate: Function.flow(handlers.apiAuthenticate, runTestEffect),
   }
   const apiEnv = { CORE }
+
   expect(apiEnv).not.toHaveProperty('DB')
   expect(apiEnv).not.toHaveProperty('KV')
+
   const executionCtx = {
     props: undefined,
     waitUntil: vi.fn<ExecutionContext['waitUntil']>(),
@@ -180,6 +182,7 @@ describe('shared browser authentication and provisioning', () => {
     async (cookie) => {
       const { database, env, externalFetch, token } = await createAuthFixture(await keys.promise)
       const principal = await runBrowserAuthentication(browser(await token(), cookie), env)
+
       expect(principal).toMatchObject({
         auth: { kind: 'human', method: 'access' },
         user: { email: 'person@example.test', name: 'person' },
@@ -197,6 +200,7 @@ describe('shared browser authentication and provisioning', () => {
 
   test('verifies signed claims directly through the shared verifier', async () => {
     const { token, key, otherPair } = await createAuthFixture(await keys.promise)
+
     await expect(runVerification(await token(), [key])).resolves.toStrictEqual({
       email: 'person@example.test',
     })
@@ -214,11 +218,14 @@ describe('shared browser authentication and provisioning', () => {
       { ...fixedPublicKey, key_ops: ['verify', 'verify'] },
       otherKey,
     ]
+
     await expect(runVerification(jwt, unusableKeys)).resolves.toBeUndefined()
     await expect(runVerification(jwt, [...unusableKeys, { ...fixedPublicKey, ext: false }])).resolves.toStrictEqual({
       email: 'person@example.test',
     })
+
     const compactHeader = Base64Url.encode(JSON.stringify({ kid: 'not-the-valid-key', alg: 'RS256' }))
+
     await expect(
       runVerification(`${compactHeader}.${fixedPayload}.${fixedSignature}`, [fixedPublicKey]),
     ).resolves.toBeUndefined()
@@ -229,12 +236,15 @@ describe('authentication API transport', () => {
   test('preserves exact API Access success and invalid-token response contracts', async () => {
     const { api, token } = await createAuthFixture(await keys.promise)
     const allowed = await api(browser(await token(), true))
+
     expect(allowed.status).toBe(200)
     await expect(allowed.json()).resolves.toMatchObject({
       auth: { kind: 'human', method: 'access' },
       user: { email: 'person@example.test' },
     })
+
     const denied = await api(browser('invalid'))
+
     expect(denied.status).toBe(401)
     await expect(denied.json()).resolves.toStrictEqual({ error: 'Invalid Access token' })
     expect(denied.headers.get('set-cookie')).toBeNull()
@@ -245,6 +255,7 @@ describe('authentication API transport', () => {
     await cache.delete('cf-access-certs')
     simulateJwksFailure(externalFetch, 'network')
     const denied = await api(browser(await token()))
+
     expect(denied.status).toBe(503)
     await expect(denied.json()).resolves.toStrictEqual({ error: 'Authentication temporarily unavailable' })
   })
@@ -254,8 +265,11 @@ describe('authentication API transport', () => {
     env.ENVIRONMENT = 'development'
     env.DEV_USER_EMAIL = 'dev@example.test'
     const result = await api(new Request('https://api.example.test/auth/me'))
+
     expect(result.status).toBe(200)
+
     const denied = await api(new Request('https://api.example.test/mcp/workspace-a'))
+
     expect(denied.status).toBe(401)
     expect(denied.headers.get('www-authenticate')).toContain('Bearer')
   })
@@ -264,12 +278,15 @@ describe('authentication API transport', () => {
     const { env, api } = await createAuthFixture(await keys.promise)
     const settings = { ...env, PUBLIC_READ_ONLY: 'true' }
     const allowed = await api(new Request('https://api.example.test/auth/me'), settings)
+
     expect(allowed.status).toBe(200)
     await expect(allowed.json()).resolves.toMatchObject({
       auth: { kind: 'human', method: 'public' },
       user: { email: 'public-viewer@projektor.local' },
     })
+
     const denied = await api(browser('invalid'), settings)
+
     expect(denied.status).toBe(401)
     await expect(denied.json()).resolves.toStrictEqual({ error: 'Invalid Access token' })
   })
@@ -289,6 +306,7 @@ describe('signed claim validation and signing key refresh', () => {
     const { database, env, externalFetch, token } = await createAuthFixture(await keys.promise)
     const prepare = vi.spyOn(database.db, 'prepare')
     const jwt = await token(claims)
+
     await expect(runBrowserAuthentication(browser(jwt), env)).rejects.toMatchObject({
       message: 'Invalid Access token',
       status: 401,
@@ -300,6 +318,7 @@ describe('signed claim validation and signing key refresh', () => {
   test('rejects an unsupported signing algorithm before JWKS IO', async () => {
     const { env, externalFetch, token, pair } = await createAuthFixture(await keys.promise)
     const jwt = await token(undefined, pair, 'HS256')
+
     await expect(runBrowserAuthentication(browser(jwt), env)).rejects.toMatchObject({
       status: 401,
     })
@@ -309,8 +328,11 @@ describe('signed claim validation and signing key refresh', () => {
   test('rejects malformed and incorrectly signed credentials without provisioning', async () => {
     const { database, env, token, otherPair } = await createAuthFixture(await keys.promise)
     const prepare = vi.spyOn(database.db, 'prepare')
+
     await expect(runBrowserAuthentication(browser('not-a-jwt'), env)).rejects.toMatchObject({ status: 401 })
+
     const jwt = await token(undefined, otherPair)
+
     await expect(runBrowserAuthentication(browser(jwt), env)).rejects.toMatchObject({
       message: 'Invalid Access token',
       status: 401,
@@ -323,6 +345,7 @@ describe('signed claim validation and signing key refresh', () => {
     env.ENVIRONMENT = 'development'
     env.DEV_USER_EMAIL = 'dev@example.test'
     const cookieToken = await token()
+
     await expect(
       runBrowserAuthentication(
         new Request('https://front.example.test/', {
@@ -366,6 +389,7 @@ describe('key refresh and browser fallback', () => {
       return signal
     }
     const [signal] = await Promise.all([cancel(), expect(auth).rejects.toBeDefined()])
+
     expect(signal.aborted).toBe(true)
     await expect(cache.get('cf-access-certs')).resolves.toBeNull()
     expect(database.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get()?.count).toBe(0)
@@ -379,13 +403,16 @@ describe('key refresh and browser fallback', () => {
       const prepare = vi.spyOn(database.db, 'prepare')
       simulateJwksFailure(externalFetch, failure)
       const jwt = await token()
+
       await expect(runBrowserAuthentication(browser(jwt), env)).rejects.toMatchObject({
         message: 'Authentication temporarily unavailable',
         status: 503,
       })
       expect(prepare).not.toHaveBeenCalled()
+
       const input = externalFetch.mock.calls[0]?.[0]
       assert.isDefined(input)
+
       expect(new Request(input).url).toBe(`${issuer}/cdn-cgi/access/certs`)
     },
   )
@@ -395,12 +422,15 @@ describe('key refresh and browser fallback', () => {
     vi.spyOn(Date, 'now').mockReturnValue(currentEpochMilliseconds() + 120_000)
     externalFetch.mockResolvedValue(Response.json({ keys: [otherKey] }))
     const jwt = await token(undefined, otherPair)
+
     await expect(runBrowserAuthentication(browser(jwt), env)).resolves.toMatchObject({
       auth: { kind: 'human', method: 'access' },
     })
     expect(externalFetch).toHaveBeenCalledOnce()
+
     const cached = await cache.get('cf-access-certs')
     assert.ok(Predicate.isString(cached))
+
     expect(JSON.parse(cached)).toMatchObject([otherKey])
   })
 
@@ -408,11 +438,14 @@ describe('key refresh and browser fallback', () => {
     const { database, env, externalFetch } = await createAuthFixture(await keys.promise)
     env.DEV_USER_EMAIL = 'dev@example.test'
     const request = new Request('https://front.example.test/')
+
     await expect(runBrowserAuthentication(request, env)).rejects.toStrictEqual(
       new BrowserAuthenticationError(401, 'Unauthorized'),
     )
     expect(database.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get()?.count).toBe(0)
+
     env.ENVIRONMENT = 'development'
+
     await expect(runBrowserAuthentication(request, env)).resolves.toMatchObject({
       auth: { kind: 'human', method: 'dev' },
       user: { email: 'dev@example.test' },

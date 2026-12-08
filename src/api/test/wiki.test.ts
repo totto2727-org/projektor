@@ -55,6 +55,7 @@ const pageCreationCases: WikiCase[] = [
       const res = await fetchNativeApi('http://localhost/api/wiki', {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
       await expect(res.json()).resolves.toStrictEqual([])
     },
@@ -64,8 +65,11 @@ const pageCreationCases: WikiCase[] = [
     async (): Promise<void> => {
       const { slug, token } = await seedWikiApiFixture()
       const res = await postWikiPage({ content: '# Welcome', title: 'Getting Started' }, authHeaders(token, slug))
+
       expect(res.status).toBe(201)
+
       const body = await readNativeJson(res, IdAndSlugResponse)
+
       expect(body.slug).toBe('getting-started')
     },
   ],
@@ -78,12 +82,14 @@ const canonicalUrlsCases: WikiCase[] = [
       const { slug, token } = await seedWikiApiFixture()
       const createRes = await postWikiPage({ content: 'index', title: 'Weekly Updates' }, authHeaders(token, slug))
       const created = await readNativeJson(createRes, Schema.Struct({ url: Schema.String }))
+
       expect(created.url).toBe('/wiki/weekly-updates')
 
       const getRes = await fetchNativeApi('http://localhost/api/wiki/weekly-updates', {
         headers: authHeaders(token, slug),
       })
       const fetched = await readNativeJson(getRes, Schema.Struct({ url: Schema.String }))
+
       expect(fetched.url).toBe('/wiki/weekly-updates')
 
       const updateRes = await fetchNativeApi('http://localhost/api/wiki/weekly-updates', {
@@ -92,6 +98,7 @@ const canonicalUrlsCases: WikiCase[] = [
         method: 'PUT',
       })
       const updated = await readNativeJson(updateRes, Schema.Struct({ url: Schema.String }))
+
       expect(updated.url).toBe('/wiki/weekly-updates')
 
       const listRes = await fetchNativeApi('http://localhost/api/wiki', {
@@ -101,6 +108,7 @@ const canonicalUrlsCases: WikiCase[] = [
         listRes,
         Schema.Array(Schema.Struct({ slug: Schema.String, url: Schema.String })).pipe(Schema.mutable),
       )
+
       expect(list.find((page) => page.slug === 'weekly-updates')?.url).toBe('/wiki/weekly-updates')
 
       const treeRes = await fetchNativeApi('http://localhost/api/wiki/tree', {
@@ -110,6 +118,7 @@ const canonicalUrlsCases: WikiCase[] = [
         treeRes,
         Schema.Array(Schema.Struct({ slug: Schema.String, url: Schema.String })).pipe(Schema.mutable),
       )
+
       expect(tree.find((page) => page.slug === 'weekly-updates')?.url).toBe('/wiki/weekly-updates')
     },
   ],
@@ -124,6 +133,7 @@ const canonicalUrlsCases: WikiCase[] = [
         authHeaders(token, slug),
       )
       const created = await readNativeJson(createRes, Schema.Struct({ url: Schema.String }))
+
       expect(created.url).toBe('/wiki/project-notes')
     },
   ],
@@ -144,6 +154,7 @@ const pageReadsAndWritesCases: WikiCase[] = [
           JSON.stringify({ content: 'x', projectId: project.id, title: 'Cross ws page' }),
         ),
       )
+
       expect(res.status).toBe(404)
     },
   ],
@@ -156,8 +167,11 @@ const pageReadsAndWritesCases: WikiCase[] = [
       const res = await fetchNativeApi('http://localhost/api/wiki/architecture', {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
+
       const page = await readNativeJson(res, Schema.Struct({ content: Schema.String, title: Schema.String }))
+
       expect(page.title).toBe('Architecture')
       expect(page.content).toBe('## System design')
     },
@@ -169,6 +183,7 @@ const pageReadsAndWritesCases: WikiCase[] = [
       const res = await fetchNativeApi('http://localhost/api/wiki/does-not-exist', {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(404)
     },
   ],
@@ -183,18 +198,21 @@ const pageReadsAndWritesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'PUT',
       })
+
       expect(updateRes.status).toBe(200)
 
       const pageRes = await fetchNativeApi('http://localhost/api/wiki/versioned', {
         headers: authHeaders(token, slug),
       })
       const page = await readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))
+
       expect(page.content).toBe('v2 content')
 
       const revRes = await fetchNativeApi('http://localhost/api/wiki/versioned/revisions', {
         headers: authHeaders(token, slug),
       })
       const revisions = await readNativeJson(revRes, JsonListResponse)
+
       expect(revisions).toHaveLength(1)
     },
   ],
@@ -220,6 +238,7 @@ const pageReadsAndWritesCases: WikiCase[] = [
       const { slug, token } = await seedWikiApiFixture()
       const res = await postWikiPage({ content: 'Root page', slug: 'home', title: 'Home' }, authHeaders(token, slug))
       const body = await readNativeJson(res, SlugResponse)
+
       expect(body.slug).toBe('home')
     },
   ],
@@ -238,8 +257,11 @@ const pageReadsAndWritesCases: WikiCase[] = [
       const res = await fetchNativeApi(`http://localhost/api/wiki?parentId=${parent.id}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
+
       const pages = await readNativeJson(res, TitleListResponse)
+
       expect(pages).toHaveLength(1)
       expect(pages[0].title).toBe('Child Page')
     },
@@ -257,6 +279,7 @@ const pageReadsAndWritesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const pages = await readNativeJson(res, JsonListResponse)
+
       expect(pages).toHaveLength(2)
     },
   ],
@@ -302,6 +325,7 @@ const workspacePageOperationsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const revisions = await readNativeJson(revRes, JsonListResponse)
+
       expect(revisions).toHaveLength(0)
     },
   ],
@@ -310,6 +334,7 @@ const workspacePageOperationsCases: WikiCase[] = [
     async (): Promise<void> => {
       const { slug, token } = await seedWikiApiFixture()
       const res = await postWikiPage({ title: '' }, authHeaders(token, slug))
+
       expect(res.status).toBe(400)
     },
   ],
@@ -332,6 +357,7 @@ const workspacePageOperationsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const projectPages = await readNativeJson(projectRes, TitleListResponse)
+
       expect(projectPages).toHaveLength(1)
       expect(projectPages[0].title).toBe('Project Page')
 
@@ -339,6 +365,7 @@ const workspacePageOperationsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const allPages = await readNativeJson(allRes, JsonListResponse)
+
       expect(allPages).toHaveLength(2)
     },
   ],
@@ -374,6 +401,7 @@ const workspacePageOperationsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const strictPages = await readNativeJson(strictRes, TitleListResponse)
+
       expect(strictPages.map((page) => page.title)).toStrictEqual(['Scoped Page'])
 
       const widenedRes = await fetchNativeApi(
@@ -383,6 +411,7 @@ const workspacePageOperationsCases: WikiCase[] = [
         },
       )
       const widenedPages = await readNativeJson(widenedRes, TitleListResponse)
+
       expect(widenedPages.map((page) => page.title).toSorted()).toStrictEqual(['Scoped Page', 'Shared Page'])
 
       const treeRes = await fetchNativeApi(
@@ -392,6 +421,7 @@ const workspacePageOperationsCases: WikiCase[] = [
         },
       )
       const treePages = await readNativeJson(treeRes, TitleListResponse)
+
       expect(treePages.map((page) => page.title).toSorted()).toStrictEqual(['Scoped Page', 'Shared Page'])
     },
   ],
@@ -418,6 +448,7 @@ const workspacePageOperationsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const sharedPages = await readNativeJson(res, TitleListResponse)
+
       expect(sharedPages.map((page) => page.title)).toStrictEqual(['Shared Page'])
     },
   ],
@@ -437,17 +468,21 @@ const workspacePageOperationsCases: WikiCase[] = [
         { content: 'content', projectId: project.id, title: 'Scoped Doc' },
         authHeaders(token, slug),
       )
+
       expect(createRes.status).toBe(201)
+
       const created = await readNativeJson(
         createRes,
         Schema.Struct({ projectId: Schema.optional(Schema.String), slug: Schema.String }),
       )
+
       expect(created.projectId).toBe(project.id)
 
       const getRes = await fetchNativeApi(`http://localhost/api/wiki/${created.slug}`, {
         headers: authHeaders(token, slug),
       })
       const page = await readNativeJson(getRes, Schema.Struct({ project_id: Schema.optional(Schema.String) }))
+
       expect(page.project_id).toBe(project.id)
     },
   ],
@@ -498,6 +533,7 @@ const workspacePageOperationsCases: WikiCase[] = [
         headers: authHeaders(viewerToken, slug),
         method: 'DELETE',
       })
+
       expect(delRes.status).toBe(403)
     },
   ],
@@ -506,12 +542,14 @@ const workspacePageOperationsCases: WikiCase[] = [
 describe('wiki API', () => {
   test.for(pageCreationCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 
   describe('canonical page url (PROJ-307)', () => {
     test.for(canonicalUrlsCases)('%s', async ([, run]) => {
       expect.hasAssertions()
+
       await run()
     })
   })
@@ -519,6 +557,7 @@ describe('wiki API', () => {
   // oxlint-disable-next-line vitest/no-identical-title -- The %s placeholder expands to each distinct full wiki test title.
   test.for(pageReadsAndWritesCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 
@@ -526,6 +565,7 @@ describe('wiki API', () => {
   describe('wiki_fts index stays in sync', () => {
     test.for(searchIndexUpdatesCases)('%s', async ([, run]) => {
       expect.hasAssertions()
+
       await run()
     })
   })
@@ -533,6 +573,7 @@ describe('wiki API', () => {
   // oxlint-disable-next-line vitest/no-identical-title -- The %s placeholder expands to each distinct full wiki test title.
   test.for(workspacePageOperationsCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

@@ -55,6 +55,7 @@ describe('parseWikiLinkTargets (PROJ-483)', () => {
 
   test('collects multiple targets across a mix of wikilinks and markdown links', () => {
     const content = '[[Page A]] and [[Page B|alt]] plus [link](/wiki/page-c)'
+
     expect(parseWikiLinkTargets(content)).toStrictEqual([
       { kind: 'title', title: 'Page A' },
       { kind: 'title', title: 'Page B' },

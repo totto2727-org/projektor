@@ -73,10 +73,13 @@ const revokeGrantOnCodeReplay = async ({ browser }: OAuthTestContext): Promise<v
   }
 
   const first = await exchange(body)
+
   expect(first.status).toBe(200)
+
   const tokens = await first.json<TokenResponse>()
 
   const replay = await exchange(body)
+
   expect(replay.status).toBe(400)
   // RFC 6749 §5.2 wire shape. Claude's refresh path keys off this exact code.
   await expect(replay.json()).resolves.toMatchObject({ error: 'invalid_grant' })
@@ -139,6 +142,7 @@ const enforceCurrentMembership = async ({ browser }: OAuthTestContext): Promise<
   await seedMember(workspace.id, user.id, 'member')
 
   const { tokens } = await connect(browser, { email, workspaceId: workspace.id })
+
   await expect(mcpCall(workspace.id, tokens.access_token, { name: 'list_projects' })).resolves.toHaveProperty(
     'status',
     200,
@@ -166,12 +170,14 @@ const revokeAccessWithRefresh = async ({ browser }: OAuthTestContext): Promise<v
   await seedMember(workspace.id, user.id, 'member')
 
   const { tokens, clientId } = await connect(browser, { email, workspaceId: workspace.id })
+
   await expect(mcpCall(workspace.id, tokens.access_token, { name: 'list_projects' })).resolves.toHaveProperty(
     'status',
     200,
   )
 
   const revoked = await exchange({ token: tokens.refresh_token, client_id: clientId })
+
   expect(revoked.status).toBe(200)
 
   await expect(mcpCall(workspace.id, tokens.access_token, { name: 'list_projects' })).resolves.toHaveProperty(
@@ -184,6 +190,7 @@ const API_LIMIT = 5
 
 const preserveGrantRateLimitAfterRotation = async ({ browser }: OAuthTestContext): Promise<void> => {
   expect.hasAssertions()
+
   const workspace = await seedWorkspace()
   const email = `limited-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
   const user = await seedUser(email)
@@ -203,13 +210,17 @@ const preserveGrantRateLimitAfterRotation = async ({ browser }: OAuthTestContext
     refresh_token: tokens.refresh_token,
     client_id: clientId,
   })
+
   expect(refreshed.status).toBe(200)
+
   const rotated = await refreshed.json<TokenResponse>()
+
   expect(rotated.access_token).not.toBe(tokens.access_token)
   await expect(mcpCall(workspace.id, rotated.access_token, { name: 'list_projects' })).resolves.toHaveProperty(
     'status',
     429,
   )
+
   env.RATE_LIMIT_TEST_NOW_MS = undefined
 
   /*
@@ -219,6 +230,7 @@ const preserveGrantRateLimitAfterRotation = async ({ browser }: OAuthTestContext
   // The consent screen's own IP budget is 3 per window
   browser.clientIp = '203.0.113.251'
   const second = await connect(browser, { email, workspaceId: workspace.id })
+
   await expect(mcpCall(workspace.id, second.tokens.access_token, { name: 'list_projects' })).resolves.toHaveProperty(
     'status',
     200,
@@ -233,6 +245,7 @@ describe('oauth authorization and grant lifecycle', () => {
   describe("the token endpoint's failure modes", () => {
     test<OAuthTestContext>('replaying an authorization code revokes everything the grant produced', async (context) => {
       expect.hasAssertions()
+
       await revokeGrantOnCodeReplay(context)
     })
 
@@ -260,6 +273,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test<OAuthTestContext>('rejects a code exchanged with the wrong PKCE verifier', async (context) => {
       expect.hasAssertions()
+
       await rejectWrongVerifier(context)
     })
   })
@@ -273,12 +287,15 @@ describe('oauth authorization and grant lifecycle', () => {
        * before each test, so the 4th request here is the first over the line.
        */
       expect.hasAssertions()
+
       const ip = '192.0.2.44'
       const body = { grant_type: 'authorization_code', code: 'nope', client_id: 'nope' }
       await runIndexedInOrder(3, async (): Promise<void> => {
         const exchangeResponse = await exchange(body, ip)
+
         expect(exchangeResponse.status).not.toBe(429)
       })
+
       await expect(exchange(body, ip)).resolves.toHaveProperty('status', 429)
     })
   })
@@ -286,11 +303,13 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('a grant is only as live as the membership behind it (PROJ-658)', () => {
     test<OAuthTestContext>('stops working the moment the user is removed from the workspace', async (context) => {
       expect.hasAssertions()
+
       await enforceCurrentMembership(context)
     })
 
     test<OAuthTestContext>('revoking the refresh token takes the access token with it', async (context) => {
       expect.hasAssertions()
+
       await revokeAccessWithRefresh(context)
     })
   })
@@ -300,6 +319,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test<OAuthTestContext>("survives a token rotation, and does not spill onto the user's other grants", async (context) => {
       expect.hasAssertions()
+
       await preserveGrantRateLimitAfterRotation(context)
     })
   })

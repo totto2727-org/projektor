@@ -18,7 +18,9 @@ const create = async function create({ projectId, slug, token }: LeadTimeFixture
     headers: authHeaders(token, slug),
     method: 'POST',
   })
+
   expect(res.status).toBe(201)
+
   const issue = await readNativeJson(res, IdResponse)
   return issue.id
 }
@@ -29,6 +31,7 @@ const patch = async function patch({ slug, token }: LeadTimeFixture, id: string,
     headers: authHeaders(token, slug),
     method: 'PATCH',
   })
+
   expect(res.status).toBe(200)
 }
 
@@ -49,6 +52,7 @@ describe('covers PROJ-921: ready_at and lead time', () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const id = await create(testFixture, 'todo')
     const result = await stamps(id)
+
     expect(result?.ready_at).not.toBeNull()
   })
 
@@ -57,6 +61,7 @@ describe('covers PROJ-921: ready_at and lead time', () => {
     const id = await create(testFixture, 'backlog')
     await patch(testFixture, id, 'done')
     const statusStamps = await stamps(id)
+
     expect(statusStamps?.done_at).not.toBeNull()
     expect(statusStamps?.ready_at).toBeNull()
   })
@@ -66,11 +71,13 @@ describe('covers PROJ-921: ready_at and lead time', () => {
     const readied = await create(testFixture, 'backlog')
     await patch(testFixture, readied, 'todo')
     const resolvedValue = await stamps(readied)
+
     expect(resolvedValue?.ready_at).not.toBeNull()
 
     const fastTracked = await create(testFixture, 'backlog')
     await patch(testFixture, fastTracked, 'in_progress')
     const result = await stamps(fastTracked)
+
     expect(result?.ready_at).not.toBeNull()
   })
 
@@ -78,6 +85,7 @@ describe('covers PROJ-921: ready_at and lead time', () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const id = await create(testFixture, 'done')
     const result = await stamps(id)
+
     expect(result?.ready_at).toBeNull()
   })
 
@@ -92,11 +100,14 @@ describe('covers PROJ-921: ready_at and lead time', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${projectId}/flow-metrics`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const responseBody = await readNativeJson(
       res,
       Schema.Struct({ leadTime: Schema.Struct({ count: Schema.Number }), leadTimeExcluded: Schema.Number }),
     )
+
     expect(responseBody.leadTime.count).toBe(1)
     expect(responseBody.leadTimeExcluded).toBe(1)
   })
@@ -137,8 +148,11 @@ describe('covers PROJ-921: migration 0062 clears zero lead times', () => {
           .first<{ number: number; ready_at: number | null }>(),
       ),
     )
+
     expect(after.map((row) => row?.number)).toStrictEqual([1000, 1001, 1002])
+
     const [cleared, ...unchanged] = after
+
     expect(cleared?.ready_at).toBeNull()
     expect(unchanged.map((row) => row?.ready_at)).toStrictEqual([50, 50])
   })

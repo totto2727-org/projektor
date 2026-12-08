@@ -28,11 +28,14 @@ describe('handles GET /api/feedback-sources/:sourceId (PROJ-724)', () => {
     const res = await fetchNativeApi(`http://localhost/api/feedback-sources/${sourceId}`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(
       res,
       Schema.Struct({ id: Schema.String, name: Schema.String, projectId: Schema.String }),
     )
+
     expect(body.id).toBe(sourceId)
     expect(body.projectId).toBe(testFixture.projectId)
     expect(body.name).toBe('Onboarding survey')
@@ -43,6 +46,7 @@ describe('handles GET /api/feedback-sources/:sourceId (PROJ-724)', () => {
     const res = await fetchNativeApi('http://localhost/api/feedback-sources/00000000-0000-4000-8000-000000000001', {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -54,6 +58,7 @@ describe('handles GET /api/feedback-sources/:sourceId (PROJ-724)', () => {
     const res = await fetchNativeApi(`http://localhost/api/feedback-sources/${sourceId}`, {
       headers: authHeaders(outsider.token, outsider.slug),
     })
+
     expect(res.status).toBe(404)
   })
 })

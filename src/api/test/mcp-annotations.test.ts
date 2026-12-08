@@ -22,6 +22,7 @@ describe('covers MCP tool annotations (PROJ-887)', () => {
 
   test('openWorldHint is false on every core tool', () => {
     const wrong = coreMCPTools.filter((tool) => tool.annotations?.openWorldHint !== false)
+
     expect(wrong.map((tool) => tool.name)).toStrictEqual([])
   })
 
@@ -29,6 +30,7 @@ describe('covers MCP tool annotations (PROJ-887)', () => {
     const wrong = coreMCPTools
       .filter((tool) => capabilityForMcpTool(tool.name) === 'read')
       .filter((tool) => tool.annotations?.readOnlyHint !== true)
+
     expect(wrong.map((tool) => tool.name)).toStrictEqual([])
   })
 
@@ -36,11 +38,13 @@ describe('covers MCP tool annotations (PROJ-887)', () => {
     const wrong = coreMCPTools
       .filter((tool) => tool.annotations?.readOnlyHint === true)
       .filter((tool) => capabilityForMcpTool(tool.name) !== 'read')
+
     expect(wrong.map((tool) => tool.name)).toStrictEqual([])
   })
 
   test('update_wiki_page is not claimed idempotent (each save adds a revision)', () => {
     const updateTool = coreMCPTools.find((tool) => tool.name === 'update_wiki_page')
+
     expect(updateTool?.annotations?.idempotentHint).not.toBe(true)
   })
 
@@ -48,6 +52,7 @@ describe('covers MCP tool annotations (PROJ-887)', () => {
     const missing = coreMCPTools
       .filter((tool) => capabilityForMcpTool(tool.name) === 'write')
       .filter((tool) => Predicate.isNullish(tool.annotations?.destructiveHint))
+
     expect(missing.map((tool) => tool.name)).toStrictEqual([])
   })
 
@@ -56,6 +61,7 @@ describe('covers MCP tool annotations (PROJ-887)', () => {
       .filter((tool) => tool.annotations?.destructiveHint === true)
       .map((tool) => tool.name)
       .toSorted()
+
     expect(actualDestructive).toStrictEqual([...DESTRUCTIVE_TOOLS].toSorted())
     expect(actualDestructive).toHaveLength(22)
   })
@@ -65,6 +71,7 @@ describe('covers MCP tool annotations (PROJ-887)', () => {
     const mismatched = coreMCPTools.filter(
       (tool) => Boolean(tool.annotations?.destructiveHint) !== destructiveSet.has(tool.name),
     )
+
     expect(mismatched.map((tool) => tool.name)).toStrictEqual([])
   })
 })
@@ -81,9 +88,11 @@ describe('tools/list response carries annotations (PROJ-887)', () => {
       await response.json<JsonRpcResult<{ tools: { name: string; annotations?: Record<string, unknown> }[] }>>()
 
     const listIssues = res.result.tools.find((tool) => tool.name === 'list_issues')
+
     expect(listIssues?.annotations).toMatchObject({ openWorldHint: false, readOnlyHint: true })
 
     const deleteIssue = res.result.tools.find((tool) => tool.name === 'delete_issue')
+
     expect(deleteIssue?.annotations).toMatchObject({
       destructiveHint: true,
       openWorldHint: false,
@@ -92,6 +101,7 @@ describe('tools/list response carries annotations (PROJ-887)', () => {
 
     // Every tool in the wire response must carry annotations at all.
     const missing = res.result.tools.filter((tool) => Predicate.isNullish(tool.annotations))
+
     expect(missing.map((tool) => tool.name)).toStrictEqual([])
   })
 })

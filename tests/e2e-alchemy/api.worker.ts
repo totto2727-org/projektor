@@ -1,4 +1,3 @@
-import type { ExecutionContext } from '@cloudflare/workers-types'
 import api from 'virtual:production-api-entrypoint'
 
 import { FixtureInitialization } from '#tests/fixture-initialization.ts'

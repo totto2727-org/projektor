@@ -42,8 +42,11 @@ describe('covers PROJ-856: middleware runs once per request', () => {
       headers: authHeaders(fixture.token, fixture.slug),
       method,
     })
+
     expect(res.status).toBe(200)
+
     const result = await getCoreObservations()
+
     expect(result.authenticateCalls).toBe(1)
   })
 
@@ -52,8 +55,11 @@ describe('covers PROJ-856: middleware runs once per request', () => {
     const res = await fetchNativeApi(`http://localhost/api/issues/${fixture.issueId}`, {
       headers: authHeaders(fixture.token, fixture.slug),
     })
+
     expect(res.status).toBe(200)
+
     const resolvedValue = await getCoreObservations()
+
     expect(resolvedValue.authenticateCalls).toBe(1)
   })
 
@@ -62,8 +68,11 @@ describe('covers PROJ-856: middleware runs once per request', () => {
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${fixture.slug}`, {
       headers: authHeaders(fixture.token, fixture.slug),
     })
+
     expect(res.status).toBe(200)
+
     const observations = await getCoreObservations()
+
     expect(observations.authenticateCalls).toBe(1)
   })
 
@@ -77,8 +86,11 @@ describe('covers PROJ-856: middleware runs once per request', () => {
         JSON.stringify({ projectId: fixture.projectId, title: 'once' }),
       ),
     )
+
     expect(res.status).toBe(201)
+
     const observations = await getCoreObservations()
+
     expect(observations.authenticateCalls).toBe(1)
   })
 
@@ -87,6 +99,7 @@ describe('covers PROJ-856: middleware runs once per request', () => {
     async (path) => {
       await seedObservedFixture()
       const res = await fetchNativeApi(`http://localhost${path}`)
+
       expect(res.status).toBe(401)
     },
   )

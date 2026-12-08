@@ -20,7 +20,7 @@ export const UNTRUSTED_BODY = '<img src=x onerror="alert(1)"> Please improve sea
 type FeedbackFixture = Readonly<{
   request: (path: string, init?: RequestInit) => Promise<Response>
   sqlite: ReturnType<typeof createTestDatabase>['sqlite']
-  batchCalls: Readonly<string[]>
+  batchCalls: string[]
 }>
 class FeedbackFixtureLostReply extends Data.TaggedError('FeedbackFixtureLostReply')<{ message: string }> {}
 

@@ -77,25 +77,35 @@ describe('covers API Core binary workspace logos', () => {
     const response = await runTestEffect(handleApiBinaryRequest(testFixture.request(), testFixture.env))
     const other = await runTestEffect(handleApiBinaryRequest(testFixture.request(), testFixture.env))
     assert.exists(response)
+
     expect([response.status, response.headers.get('content-type')]).toStrictEqual([200, 'image/png'])
+
     const { body } = response
     assert.exists(body)
     const reader = body.getReader()
     const result = await reader.read()
+
     expect(result.value).toStrictEqual(testFixture.bytes)
+
     await reader.cancel('consumer canceled')
+
     expect(testFixture.cancel).toHaveBeenCalledWith('consumer canceled')
+
     assert.exists(other?.body)
     const otherReader = other.body.getReader()
     const otherResult = await otherReader.read()
+
     expect(otherResult.value).toStrictEqual(testFixture.bytes)
+
     await otherReader.cancel()
+
     expect(testFixture.buffer).not.toHaveBeenCalled()
   })
 
   test('releases the R2 body on HEAD without reading it', async () => {
     const testFixture = await fixture()
     const response = await runTestEffect(handleApiBinaryRequest(testFixture.request('HEAD'), testFixture.env))
+
     expect(response?.status).toBe(200)
     expect(response?.body).toBeNull()
     expect(testFixture.cancel).toHaveBeenCalledOnce()
@@ -106,6 +116,7 @@ describe('covers API Core binary workspace logos', () => {
     const testFixture = await fixture()
     testFixture.sqlite.exec("DELETE FROM workspace_members WHERE workspace_id='w'")
     const response = await runTestEffect(handleApiBinaryRequest(testFixture.request(), testFixture.env))
+
     expect(response?.status).toBe(403)
     expect(testFixture.get).not.toHaveBeenCalled()
   })
@@ -114,6 +125,7 @@ describe('covers API Core binary workspace logos', () => {
     const testFixture = await fixture()
     const request = testFixture.upload()
     const response = await runTestEffect(handleApiBinaryRequest(request, testFixture.env))
+
     expect(response?.status).toBe(403)
     expect(request.bodyUsed).toBe(false)
   })
@@ -123,6 +135,7 @@ describe('covers API Core binary workspace logos', () => {
     testFixture.sqlite.exec("UPDATE workspace_members SET role='member' WHERE workspace_id='w'")
     const request = testFixture.upload()
     const response = await runTestEffect(handleApiBinaryRequest(request, testFixture.env))
+
     expect(response?.status).toBe(403)
     expect(request.bodyUsed).toBe(false)
   })

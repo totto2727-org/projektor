@@ -70,6 +70,7 @@ const fakeCloudflare = function fakeCloudflare(responses: Readonly<Record<string
 describe('covers Cloudflare storage adoption', () => {
   test('plans adoption of the existing D1 without SQL and reconciles without recreating it', async () => {
     expect.hasAssertions()
+
     const { id, name } = storage.database
     const database = { uuid: id, name, read_replication: { mode: 'disabled' } }
     const { run, calls } = fakeCloudflare({
@@ -86,11 +87,13 @@ describe('covers Cloudflare storage adoption', () => {
         const diff = provider.diff?.bind(provider)
         assert.ok(diff)
         const output = yield* read({ ...identity, olds: props, output: undefined })
+
         expect(output?.databaseId).toBe(id)
         expect(
           yield* diff({ ...identity, olds: props, news: props, output, oldBindings: [], newBindings: [] }),
         ).toBeUndefined()
         expect(calls).toStrictEqual(['GET d1/database'])
+
         const reconciled = yield* provider.reconcile({
           ...identity,
           olds: undefined,
@@ -99,10 +102,12 @@ describe('covers Cloudflare storage adoption', () => {
           session,
           bindings: [],
         })
+
         expect(reconciled.databaseId).toBe(id)
         // oxlint-disable-next-line rules/no-effect-provide -- Instantiate the D1 provider inside the fake Cloudflare harness.
       }).pipe(Effect.provide(layer)),
     )
+
     expect(calls).toStrictEqual(['GET d1/database', `GET d1/database/${id}`])
   })
 })
@@ -110,6 +115,7 @@ describe('covers Cloudflare storage adoption', () => {
 describe('existing Cloudflare namespace and bucket adoption', () => {
   test.each([storage.cache, storage.oauth])('adopts KV namespace $title by exact title', async ({ id, title }) => {
     expect.hasAssertions()
+
     const path = 'storage/kv/namespaces'
     const namespaces = [storage.cache, storage.oauth]
     const { run, calls } = fakeCloudflare({
@@ -124,7 +130,9 @@ describe('existing Cloudflare namespace and bucket adoption', () => {
         const read = provider.read?.bind(provider)
         assert.ok(read)
         const output = yield* read({ ...identity, olds: props, output: undefined })
+
         expect(output?.namespaceId).toBe(id)
+
         const reconciled = yield* provider.reconcile({
           ...identity,
           olds: undefined,
@@ -133,15 +141,18 @@ describe('existing Cloudflare namespace and bucket adoption', () => {
           session,
           bindings: [],
         })
+
         expect(reconciled.namespaceId).toBe(id)
         // oxlint-disable-next-line rules/no-effect-provide -- Instantiate the KV namespace provider inside the fake Cloudflare harness.
       }).pipe(Effect.provide(layer)),
     )
+
     expect(calls).toStrictEqual([`GET ${path}`, `GET ${path}/${id}`])
   })
 
   test('reconciles an existing private R2 bucket with matching settings without writes', async () => {
     expect.hasAssertions()
+
     const { name } = storage.files
     const path = `r2/buckets/${name}`
     const rule = {
@@ -166,7 +177,9 @@ describe('existing Cloudflare namespace and bucket adoption', () => {
         const read = provider.read?.bind(provider)
         assert.ok(read)
         const output = yield* read({ ...identity, olds: props, output: undefined })
+
         expect(output?.bucketName).toBe(name)
+
         const reconciled = yield* provider.reconcile({
           ...identity,
           olds: undefined,
@@ -175,6 +188,7 @@ describe('existing Cloudflare namespace and bucket adoption', () => {
           session,
           bindings: [],
         })
+
         expect(reconciled).toMatchObject({
           accountId,
           bucketName: name,
@@ -185,6 +199,7 @@ describe('existing Cloudflare namespace and bucket adoption', () => {
         // oxlint-disable-next-line rules/no-effect-provide -- Instantiate the R2 bucket provider inside the fake Cloudflare harness.
       }).pipe(Effect.provide(layer)),
     )
+
     expect(calls.filter((call) => call === `GET ${path}`)).toHaveLength(2)
     expect(calls.every((call) => call.startsWith('GET '))).toBe(true)
   })

@@ -29,7 +29,9 @@ const createDraftFixture = async function createDraftFixture(): Promise<DraftFix
     method: 'POST',
     body: PUBLISHED_PAGE_BODY,
   })
+
   expect(created.status).toBe(201)
+
   const save = async function save(content: string, expectedDraftRevision?: string): Promise<Response> {
     return request('/lifecycle/draft', {
       method: 'PUT',
@@ -55,8 +57,11 @@ const expectStaleDraftsRejected = async function expectStaleDraftsRejected(
   secondRevision: string,
 ): Promise<void> {
   const response = await save('Delayed A', firstRevision)
+
   expect(response.status).toBe(409)
+
   const apiResponse = await request('/lifecycle/draft')
+
   await expect(apiResponse.json()).resolves.toMatchObject({ kind: 'found', draft: { content: 'B' } })
   await expect(request('/lifecycle/draft', { method: 'DELETE' })).resolves.toHaveProperty('status', 200)
   await expect(save('Delayed B', secondRevision)).resolves.toHaveProperty('status', 409)
@@ -73,22 +78,32 @@ const expectUnconditionalSave = async function expectUnconditionalSave(
       ['content', 'Unconditional'],
     ]),
   })
+
   expect(unconditional.status).toBe(200)
   await expect(save('Still stale', secondRevision)).resolves.toHaveProperty('status', 409)
   await expect(request('/lifecycle/draft', { method: 'DELETE' })).resolves.toHaveProperty('status', 200)
+
   const discarded = await request('/lifecycle/draft')
+
   await expect(discarded.json()).resolves.toStrictEqual({ kind: 'missing' })
 }
+
 describe('native Wiki draft lifecycle preconditions', () => {
   test('rejects delayed writes after a newer snapshot and after a discard through API/Core/D1', async () => {
     const { request, save, revision } = await createDraftFixture()
     const result = await save('A')
+
     expect(result.status).toBe(200)
+
     const firstRevision = await revision()
     const resolvedValue = await save('B', firstRevision)
+
     expect(resolvedValue.status).toBe(200)
+
     const secondRevision = await revision()
+
     expect(secondRevision).not.toBe(firstRevision)
+
     await expectStaleDraftsRejected({ request, save }, firstRevision, secondRevision)
     await expectUnconditionalSave({ request, save }, secondRevision)
   })

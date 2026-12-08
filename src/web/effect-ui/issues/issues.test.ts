@@ -92,6 +92,7 @@ describe('native issue board and backlog reads', () => {
       board.matchAll(/<section\b[^>]* aria-label="(?<name>[^"]+ column)"/gu),
       (match) => match.groups?.name,
     )
+
     expect(columns).toStrictEqual(['Todo column', 'In Progress column', 'In Review column', 'Done column'])
     expect({
       todoCount: [...column(board, 'Todo').matchAll(/<li\b/gu)].length,
@@ -131,6 +132,7 @@ describe('native issue board and backlog writes', () => {
     const untouched = await readPage(database.request(projectBoard))
     const moved = await database.request(UPDATE_STATUS_PATH, attempted)
     const updated = await readPage(database.request(projectBoard))
+
     expect({
       rejected: rejected.status,
       before: firstCardTitle(column(untouched, 'Todo')),
@@ -167,6 +169,7 @@ describe('native issue board and backlog writes', () => {
     const saved = await readPage(database.request(projectBacklog))
     database.sqlite.exec("UPDATE projects SET archived_at = 20 WHERE id = 'project-a'")
     const archived = await database.request(UPDATE_PRIORITY_PATH, request)
+
     expect({
       rejected: forbidden.status,
       before: selectedPriority(untouched),
@@ -198,6 +201,7 @@ describe('native authenticated issue reads', () => {
     const second = await readPage(request(next))
     const foreign = await request('/issues?workspace=foreign')
     const hidden = await request('/issues?workspace=workspace&project=hidden-project')
+
     expect({
       listing: response.status,
       cache: response.headers.get('cache-control'),
@@ -252,6 +256,7 @@ describe('native authenticated issue reads', () => {
     })
     insertIssue({ id: 'closed', number: 501, title: 'Closed assigned issue', assigneeId: 'user-a', statusId: 'done' })
     const page = await readPage(request('/my-issues?workspace=other&assignee=somebody-else'))
+
     expect({
       heading: /<h1\b[^>]*>(?<value>[^<]*)<\/h1>/u.exec(page)?.groups?.value,
       firstIssue: /<tr\b[^>]*>.*?<a\b[^>]*>(?<value>[^<]*)<\/a>/su.exec(tableBody(page))?.groups?.value,
@@ -280,6 +285,7 @@ describe('native authenticated issue detail', () => {
     sqlite.exec("UPDATE projects SET archived_at = 20 WHERE id = 'project-a'")
     const archived = await request(detailPath)
     const archivedPage = await archived.text()
+
     expect({
       heading: /<h1\b[^>]*>(?<text>[^<]*)<\/h1>/u.exec(detail)?.groups?.text,
       description: detail.includes('<strong>Original description</strong>'),
@@ -335,6 +341,7 @@ describe('native authenticated issue writes', () => {
     const comment = await request(ADD_COMMENT_PATH, postFields({ ...createdIssue, body: '**Native comment**' }))
     const unassign = await request(UPDATE_ASSIGNEE_PATH, postFields({ ...createdIssue, assigneeId: '' }))
     const saved = await readPage(request(destination))
+
     expect([create.status, status.status, assignee.status, comment.status, unassign.status]).toStrictEqual(
       Array.from({ length: 5 }, () => HTTP_SEE_OTHER),
     )
@@ -376,13 +383,16 @@ describe('native authenticated issue writes', () => {
     const blankComment = await request(ADD_COMMENT_PATH, submit(invalid))
     sqlite.exec("DELETE FROM group_project_grants WHERE group_id = 'group-a' AND project_id = 'project-a'")
     const revoked = await request(ADD_COMMENT_PATH, submit(comment))
+
     expect([crossOrigin.status, wrongProject.status, blankComment.status, revoked.status]).toStrictEqual([
       HTTP_FORBIDDEN,
       HTTP_NOT_FOUND,
       HTTP_BAD_REQUEST,
       HTTP_NOT_FOUND,
     ])
+
     const comments = sqlite.prepare('SELECT body FROM issue_comments ORDER BY id').all()
+
     expect(comments.map(({ body }) => body)).toStrictEqual(['Existing comment'])
   })
 })

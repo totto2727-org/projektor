@@ -78,6 +78,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const res = await fetchNativeApi('http://localhost/api/projects/does-not-exist/flow-metrics', {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(404)
     },
   ],
@@ -105,7 +106,9 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${since}&until=${until}`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
       expect(metrics.cycleTime.count).toBe(1)
@@ -141,6 +144,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
     'omits unavailable percentiles for a project with zero issues (PROJ-301)',
     async (): Promise<void> => {
       expect.hasAssertions()
+
       const { getFlowMetrics } = await seedFlowMetricsFixture()
       const metrics = await getFlowMetrics()
 
@@ -260,9 +264,11 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
     },
   ],
 ]
+
 describe('flow metrics (PROJ-252)', () => {
   test.for(scenarios)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

@@ -11,7 +11,7 @@ import type { DataQueryError } from './errors.ts'
 /** Trusted app-authored predicates, never request input. Aliases: a attachment, w linked page. */
 export interface AttachmentVisibility {
   sql: string
-  params: Readonly<unknown[]>
+  params: unknown[]
 }
 export interface AttachmentQueryOptions {
   ownerVisibility?: AttachmentVisibility
@@ -138,7 +138,7 @@ export const findAttachment = function findAttachment(
 export const listIssueReviewTargets = function listIssueReviewTargets(
   db: D1Database,
   workspaceId: string,
-  issueIds: Readonly<string[]>,
+  issueIds: string[],
 ): Effect.Effect<Map<string, ReviewTarget[]>, DataQueryError> {
   return queryEffect('listIssueReviewTargets', async () => {
     const targets = new Map<string, ReviewTarget[]>()

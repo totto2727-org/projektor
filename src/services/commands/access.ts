@@ -444,7 +444,7 @@ export const usersWithProjectReadAccess = async function usersWithProjectReadAcc
   // PROJ-794) can call this without a caller identity.
   ctx: Pick<ServiceCtx, 'db' | 'workspaceId'>,
   projectId: string | null | undefined,
-  userIds: Readonly<string[]>,
+  userIds: string[],
 ): Promise<Set<string>> {
   if (Array.isReadonlyArrayEmpty(userIds)) {
     return new Set()

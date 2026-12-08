@@ -1,4 +1,6 @@
 allowBuilds:
   esbuild: true
   workerd: true
+minimumReleaseAgeExclude:
+  - '@totto2727/oxlint@0.7.0'
 minimumReleaseAgeStrict: true

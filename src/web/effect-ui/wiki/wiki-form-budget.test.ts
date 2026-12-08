@@ -49,8 +49,11 @@ describe('native Wiki form boundaries', () => {
     const { db, request } = fixture()
     const content = '😀'.repeat(MAX_PAGE_CONTENT_LENGTH)
     const response = await request(create, postForm({ title: 'Unicode', slug: 'unicode', content }))
+
     expect(response.status).toBe(303)
+
     const stored = db.sqlite.prepare("SELECT content FROM wiki_pages WHERE slug = 'unicode'").get()
+
     expect(stored?.content).toBe(content)
   })
 
@@ -60,6 +63,7 @@ describe('native Wiki form boundaries', () => {
     const before = count.get()
     const { init, cancel } = oversizedForm()
     const response = await request(create, init)
+
     expect(response.status).toBe(HTTP_PAYLOAD_TOO_LARGE)
     expect(cancel).toHaveBeenCalledOnce()
     expect(count.get()).toStrictEqual(before)
@@ -71,6 +75,7 @@ describe('native Wiki form boundaries', () => {
     const hidden = oversizedForm()
     const rejected = await request(create, foreign.init)
     const invisible = await request(`/wiki/hidden-page/move${scope}`, hidden.init)
+
     expect([rejected.status, invisible.status]).toStrictEqual([HTTP_FORBIDDEN, HTTP_NOT_FOUND])
     expect(foreign.pull).not.toHaveBeenCalled()
     expect(hidden.pull).not.toHaveBeenCalled()
@@ -82,6 +87,7 @@ describe('native Wiki form boundaries', () => {
     form.set('title', 'Unexpected')
     form.set('slug', 'unexpected')
     const response = await request(create, { method: 'POST', headers: { origin: ORIGIN }, body: form })
+
     expect(response.status).toBe(HTTP_BAD_REQUEST)
     expect(db.sqlite.prepare("SELECT id FROM wiki_pages WHERE slug = 'unexpected'").get()).toBeUndefined()
   })

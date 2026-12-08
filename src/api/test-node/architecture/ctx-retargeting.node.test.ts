@@ -18,6 +18,7 @@ describe('no ServiceCtx workspace retargeting', () => {
       includeDeclarations: true,
     })
     const offenders = sources.filter(({ text }) => RETARGET.test(text)).map(({ path }) => path)
+
     expect(offenders).toStrictEqual([])
   })
 })

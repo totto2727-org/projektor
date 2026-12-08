@@ -102,6 +102,7 @@ const formAt = (root: Locator.Node, path: string): Locator.Node =>
 
 const submittedFields = (form: Locator.Node, fields: string[]): Record<string, string> => {
   expect(form.attrs?.method).toBe('post')
+
   return Object.fromEntries(
     fields.map((name) => {
       const field = Locator.get(form, Locator.and(Locator.tag('input'), Locator.attr('name', name)))
@@ -119,6 +120,7 @@ const verifyCreatedRow = async (sqlite: Database['sqlite'], secret: string): Pro
     )
     .get()
   const hash = await sha256Hex(secret)
+
   expect(row).toMatchObject({
     name: tokenName,
     token_hash: hash,
@@ -132,6 +134,7 @@ const readCreatedSecret = async (created: Response): Promise<string> => {
   const html = await created.text()
   const secret = /<code\b[^>]*>(?<secret>pk_[\da-f]{64})<\/code>/u.exec(html)?.groups?.secret
   assert(isNonEmptyText(secret))
+
   expect({
     status: created.status,
     cache: created.headers.get('cache-control'),
@@ -146,9 +149,12 @@ const readCreatedSecret = async (created: Response): Promise<string> => {
     segments: 2,
   })
   expect(html).toContain(`href="${listPath}">Return to API tokens</a>`)
+
   const state = /<script\b[^>]*\bid="state"[^>]*>(?<state>[\s\S]*?)<\/script>/u.exec(html)?.groups?.state
   assert.isDefined(state)
+
   expect(state).not.toContain(secret)
+
   return secret
 }
 
@@ -158,11 +164,14 @@ const revokeCreatedToken = async (request: SendRequest, tokens: SettingsFixture[
       Locator.query(item, HtmlLocator.role('heading', { level: 4, name: tokenName })),
     )
     assert.isDefined(row)
+
     expect(Locator.textOf(row)).toContain('Read + Write')
     expect(Locator.all(row, Locator.tag('b'))).toStrictEqual([])
+
     return submittedFields(formAt(row, REVOKE_TOKEN_PATH), ['workspaceSlug', 'tokenId', 'confirm'])
   })
   const revoked = await request(REVOKE_TOKEN_PATH, submit(fields))
+
   expect({ status: revoked.status, redirect: revoked.headers.get('location') }).toStrictEqual({
     status: HTTP_SEE_OTHER,
     redirect: listPath,
@@ -202,9 +211,11 @@ describe('native API token settings workflow', () => {
 
   test('serves the HTML settings page with an accessible create form and only the selected workspace tokens', async () => {
     expect.hasAssertions()
+
     const { request, tokens } = fixture()
     const response = await request(listPath)
     const html = await response.text()
+
     expect({
       status: response.status,
       html: response.headers.get('content-type')?.includes('text/html'),
@@ -223,11 +234,15 @@ describe('native API token settings workflow', () => {
       lastUsed: html.includes('Never'),
       foreign: html.includes('Foreign token'),
     }).toStrictEqual({ exists: true, expiry: true, lastUsed: true, foreign: false })
+
     await readSettings(tokens, (root) => {
       const create = formAt(root, CREATE_TOKEN_PATH)
       const submitButton = Locator.get(create, HtmlLocator.role('button', { name: 'Create token' }))
+
       expect(submitButton.attrs?.type).toBe('submit')
+
       const name = Locator.get(create, HtmlLocator.label('Name (required)'))
+
       expect(name.attrs).toMatchObject({ name: 'name', required: '' })
     })
   })
@@ -242,12 +257,15 @@ describe('native API token settings workflow', () => {
     await verifyCreatedRow(sqlite, secret)
     const afterCreate = await request(listPath)
     const listing = await afterCreate.text()
+
     expect(listing).not.toContain(secret)
     expect(listing).toContain('Script &lt;b&gt;name&lt;/b&gt;')
     expect(listing).not.toContain('<b>name</b>')
+
     await revokeCreatedToken(request, tokens)
     const afterRevoke = await request(listPath)
     const remaining = await afterRevoke.text()
+
     expect(remaining).not.toContain('Script')
     expect(remaining).toContain('Existing token')
   })
@@ -265,11 +283,13 @@ describe('native API token settings request boundaries', () => {
     const otherWorkspace = await seedGrant(oauth, 'foreign-app', { userId: 'member', workspaceId: 'foreign' })
     const listing = await request(listPath)
     const content = await listing.text()
+
     expect({
       local: content.includes('local-app.example'),
       member: content.includes('other-member.example'),
       workspace: content.includes('foreign-app.example'),
     }).toStrictEqual({ local: true, member: false, workspace: false })
+
     const forged = await request(
       DISCONNECT_CONNECTOR_PATH,
       submit({ workspaceSlug: 'alpha', connectorId: 'other-member', confirm: 'disconnect' }),
@@ -278,12 +298,15 @@ describe('native API token settings request boundaries', () => {
       submittedFields(formAt(root, DISCONNECT_CONNECTOR_PATH), ['workspaceSlug', 'connectorId', 'confirm']),
     )
     const done = await request(DISCONNECT_CONNECTOR_PATH, submit(fields))
+
     expect({ forged: forged.status, status: done.status, redirect: done.headers.get('location') }).toStrictEqual({
       forged: HTTP_NOT_FOUND,
       status: HTTP_SEE_OTHER,
       redirect: listPath,
     })
+
     const grants = await Promise.all([oauth.get(local), oauth.get(otherMember), oauth.get(otherWorkspace)])
+
     expect(grants.map(Boolean)).toStrictEqual([false, true, true])
   })
 
@@ -291,14 +314,17 @@ describe('native API token settings request boundaries', () => {
     const { request } = fixture('member@example.test')
     const listing = await request(listPath)
     const content = await listing.text()
+
     expect({
       status: listing.status,
       denied: content.includes('Only workspace owners and admins'),
       token: content.includes('Existing token'),
       form: /<form\b/u.test(content),
     }).toStrictEqual({ status: HTTP_OK, denied: true, token: false, form: false })
+
     const denied = await request(CREATE_TOKEN_PATH, submit(createBody))
     const forbiddenWorkspace = await request(CREATE_TOKEN_PATH, submit({ ...createBody, workspaceSlug: 'foreign' }))
+
     expect([denied.status, forbiddenWorkspace.status]).toStrictEqual([HTTP_FORBIDDEN, HTTP_FORBIDDEN])
   })
 
@@ -312,6 +338,7 @@ describe('native API token settings request boundaries', () => {
       .prepare('SELECT id FROM api_tokens WHERE workspace_id = ?')
       .all('alpha')
       .map(({ id }) => id)
+
     expect({
       spoof: spoof.status,
       revoke: unconfirmed.status,
@@ -334,6 +361,7 @@ describe('native API token settings request boundaries', () => {
     )
     const listing = await request(TOKENS_PATH)
     const html = await listing.text()
+
     expect(listing.status).toBe(HTTP_OK)
     expect(html).toContain('Select a workspace')
     expect(html).toContain(`href="${listPath}">Alpha</a>`)

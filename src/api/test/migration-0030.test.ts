@@ -61,6 +61,7 @@ describe('0030 backfill in_review_at', () => {
     const row = await env.DB.prepare('SELECT in_review_at FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ in_review_at: number | null }>()
+
     expect(row?.in_review_at).toBe(now - 100)
   })
 
@@ -80,6 +81,7 @@ describe('0030 backfill in_review_at', () => {
     const row = await env.DB.prepare('SELECT in_review_at FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ in_review_at: number | null }>()
+
     expect(row?.in_review_at).toBeNull()
   })
 
@@ -99,6 +101,7 @@ describe('0030 backfill in_review_at', () => {
     const row = await env.DB.prepare('SELECT in_review_at FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ in_review_at: number | null }>()
+
     expect(row?.in_review_at).toBe(now - 50)
   })
 
@@ -119,6 +122,7 @@ describe('0030 backfill in_review_at', () => {
     const row = await env.DB.prepare('SELECT in_review_at FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ in_review_at: number | null }>()
+
     expect(row?.in_review_at).toBe(now - 100)
   })
 })

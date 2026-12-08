@@ -63,6 +63,7 @@ describe('feedback source MCP tools — source creation and listings', () => {
       authHeaders(testFixture.token, testFixture.slug),
     )
     const out = mcpText(res, FeedbackSourceTokenResponse)
+
     expect(isNonEmptyText(out.id)).toBe(true)
     expect(isNonEmptyText(out.token)).toBe(true)
   })
@@ -74,6 +75,7 @@ describe('feedback source MCP tools — source creation and listings', () => {
       { arguments: { projectId: testFixture.projectId, name: 'X' }, name: 'create_feedback_source' },
       authHeaders(testFixture.token, testFixture.slug),
     )
+
     expect(toolError(res)?.code).toBe('forbidden')
   })
 
@@ -91,6 +93,7 @@ describe('feedback source MCP tools — source creation and listings', () => {
       { arguments: { projectId: testFixture.projectId }, name: 'list_feedback_sources' },
       authHeaders(testFixture.token, testFixture.slug),
     )
+
     expect(listed.result.content[0].text).not.toContain(token)
   })
 })
@@ -113,6 +116,7 @@ describe('feedback source MCP tools — source changes and revocation', () => {
       },
       authHeaders(testFixture.token, testFixture.slug),
     )
+
     expect(res.result).toBeDefined()
 
     const cleared = await callMcpTool(
@@ -120,11 +124,13 @@ describe('feedback source MCP tools — source changes and revocation', () => {
       { arguments: { clearDescription: true, sourceId: id }, name: 'update_feedback_source' },
       authHeaders(testFixture.token, testFixture.slug),
     )
+
     expect(cleared.result).toBeDefined()
 
     const row = await env.DB.prepare('SELECT name, is_active, description FROM feedback_sources WHERE id = ?')
       .bind(id)
       .first<{ name: string; is_active: number; description: string | null }>()
+
     expect(row?.name).toBe('New')
     expect(row?.is_active).toBe(0)
     expect(row?.description).toBeNull()
@@ -144,11 +150,13 @@ describe('feedback source MCP tools — source changes and revocation', () => {
       { arguments: { sourceId: id }, name: 'revoke_feedback_source' },
       authHeaders(testFixture.token, testFixture.slug),
     )
+
     expect(res.result).toBeDefined()
 
     const row = await env.DB.prepare('SELECT revoked_at FROM feedback_sources WHERE id = ?')
       .bind(id)
       .first<{ revoked_at: number | null }>()
+
     expect(row?.revoked_at).not.toBeNull()
   })
 })
@@ -171,6 +179,7 @@ describe('feedback source MCP tools — token rotation', () => {
       authHeaders(testFixture.token, testFixture.slug),
     )
     const { token: newToken } = mcpText(rotated, TokenResponse)
+
     expect(newToken).not.toBe(oldToken)
 
     // Old token now rejected
@@ -182,7 +191,9 @@ describe('feedback source MCP tools — token rotation', () => {
         JSON.stringify({ body: 'x' }),
       ),
     )
+
     expect(oldRes.status).toBe(401)
+
     // New token works
     const newRes = await fetchNativeApi(
       'http://localhost/api/feedback/submit',
@@ -192,11 +203,14 @@ describe('feedback source MCP tools — token rotation', () => {
         JSON.stringify({ body: 'y' }),
       ),
     )
+
     expect(newRes.status).toBe(201)
+
     // Id + history intact
     const stillThere = await env.DB.prepare('SELECT id FROM feedback WHERE id = ? AND source_id = ?')
       .bind(fbId, id)
       .first<{ id: string }>()
+
     expect(stillThere?.id).toBe(fbId)
   })
 })
@@ -221,6 +235,7 @@ describe('feedback read/triage MCP tools — feedback listings', () => {
       authHeaders(testFixture.token, testFixture.slug),
     )
     const all = mcpText(res, FeedbackListResponse)
+
     expect(all).toHaveLength(2)
 
     const filtered = await callMcpTool(
@@ -229,6 +244,7 @@ describe('feedback read/triage MCP tools — feedback listings', () => {
       authHeaders(testFixture.token, testFixture.slug),
     )
     const reviewed = mcpText(filtered, FeedbackListResponse)
+
     expect(reviewed).toHaveLength(1)
     expect(reviewed[0].status).toBe('reviewed')
 
@@ -237,6 +253,7 @@ describe('feedback read/triage MCP tools — feedback listings', () => {
       { arguments: { projectId: testFixture.projectId, sourceId: src.id }, name: 'list_feedback' },
       authHeaders(testFixture.token, testFixture.slug),
     )
+
     expect(mcpText(bySource, JsonListResponse)).toHaveLength(2)
   })
 
@@ -260,6 +277,7 @@ describe('feedback read/triage MCP tools — feedback listings', () => {
       { arguments: { projectId: proj.id }, name: 'list_feedback' },
       authHeaders(roles.viewer.token, roles.workspace.slug),
     )
+
     expect(res.result).toBeDefined()
   })
 })
@@ -279,9 +297,11 @@ describe('feedback read/triage MCP tools — status updates', () => {
       { arguments: { feedbackId: fbId, status: 'reviewed' }, name: 'update_feedback_status' },
       authHeaders(testFixture.token, testFixture.slug),
     )
+
     expect(res.result).toBeDefined()
 
     const row = await env.DB.prepare('SELECT status FROM feedback WHERE id = ?').bind(fbId).first<{ status: string }>()
+
     expect(row?.status).toBe('reviewed')
   })
 
@@ -305,6 +325,7 @@ describe('feedback read/triage MCP tools — status updates', () => {
       { arguments: { feedbackId: fbId, status: 'reviewed' }, name: 'update_feedback_status' },
       authHeaders(roles.viewer.token, roles.workspace.slug),
     )
+
     expect(toolError(res)?.code).toBe('forbidden')
   })
 })
@@ -327,11 +348,13 @@ describe('feedback read/triage MCP tools — issue conversion', () => {
       authHeaders(testFixture.token, testFixture.slug),
     )
     const issue = mcpText(res, IdResponse)
+
     expect(isNonEmptyText(issue.id)).toBe(true)
 
     const row = await env.DB.prepare('SELECT status, linked_issue_id FROM feedback WHERE id = ?')
       .bind(fbId)
       .first<{ status: string; linked_issue_id: string | null }>()
+
     expect(row?.status).toBe('actioned')
     expect(row?.linked_issue_id).toBe(issue.id)
   })
@@ -355,6 +378,7 @@ describe('feedback read/triage MCP tools — issue conversion', () => {
       { arguments: { feedbackId: fbId }, name: 'convert_feedback_to_issue' },
       authHeaders(testFixture.token, testFixture.slug),
     )
+
     expect(toolError(second)?.code).toBe('conflict')
   })
 
@@ -378,6 +402,7 @@ describe('feedback read/triage MCP tools — issue conversion', () => {
       { arguments: { feedbackId: fbId }, name: 'convert_feedback_to_issue' },
       authHeaders(roles.viewer.token, roles.workspace.slug),
     )
+
     expect(toolError(res)?.code).toBe('forbidden')
   })
 })

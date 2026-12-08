@@ -94,11 +94,13 @@ const seedDeletionGraph = async function seedDeletionGraph(): Promise<{
 describe('covers PROJ-819: deleteProject cleans up explicitly', () => {
   test("removes the project's issues, wiki pages and their dependents; detaches outside references", async () => {
     expect.hasAssertions()
+
     const { workspace, token, doomed, issue, field, page, child, linker } = await seedDeletionGraph()
     const res = await fetchNativeApi(`http://localhost/api/projects/${doomed.id}`, {
       headers: authHeaders(token, workspace.slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(200)
 
     const removedRows = [
@@ -123,10 +125,13 @@ describe('covers PROJ-819: deleteProject cleans up explicitly', () => {
     const childRow = await env.DB.prepare('SELECT parent_id AS p FROM issues WHERE id = ?')
       .bind(child.id)
       .first<{ p: string | null }>()
+
     expect(childRow?.p).toBeNull()
+
     const link = await env.DB.prepare('SELECT target_page_id AS t FROM wiki_links WHERE source_page_id = ?')
       .bind(linker.id)
       .first<{ t: string | null }>()
+
     expect(link?.t).toBeNull()
   })
 
@@ -138,6 +143,7 @@ describe('covers PROJ-819: deleteProject cleans up explicitly', () => {
       headers: authHeaders(testFixture.token, testFixture.workspace.slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(404)
     await expect(count('SELECT COUNT(*) AS n FROM projects WHERE id = ?', bProject.id)).resolves.toBe(1)
   })

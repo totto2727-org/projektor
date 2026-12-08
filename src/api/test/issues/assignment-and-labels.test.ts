@@ -38,13 +38,16 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.String, labels: Schema.String }))
+
     expect(issue.assignee_id).toBe(assignee.id)
     expect(JSON.parse(issue.labels)).toStrictEqual(['bug', 'urgent'])
   })
@@ -66,12 +69,14 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(patchRes.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.String }))
+
     expect(issue.assignee_id).toBe(assignee.id)
   })
 
@@ -94,6 +99,7 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ labels: Schema.String }))
+
     expect(JSON.parse(issue.labels)).toStrictEqual(['new', 'tag'])
   })
 
@@ -114,10 +120,12 @@ describe('issues API', () => {
     })
 
     const { page } = await listIssues(`http://localhost/api/issues?assignee=${assignee.id}`)
+
     expect(page.items).toHaveLength(1)
     expect((page.items[0] as { title: string }).title).toBe('Assigned issue')
   })
 })
+
 describe('issues — assignee workspace membership (PROJ-785)', () => {
   test('covers REST POST rejects an assigneeId from another workspace with 400', async () => {
     const { projectId, slug, token } = await seedOwnerMcpFixture()
@@ -127,7 +135,9 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
+
     const fieldErrors = Schema.Record(Schema.String, Schema.Array(Schema.String))
     const bodyShape = Schema.Struct({
       error: Schema.Struct({
@@ -135,6 +145,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
       }),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.error.fieldErrors.assigneeId).toBeDefined()
   })
 
@@ -147,6 +158,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
   })
 
@@ -165,6 +177,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(patchRes.status).toBe(400)
   })
 
@@ -184,12 +197,14 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(patchRes.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.optionalKey(Schema.String) }))
+
     expect(issue).not.toHaveProperty('assignee_id')
   })
 
@@ -200,11 +215,13 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
       arguments: { assigneeId: otherFixture.user.id, projectId, title: 'Bad assignee via MCP' },
       name: 'create_issue',
     })
+
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('validation')
     expect(toolError(res)?.fields?.assigneeId).toBeDefined()
   })
 })
+
 describe('issues role guards', () => {
   test('viewer cannot create an issue (403)', async () => {
     const roles = await seedWorkspaceRoles()
@@ -220,6 +237,7 @@ describe('issues role guards', () => {
         JSON.stringify({ projectId: project.id, title: 'Should fail' }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -246,6 +264,7 @@ describe('issues role guards', () => {
         JSON.stringify({ title: 'Hacked' }),
       ),
     )
+
     expect(patchRes.status).toBe(403)
   })
 
@@ -267,6 +286,7 @@ describe('issues role guards', () => {
       headers: authHeaders(roles.member.token, roles.workspace.slug),
       method: 'DELETE',
     })
+
     expect(deleteRes.status).toBe(403)
   })
 
@@ -288,9 +308,11 @@ describe('issues role guards', () => {
       headers: authHeaders(roles.owner.token, roles.workspace.slug),
       method: 'DELETE',
     })
+
     expect(deleteRes.status).toBe(200)
   })
 })
+
 describe('covers PROJ-931 — compact MCP responses', () => {
   test('get_issue keeps non-empty links/customFields/rollup/assignee/parent/labels', async () => {
     const issueMcpFixture = await seedProjectFixture({
@@ -318,6 +340,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       name: 'get_issue',
     })
     const parentIssue = parseNativeMcpText(readNativeMcpResultText(parentRes.result), JsonRecordResponse)
+
     expect(parentIssue.rollup).toStrictEqual({
       byStatus: { backlog: 2 },
       done: 0,
@@ -327,6 +350,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
 
     const childRes = await callIssueFixtureMcpTool(issueMcpFixture, { arguments: { id: childId }, name: 'get_issue' })
     const child = parseNativeMcpText(readNativeMcpResultText(childRes.result), JsonRecordResponse)
+
     expect(child.assignee_id).toBe(assignee.id)
     expect(child.parent_id).toBe(parent.id)
     expect(child.customFields).toStrictEqual([expect.objectContaining({ key: 'proj931_cf', value: 'hello' })])
@@ -343,8 +367,11 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       arguments: { includeRollups: true },
       name: 'list_issues',
     })
+
     expect(res.error).toBeUndefined()
+
     const page = parseNativeMcpText(readNativeMcpResultText(res.result), RecordItemsResponse)
+
     expect(page.items[0]).not.toHaveProperty('rollup')
     expect(page.items[0]).not.toHaveProperty('customFields')
     expect(page.items[0]).not.toHaveProperty('assignee_id')
@@ -363,8 +390,11 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       arguments: { fields: ['id', 'title', 'priority'], id },
       name: 'get_issue',
     })
+
     expect(res.error).toBeUndefined()
+
     const issue = parseNativeMcpText(readNativeMcpResultText(res.result), JsonRecordResponse)
+
     expect(Object.keys(issue).toSorted()).toStrictEqual(['id', 'priority', 'title'])
     expect(issue.title).toBe('Fields test')
   })

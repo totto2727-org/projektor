@@ -67,6 +67,7 @@ describe('deployment and workspace brand styles', () => {
   test('layers only the explicitly resolved workspace over deployment bindings', async () => {
     const { env } = fixture()
     const brand = await runTestEffect(loadBrand(env, scope, request))
+
     expect(brand).toStrictEqual({
       accent: '#123456',
       logoUrl: '/api/workspaces/beta/brand/logo',
@@ -89,6 +90,7 @@ describe('workspace brand lookup', () => {
   test('does not look up a tenant on global or public pages', async () => {
     const { env, database } = fixture()
     database.sqlite.exec('DROP TABLE workspaces')
+
     await expect(runTestEffect(loadBrand(env, undefined))).resolves.toStrictEqual(deploymentBrand(env))
     await expect(runTestEffect(loadBrand(env, { ...scope, selection: { kind: 'global' } }))).resolves.toStrictEqual(
       deploymentBrand(env),
@@ -97,6 +99,7 @@ describe('workspace brand lookup', () => {
 
   test('does not apply branding from unverified membership or mismatched workspace slug', async () => {
     const { env } = fixture()
+
     await expect(runTestEffect(loadBrand(env, { ...scope, workspaces: [] }))).resolves.toStrictEqual(
       deploymentBrand(env),
     )
@@ -108,17 +111,21 @@ describe('workspace brand lookup', () => {
   test('keeps cosmetic database failures optional', async () => {
     const { env, database } = fixture()
     database.sqlite.exec('DROP TABLE workspaces')
+
     await expect(runTestEffect(loadBrand(env, scope, request))).resolves.toStrictEqual(deploymentBrand(env))
   })
 
   test('reads workspace branding afresh instead of sharing a cross-request cache', async () => {
     const { env, database } = fixture()
     const result = await runTestEffect(loadBrand(env, scope, request))
+
     expect(result.name).toBe('Beta')
+
     database.sqlite
       .prepare('UPDATE workspaces SET brand = ? WHERE id = ?')
       .run(JSON.stringify({ displayName: 'Changed' }), 'w')
     const resolvedValue = await runTestEffect(loadBrand(env, scope, request))
+
     expect(resolvedValue.name).toBe('Changed')
   })
 
@@ -134,10 +141,12 @@ describe('workspace brand lookup', () => {
     }
     const withFallback = { ...env, BRAND_ON_ACCENT: '#000000' }
     const conflicting = updateWorkspaceBrand(ctx, 'beta', { onAccent: '#ff0000', clear: ['onAccent'] })
+
     await expect(runTestEffect(conflicting)).rejects.toBeInstanceOf(ValidationError)
     await expect(runTestEffect(loadBrand(withFallback, scope, request))).resolves.toHaveProperty('onAccent', '#ffffff')
 
     const cleared = await runTestEffect(updateWorkspaceBrand(ctx, 'beta', { clear: ['onAccent'] }))
+
     expect(cleared).toStrictEqual({ displayName: 'Beta', logoUrl: '/api/workspaces/beta/brand/logo' })
     await expect(runTestEffect(loadBrand(withFallback, scope, request))).resolves.toStrictEqual({
       accent: '#123456',

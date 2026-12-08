@@ -92,6 +92,7 @@ describe('native Web attachment upload', () => {
     request.headers.set('accept', 'text/html, application/json')
     const response = await submit(request)
     const row = sqlite.prepare('SELECT workspace_id, entity_type, entity_id, size FROM attachments').get()
+
     expect(response.status).toBe(HTTP_CREATED)
     expect(response.headers.get('cache-control')).toBe('private, no-store')
     await expect(response.json()).resolves.toStrictEqual({
@@ -109,6 +110,7 @@ describe('native Web attachment upload', () => {
     const { submit, writes, binaryUrl } = fixture()
     const request = attachment('alpha', 'https://other.example')
     const response = await submit(request)
+
     expect(response.status).toBe(HTTP_FORBIDDEN)
     expect(request.bodyUsed).toBe(false)
     expect(writes()).toBe(0)
@@ -120,6 +122,7 @@ describe('native Web attachment upload', () => {
     const request = attachment()
     request.headers.set('authorization', 'Bearer not-an-interactive-session')
     const response = await submit(request)
+
     expect(response.status).toBe(HTTP_FORBIDDEN)
     expect(writes()).toBe(0)
     expect(binaryUrl()).toBeUndefined()
@@ -128,16 +131,22 @@ describe('native Web attachment upload', () => {
   test('rejects forged workspace selection before Core binary transfer', async () => {
     const { submit, writes, binaryUrl } = fixture()
     const response = await submit(attachment('beta'))
+
     expect(response.status).toBe(HTTP_FORBIDDEN)
     expect(writes()).toBe(0)
     expect(binaryUrl()).toBeUndefined()
   })
+})
+
+describe('native Web attachment upload (continued)', () => {
+  afterAll(dispose)
 
   test('rejects an advertised body beyond the total cap without reading it', async () => {
     const { submit, writes } = fixture()
     const headers = multipart({ 'content-length': String(MAX_SERVER_FUNCTION_UPLOAD_BYTES + 1) })
     const request = new Request(endpoint, { method: 'POST', headers, body: 'unread body' })
     const response = await submit(request)
+
     expect(response.status).toBe(HTTP_PAYLOAD_TOO_LARGE)
     expect(request.bodyUsed).toBe(false)
     expect(writes()).toBe(0)
@@ -147,6 +156,7 @@ describe('native Web attachment upload', () => {
     const { submit, writes } = fixture()
     const { request, cancel } = chunkedUpload()
     const response = await submit(request)
+
     expect(request.headers.has('content-length')).toBe(false)
     expect(response.status).toBe(HTTP_PAYLOAD_TOO_LARGE)
     expect(cancel).toHaveBeenCalledOnce()
@@ -158,6 +168,7 @@ describe('native Web attachment upload', () => {
     const quota = fixture('3')
     const media = await unsupported.submit(attachment('alpha', endpoint.origin, 'application/octet-stream'))
     const limited = await quota.submit(attachment())
+
     expect(media.status).toBe(HTTP_UNSUPPORTED_MEDIA_TYPE)
     expect(limited.status).toBe(HTTP_PAYLOAD_TOO_LARGE)
     expect(unsupported.writes()).toBe(0)
@@ -170,6 +181,7 @@ describe('native Web attachment upload', () => {
       "CREATE TRIGGER reject_metadata BEFORE INSERT ON attachments BEGIN SELECT RAISE(ABORT, 'private error'); END",
     )
     const response = await submit(attachment())
+
     expect(response.status).toBe(HTTP_INTERNAL_SERVER_ERROR)
     await expect(response.text()).resolves.not.toContain('private error')
     expect(deletions()).toBe(1)

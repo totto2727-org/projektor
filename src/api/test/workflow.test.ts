@@ -35,11 +35,14 @@ const seedTestData = async function seedTestData(): Promise<TestData> {
 describe('workflow spec', () => {
   test('handles GET /api/workflow returns the spec content plus a version', async () => {
     expect.hasAssertions()
+
     const { slug, token } = await seedTestData()
     const res = await fetchNativeApi('http://localhost/api/workflow', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(
       res,
       Schema.Struct({
@@ -49,7 +52,9 @@ describe('workflow spec', () => {
         version: Schema.String,
       }),
     )
+
     expect(body.title).toBe('Workflow spec')
+
     Iterable.forEach(
       [
         'Definition of ready',
@@ -64,6 +69,7 @@ describe('workflow spec', () => {
         expect(body.content).toContain(requirement)
       },
     )
+
     // PROJ-933: a stable content-hash version accompanies the spec.
     expect(body.version).toSatisfy(Predicate.isString)
     expect(body.version.length).toBeGreaterThan(0)
@@ -105,6 +111,7 @@ describe('workflow version checks', () => {
 
     const text = await workflowResultText(workspaceId, authHeaders(token, slug))
     const mcpBody = parseNativeMcpText(text, Schema.Struct({ version: Schema.String }))
+
     expect(mcpBody.version).toBe(body1.version)
   })
 
@@ -129,7 +136,9 @@ describe('workflow version checks', () => {
     const second = await fetchNativeApi(`http://localhost/api/workflow?ifVersion=${version}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(second.status).toBe(200)
+
     const body = await readNativeJson(second, Schema.Unknown)
 
     expect(body).toStrictEqual({ unchanged: true, version })
@@ -139,17 +148,21 @@ describe('workflow version checks', () => {
     const { slug, token, workspaceId } = await seedTestData()
     const text = await workflowResultText(workspaceId, authHeaders(token, slug), { ifVersion: 'not-the-real-version' })
     const mcpBody = parseNativeMcpText(text, Schema.Struct({ content: Schema.String }))
+
     expect(mcpBody.content).toContain('Definition of ready')
     expect(mcpBody).not.toHaveProperty('unchanged')
 
     const restRes = await fetchNativeApi('http://localhost/api/workflow?ifVersion=not-the-real-version', {
       headers: authHeaders(token, slug),
     })
+
     expect(restRes.status).toBe(200)
+
     const restBody = await readNativeJson(
       restRes,
       Schema.Struct({ content: Schema.String, unchanged: Schema.optional(Schema.Boolean) }),
     )
+
     expect(restBody.content).toContain('Definition of ready')
     expect(restBody.unchanged).toBeUndefined()
   })
@@ -163,6 +176,7 @@ describe('workflow version checks', () => {
       res,
       Schema.Struct({ content: Schema.String, unchanged: Schema.optional(Schema.Boolean) }),
     )
+
     expect(body.content).toContain('Definition of ready')
     expect(body.unchanged).toBeUndefined()
   })
@@ -193,6 +207,7 @@ describe('workflow content hash and validation', () => {
         version: Schema.String,
       }),
     )
+
     expect(body.version).toBe(
       await hashWorkflowContent(
         stringifyOrderedFields([
@@ -209,6 +224,7 @@ describe('workflow content hash and validation', () => {
     const res = await fetchNativeApi(`http://localhost/api/workflow?ifVersion=${'a'.repeat(65)}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -228,6 +244,7 @@ describe('workflow content hash and validation', () => {
     const res = await fetchNativeApi('http://localhost/api/workflow?ifVersion=a&ifVersion=b', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(400)
   })
 })

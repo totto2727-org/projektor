@@ -79,14 +79,18 @@ describe('covers API Core authorization and presentation boundaries', () => {
       ApiResults.apiListWorkspaces,
       testFixture.handlers.apiListWorkspaces(testFixture.actor),
     )
+
     expect(workspaces.map((workspace) => workspace.id)).toStrictEqual(['w'])
     expect(workspaces[0]).toHaveProperty('createdAt')
+
     const bootstrap = await reply(ApiUserBootstrap, testFixture.handlers.apiUserBootstrap(testFixture.actor))
+
     expect(bootstrap.workspaces.map((workspace) => workspace.id)).toStrictEqual(['w'])
   })
 
   test('does not let a workspace credential mint an unconfined workspace', async () => {
     const testFixture = await fixture()
+
     await expect(
       reply(
         ApiResults.apiCreateWorkspace,
@@ -99,6 +103,7 @@ describe('covers API Core authorization and presentation boundaries', () => {
   test('enforces read capability independently on global catalogs and auth bootstrap', async () => {
     const testFixture = await fixture()
     testFixture.sqlite.exec("UPDATE api_tokens SET scopes='[]' WHERE id='token'")
+
     await expect(
       reply(ApiResults.apiListWorkspaces, testFixture.handlers.apiListWorkspaces(testFixture.actor)),
     ).rejects.toMatchObject({
@@ -110,9 +115,14 @@ describe('covers API Core authorization and presentation boundaries', () => {
       status: 403,
     })
   })
+})
+
+describe('covers API Core authorization and presentation boundaries (continued)', () => {
+  afterEach(resetFixture)
 
   test('authenticates before revealing whether a target workspace exists', async () => {
     expect.hasAssertions()
+
     const testFixture = await fixture()
     const unauthorized = { ...testFixture.actor, bearer: 'invalid' }
     await runInOrder(['w', 'missing'], async (value): Promise<void> => {
@@ -124,6 +134,7 @@ describe('covers API Core authorization and presentation boundaries', () => {
 
   test('does not authorize OAuth consent with an API token even when its owner is a workspace owner', async () => {
     const testFixture = await fixture()
+
     await expect(
       reply(ApiConsentWorkspace, testFixture.handlers.apiConsentWorkspace(testFixture.actor, 'w')),
     ).rejects.toMatchObject({
@@ -133,25 +144,32 @@ describe('covers API Core authorization and presentation boundaries', () => {
 
   test('rechecks live socket membership and credential revocation on every visibility request', async () => {
     const testFixture = await fixture()
+
     await expect(
       reply(ApiRealtimeSnapshot, testFixture.handlers.apiRealtimeSnapshot(testFixture.actor, 'w')),
     ).resolves.toMatchObject({
       role: 'owner',
       userId: 'u',
     })
+
     testFixture.sqlite.exec("UPDATE workspace_members SET role='viewer' WHERE workspace_id='w'")
+
     await expect(
       reply(ApiRealtimeSnapshot, testFixture.handlers.apiRealtimeSnapshot(testFixture.actor, 'w')),
     ).resolves.toMatchObject({
       role: 'viewer',
     })
+
     testFixture.sqlite.exec("DELETE FROM workspace_members WHERE workspace_id='w'")
+
     await expect(
       reply(ApiRealtimeSnapshot, testFixture.handlers.apiRealtimeSnapshot(testFixture.actor, 'w')),
     ).rejects.toMatchObject({
       status: 403,
     })
+
     testFixture.sqlite.exec("DELETE FROM api_tokens WHERE id='token'")
+
     await expect(
       reply(ApiRealtimeSnapshot, testFixture.handlers.apiRealtimeSnapshot(testFixture.actor, 'w')),
     ).rejects.toMatchObject({
@@ -172,9 +190,12 @@ describe('membership at OAuth consent', () => {
     const lookup = async (id: string): Promise<unknown> =>
       reply(Schema.Unknown, testFixture.handlers.apiConsentWorkspace(actor, id))
     const membership = await lookup('w')
+
     expect(membership).toHaveProperty('_tag', 'Some')
     expect(membership).toHaveProperty('value', expect.objectContaining({ name: 'Workspace', role: 'owner' }))
+
     const unavailable = await lookup('private')
+
     expect(unavailable).toHaveProperty('_tag', 'None')
     await expect(lookup('missing')).resolves.toStrictEqual(unavailable)
   })

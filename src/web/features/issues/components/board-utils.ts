@@ -89,7 +89,7 @@ export const assigneeInitials = function assigneeInitials(name: string): string 
  * @returns {TaskStatus | undefined} The selected drop-target status, or undefined when none matches.
  */
 export const getFirstStatusForCategory = function getFirstStatusForCategory(
-  statuses: Readonly<TaskStatus[]>,
+  statuses: TaskStatus[],
   category: string,
 ): TaskStatus | undefined {
   if (category === 'todo') {
@@ -109,10 +109,7 @@ export const getFirstStatusForCategory = function getFirstStatusForCategory(
  * @param {string} category The workflow category of the column.
  * @returns {Issue[]} The visible records for that board column.
  */
-export const getBoardColumnIssues = function getBoardColumnIssues(
-  issues: Readonly<Issue[]>,
-  category: string,
-): Issue[] {
+export const getBoardColumnIssues = function getBoardColumnIssues(issues: Issue[], category: string): Issue[] {
   return issues.filter(
     (issue) => issue.status_category === category && (category !== 'todo' || issue.status_key !== 'backlog'),
   )
@@ -124,7 +121,7 @@ export const getBoardColumnIssues = function getBoardColumnIssues(
  * @param {Readonly<Issue[]>} issues The issue records to display.
  * @returns {Issue[]} The issues with the backlog status in the todo category.
  */
-export const getBacklogIssues = function getBacklogIssues(issues: Readonly<Issue[]>): Issue[] {
+export const getBacklogIssues = function getBacklogIssues(issues: Issue[]): Issue[] {
   return issues.filter((issue) => issue.status_category === 'todo' && issue.status_key === 'backlog')
 }
 
@@ -157,7 +154,7 @@ const SORT_COMPARATORS: Record<SortKey, (issue: Issue, selectedIssue: Issue) => 
  * @returns {Issue[]} A sorted copy of the issue list.
  */
 export const sortIssues = function sortIssues(
-  issues: Readonly<Issue[]>,
+  issues: Iterable<Issue>,
   sortBy: SortKey,
   sortDir: 'asc' | 'desc',
 ): Issue[] {

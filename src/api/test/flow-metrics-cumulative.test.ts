@@ -48,6 +48,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
     'buckets CFD bands correctly for seeded transitions, never negative, done monotonic',
     async (): Promise<void> => {
       expect.hasAssertions()
+
       const { projectId, slug, token, userId, workspaceId } = await seedFlowMetricsFixture()
       const DAY = 86_400
       const WEEK = 7 * DAY
@@ -66,7 +67,9 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${since}&until=${until}&granularity=day`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
       expect(metrics.cfdOverTime.length).toBeGreaterThan(0)
@@ -86,10 +89,12 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
        * the first bucket's end, so it reads as in_progress rather than backlog/todo.
        */
       const [firstBucket] = metrics.cfdOverTime
+
       expect(firstBucket).toMatchObject({ backlogTodo: 2, inProgress: 1, inReview: 0, done: 0 })
 
       const lastBucket = metrics.cfdOverTime.at(-1)
       assert.isDefined(lastBucket)
+
       expect(lastBucket).toMatchObject({ backlogTodo: 1, inProgress: 1, done: 1 })
     },
   ],
@@ -119,11 +124,14 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const res = await fetchNativeApi(`http://localhost/api/projects/${projectId}/flow-metrics?granularity=week`, {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
       const currentBucket = metrics.cfdOverTime.at(-1)
       assert.isDefined(currentBucket)
+
       expect(currentBucket.done).toBe(1)
     },
   ],
@@ -174,13 +182,17 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${since}&until=${until}`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
       const totalCreated = metrics.arrivalVsCompletionOverTime.reduce((sum, bucket) => sum + bucket.created, 0)
       const totalCompleted = metrics.arrivalVsCompletionOverTime.reduce((sum, bucket) => sum + bucket.completed, 0)
+
       expect(totalCreated).toBe(1)
       expect(totalCompleted).toBe(1)
+
       Iterable.forEach(metrics.arrivalVsCompletionOverTime, (bucket) => {
         expect(bucket.net).toBe(bucket.created - bucket.completed)
       })
@@ -206,7 +218,9 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       expect(metrics.flowEfficiency.avg).toBeCloseTo(150 / 500, 1)
       // Held / cycle time
       expect(metrics.autonomyRatio.avg).toBeCloseTo(150 / 300, 1)
+
       assert.exists(metrics.autonomyRatio.avg)
+
       expect(metrics.flowEfficiency.avg).toBeLessThan(metrics.autonomyRatio.avg)
     },
   ],
@@ -238,11 +252,15 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const metrics = await getFlowMetrics()
 
       expect(metrics.agingWip).toHaveLength(2)
+
       const stuck = metrics.agingWip.find((issue) => issue.id === oldInProgress.id)
+
       expect(stuck).toBeDefined()
       expect(stuck?.status).toBe('in_progress')
       expect(stuck?.ageSeconds).toBeCloseTo(20 * DAY, -2)
+
       const reviewing = metrics.agingWip.find((issue) => issue.id === inReview.id)
+
       expect(reviewing?.status).toBe('in_review')
     },
   ],
@@ -269,11 +287,15 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${now - 21 * DAY}&until=${now}&granularity=week`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
       const nonEmptyBuckets = metrics.bugShareOverTime.filter((bucket) => bucket.total > 0)
+
       expect(nonEmptyBuckets).toHaveLength(2)
+
       Iterable.forEach(nonEmptyBuckets, (bucket) => {
         expect(bucket.total).toBe(2)
         expect(bucket.bugCount).toBe(1)
@@ -281,6 +303,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       })
 
       const emptyBuckets = metrics.bugShareOverTime.filter((bucket) => bucket.total === 0)
+
       expect(emptyBuckets).not.toHaveLength(0)
       expect(emptyBuckets.every((bucket) => bucket.bugCount === 0 && !Object.hasOwn(bucket, 'bugSharePercent'))).toBe(
         true,
@@ -306,15 +329,20 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${now - 86_400}&until=${now}`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
+
       expect(metrics.bugTypeTracked).toBe(false)
     },
   ],
 ]
+
 describe('flow metrics (PROJ-252)', () => {
   test.for(scenarios)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

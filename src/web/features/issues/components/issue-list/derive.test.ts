@@ -56,6 +56,7 @@ describe('deriveProjectDescription for the selected project filter', () => {
 describe('deriveStatusOptions from workflow statuses and issue data', () => {
   test('prefers the statuses endpoint result when non-empty', () => {
     const statuses: TaskStatus[] = [{ id: 's1', key: 'todo', name: 'To Do', category: 'todo' }]
+
     expect(deriveStatusOptions([makeIssue()], statuses)).toBe(statuses)
   })
 
@@ -70,6 +71,7 @@ describe('deriveStatusOptions from workflow statuses and issue data', () => {
         status_category: 'done',
       }),
     ]
+
     expect(deriveStatusOptions(issues, [])).toStrictEqual([
       { category: 'todo', id: 's1', name: 'To Do' },
       { category: 'done', id: 's2', name: 'Done' },
@@ -78,6 +80,7 @@ describe('deriveStatusOptions from workflow statuses and issue data', () => {
 
   test('skips issues with no status_id', () => {
     const issues = [makeIssue({ status_id: undefined })]
+
     expect(deriveStatusOptions(issues, [])).toStrictEqual([])
   })
 })
@@ -91,6 +94,7 @@ describe('deriveProjectOptions from available issues', () => {
       makeIssue({ project_key: 'A', project_name: 'Alpha' }),
       makeIssue({ project_key: 'B', project_name: 'Beta' }),
     ]
+
     expect(deriveProjectOptions(issues)).toStrictEqual([
       { key: 'A', name: 'Alpha' },
       { key: 'B', name: 'Beta' },
@@ -117,6 +121,7 @@ describe('deriveTypeOptions from issue types', () => {
       makeIssue({ type_key: 'bug', type_name: 'Bug' }),
       makeIssue({ type_key: 'task', type_name: 'Task' }),
     ]
+
     expect(deriveTypeOptions(issues)).toStrictEqual([
       ['bug', 'Bug'],
       ['task', 'Task'],

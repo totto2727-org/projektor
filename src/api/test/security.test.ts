@@ -18,6 +18,7 @@ describe('covers PROJ-16: API token workspace scope', () => {
         'X-Workspace-Slug': wsB.workspace.slug,
       },
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -29,6 +30,7 @@ describe('covers PROJ-16: API token workspace scope', () => {
         'X-Workspace-Slug': fixture.workspace.slug,
       },
     })
+
     expect(res.status).toBe(200)
   })
 })
@@ -43,6 +45,7 @@ describe('covers PROJ-18: /bootstrap fail-closed', () => {
 
   test('returns 403 when no setup secret is provided', async () => {
     const res = await fetchNativeApi('http://localhost/bootstrap')
+
     expect(res.status).toBe(403)
   })
 
@@ -50,11 +53,13 @@ describe('covers PROJ-18: /bootstrap fail-closed', () => {
     const res = await fetchNativeApi('http://localhost/bootstrap', {
       headers: { 'X-Bootstrap-Secret': 'not-the-right-secret' },
     })
+
     expect(res.status).toBe(403)
   })
 
   test('returns 403 when a wrong secret is provided via query param', async () => {
     const res = await fetchNativeApi('http://localhost/bootstrap?setup_secret=wrong')
+
     expect(res.status).toBe(403)
   })
 
@@ -62,7 +67,9 @@ describe('covers PROJ-18: /bootstrap fail-closed', () => {
     const res = await fetchNativeApi('http://localhost/bootstrap', {
       headers: { 'X-Bootstrap-Secret': CORRECT_SECRET },
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(
       res,
       Schema.Struct({
@@ -71,14 +78,18 @@ describe('covers PROJ-18: /bootstrap fail-closed', () => {
         workspace: Schema.Struct({ slug: Schema.String }),
       }),
     )
+
     expect(body.token).toMatch(/^pk_/u)
     expect(body.workspace.slug).toBe('projektor')
   })
 
   test('returns 200 when correct secret is provided via setup_secret query param', async () => {
     const res = await fetchNativeApi(`http://localhost/bootstrap?setup_secret=${CORRECT_SECRET}`)
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, TokenResponse)
+
     expect(body.token).toMatch(/^pk_/u)
   })
 })

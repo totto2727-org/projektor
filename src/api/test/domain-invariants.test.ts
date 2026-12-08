@@ -71,6 +71,7 @@ describe('native D1 domain invariants', () => {
     const log = vi.spyOn(console, 'error').mockReturnValue()
     try {
       await runTestEffect(deleteIssue(testFixture.ctx, testFixture.issue.id))
+
       expect(
         remove.mock.calls.map(([keys]) => {
           assert(Array.isArray(keys))
@@ -89,7 +90,9 @@ describe('native D1 domain invariants', () => {
       deleteSpy.mockRestore()
     }
   })
+})
 
+describe('native D1 domain invariants (continued)', () => {
   test('uses effective grants for author comment mutations and observes a downgrade immediately', async () => {
     const testFixture = await fixture()
     await seedGroupGrant(testFixture.workspace.id, testFixture.user.id, testFixture.project.id, 'member')
@@ -100,6 +103,7 @@ describe('native D1 domain invariants', () => {
     await env.DB.prepare('UPDATE group_project_grants SET role = ? WHERE project_id = ?')
       .bind('viewer', testFixture.project.id)
       .run()
+
     await expect(
       updateComment(testFixture.ctx, { issueId: testFixture.issue.id, commentId: comment.id, body: 'Changed' }),
     ).rejects.toMatchObject({ kind: 'forbidden' })
@@ -129,10 +133,13 @@ describe('native D1 domain invariants', () => {
         testFixture.user.id,
       )
       .run()
+
     await expect(
       runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: testFixture.issue.id })),
     ).resolves.toHaveLength(1)
+
     await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id = ?').bind(hidden.id).run()
+
     await expect(
       runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: testFixture.issue.id })),
     ).resolves.toStrictEqual([])
@@ -158,6 +165,7 @@ describe('workspace notification and taxonomy invariants', () => {
         ),
       )
       await markWikiNotificationsRead(testFixture.ctx, { ids })
+
       await expect(
         env.DB.prepare('SELECT COUNT(*) AS n FROM wiki_notifications WHERE workspace_id = ? AND read_at IS NOT NULL')
           .bind(testFixture.workspace.id)
@@ -175,6 +183,7 @@ describe('workspace notification and taxonomy invariants', () => {
       const testFixture = await fixture()
       testFixture.ctx.role = 'owner'
       const target = await seed(testFixture.workspace.id, { isDefault: true })
+
       await expect(
         update(testFixture.ctx, await runTestEffect(fixtureUuid), { isDefault: true }),
       ).rejects.toMatchObject({

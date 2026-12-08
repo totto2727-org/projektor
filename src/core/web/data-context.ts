@@ -1,4 +1,3 @@
-import type { D1Database } from '@cloudflare/workers-types'
 import { sql } from 'drizzle-orm'
 import type { Column, SQL } from 'drizzle-orm'
 import { Predicate } from 'effect'

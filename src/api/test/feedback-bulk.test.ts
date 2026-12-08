@@ -76,12 +76,14 @@ describe('handles POST /api/projects/:id/feedback/bulk-mark-reviewed', () => {
         JSON.stringify({ feedbackIds: [id1, id2] }),
       ),
     )
+
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toStrictEqual({ updated: 2 })
 
     const rows = await env.DB.prepare('SELECT status FROM feedback WHERE id IN (?, ?)')
       .bind(id1, id2)
       .all<{ status: string }>()
+
     expect(rows.results.every((result) => result.status === 'reviewed')).toBe(true)
   })
 
@@ -100,6 +102,7 @@ describe('handles POST /api/projects/:id/feedback/bulk-mark-reviewed', () => {
         JSON.stringify({ feedbackIds: [foreignId] }),
       ),
     )
+
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toStrictEqual({ updated: 0 })
 
@@ -107,6 +110,7 @@ describe('handles POST /api/projects/:id/feedback/bulk-mark-reviewed', () => {
       .bind(foreignId)
       .first<{ status: string }>()
     assert.exists(row)
+
     expect(row.status).toBe('new')
   })
 
@@ -120,6 +124,7 @@ describe('handles POST /api/projects/:id/feedback/bulk-mark-reviewed', () => {
         JSON.stringify({ feedbackIds: ['nonexistent'] }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 })
@@ -127,6 +132,7 @@ describe('handles POST /api/projects/:id/feedback/bulk-mark-reviewed', () => {
 describe('handles POST /api/projects/:id/feedback/bulk-convert-to-issue', () => {
   test('creates one combined issue and links all selected rows', async () => {
     expect.hasAssertions()
+
     const testFixture = await seedProjectFixture({ role: 'owner' })
     await mintSource(testFixture)
     const src = await firstSourceId(testFixture.projectId)
@@ -149,14 +155,19 @@ describe('handles POST /api/projects/:id/feedback/bulk-convert-to-issue', () => 
         JSON.stringify({ feedbackIds: [id1, id2] }),
       ),
     )
+
     expect(res.status).toBe(201)
+
     const created = await readNativeJson(res, Schema.Struct({ convertedCount: Schema.Number, id: Schema.String }))
+
     expect(created.convertedCount).toBe(2)
 
     const rows = await env.DB.prepare('SELECT linked_issue_id, status FROM feedback WHERE id IN (?, ?)')
       .bind(id1, id2)
       .all<{ linked_issue_id: string; status: string }>()
+
     expect(rows.results).toHaveLength(2)
+
     Iterable.forEach(rows.results, (row) => {
       expect(row).toMatchObject({ linked_issue_id: created.id, status: 'actioned' })
     })
@@ -165,7 +176,9 @@ describe('handles POST /api/projects/:id/feedback/bulk-convert-to-issue', () => 
       .bind(created.id)
       .first<{ title: string; body: string }>()
     assert.exists(issue)
+
     expect(issue.title).toBe('2 feedback items')
+
     Iterable.forEach(['Love it', 'a@b.com'], (part) => {
       expect(issue.body).toContain(part)
     })
@@ -196,12 +209,14 @@ describe('bulk conversion rejection', () => {
         JSON.stringify({ feedbackIds: [freshId, convertedId] }),
       ),
     )
+
     expect(res.status).toBe(409)
 
     const fresh = await env.DB.prepare('SELECT linked_issue_id, status FROM feedback WHERE id = ?')
       .bind(freshId)
       .first<{ linked_issue_id: string | null; status: string }>()
     assert.exists(fresh)
+
     expect(fresh.linked_issue_id).toBeNull()
     expect(fresh.status).toBe('new')
 
@@ -210,6 +225,7 @@ describe('bulk conversion rejection', () => {
       .first<{ count: number }>()
     assert.exists(issueCountAfter)
     assert.exists(issueCountBefore)
+
     expect(issueCountAfter.count).toBe(issueCountBefore.count)
   })
 
@@ -227,6 +243,7 @@ describe('bulk conversion rejection', () => {
         JSON.stringify({ feedbackIds: [id1, 'nonexistent-id'] }),
       ),
     )
+
     expect(res.status).toBe(404)
   })
 
@@ -240,6 +257,7 @@ describe('bulk conversion rejection', () => {
         JSON.stringify({ feedbackIds: ['nonexistent'] }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 })

@@ -25,7 +25,7 @@ const CreateIssueFields = fieldsInOrder([
   [
     'title',
     Schema.String.check(
-      Schema.makeFilter((title) => /\S/u.test(title), { expected: 'a string matching the RegExp \\S' }),
+      Schema.makeFilter((title) => /\S/u.test(title), { expected: String.raw`a string matching the RegExp \S` }),
       Schema.isMaxLength(MAX_ISSUE_TITLE_LENGTH),
     ),
   ],

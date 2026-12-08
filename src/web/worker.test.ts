@@ -11,6 +11,7 @@ describe('covers Web Worker request handling', () => {
       new Request('https://front.example.test/'),
       env as Parameters<typeof worker.fetch>[1],
     )
+
     expect(response.status).toBe(HTTP_INTERNAL_SERVER_ERROR)
     expect(response.headers.get('cache-control')).toBe('private, no-store')
     await expect(response.text()).resolves.toBe('Frontend is unavailable.')

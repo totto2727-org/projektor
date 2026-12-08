@@ -71,6 +71,7 @@ describe('issue and related pure data queries', () => {
   test('preserves exact detail selector keys, raw labels and absent assignee_name', async () => {
     const { db } = await seedDatabase()
     const row = await runTestEffect(issues.getIssue(db, 'wa', { ref: 'A-01' }))
+
     expect(row).toStrictEqual({
       assignee_id: 'u',
       body: 'Body',
@@ -98,12 +99,15 @@ describe('issue and related pure data queries', () => {
     const visibility = eq(schema.issues.projectId, 'pa')
     const page = await runTestEffect(issues.listIssues(db, 'wa', { limit: 1, includeRollups: true, visibility }))
     const [issue] = page.items
+
     expect(page.total).toBe(2)
     expect(issue.id).toBe('i2')
     expect(issue).not.toHaveProperty('body')
     expect(issue).not.toHaveProperty('assignee_name')
+
     const { rollup } = issue
     assert.isDefined(rollup)
+
     expect({ ...rollup, byStatus: Object.keys(rollup.byStatus) }).toStrictEqual({
       byStatus: [],
       done: 0,
@@ -118,6 +122,7 @@ describe('issue and related pure data queries', () => {
     const next = await runTestEffect(
       issues.listIssues(db, 'wa', { limit: 1, cursor: { createdAt: 100, id: 'i2' }, includeBody: true, visibility }),
     )
+
     expect(next).not.toHaveProperty('total')
     expect(next).not.toHaveProperty('nextCursor')
     expect(next.items[0]).toMatchObject({
@@ -132,6 +137,7 @@ describe('issue and related pure data queries', () => {
   test('uses the timestamp cutoff for a cursor without an issue ID', async () => {
     const { db } = await seedDatabase()
     const bare = await runTestEffect(issues.listIssues(db, 'wa', { limit: 30, cursor: { createdAt: 100 } }))
+
     expect(bare.items).toStrictEqual([])
   })
 })
@@ -141,6 +147,7 @@ describe('issue absence across the Core boundary', () => {
     const { db } = await seedDatabase()
     const page = listAuthorizedIssues(issueContext(db), { projectId: 'pa', cursor: '100:i2', limit: 1 })
     const reply = await runTestEffect(coreReply('apiListIssues', ApiResults.apiListIssues, page))
+
     expect(JSON.parse(reply)).toHaveProperty('_tag', 'Success')
     expect(JSON.parse(reply)).toHaveProperty('success', {
       items: [
@@ -172,22 +179,28 @@ describe('issue absence across the Core boundary', () => {
     const { db, sqlite } = await seedDatabase()
     const ctx = issueContext(db)
     const nullParent: unknown = JSON.parse('{"parentId":null}')
+
     await expect(runTestEffect(updateIssue(ctx, 'i2', nullParent))).rejects.toBeInstanceOf(ValidationError)
     await expect(runTestEffect(updateIssue(ctx, 'i2', { parentId: undefined }))).rejects.toBeInstanceOf(ValidationError)
     await expect(runTestEffect(updateIssue(ctx, 'i2', { parentId: 'i1', clear: ['parentId'] }))).rejects.toBeInstanceOf(
       ValidationError,
     )
+
     const stored = sqlite
       .prepare(
         "SELECT parent_id, updated_at, (SELECT COUNT(*) FROM activity) AS activity_count FROM issues WHERE id = 'i2'",
       )
       .get()
+
     expect({ ...stored }).toStrictEqual({ activity_count: 0, parent_id: 'i1', updated_at: 101 })
   })
+})
 
+describe('issue absence across the Core boundary (continued)', () => {
   test('rejects an explicit clear without project visibility', async () => {
     const { db } = await seedDatabase()
     const ctx: ServiceCtx = { ...issueContext(db), role: 'viewer' }
+
     await expect(runTestEffect(updateIssue(ctx, 'i2', { clear: ['parentId'] }))).rejects.toBeInstanceOf(NotFoundError)
     await expect(runTestEffect(issues.getIssue(db, 'wa', { id: 'i2' }))).resolves.toHaveProperty('parent_id', 'i1')
   })
@@ -196,17 +209,22 @@ describe('issue absence across the Core boundary', () => {
     const { db, sqlite } = await seedDatabase()
     const ctx = issueContext(db)
     await runTestEffect(updateIssue(ctx, 'i2', { title: 'Rename only' }))
+
     await expect(runTestEffect(issues.getIssue(db, 'wa', { id: 'i2' }))).resolves.toMatchObject({
       parent_id: 'i1',
       title: 'Rename only',
     })
+
     await runTestEffect(updateIssue(ctx, 'i2', { clear: ['parentId'] }))
+
     await expect(runTestEffect(issues.getIssue(db, 'wa', { id: 'i2' }))).resolves.not.toHaveProperty('parent_id')
+
     const stored = sqlite
       .prepare(`SELECT parent_id IS NULL AS parent_cleared,
         (SELECT diff FROM activity WHERE json_extract(diff, '$.clear[0]') = 'parentId') AS diff
         FROM issues WHERE id = 'i2'`)
       .get()
+
     expect({ ...stored }).toStrictEqual({ diff: '{"clear":["parentId"]}', parent_cleared: 1 })
   })
 
@@ -219,12 +237,15 @@ describe('issue absence across the Core boundary', () => {
       .run(statusId)
     const ctx = issueContext(db)
     await runTestEffect(updateIssue(ctx, 'i1', { status: 'todo' }))
+
     await expect(runTestEffect(issues.getIssue(db, 'wa', { id: 'i1' }))).resolves.toMatchObject({
       status: 'todo',
       status_id: statusId,
     })
+
     await runTestEffect(updateIssue(ctx, 'i1', { status: 'todo', clear: ['statusId'] }))
     const updated = await runTestEffect(issues.getIssue(db, 'wa', { id: 'i1' }))
+
     expect(updated).toHaveProperty('status', 'todo')
     expect(updated).not.toHaveProperty('status_id')
     expect(updated).not.toHaveProperty('status_category')
@@ -240,6 +261,7 @@ describe('issue patches without field changes', () => {
         completionReport: { summary: 'Not entering review', verification: 'Tests passed' },
       }),
     )
+
     expect(result).toStrictEqual({ ok: true })
     expect(batch).not.toHaveBeenCalled()
   })
@@ -261,6 +283,7 @@ describe('issue patches without field changes', () => {
       .prepare(`SELECT last_heartbeat_at, (SELECT updated_at FROM issues WHERE id = 'i1') AS issue_updated,
       (SELECT COUNT(*) FROM activity) AS activity_count FROM agent_sessions WHERE id = ?`)
       .get(agentSessionId)
+
     expect(row?.last_heartbeat_at).toBeGreaterThan(backdated)
     expect(row).toMatchObject({ issue_updated: 101, activity_count: 0 })
   })
@@ -280,6 +303,7 @@ describe('issue filters, references and associations', () => {
         customField: { id: 'f', op: 'gte', value: '5' },
       }),
     )
+
     expect(page.items.map((item) => item.id)).toStrictEqual(['i1'])
     await expect(runTestEffect(issues.findIssueCustomField(db, 'wa', 'size'))).resolves.toStrictEqual({
       id: 'f',
@@ -301,6 +325,7 @@ describe('issue filters, references and associations', () => {
         visibility: eq(schema.issues.projectId, 'pa'),
       }),
     )
+
     expect(page.items.map((item) => item.id)).toStrictEqual(['i2', 'i1'])
     expect(page.missing).toStrictEqual(['A-999', 'H-1', 'other'])
     expect(page.items[0]).not.toHaveProperty('assignee_name')
@@ -308,6 +333,7 @@ describe('issue filters, references and associations', () => {
 
   test('preserves comments keys, link direction and empty workspace-scoped reads', async () => {
     const { db } = await seedDatabase()
+
     await expect(runTestEffect(listComments(db, 'wa', 'i1'))).resolves.toStrictEqual([
       {
         author_email: 'u@example.com',
@@ -334,7 +360,9 @@ describe('issue filters, references and associations', () => {
       },
     ])
     await expect(runTestEffect(listLinksForIssue({ db, workspaceId: 'wb' }, 'i2'))).resolves.toStrictEqual([])
+
     const foreignFields = await runTestEffect(batchLoadCustomFields(db, 'wa', ['other']))
+
     expect(Object.keys(foreignFields)).toStrictEqual([])
   })
 })
@@ -350,6 +378,7 @@ describe('issue search and taxonomy projections', () => {
       }),
     )
     const columnValues = rows.map((row) => Object.fromEntries(Object.entries(row)))
+
     expect(columnValues).toStrictEqual([
       {
         id: 'i1',
@@ -371,6 +400,7 @@ describe('issue search and taxonomy projections', () => {
     sqlite.exec(`INSERT INTO task_types(id,workspace_id,key,name,position,is_default) VALUES ('t','wa','bug','Bug',0,1);
     INSERT INTO task_statuses(id,workspace_id,key,name,category,position,is_default,is_review_step) VALUES ('s','wa','review','Review','in_progress',0,1,1);
     INSERT INTO custom_field_definitions(id,workspace_id,key,label,type,options,created_at) VALUES ('choice','wa','choice','Choice','select','["A","B"]',2);`)
+
     await expect(runTestEffect(listTaskTypes(db, 'wa'))).resolves.toStrictEqual([
       {
         id: 't',
@@ -393,7 +423,9 @@ describe('issue search and taxonomy projections', () => {
         workspace_id: 'wa',
       },
     ])
+
     const fields = await runTestEffect(listCustomFieldDefs(db, 'wa'))
+
     expect(fields.find((field) => field.key === 'choice')?.options).toStrictEqual(['A', 'B'])
     expect(fields.map((field) => field.workspaceId)).toStrictEqual(['wa', 'wa'])
   })
@@ -410,6 +442,7 @@ describe('issue query limits and failure handling', () => {
     const visible = await runTestEffect(
       listCustomFieldDefs(db, 'wa', { visibility: eq(schema.customFieldDefinitions.projectId, 'pa') }),
     )
+
     expect(all.map((field) => field.key)).toStrictEqual(['size', 'visible', 'hidden'])
     expect(selected.map((field) => field.key)).toStrictEqual(['size', 'visible'])
     expect(visible.map((field) => field.key)).toStrictEqual(['size', 'visible'])
@@ -422,6 +455,7 @@ describe('issue query limits and failure handling', () => {
       INSERT INTO custom_field_definitions(id,workspace_id,key,label,type,created_at) VALUES ('color','wa','color','Color','text',2);
       INSERT INTO custom_field_values(issue_id,field_id,value) VALUES ('__proto__','f','12'),('__proto__','color','blue');`)
     const fields = await runTestEffect(batchLoadCustomFields(db, 'wa', ['__proto__', 'i2', 'other']))
+
     expect(Object.keys(fields)).toStrictEqual(['__proto__'])
     expect(
       Object.values(fields)
@@ -431,27 +465,35 @@ describe('issue query limits and failure handling', () => {
       { key: 'color', label: 'Color', type: 'text', value: 'blue' },
       { key: 'size', label: 'Size', type: 'number', value: '12' },
     ])
+
     const noFields = await runTestEffect(batchLoadCustomFields(db, 'wa', ['i2', 'other']))
+
     expect(Object.entries(noFields)).toStrictEqual([])
   })
+})
 
+describe('issue query limits and failure handling (continued)', () => {
   test("reads grouped fields, rollups and linked metadata below D1's bind cap", async () => {
     const { sqlite, db } = await seedDatabase()
     const ids = Array.from({ length: 195 }, (_value, index) => `missing-${index}`)
     const inputs = [...ids, 'i1']
     const batches = vi.spyOn(db, 'batch')
     const fields = await runTestEffect(batchLoadCustomFields(db, 'wa', inputs))
+
     expect({
       calls: batches.mock.calls.map(([statements]) => statements.length),
       values: fields.i1.map((field) => field.value),
     }).toStrictEqual({ calls: [3], values: ['10'] })
+
     const prepares = vi.spyOn(db, 'prepare')
     const rollups = await runTestEffect(issues.getChildRollups(db, 'wa', inputs))
+
     expect({
       reads: prepares.mock.calls.length,
       keys: rollups.size,
       total: rollups.get('i1')?.total,
     }).toStrictEqual({ reads: 1, keys: 196, total: 1 })
+
     prepares.mockClear()
     const issueInsert = sqlite.prepare(
       "INSERT INTO issues(id,workspace_id,project_id,number,title,body,status,priority,labels,created_by_id,created_at,updated_at) VALUES (?, 'wa', 'pa', ?, 'Linked', '', 'todo', 'none', '[]', 'u', 1, 1)",
@@ -464,6 +506,7 @@ describe('issue query limits and failure handling', () => {
       linkInsert.run(`link-${index}`, id)
     })
     const links = await runTestEffect(listLinksForIssue({ db, workspaceId: 'wa' }, 'i1'))
+
     expect({
       reads: prepares.mock.calls.length,
       total: links.length,
@@ -485,6 +528,7 @@ describe('issue query limits and failure handling', () => {
         priorities: [...ids, 'high'].join(','),
       }),
     )
+
     expect(page.items.map((row) => row.id)).toStrictEqual(['i1'])
     expect(page.total).toBe(1)
   })
@@ -494,6 +538,7 @@ describe('issue query limits and failure handling', () => {
     sqlite.exec('ALTER TABLE issues RENAME TO unavailable_issues')
     const effect = issues.getIssue(db, 'wa', { id: 'i1' })
     const result = await runTestEffect(Effect.result(effect))
+
     expect(result).toHaveProperty('_tag', 'Failure')
     expect(result).toHaveProperty('failure._tag', 'DataQueryError')
     expect(result).toMatchObject({ failure: { operation: 'getIssue' } })

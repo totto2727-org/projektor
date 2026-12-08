@@ -27,11 +27,14 @@ describe('playbooks', () => {
     const res = await fetchNativeApi('http://localhost/api/playbooks', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(
       res,
       Schema.Array(Schema.Struct({ name: Schema.String, title: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(body.some((playbook) => playbook.name === 'epic-goal')).toBe(true)
     expect(body.some((playbook) => playbook.name === 'idea-discovery')).toBe(true)
   })
@@ -47,9 +50,11 @@ describe('playbooks', () => {
     const auth = { Authorization: `Bearer ${token}` }
 
     const list = await fetchNativeApi('http://localhost/api/playbooks', { headers: auth })
+
     expect(list.status).toBe(200)
 
     const one = await fetchNativeApi('http://localhost/api/playbooks/epic-goal', { headers: auth })
+
     expect(one.status).toBe(200)
   })
 
@@ -78,8 +83,11 @@ describe('playbook detail and lookup failures', () => {
     const res = await fetchNativeApi('http://localhost/api/playbooks/epic-goal', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, Schema.Struct({ content: Schema.String, name: Schema.String }))
+
     expect(body.name).toBe('epic-goal')
     expect(body.content).toContain('bounded variant')
     expect(body.content).toContain('full variant')
@@ -91,8 +99,11 @@ describe('playbook detail and lookup failures', () => {
     const res = await fetchNativeApi('http://localhost/api/playbooks/idea-discovery', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, Schema.Struct({ content: Schema.String, name: Schema.String }))
+
     expect(body.name).toBe('idea-discovery')
     expect(body.content).toContain('Research frontier')
     expect(body.content).toContain('Gap hypotheses')
@@ -126,11 +137,14 @@ describe('playbook detail and lookup failures', () => {
     const res = await fetchNativeApi('http://localhost/api/playbooks/does-not-exist', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(404)
+
     const body = await readNativeJson(
       res,
       Schema.Struct({ error: Schema.String, validNames: Schema.Array(Schema.String).pipe(Schema.mutable) }),
     )
+
     expect(body.error).toContain('does-not-exist')
     expect(body.validNames).toContain('epic-goal')
   })
@@ -147,6 +161,7 @@ describe('playbook detail and lookup failures', () => {
     )
     const json = await res.json()
     const err = toolError(json)
+
     expect(err?.code).toBe('not_found')
     expect(err?.message).toContain('does-not-exist')
     expect(err?.details?.validNames).toContain('epic-goal')

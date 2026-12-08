@@ -18,10 +18,12 @@ describe('workspaces MCP', () => {
     const res = await callMcpTool(workspaceId, { name: 'list_workspaces' }, userHeaders)
 
     expect('error' in res).toBe(false)
+
     const data = parseNativeMcpText(
       res.result.content[0].text,
       Schema.Array(Schema.Struct({ id: Schema.String, role: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(Array.isArray(data)).toBe(true)
     expect(data).toHaveLength(1)
     expect(data[0].id).toBe(workspaceId)
@@ -40,9 +42,13 @@ describe('workspaces MCP', () => {
     const res = await callMcpTool(workspaceId, { name: 'list_workspaces' }, userHeaders)
 
     expect('error' in res).toBe(false)
+
     const data = parseNativeMcpText(res.result.content[0].text, IdListResponse)
+
     expect(data).toHaveLength(2)
+
     const ids = data.map((workspace) => workspace.id)
+
     expect(ids).toContain(workspaceId)
     expect(ids).toContain(ws2.id)
   })
@@ -56,8 +62,10 @@ describe('workspaces MCP', () => {
     const res = await callMcpTool(workspaceId, { name: 'list_workspaces' }, userHeaders)
 
     expect('error' in res).toBe(false)
+
     const data = parseNativeMcpText(res.result.content[0].text, IdListResponse)
     const ids = data.map((workspace) => workspace.id)
+
     expect(ids).not.toContain(other.workspace.id)
   })
 
@@ -67,10 +75,12 @@ describe('workspaces MCP', () => {
     const res = await callMcpTool(workspaceId, { name: 'list_workspaces' }, userHeaders)
 
     expect('error' in res).toBe(false)
+
     const data = parseNativeMcpText(
       res.result.content[0].text,
       Schema.Array(Schema.Record(Schema.String, Schema.Unknown)).pipe(Schema.mutable),
     )
+
     expect(data[0]).toHaveProperty('id')
     expect(data[0]).toHaveProperty('name')
     expect(data[0]).toHaveProperty('slug')

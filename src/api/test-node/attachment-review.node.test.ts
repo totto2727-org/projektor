@@ -5,6 +5,7 @@ import { filesTools } from '#api/mcp/files.ts'
 describe('attachment review MCP inputs', () => {
   test('advertises mutually exclusive set/clear input shapes to MCP clients', () => {
     const tool = filesTools.find(({ name }) => name === 'set_attachment_review_status')
+
     expect(tool?.inputSchema).toMatchObject({
       required: ['issueId', 'attachmentId', 'action'],
       properties: {

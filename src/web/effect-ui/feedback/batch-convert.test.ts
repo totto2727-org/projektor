@@ -15,7 +15,7 @@ import { ORIGIN, SCOPE, UNTRUSTED_BODY, closeFixtures, fixture } from './test-fi
 
 const ACTION = `/feedback/web/convert-selected?${SCOPE}`
 
-const post = (ids: Readonly<string[]>, origin = ORIGIN): RequestInit => ({
+const post = (ids: string[], origin = ORIGIN): RequestInit => ({
   method: 'POST',
   headers: { Origin: origin },
   body: new URLSearchParams(ids.map((id) => ['feedbackIds', id])),
@@ -30,6 +30,7 @@ describe('feedback batch conversion through native forms', () => {
     const location = response.headers.get('location')
     assert(Predicate.isString(location))
     const issueResponse = await request(location)
+
     expect({
       status: response.status,
       location,
@@ -42,7 +43,9 @@ describe('feedback batch conversion through native forms', () => {
       issueStatus: HTTP_OK,
     })
     await expect(issueResponse.text()).resolves.toMatch(/<h1\b[^>]*>2 feedback items<\/h1>/u)
+
     const issues = sqlite.prepare('SELECT id, project_id, title, body FROM issues').all()
+
     expect(
       issues.map(({ body: content, project_id: project, title }) => {
         assert(Predicate.isString(content))
@@ -53,9 +56,11 @@ describe('feedback batch conversion through native forms', () => {
         }
       }),
     ).toStrictEqual([{ project: 'p1', title: '2 feedback items', includesBoth: true }])
+
     const rows = sqlite
       .prepare('SELECT id, status, linked_issue_id FROM feedback WHERE linked_issue_id IS NOT NULL ORDER BY id')
       .all()
+
     expect(rows).toMatchObject([
       { id: 'fresh', status: 'actioned', linked_issue_id: issues[0]?.id },
       { id: 'seen', status: 'actioned', linked_issue_id: issues[0]?.id },
@@ -66,6 +71,7 @@ describe('feedback batch conversion through native forms', () => {
     const { request, sqlite, batchCalls } = fixture()
     const conversion = await request(ACTION, post(['fresh', 'seen']))
     const stale = await request(ACTION, post(['fresh', 'seen']))
+
     expect({ first: conversion.status, stale: stale.status, batchCalls }).toStrictEqual({
       first: HTTP_SEE_OTHER,
       stale: HTTP_CONFLICT,
@@ -90,6 +96,7 @@ describe('feedback batch conversion rejection and rollback', () => {
       owner.request(ACTION, post(['fresh', 'fresh'])),
       owner.request(ACTION, post(['fresh'])),
     ])
+
     expect(responses.map(({ status }) => status)).toStrictEqual([
       HTTP_NOT_FOUND,
       HTTP_NOT_FOUND,
@@ -111,6 +118,7 @@ describe('feedback batch conversion rejection and rollback', () => {
     sqlite.exec(`CREATE TRIGGER reject_feedback_link BEFORE UPDATE OF linked_issue_id ON feedback
       WHEN OLD.id = 'seen' BEGIN SELECT RAISE(ABORT, 'private feedback link failure'); END;`)
     const response = await request(ACTION, post(['fresh', 'seen']))
+
     expect({ status: response.status, hasRedirect: response.headers.has('location'), batchCalls }).toStrictEqual({
       status: HTTP_INTERNAL_SERVER_ERROR,
       hasRedirect: false,

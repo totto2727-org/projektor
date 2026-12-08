@@ -50,11 +50,14 @@ const linkGraphCases: WikiCase[] = [
       const res = await fetchNativeApi(`http://localhost/api/wiki/${target.slug}/backlinks`, {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
+
       const backlinks = await readNativeJson(
         res,
         Schema.Array(Schema.Struct({ slug: Schema.String, title: Schema.String })).pipe(Schema.mutable),
       )
+
       expect(backlinks.map((backlink) => backlink.slug).toSorted()).toStrictEqual(['alpha', 'beta'])
     },
   ],
@@ -69,6 +72,7 @@ const linkGraphCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const backlinks = await readNativeJson(res, SlugListResponse)
+
       expect(backlinks.map((backlink) => backlink.slug)).toStrictEqual(['gamma'])
     },
   ],
@@ -83,6 +87,7 @@ const linkGraphCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const backlinks = await readNativeJson(res, SlugListResponse)
+
       expect(backlinks).toStrictEqual([])
     },
   ],
@@ -100,6 +105,7 @@ const linkGraphCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const backlinks = await readNativeJson(res, SlugListResponse)
+
       expect(backlinks).toStrictEqual([])
     },
   ],
@@ -116,12 +122,14 @@ const linkGraphCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(201)
 
       const backlinksRes = await fetchNativeApi(`http://localhost/api/wiki/${runbook.slug}/backlinks`, {
         headers: authHeaders(token, slug),
       })
       const backlinks = await readNativeJson(backlinksRes, SlugListResponse)
+
       expect(backlinks.map((backlink) => backlink.slug)).toStrictEqual(['theta'])
     },
   ],
@@ -138,6 +146,7 @@ const linkGraphCases: WikiCase[] = [
         brokenRes,
         Schema.Array(Schema.Struct({ sourceSlug: Schema.String, targetTitle: Schema.String })).pipe(Schema.mutable),
       )
+
       expect(broken).toContainEqual(expect.objectContaining({ sourceSlug: 'delta', targetTitle: 'Nonexistent Page' }))
     },
   ],
@@ -170,6 +179,7 @@ const linkGraphCases: WikiCase[] = [
         authHeaders(fixture.token, fixture.workspace.slug),
       )
       const backlinks = mcpData(result, SlugListResponse)
+
       expect(backlinks).toStrictEqual([expect.objectContaining({ slug: 'mcp-source' })])
     },
   ],
@@ -193,6 +203,7 @@ const linkGraphCases: WikiCase[] = [
         authHeaders(fixture.token, fixture.workspace.slug),
       )
       const broken = mcpData(result, Schema.Array(Schema.Struct({ targetTitle: Schema.String })).pipe(Schema.mutable))
+
       expect(broken).toContainEqual(expect.objectContaining({ targetTitle: 'Missing Target' }))
     },
   ],
@@ -213,6 +224,7 @@ const linkGraphCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const backlinks = await readNativeJson(res, SlugListResponse)
+
       expect(backlinks.map((backlink) => backlink.slug)).toStrictEqual(['linker'])
     },
   ],
@@ -226,6 +238,7 @@ const linkGraphCases: WikiCase[] = [
       const linkedResponse = await fetchNativeApi(`http://localhost/api/wiki/${target.slug}/backlinks`, {
         headers: authHeaders(token, slug),
       })
+
       await expect(readNativeJson(linkedResponse, JsonListResponse)).resolves.toHaveLength(1)
 
       await fetchNativeApi(`http://localhost/api/wiki/${linker.slug}`, {
@@ -237,6 +250,7 @@ const linkGraphCases: WikiCase[] = [
       const unlinkedResponse = await fetchNativeApi(`http://localhost/api/wiki/${target.slug}/backlinks`, {
         headers: authHeaders(token, slug),
       })
+
       await expect(unlinkedResponse.json()).resolves.toStrictEqual([])
     },
   ],
@@ -257,6 +271,7 @@ const linkGraphCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const backlinks = await readNativeJson(res, SlugListResponse)
+
       expect(backlinks.map((backlink) => backlink.slug)).toStrictEqual(['title-change-source'])
     },
   ],
@@ -287,13 +302,17 @@ const linkGraphCases: WikiCase[] = [
         headers: authHeaders(owner.token, owner.workspace.slug),
         method: 'DELETE',
       })
+
       expect(res.status).toBe(200)
+
       const body = await readNativeJson(res, Schema.Struct({ linkedByCount: Schema.Number, ok: Schema.Boolean }))
+
       expect(body.linkedByCount).toBe(1)
 
       const getRes = await fetchNativeApi(`http://localhost/api/wiki/${target.slug}`, {
         headers: authHeaders(owner.token, owner.workspace.slug),
       })
+
       expect(getRes.status).toBe(404)
 
       /*
@@ -307,6 +326,7 @@ const linkGraphCases: WikiCase[] = [
         brokenRes,
         Schema.Array(Schema.Struct({ targetTitle: Schema.String })).pipe(Schema.mutable),
       )
+
       expect(broken).toContainEqual(expect.objectContaining({ targetTitle: 'Linked Target' }))
     },
   ],
@@ -349,6 +369,7 @@ const linkGraphCases: WikiCase[] = [
         brokenRes,
         Schema.Array(Schema.Struct({ targetTitle: Schema.String })).pipe(Schema.mutable),
       )
+
       expect(broken.some((brokenLink) => brokenLink.targetTitle === 'Nonexistent A')).toBe(false)
       expect(broken.some((brokenLink) => brokenLink.targetTitle === 'Nonexistent B')).toBe(false)
     },
@@ -386,6 +407,7 @@ const linkGraphCases: WikiCase[] = [
         headers: authHeaders(workspaceB.token, workspaceB.workspace.slug),
       })
       const brokenLinks = await readNativeJson(brokenB, ApiResults.apiListBrokenWikiLinks)
+
       expect(brokenLinks.some((brokenLink) => brokenLink.targetTitle === 'Shared Title')).toBe(true)
 
       const sharedA = await fetchNativeApi('http://localhost/api/wiki/shared-title', {
@@ -395,6 +417,7 @@ const linkGraphCases: WikiCase[] = [
       const backlinksA = await fetchNativeApi(`http://localhost/api/wiki/${target.id}/backlinks`, {
         headers: authHeaders(workspaceA.token, workspaceA.workspace.slug),
       })
+
       await expect(backlinksA.json()).resolves.toStrictEqual([])
     },
   ],
@@ -426,6 +449,7 @@ const linkGraphCases: WikiCase[] = [
       const preBacklinks = await fetchNativeApi('http://localhost/api/wiki/legacy-target/backlinks', {
         headers: authHeaders(owner.token, owner.workspace.slug),
       })
+
       await expect(preBacklinks.json()).resolves.toStrictEqual([])
 
       const result = await mcpCall<{ content: { text: string }[] }>(
@@ -434,12 +458,14 @@ const linkGraphCases: WikiCase[] = [
         authHeaders(owner.token, owner.workspace.slug),
       )
       const backfillResult = mcpData(result, Schema.Struct({ processed: Schema.Number }))
+
       expect(backfillResult.processed).toBeGreaterThanOrEqual(2)
 
       const postBacklinks = await fetchNativeApi('http://localhost/api/wiki/legacy-target/backlinks', {
         headers: authHeaders(owner.token, owner.workspace.slug),
       })
       const backlinks = await readNativeJson(postBacklinks, SlugListResponse)
+
       expect(backlinks.map((backlink) => backlink.slug)).toStrictEqual(['legacy-source'])
     },
   ],
@@ -453,6 +479,7 @@ const linkGraphCases: WikiCase[] = [
         { name: 'backfill_wiki_links' },
         authHeaders(member.token, member.workspace.slug),
       )
+
       expect(isMcpError(result)).toBe(false)
       expect(toolError(result)?.code).toBe('forbidden')
     },
@@ -462,6 +489,7 @@ const linkGraphCases: WikiCase[] = [
 describe('wiki link graph and backlinks (PROJ-485)', () => {
   test.for(linkGraphCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })
@@ -491,6 +519,7 @@ describe('wiki write atomicity (PROJ-511)', () => {
       }),
     ])
     const statuses = [resA.status, resB.status].toSorted((left, right) => left - right)
+
     expect(statuses).toStrictEqual([201, 409])
 
     const brokenRes = await fetchNativeApi('http://localhost/api/wiki/broken-links', {
@@ -500,6 +529,7 @@ describe('wiki write atomicity (PROJ-511)', () => {
       brokenRes,
       Schema.Array(Schema.Struct({ targetTitle: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(broken).toHaveLength(1)
     expect(['Race Target Alpha', 'Race Target Beta']).toContain(broken[0].targetTitle)
   })
@@ -529,12 +559,14 @@ describe('wiki write atomicity (PROJ-511)', () => {
       headers: authHeaders(token, slug),
       method: 'PUT',
     })
+
     expect(updateRes.status).toBe(409)
 
     await resetRateLimits()
     const pageRes = await fetchNativeApi(`http://localhost/api/wiki/${source.slug}`, {
       headers: authHeaders(token, slug),
     })
+
     await expect(pageRes.json()).resolves.toStrictEqual(expect.objectContaining({ content: 'see [[Atomic Runbook]]' }))
 
     await resetRateLimits()
@@ -542,12 +574,14 @@ describe('wiki write atomicity (PROJ-511)', () => {
       headers: authHeaders(token, slug),
     })
     const backlinks = await readNativeJson(backlinksRes, SlugListResponse)
+
     expect(backlinks.map((backlink) => backlink.slug)).toStrictEqual(['atomic-source'])
 
     await resetRateLimits()
     const searchRes = await fetchNativeApi('http://localhost/api/wiki/search?q=links+anywhere', {
       headers: authHeaders(token, slug),
     })
+
     await expect(searchRes.json()).resolves.toStrictEqual([])
   })
 })

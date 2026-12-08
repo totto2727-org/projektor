@@ -29,6 +29,7 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -48,6 +49,7 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -65,9 +67,12 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
   })
+})
 
+describe('issues API (continued)', () => {
   test('handles GET /api/issues?parentId= filters to direct children', async () => {
     const { listIssues, projectId, userId, workspaceId } = await seedScenarioFixture()
     const parent = await seedIssue(workspaceId, projectId, userId, { title: 'Parent' })
@@ -76,8 +81,11 @@ describe('issues API', () => {
     await seedIssue(workspaceId, projectId, userId, { title: 'Top-level issue' })
 
     const { page } = await listIssues(`http://localhost/api/issues?parentId=${parent.id}`)
+
     expect(page.items).toHaveLength(2)
+
     const titles = (page.items as { title: string }[]).map((issue) => issue.title)
+
     expect(titles).toContain('Child 1')
     expect(titles).toContain('Child 2')
   })
@@ -95,6 +103,7 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -109,9 +118,11 @@ describe('issues API', () => {
         JSON.stringify({ projectId, title: 'Cross-workspace write' }),
       ),
     )
+
     expect(res.status).toBe(404)
   })
 })
+
 describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => {
   test('an unresolvable ref returns NotFoundError, not a silent empty result', async () => {
     const issueMcpFixture = await seedIssueRefFixture()
@@ -119,6 +130,7 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       arguments: { id: 'NOPE-1', title: 'x' },
       name: 'update_issue',
     })
+
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('not_found')
   })
@@ -129,6 +141,7 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       arguments: { projectId: 'NOPE', title: 'x' },
       name: 'create_issue',
     })
+
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('not_found')
   })
@@ -164,8 +177,10 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
 
     expect(missingRes.error).toBeUndefined()
     expect(invisibleRes.error).toBeUndefined()
+
     const missingErr = toolError(missingRes)
     const invisibleErr = toolError(invisibleRes)
+
     expect(missingErr).toBeDefined()
     expect({ code: invisibleErr?.code, message: invisibleErr?.message, hint: invisibleErr?.hint }).toStrictEqual({
       code: missingErr?.code,
@@ -199,8 +214,10 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
 
     expect(nonexistentRes.error).toBeUndefined()
     expect(invisibleRes.error).toBeUndefined()
+
     const nonexistentPage = parseNativeMcpText(readNativeMcpResultText(nonexistentRes.result), ItemsResponse)
     const invisiblePage = parseNativeMcpText(readNativeMcpResultText(invisibleRes.result), ItemsResponse)
+
     expect(nonexistentPage.items).toStrictEqual([])
     expect(invisiblePage.items).toStrictEqual([])
   })

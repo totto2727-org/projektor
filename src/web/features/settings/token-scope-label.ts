@@ -1,4 +1,4 @@
-export const formatTokenScopes = function formatTokenScopes(scopes: Readonly<string[]>): string {
+export const formatTokenScopes = function formatTokenScopes(scopes: string[]): string {
   if (scopes.includes('*')) {
     return 'Full access (*)'
   }

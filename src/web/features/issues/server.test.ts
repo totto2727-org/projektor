@@ -22,10 +22,12 @@ const projectA = {
   updated_at: 1,
 }
 const projectB = { ...projectA, id: 'project-b', name: 'Project B', key: 'B', slug: 'b' }
+
 describe('issue SSR loaders', () => {
   test("uses the backend list endpoint's project parameter in a workspace with multiple projects", () => {
     const url = new URL('https://ssr.example.test/issues?projectId=project-a&workspace=workspace&status=todo')
     const query = issueListQuery(url, { project: projectA.id })
+
     expect(projectA.workspace_id).toBe(projectB.workspace_id)
     expect(projectA.id).not.toBe(projectB.id)
     expect(query).toContain('project=project-a')
@@ -39,6 +41,7 @@ describe('issue SSR loaders', () => {
       typeId: 'epic-type',
       includeRollups: 'true',
     })
+
     expect(query).toContain('project=project-a')
     expect(query).toContain('typeId=epic-type')
   })

@@ -12,6 +12,7 @@ describe('native browser mutation origin policy', () => {
       method,
       headers: { origin: 'https://front.example.test', 'sec-fetch-site': 'same-origin' },
     })
+
     expect(() => {
       assertSameOriginMutation(request)
     }).not.toThrow()
@@ -28,20 +29,20 @@ describe('native browser mutation origin policy', () => {
     ['cross-site fetch metadata', 'POST', { origin: 'https://front.example.test', 'sec-fetch-site': 'cross-site' }],
     ['read method GET', 'GET', { origin: 'https://front.example.test' }],
     ['read method HEAD', 'HEAD', { origin: 'https://front.example.test' }],
-  ] satisfies Readonly<Readonly<[string, string, HeadersInit | undefined]>[]>)(
-    'rejects %s',
-    async (_label, method, headers) => {
-      const request = new Request(url, { method, headers })
-      expect(() => {
-        assertSameOriginMutation(request)
-      }).toThrow('A same-origin mutation request is required.')
-      const operation = runTestEffect(checkSameOriginMutation(request))
-      await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
-      await expect(operation).rejects.toMatchObject({
-        kind: 'request',
-        message: 'A same-origin mutation request is required.',
-        status: 403,
-      })
-    },
-  )
+  ] satisfies Readonly<[string, string, HeadersInit | undefined]>[])('rejects %s', async (_label, method, headers) => {
+    const request = new Request(url, { method, headers })
+
+    expect(() => {
+      assertSameOriginMutation(request)
+    }).toThrow('A same-origin mutation request is required.')
+
+    const operation = runTestEffect(checkSameOriginMutation(request))
+
+    await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
+    await expect(operation).rejects.toMatchObject({
+      kind: 'request',
+      message: 'A same-origin mutation request is required.',
+      status: 403,
+    })
+  })
 })

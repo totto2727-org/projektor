@@ -37,6 +37,7 @@ const seedDatabase = function seedDatabase(): { sqlite: MigratedDatabase; db: D1
 describe('groups and attachment pure retrieval', () => {
   test('lists exact group summaries/counts and app-selected membership subset', async () => {
     const { db } = seedDatabase()
+
     await expect(runTestEffect(listGroups(db, 'wa'))).resolves.toStrictEqual([
       {
         createdAt: 4,
@@ -48,13 +49,16 @@ describe('groups and attachment pure retrieval', () => {
       },
       { createdAt: 3, grantCount: 1, id: 'g1', memberCount: 2, name: 'Zeta' },
     ])
+
     const result = await runTestEffect(listGroups(db, 'wa', 'u1'))
+
     expect(result.map((group) => group.id)).toStrictEqual(['g1'])
     await expect(runTestEffect(listGroups(db, 'wa', 'missing'))).resolves.toStrictEqual([])
   })
 
   test('retrieves domain group/member/grant rows with explicit tenant boundaries', async () => {
     const { db } = seedDatabase()
+
     await expect(runTestEffect(findGroup(db, 'wa', 'g1'))).resolves.toStrictEqual({
       createdAt: 3,
       id: 'g1',
@@ -66,6 +70,7 @@ describe('groups and attachment pure retrieval', () => {
 
   test('scopes member and grant lists to the requested workspace', async () => {
     const { db } = seedDatabase()
+
     await expect(runTestEffect(listGroupMembers(db, 'wa', 'g1'))).resolves.toStrictEqual([
       { addedAt: 10, addedBy: 'u1', email: 'two@example.com', name: 'Two', userId: 'u2' },
       { addedAt: 20, addedBy: 'u2', email: 'one@example.com', name: 'One', userId: 'u1' },
@@ -80,6 +85,7 @@ describe('groups and attachment pure retrieval', () => {
   test('includes zero-group workspace members without leaking memberships from another tenant', async () => {
     const { sqlite, db } = seedDatabase()
     sqlite.exec("DELETE FROM user_group_members WHERE group_id = 'g1' AND user_id = 'u2'")
+
     await expect(runTestEffect(listMemberGroups(db, 'wa'))).resolves.toStrictEqual([
       { groups: [{ id: 'g1', name: 'Zeta' }], userId: 'u1' },
       { groups: [], userId: 'u2' },
@@ -91,6 +97,7 @@ describe('attachment retrieval', () => {
   test('maps file/link/wiki metadata, orders by creation and filters entity type/id/workspace', async () => {
     const { db } = seedDatabase()
     const rows = await runTestEffect(listAttachments(db, 'wa', { entityType: 'issue', entityId: 'same' }))
+
     expect(rows.map((row) => row.id)).toStrictEqual(['a2', 'a3', 'a6', 'a1'])
     expect(rows[0]).toStrictEqual({
       contentType: '',
@@ -115,10 +122,13 @@ describe('attachment retrieval', () => {
 
   test('filters attachment lists by both entity type and ID', async () => {
     const { db } = seedDatabase()
+
     await expect(
       runTestEffect(listAttachments(db, 'wa', { entityType: 'issue', entityId: 'missing' })),
     ).resolves.toStrictEqual([])
+
     const result = await runTestEffect(listAttachments(db, 'wa', { entityType: 'wiki_page', entityId: 'same' }))
+
     expect(result.map((attachment) => attachment.id)).toStrictEqual(['a4'])
   })
 
@@ -132,6 +142,7 @@ describe('attachment retrieval', () => {
         linkedWikiVisibility: { sql: 'w.project_id = ?', params: ['hidden'] },
       }),
     )
+
     expect(rows.map((row) => row.id)).toStrictEqual(['a2', 'a3', 'a6'])
     expect(rows.every((row) => Predicate.isNullish(row.wikiPage))).toBe(true)
     await expect(
@@ -141,9 +152,12 @@ describe('attachment retrieval', () => {
 
   test('finds scoped metadata, distinguishes missing rows and omits internal storage keys', async () => {
     const { db } = seedDatabase()
+
     await expect(runTestEffect(findAttachment(db, 'wa', { id: 'a5' }))).resolves.toStrictEqual(Option.none())
     await expect(runTestEffect(findAttachment(db, 'wa', { id: 'missing' }))).resolves.toStrictEqual(Option.none())
+
     const row = Option.getOrThrow(await runTestEffect(findAttachment(db, 'wa', { id: 'a4' })))
+
     expect(row).toMatchObject({
       id: 'a4',
       kind: 'url',
@@ -158,8 +172,10 @@ describe('attachment retrieval', () => {
     const query = listGroups(db, 'wa')
     sqlite.exec('DROP TABLE group_project_grants')
     const error = await runTestEffect(Effect.flip(query))
+
     expect(error).toBeInstanceOf(DataQueryError)
     expect(error.operation).toBe('listGroups')
+
     const operation = runTestEffect(
       Effect.flip(
         listAttachments(db, 'wa', {
@@ -169,6 +185,7 @@ describe('attachment retrieval', () => {
         }),
       ),
     )
+
     await expect(operation).resolves.toHaveProperty('_tag', 'DataQueryError')
     await expect(operation).resolves.toMatchObject({ operation: 'listAttachments' })
   })

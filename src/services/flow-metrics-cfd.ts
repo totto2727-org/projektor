@@ -72,7 +72,7 @@ const appendCfdEvent = function appendCfdEvent(
  * correct regardless of whether an issue's timestamps happen to be in the "expected"
  * created <= claimed <= in_review <= done order.
  */
-const buildCfdEvents = function buildCfdEvents(issues: Readonly<FlowIssueRow[]>): CfdEvent[] {
+const buildCfdEvents = function buildCfdEvents(issues: FlowIssueRow[]): CfdEvent[] {
   const events: CfdEvent[] = []
   Iterable.forEach(issues, (issue): void => {
     const thresholds = [
@@ -113,7 +113,7 @@ const buildCfdEvents = function buildCfdEvents(issues: Readonly<FlowIssueRow[]>)
  * classifyCfdBand per bucket would have produced.
  */
 export const buildCfdOverTime = function buildCfdOverTime(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   { granularity, since, until }: MetricBucketWindow,
   { doneBeforeWindow, now }: { doneBeforeWindow: number; now: number },
 ): {

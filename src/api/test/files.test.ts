@@ -45,7 +45,9 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const res = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${ENTITY_ID}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
+
       const list = await readNativeJson(
         res,
         Schema.Array(
@@ -58,6 +60,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
           }),
         ).pipe(Schema.mutable),
       )
+
       expect(list).toHaveLength(2)
       expect(list.map((attachment) => attachment.filename).toSorted()).toStrictEqual(['a.txt', 'b.txt'])
       expect(list[0]).toMatchObject({ contentType: 'text/plain' })
@@ -71,6 +74,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const res = await fetchNativeApi('http://localhost/api/files?entityType=issue', {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -85,6 +89,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
           headers: authHeaders(token, slug),
         },
       )
+
       expect(res.status).toBe(200)
       await expect(res.json()).resolves.toStrictEqual([])
     },
@@ -95,11 +100,14 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
     async (): Promise<void> => {
       const { slug, token } = await seedFilesApiFixture()
       const res = await makeUploadRequest(token, slug)
+
       expect(res.status).toBe(201)
+
       const body = await readNativeJson(
         res,
         Schema.Struct({ contentType: Schema.String, filename: Schema.String, id: Schema.String, size: Schema.Number }),
       )
+
       expect(isNonEmptyText(body.id)).toBe(true)
       expect(body.filename).toBe('test.txt')
       expect(body.contentType).toBe('text/plain')
@@ -117,12 +125,15 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const getRes = await fetchNativeApi(`http://localhost/api/files/${id}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(getRes.status).toBe(200)
       // The text/plain media type is not in the inline allowlist — served as octet-stream to prevent XSS
       expect(getRes.headers.get('Content-Type')).toBe('application/octet-stream')
       expect(getRes.headers.get('Content-Disposition')).toContain('attachment')
       expect(getRes.headers.get('X-Content-Type-Options')).toBe('nosniff')
+
       const text = await getRes.text()
+
       expect(text).toBe('round-trip content')
     },
   ],
@@ -150,6 +161,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const getRes = await fetchNativeApi(`http://localhost/api/files/${id}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(getRes.status).toBe(200)
       expect(getRes.headers.get('Content-Type')).toBe('image/gif')
       expect(getRes.headers.get('Content-Disposition')).toContain('inline')
@@ -166,11 +178,14 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const res = await fetchNativeApi(`http://localhost/api/files/${id}/metadata`, {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
+
       const body = await readNativeJson(
         res,
         Schema.Struct({ contentType: Schema.String, filename: Schema.String, id: Schema.String }),
       )
+
       expect(body.id).toBe(id)
       expect(body.filename).toBe('meta.txt')
       expect(body.contentType).toBe('text/plain')
@@ -184,6 +199,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const res = await fetchNativeApi(`http://localhost/api/files/${await runTestEffect(fixtureUuid)}/metadata`, {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(404)
     },
   ],
@@ -199,11 +215,13 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: authHeaders(token, slug),
         method: 'DELETE',
       })
+
       expect(delRes.status).toBe(204)
 
       const getRes = await fetchNativeApi(`http://localhost/api/files/${id}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(getRes.status).toBe(404)
     },
   ],
@@ -222,6 +240,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const getRes = await fetchNativeApi(`http://localhost/api/files/${id}?workspace=${slug}`, {
         headers: { Authorization: `Bearer ${token}` },
       })
+
       expect(getRes.status).toBe(200)
       await expect(getRes.text()).resolves.toBe('query-param content')
     },
@@ -238,6 +257,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const getRes = await fetchNativeApi(`http://localhost/api/files/${id}?workspace=${other.workspace.slug}`, {
         headers: { Authorization: `Bearer ${other.token}` },
       })
+
       expect(getRes.status).toBe(404)
     },
   ],
@@ -255,6 +275,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: { Authorization: `Bearer ${token}` },
         method: 'POST',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -272,6 +293,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const getRes = await fetchNativeApi(`http://localhost/api/files/${id}`, {
         headers: authHeaders(other.token, other.workspace.slug),
       })
+
       expect(getRes.status).toBe(404)
     },
   ],
@@ -289,6 +311,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: authHeaders(other.token, other.workspace.slug),
         method: 'DELETE',
       })
+
       expect(delRes.status).toBe(404)
     },
   ],
@@ -302,6 +325,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       form.append('entityType', 'issue')
       form.append('entityId', ENTITY_ID)
       const res = await fetchNativeApi('http://localhost/api/files', { body: form, method: 'POST' })
+
       expect(res.status).toBe(401)
     },
   ],
@@ -322,6 +346,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         },
         method: 'POST',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -339,8 +364,11 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Slug': slug },
         method: 'POST',
       })
+
       expect(res.status).toBe(415)
+
       const body = await readNativeJson(res, ErrorMessageResponse)
+
       expect(body.error).toBe('File type not allowed')
     },
   ],
@@ -358,8 +386,11 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Slug': slug },
         method: 'POST',
       })
+
       expect(res.status).toBe(415)
+
       const body = await readNativeJson(res, ErrorMessageResponse)
+
       expect(body.error).toBe('File type not allowed')
     },
   ],
@@ -378,8 +409,11 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Slug': slug },
         method: 'POST',
       })
+
       expect(res.status).toBe(413)
+
       const body = await readNativeJson(res, ErrorMessageResponse)
+
       expect(body.error).toBe('File too large (max 50 MB)')
     },
   ],
@@ -398,19 +432,25 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Slug': slug },
         method: 'POST',
       })
+
       expect(res.status).toBe(201)
+
       const body = await readNativeJson(res, Schema.Struct({ filename: Schema.String, id: Schema.String }))
+
       expect(body.filename).toBe('wiki.txt')
 
       // Can list the attachment back
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=wiki_page&entityId=${wikiPageId}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(listRes.status).toBe(200)
+
       const list = await readNativeJson(
         listRes,
         Schema.Array(Schema.Struct({ filename: Schema.String })).pipe(Schema.mutable),
       )
+
       expect(list).toHaveLength(1)
       expect(list[0].filename).toBe('wiki.txt')
     },
@@ -453,15 +493,20 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Slug': slug },
         method: 'POST',
       })
+
       expect(res.status).toBe(413)
+
       const body = await readNativeJson(res, ErrorMessageResponse)
+
       expect(body.error).toBe('Workspace storage quota exceeded (1024 MB)')
     },
   ],
 ]
+
 describe('files API', () => {
   test.for(scenarios)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

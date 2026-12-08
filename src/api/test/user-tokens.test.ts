@@ -79,14 +79,18 @@ describe('covers PROJ-91: user-scoped token — member workspace', () => {
   test('can read issues in a workspace the user is a member of', async () => {
     const { slug, userToken } = await seedTestData()
     const res = await getIssues(userToken, slug)
+
     expect(res.status).toBe(200)
   })
 
   test('can write (create issue) in a workspace the user is a member of', async () => {
     const { projectId, slug, userToken } = await seedTestData()
     const res = await postIssue(userToken, slug, { projectId, title: 'user-token write test' })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, IdResponse)
+
     expect(isNonEmptyText(body.id)).toBe(true)
   })
 
@@ -98,6 +102,7 @@ describe('covers PROJ-91: user-scoped token — member workspace', () => {
 
     // Same user-scoped token, different workspace
     const res = await getIssues(userToken, ws2.slug)
+
     expect(res.status).toBe(200)
   })
 })
@@ -120,6 +125,7 @@ describe('covers PROJ-91: user-scoped token — non-member workspace', () => {
     const ws2 = await seedWorkspace(`ws2-${ws2Uuid.slice(0, 8)}`)
 
     const res = await getIssues(userToken, ws2.slug)
+
     expect(res.status).toBe(403)
   })
 })
@@ -140,12 +146,14 @@ describe('covers PROJ-91: workspace-scoped token regression', () => {
 
     // Use the ws1-scoped token to access ws2 → must be 403
     const res = await getIssues(fixture.token, ws2.slug)
+
     expect(res.status).toBe(403)
   })
 
   test('workspace-scoped token still works in its own workspace', async () => {
     const fixture = await seedFixture()
     const res = await getIssues(fixture.token, fixture.workspace.slug)
+
     expect(res.status).toBe(200)
   })
 })
@@ -185,13 +193,17 @@ describe('covers PROJ-91: POST /auth/tokens — user-scoped minting', () => {
       name: 'my-user-token',
       scopes: ['read', 'write'],
     })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, TokenResponse)
+
     expect(body.token).toSatisfy(Predicate.isString)
 
     const row = await env.DB.prepare('SELECT workspace_id, expires_at FROM api_tokens WHERE name = ? AND user_id = ?')
       .bind('my-user-token', fixture.user.id)
       .first<{ workspace_id: string | null; expires_at: number | null }>()
+
     expect(row?.workspace_id).toBeNull()
     expect(row?.expires_at).toBeNull()
   })
@@ -202,10 +214,13 @@ describe('covers PROJ-91: POST /auth/tokens — user-scoped minting', () => {
       name: 'cross-ws-token',
       scopes: ['*'],
     })
+
     expect(mintRes.status).toBe(201)
+
     const { token: newToken } = await readNativeJson(mintRes, TokenResponse)
 
     const res = await getIssues(newToken, fixture.workspace.slug)
+
     expect(res.status).toBe(200)
   })
 
@@ -220,18 +235,24 @@ describe('covers PROJ-91: POST /auth/tokens — user-scoped minting', () => {
       scopes: ['read'],
       expiresAt,
     })
+
     expect(res.status).toBe(201)
+
     const { token: minted } = await readNativeJson(res, TokenResponse)
 
     const row = await env.DB.prepare('SELECT workspace_id, expires_at FROM api_tokens WHERE name = ? AND user_id = ?')
       .bind('ws-scoped', fixture.user.id)
       .first<{ workspace_id: string | null; expires_at: number | null }>()
+
     expect(row?.workspace_id).toBe(fixture.workspace.id)
     expect(row?.expires_at).toBe(expiresAt)
 
     const result = await getIssues(minted, fixture.workspace.slug)
+
     expect(result.status).toBe(200)
+
     const resolvedValue = await getIssues(minted, other.slug)
+
     expect(resolvedValue.status).toBe(403)
   })
 })
@@ -247,10 +268,15 @@ describe('covers PROJ-903: only a human session can mint or revoke a PAT', () =>
         JSON.stringify({ name: 'escape', scopes: ['*'] }),
       ),
     )
+
     expect(res.status).toBe(403)
+
     const body = await readNativeJson(res, ErrorMessageResponse)
+
     expect(body.error).toMatch(/signed-in browser session/u)
+
     const row = await env.DB.prepare('SELECT id FROM api_tokens WHERE name = ?').bind('escape').first()
+
     expect(row).toBeNull()
   })
 
@@ -265,13 +291,16 @@ describe('covers PROJ-903: only a human session can mint or revoke a PAT', () =>
         JSON.stringify({ name: 'chain', scopes: ['*'] }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 
   test('a bearer token cannot revoke a PAT; a human session can', async () => {
     const fixture = await seedFixture()
     const mint = await mintAsHuman(fixture.user.email, { name: 'to-revoke', scopes: ['read'] })
+
     expect(mint.status).toBe(201)
+
     const row = await env.DB.prepare('SELECT id FROM api_tokens WHERE name = ? AND user_id = ?')
       .bind('to-revoke', fixture.user.id)
       .first<{ id: string }>()
@@ -282,11 +311,13 @@ describe('covers PROJ-903: only a human session can mint or revoke a PAT', () =>
       headers: { Authorization: `Bearer ${fixture.token}` },
       method: 'DELETE',
     })
+
     expect(byToken.status).toBe(403)
 
     const byHuman = await asHuman(fixture.user.email, async () =>
       fetchNativeApi(`http://localhost/auth/tokens/${id}`, { method: 'DELETE' }),
     )
+
     expect(byHuman.status).toBe(200)
   })
 })

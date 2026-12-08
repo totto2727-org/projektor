@@ -49,6 +49,7 @@ describe('covers PROJ-19: rate limiting', () => {
     test('allows a request within the limit', async () => {
       // No CF-Connecting-IP → middleware falls back to '127.0.0.1'
       const res = await fetchNativeApi(ENDPOINT)
+
       // 401 from auth is the expected non-rate-limited response
       expect(res.status).not.toBe(429)
     })
@@ -59,8 +60,11 @@ describe('covers PROJ-19: rate limiting', () => {
 
       // No CF-Connecting-IP → key = ip:127.0.0.1
       const res = await fetchNativeApi(ENDPOINT)
+
       expect(res.status).toBe(429)
+
       const retryAfter = retryAfterSeconds(res)
+
       expect(retryAfter).toBeGreaterThan(0)
       expect(retryAfter).toBeLessThanOrEqual(WINDOW_SECS)
     })
@@ -73,6 +77,7 @@ describe('covers PROJ-19: rate limiting', () => {
       const res = await fetchNativeApi(ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
+
       // Token-keyed bucket is separate → should not be 429
       expect(res.status).not.toBe(429)
     })
@@ -84,6 +89,7 @@ describe('covers PROJ-19: rate limiting', () => {
       const res = await fetchNativeApi(ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
+
       expect(res.status).not.toBe(429)
     })
 
@@ -94,8 +100,11 @@ describe('covers PROJ-19: rate limiting', () => {
       const res = await fetchNativeApi(ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
+
       expect(res.status).toBe(429)
+
       const retryAfter = retryAfterSeconds(res)
+
       expect(retryAfter).toBeGreaterThan(0)
       expect(retryAfter).toBeLessThanOrEqual(WINDOW_SECS)
     })
@@ -105,6 +114,7 @@ describe('covers PROJ-19: rate limiting', () => {
       const fixtureB = await seedFixture()
 
       await seedCounter(isolatedToken.bucket, API_LIMIT)
+
       await expect(
         fetchNativeApi(ENDPOINT, {
           headers: authHeaders(fixtureA.token, fixtureA.workspace.slug),
@@ -114,6 +124,7 @@ describe('covers PROJ-19: rate limiting', () => {
       const res = await fetchNativeApi(ENDPOINT, {
         headers: authHeaders(fixtureB.token, fixtureB.workspace.slug),
       })
+
       expect(res.status).not.toBe(429)
     })
   })
@@ -128,6 +139,7 @@ describe('covers PROJ-198: failed bearer-auth throttle (IP-keyed)', () => {
     const res = await fetchNativeApi(ENDPOINT, {
       headers: { Authorization: 'Bearer pk_not_a_real_token' },
     })
+
     expect(res.status).toBe(401)
   })
 
@@ -139,6 +151,7 @@ describe('covers PROJ-198: failed bearer-auth throttle (IP-keyed)', () => {
     const res = await fetchNativeApi(ENDPOINT, {
       headers: { Authorization: 'Bearer pk_still_not_a_real_token' },
     })
+
     expect(res.status).toBe(429)
   })
 
@@ -153,6 +166,7 @@ describe('covers PROJ-198: failed bearer-auth throttle (IP-keyed)', () => {
     const res = await fetchNativeApi(ENDPOINT, {
       headers: authHeaders(fixture.token, fixture.workspace.slug),
     })
+
     expect(res.status).not.toBe(429)
     expect(res.status).not.toBe(401)
   })
@@ -202,6 +216,7 @@ describe('covers PROJ-432: the D1 fallback counter costs one round trip', () => 
   test('still counts correctly through the batch', async () => {
     const fixtureId = await runTestEffect(fixtureUuid)
     const key = `ip:batch-count-${fixtureId.slice(0, 8)}`
+
     await expect(bumpRateCounter(d1Only(env.DB), key, WINDOW_SECS)).resolves.toBe(1)
     await expect(bumpRateCounter(d1Only(env.DB), key, WINDOW_SECS)).resolves.toBe(2)
     await expect(bumpRateCounter(d1Only(env.DB), key, WINDOW_SECS)).resolves.toBe(3)
@@ -218,15 +233,18 @@ const DURABLE_COUNTER_ENDPOINT = 'http://localhost/api/workspaces'
 describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not D1', () => {
   test('handles GET requests write nothing to D1', async () => {
     expect.hasAssertions()
+
     const fixture = await seedFixture()
     await runIndexedInOrder(3, async (): Promise<void> => {
       const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
+
       expect(res.status).toBe(200)
     })
     // IP-keyed, unauthenticated
     await fetchNativeApi(DURABLE_COUNTER_ENDPOINT)
+
     await expect(rateLimitRows()).resolves.toBe(0)
   })
 
@@ -239,6 +257,7 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
       })
       statuses.push(res.status)
     })
+
     expect(statuses.slice(0, API_LIMIT).every((selectedStatus) => selectedStatus === 200)).toBe(true)
     expect(statuses[API_LIMIT]).toBe(429)
     await expect(rateLimitRows()).resolves.toBe(0)
@@ -257,6 +276,7 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
         await request()
       })
       const res = await request()
+
       expect(res.status).toBe(429)
       expect(res.headers.get('Retry-After')).toBe(String(WINDOW_SECS - 20))
       await expect(res.json()).resolves.toStrictEqual({ error: 'Too Many Requests' })
@@ -279,6 +299,7 @@ describe('covers PROJ-867: limiter availability', () => {
       const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
+
       await expect(getCoreLimiterCalls()).resolves.toBeGreaterThan(0)
       expect(res.status).toBe(200)
     })
@@ -288,6 +309,7 @@ describe('covers PROJ-867: limiter availability', () => {
       const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT, {
         headers: { Authorization: 'Bearer pk_not_a_real_token' },
       })
+
       await expect(getCoreLimiterCalls()).resolves.toBeGreaterThanOrEqual(2)
       expect(res.status).toBe(401)
     })
@@ -299,6 +321,7 @@ describe('covers PROJ-867: limiter availability', () => {
       const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
+
       await expect(getCoreLimiterCalls()).resolves.toBeGreaterThan(0)
       expect(res.status).toBe(200)
       expect(currentEpochMilliseconds() - started).toBeLessThan(LIMITER_TIMEOUT_MS + 5000)
@@ -313,6 +336,7 @@ describe('covers PROJ-867: limiter availability', () => {
         await configureCore()
         await seedD1Counter('ip:127.0.0.1', AUTH_LIMIT)
         const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT)
+
         expect(res.status).toBe(429)
       } finally {
         env.RATE_LIMITER = saved

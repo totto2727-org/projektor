@@ -31,12 +31,14 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(patchRes.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${childId}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ parent_id: Schema.String }))
+
     expect(issue.parent_id).toBe(parentId)
   })
 
@@ -66,6 +68,7 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ parent_id: Schema.optionalKey(Schema.String) }))
+
     expect(issue).not.toHaveProperty('parent_id')
   })
 
@@ -84,6 +87,7 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(patchRes.status).toBe(400)
   })
 })
@@ -103,6 +107,7 @@ describe('issue parent clear transaction', () => {
     const clear = { clear: ['parentId'] }
     try {
       const result = await patch(childId, clear)
+
       expect(result.status).toBe(HTTP_INTERNAL_SERVER_ERROR)
       await expect(result.text()).resolves.not.toContain('parent clear audit failure')
       await expect(
@@ -115,6 +120,7 @@ describe('issue parent clear transaction', () => {
     }
 
     const retried = await patch(childId, clear)
+
     expect(retried.status).toBe(HTTP_OK)
     await expect(
       env.DB.prepare('SELECT parent_id IS NULL AS cleared FROM issues WHERE workspace_id = ? AND id = ?')
@@ -150,6 +156,7 @@ describe('issues MCP — typeId', () => {
       arguments: { id: epicId, typeId: storyTypeId },
       name: 'update_issue',
     })
+
     expect(updateResp.error).toBeUndefined()
     expect(toolError(updateResp)?.code).toBe('validation')
     expect(toolError(updateResp)?.message).toContain('child issues')
@@ -158,6 +165,7 @@ describe('issues MCP — typeId', () => {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.String }))
+
     expect(issue.type_id).toBe(epicTypeId)
   })
 
@@ -181,12 +189,14 @@ describe('issues MCP — typeId', () => {
       arguments: { id: parentId, typeId: bugTypeId },
       name: 'update_issue',
     })
+
     expect(updateResp.error).toBeUndefined()
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${parentId}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.String }))
+
     expect(issue.type_id).toBe(bugTypeId)
   })
 
@@ -205,15 +215,18 @@ describe('issues MCP — typeId', () => {
       arguments: { id: epicId, typeId: storyTypeId },
       name: 'update_issue',
     })
+
     expect(updateResp.error).toBeUndefined()
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${epicId}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.String }))
+
     expect(issue.type_id).toBe(storyTypeId)
   })
 })
+
 describe('issues KV cache', () => {
   test('updateIssue invalidates the cache so next getIssue re-fetches from D1', async () => {
     const { projectId, slug, token } = await seedProjectFixture()
@@ -263,6 +276,7 @@ describe('issues KV cache', () => {
       },
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ title: Schema.String }))
+
     expect(issue.title).toBe('After update')
   })
 })

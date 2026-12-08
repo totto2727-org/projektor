@@ -12,10 +12,10 @@ export type CoreEnvironment = Omit<CoreEnv, 'JWT_SECRET' | 'ASSETS'> &
 
 export type CoreEnvironmentSource = Effect.Effect<CoreEnvironment, never, WorkerEnvironment>
 
-const hasMethods = function hasMethods(value: unknown, methods: Readonly<string[]>): boolean {
+const hasMethods = function hasMethods(value: unknown, methods: Iterable<string>): boolean {
   return (
     Predicate.isObjectOrArray(value) &&
-    methods.every((key) => key in value && Predicate.isFunction(Reflect.get(value, key)))
+    [...methods].every((key) => key in value && Predicate.isFunction(Reflect.get(value, key)))
   )
 }
 
@@ -83,7 +83,7 @@ export const isCoreEnvironment = function isCoreEnvironment(value: unknown): val
     'AGENT_SESSION_RETENTION_DAYS',
     'ACTIVITY_RETENTION_DAYS',
     'FILE_CLAIM_TTL_SECONDS',
-  ] satisfies Readonly<(keyof CoreEnvironment)[]>
+  ] satisfies (keyof CoreEnvironment)[]
   if (!optionalStrings.every((key) => isMissingBinding(get(key)) || Predicate.isString(get(key)))) {
     return false
   }

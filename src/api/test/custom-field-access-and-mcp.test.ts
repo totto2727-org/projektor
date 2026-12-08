@@ -59,8 +59,11 @@ describe('custom Fields — MCP parity', () => {
 
   test<McpParityTestContext>('list_custom_field_defs returns empty list', async ({ requestAuth }) => {
     const resp = await mcpCall(requestAuth, 'tools/call', { name: 'list_custom_field_defs' })
+
     expect(resp.error).toBeUndefined()
+
     const data = parseNativeMcpText(readNativeMcpResultText(resp.result), JsonListResponse)
+
     expect(Array.isArray(data)).toBe(true)
     expect(data).toHaveLength(0)
   })
@@ -72,6 +75,7 @@ describe('custom Fields — MCP parity', () => {
     })
     const resp = await mcpCall(requestAuth, 'tools/call', { name: 'list_custom_field_defs' })
     const data = parseNativeMcpText(readNativeMcpResultText(resp.result), KeyListResponse)
+
     expect(data).toHaveLength(1)
     expect(data[0].key).toBe('effort')
   })
@@ -88,6 +92,7 @@ describe('custom Fields — MCP parity', () => {
       arguments: { id: created.id },
     })
     const deleted = parseNativeMcpText(readNativeMcpResultText(deleteResp.result), OkResponse)
+
     expect(deleted.ok).toBe(true)
   })
 
@@ -97,6 +102,7 @@ describe('custom Fields — MCP parity', () => {
     assert(Schema.is(toolList)(result))
     const { tools } = result
     const names = tools.map((tool) => tool.name)
+
     expect(names).toContain('list_custom_field_defs')
     expect(names).toContain('create_custom_field_def')
     expect(names).toContain('update_custom_field_def')
@@ -173,9 +179,12 @@ describe('covers PROJ-837: custom field definitions respect project access', () 
     const all = await fetchNativeApi('http://localhost/api/custom-fields', {
       headers: authHeaders(token, workspace.slug),
     })
+
     expect(all.status).toBe(200)
+
     const definitions = await readNativeJson(all, KeyListResponse)
     const keys = definitions.map((definition) => definition.key).toSorted()
+
     expect(keys).toStrictEqual(['open_field', 'ws_field'])
 
     const scoped = await fetchNativeApi(`http://localhost/api/custom-fields?projectId=${restricted.id}`, {
@@ -183,6 +192,7 @@ describe('covers PROJ-837: custom field definitions respect project access', () 
     })
     const scopedDefinitions = await readNativeJson(scoped, KeyListResponse)
     const scopedKeys = scopedDefinitions.map((definition) => definition.key)
+
     expect(scopedKeys).toStrictEqual(['ws_field'])
   })
 })

@@ -109,7 +109,9 @@ const returnDenialToClient = async ({ browser }: OAuthTestContext): Promise<void
   )
 
   expect(res.status).toBe(302)
+
   const location = redirectLocation(res)
+
   expect(location.searchParams.get('error')).toBe('access_denied')
   expect(location.searchParams.get('code')).toBeNull()
 }
@@ -131,6 +133,7 @@ const rejectTamperedConsentToken = async ({ browser }: OAuthTestContext): Promis
    * to whatever the altered payload says.
    */
   const forged = `${body.slice(0, -4)}AAAA.${sig}`
+
   await expect(postConsent(browser, { consent_token: forged, decision: 'approve' }, jwt)).resolves.toHaveProperty(
     'status',
     400,
@@ -158,6 +161,7 @@ const rejectOtherUsersConsentToken = async ({ browser }: OAuthTestContext): Prom
     { consent_token: token, decision: 'approve' },
     await accessJwt(browser, victim),
   )
+
   expect(res.status).toBe(400)
 }
 
@@ -170,103 +174,107 @@ const openConsentScreen = async (browser: OAuthBrowser, jwt: string, workspaceId
   })
 }
 
-describe('oauth authorization and grant lifecycle', () => {
-  beforeEach<OAuthTestContext>(async (context) => {
-    context.browser = await createOAuthBrowser()
+const setupOAuthBrowser = async (context: OAuthTestContext): Promise<void> => {
+  context.browser = await createOAuthBrowser()
+}
+
+describe('oauth authorization and grant lifecycle — the consent screen', () => {
+  beforeEach<OAuthTestContext>(setupOAuthBrowser)
+
+  test<OAuthTestContext>('names the workspace, the identity and the permissions being granted', async ({ browser }) => {
+    const { email, jwt, workspaceId } = await seedConsentMember(browser)
+    const res = await openConsentScreen(browser, jwt, workspaceId)
+    const body = await res.text()
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Content-Type')).toContain('text/html')
+
+    /*
+     * PROJ-660: wrapped so Cloudflare's Email Address Obfuscation leaves it alone.
+     * Rewritten, it becomes a placeholder plus a /cdn-cgi/ script this page's CSP
+     * blocks, and the line naming the account being handed out reads as a redaction.
+     */
+    const labels = [
+      `<!--email_off-->${email}<!--/email_off-->`,
+      'Test Connector',
+      'Read issues',
+      'Create and change issues',
+    ]
+
+    expect(labels.filter((label) => !body.includes(label))).toStrictEqual([])
+    /*
+     * The footer has to wrap the long client_id and resource URLs, but `break-all`
+     * does it to ordinary prose too — on a phone the sentence beside them breaks
+     * mid-word. `anywhere` only breaks a token that cannot fit on its own.
+     */
+    expect(body).toContain('overflow-wrap:anywhere')
+    expect(body).not.toContain('word-break:break-all')
   })
 
-  describe('the consent screen', () => {
-    test<OAuthTestContext>('names the workspace, the identity and the permissions being granted', async ({
-      browser,
-    }) => {
-      const { email, jwt, workspaceId } = await seedConsentMember(browser)
-      const res = await openConsentScreen(browser, jwt, workspaceId)
-      const body = await res.text()
+  test<OAuthTestContext>("warns when the client collects its response on the user's own machine", async ({
+    browser,
+  }) => {
+    const { jwt, workspaceId } = await seedConsentMember(browser)
+    // Claude Code's callback. Any local process can bind that port, so the
+    // "application" is not something projektor can vouch for.
+    const clientId = await seedOAuthClientId(['http://127.0.0.1:8976/callback'])
+    const { challenge } = PKCE
 
-      expect(res.status).toBe(200)
-      expect(res.headers.get('Content-Type')).toContain('text/html')
-      /*
-       * PROJ-660: wrapped so Cloudflare's Email Address Obfuscation leaves it alone.
-       * Rewritten, it becomes a placeholder plus a /cdn-cgi/ script this page's CSP
-       * blocks, and the line naming the account being handed out reads as a redaction.
-       */
-      const labels = [
-        `<!--email_off-->${email}<!--/email_off-->`,
-        'Test Connector',
-        'Read issues',
-        'Create and change issues',
-      ]
-      expect(labels.filter((label) => !body.includes(label))).toStrictEqual([])
-      /*
-       * The footer has to wrap the long client_id and resource URLs, but `break-all`
-       * does it to ordinary prose too — on a phone the sentence beside them breaks
-       * mid-word. `anywhere` only breaks a token that cannot fit on its own.
-       */
-      expect(body).toContain('overflow-wrap:anywhere')
-      expect(body).not.toContain('word-break:break-all')
-    })
+    const res = await fetchNativeApi(
+      authorizeUrl({
+        clientId,
+        challenge,
+        resource: `${HOST}/mcp/${workspaceId}`,
+        redirectUri: 'http://127.0.0.1:8976/callback',
+      }),
+      { headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }) },
+    )
 
-    test<OAuthTestContext>("warns when the client collects its response on the user's own machine", async ({
-      browser,
-    }) => {
-      const { jwt, workspaceId } = await seedConsentMember(browser)
-      // Claude Code's callback. Any local process can bind that port, so the
-      // "application" is not something projektor can vouch for.
-      const clientId = await seedOAuthClientId(['http://127.0.0.1:8976/callback'])
-      const { challenge } = PKCE
-
-      const res = await fetchNativeApi(
-        authorizeUrl({
-          clientId,
-          challenge,
-          resource: `${HOST}/mcp/${workspaceId}`,
-          redirectUri: 'http://127.0.0.1:8976/callback',
-        }),
-        { headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }) },
-      )
-
-      await expect(res.text()).resolves.toContain('your own machine')
-    })
-
-    test<OAuthTestContext>('matches a loopback callback on a different ephemeral port (RFC 8252 §7.3)', async (context) => {
-      expect.hasAssertions()
-      await acceptEphemeralLoopbackPort(context)
-    })
-
-    test<OAuthTestContext>('refuses a redirect_uri the client never registered', async (context) => {
-      expect.hasAssertions()
-      await rejectUnregisteredRedirect(context)
-    })
-
-    test<OAuthTestContext>('declining tells the client instead of leaving it waiting', async (context) => {
-      expect.hasAssertions()
-      await returnDenialToClient(context)
-    })
+    await expect(res.text()).resolves.toContain('your own machine')
   })
 
-  describe('the consent POST cannot be forged or replayed', () => {
-    test<OAuthTestContext>('rejects a POST with no consent token', async ({ browser }) => {
-      const { email } = await seedCsrfMember()
-      /*
-       * The CSRF case: another site can make the browser POST here with its cookies,
-       * but it cannot produce this field.
-       */
-      const res = await postConsent(
-        browser,
-        { consent_token: '', decision: 'approve' },
-        await accessJwt(browser, email),
-      )
-      expect(res.status).toBe(400)
-    })
+  test<OAuthTestContext>('matches a loopback callback on a different ephemeral port (RFC 8252 §7.3)', async (context) => {
+    expect.hasAssertions()
 
-    test<OAuthTestContext>('rejects a tampered consent token', async (context) => {
-      expect.hasAssertions()
-      await rejectTamperedConsentToken(context)
-    })
+    await acceptEphemeralLoopbackPort(context)
+  })
 
-    test<OAuthTestContext>('rejects a consent token issued to a different user', async (context) => {
-      expect.hasAssertions()
-      await rejectOtherUsersConsentToken(context)
-    })
+  test<OAuthTestContext>('refuses a redirect_uri the client never registered', async (context) => {
+    expect.hasAssertions()
+
+    await rejectUnregisteredRedirect(context)
+  })
+
+  test<OAuthTestContext>('declining tells the client instead of leaving it waiting', async (context) => {
+    expect.hasAssertions()
+
+    await returnDenialToClient(context)
+  })
+})
+
+describe('oauth authorization and grant lifecycle — the consent POST cannot be forged or replayed', () => {
+  beforeEach<OAuthTestContext>(setupOAuthBrowser)
+
+  test<OAuthTestContext>('rejects a POST with no consent token', async ({ browser }) => {
+    const { email } = await seedCsrfMember()
+    /*
+     * The CSRF case: another site can make the browser POST here with its cookies,
+     * but it cannot produce this field.
+     */
+    const res = await postConsent(browser, { consent_token: '', decision: 'approve' }, await accessJwt(browser, email))
+
+    expect(res.status).toBe(400)
+  })
+
+  test<OAuthTestContext>('rejects a tampered consent token', async (context) => {
+    expect.hasAssertions()
+
+    await rejectTamperedConsentToken(context)
+  })
+
+  test<OAuthTestContext>('rejects a consent token issued to a different user', async (context) => {
+    expect.hasAssertions()
+
+    await rejectOtherUsersConsentToken(context)
   })
 })

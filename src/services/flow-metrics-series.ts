@@ -84,9 +84,9 @@ const metricBuckets = function metricBuckets({ granularity, since, until }: Metr
  * since consecutive buckets are contiguous and since/until only clamp the two edges).
  */
 const groupBySortedRanges = function groupBySortedRanges<T>(
-  items: Readonly<T[]>,
+  items: T[],
   time: (item: T) => number,
-  ranges: Readonly<BucketRange[]>,
+  ranges: BucketRange[],
 ): T[][] {
   const sorted = [...items].toSorted((left, right) => time(left) - time(right))
   const cursor = { index: FIRST_ARRAY_INDEX }
@@ -104,7 +104,7 @@ const groupBySortedRanges = function groupBySortedRanges<T>(
 }
 
 export const buildWipOverTime = function buildWipOverTime(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   since: number,
   until: number,
 ): { date: string; count: number }[] {
@@ -140,14 +140,14 @@ export const buildWipOverTime = function buildWipOverTime(
   })
 }
 
-const completionTimestamps = function completionTimestamps(issues: Readonly<FlowIssueRow[]>): number[] {
+const completionTimestamps = function completionTimestamps(issues: FlowIssueRow[]): number[] {
   return Array.filterMap(issues, ({ doneAt }) =>
     Predicate.isNotNullish(doneAt) ? Result.succeed(doneAt) : Result.failVoid,
   )
 }
 
 export const buildThroughputOverTime = function buildThroughputOverTime(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   window: MetricBucketWindow,
 ): { bucketStart: string; count: number }[] {
   const { ranges, starts } = metricBuckets(window)
@@ -163,7 +163,7 @@ export const buildThroughputOverTime = function buildThroughputOverTime(
  * nothing, so an empty bucket reads as "no data" rather than "zero defects".
  */
 export const buildBugShareOverTime = function buildBugShareOverTime(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   window: MetricBucketWindow,
 ): { bucketStart: string; total: number; bugCount: number; bugSharePercent?: number }[] {
   const { ranges, starts } = metricBuckets(window)
@@ -189,7 +189,7 @@ export const buildBugShareOverTime = function buildBugShareOverTime(
  * showing the bucket's p50 rather than a count — the "trend" the ticket asks for.
  */
 export const buildReviewLatencyOverTime = function buildReviewLatencyOverTime(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   window: MetricBucketWindow,
 ): { bucketStart: string; p50?: number }[] {
   const { ranges, starts } = metricBuckets(window)
@@ -215,7 +215,7 @@ export const buildReviewLatencyOverTime = function buildReviewLatencyOverTime(
  * backlog growing or burning?" at a glance.
  */
 export const buildArrivalVsCompletion = function buildArrivalVsCompletion(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   window: MetricBucketWindow,
 ): { bucketStart: string; created: number; completed: number; net: number }[] {
   const { ranges, starts } = metricBuckets(window)

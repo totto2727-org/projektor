@@ -52,7 +52,7 @@ const MESSAGE_INSERT_CHUNK_SIZE = 10
 export const buildPostMessageStatements = Effect.fn('buildPostMessageStatements')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  messages: Readonly<Readonly<{ scope: string; agentId?: string; body: string }>[]>,
+  messages: Readonly<{ scope: string; agentId?: string; body: string }>[],
 ): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
   if (Array.isReadonlyArrayEmpty(messages)) {
     return []

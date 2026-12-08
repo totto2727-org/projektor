@@ -61,8 +61,11 @@ describe('comments REST API', () => {
     const res = await fetchNativeApi(`http://localhost/api/issues/${issueId}/comments`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const data = await readNativeJson(res, JsonListResponse)
+
     expect(Array.isArray(data)).toBe(true)
     expect(data).toHaveLength(0)
   })
@@ -74,8 +77,11 @@ describe('comments REST API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const data = await readNativeJson(res, IdResponse)
+
     expect(isNonEmptyText(data.id)).toBe(true)
   })
 
@@ -91,12 +97,15 @@ describe('comments REST API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const data = await readNativeJson(res, IdResponse)
 
     const row = await env.DB.prepare('SELECT author_kind FROM issue_comments WHERE id = ?')
       .bind(data.id)
       .first<{ author_kind: string | null }>()
+
     expect(row?.author_kind).toBe('agent')
   })
 
@@ -112,6 +121,7 @@ describe('comments REST API', () => {
       headers: authHeaders(token, slug),
     })
     const data = await readNativeJson(res, Schema.Array(Schema.Struct({ body: Schema.String })).pipe(Schema.mutable))
+
     expect(data).toHaveLength(1)
     expect(data[0].body).toBe('First comment')
   })
@@ -125,6 +135,7 @@ describe('comment request validation and visibility', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -135,6 +146,7 @@ describe('comment request validation and visibility', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -166,6 +178,7 @@ describe('comment request validation and visibility', () => {
         JSON.stringify({ body: "Viewers shouldn't be able to post this" }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -176,6 +189,7 @@ describe('comment request validation and visibility', () => {
     const res = await fetchNativeApi(`http://localhost/api/issues/${issueId}/comments`, {
       headers: authHeaders(other.token, other.workspace.slug),
     })
+
     expect(res.status).toBe(404)
   })
 })
@@ -190,6 +204,7 @@ describe('comment editing and deletion', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
 
     const listRes = await fetchNativeApi(`http://localhost/api/issues/${issueId}/comments`, {
@@ -199,6 +214,7 @@ describe('comment editing and deletion', () => {
       listRes,
       Schema.Array(Schema.Struct({ body: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(data[0].body).toBe('Updated text')
   })
 
@@ -213,6 +229,7 @@ describe('comment editing and deletion', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -224,12 +241,14 @@ describe('comment editing and deletion', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(200)
 
     const listRes = await fetchNativeApi(`http://localhost/api/issues/${issueId}/comments`, {
       headers: authHeaders(token, slug),
     })
     const data = await readNativeJson(listRes, JsonListResponse)
+
     expect(data).toHaveLength(0)
   })
 })
@@ -364,8 +383,10 @@ describe('covers PROJ-438 — comments accept an issue ref', () => {
     })
 
     expect(res.status).toBe(200)
+
     const comments = await readNativeJson(res, ApiResults.apiListComments)
     const bodies = comments.map((comment) => comment.body)
+
     expect(bodies).toStrictEqual(['mine'])
   })
 

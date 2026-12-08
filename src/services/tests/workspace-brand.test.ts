@@ -28,24 +28,30 @@ describe('workspace brand overrides', () => {
     const query = getWorkspaceBrand(ctx, 'workspace')
     const wire = await runTestEffect(coreReply('apiGetWorkspaceBrand', ApiResults.apiGetWorkspaceBrand, query))
     const { success } = await runTestEffect(readBrandReply(wire))
+
     expect(success).toStrictEqual({ displayName: 'Custom', accent: '#123456' })
 
     await runTestEffect(updateWorkspaceBrand(ctx, 'workspace', { onAccent: '#ffffff', clear: ['accent'] }))
     const updated = await runTestEffect(getWorkspaceBrand(ctx, 'workspace'))
+
     expect(updated).toStrictEqual({ displayName: 'Custom', onAccent: '#ffffff' })
   })
 
   test('rejects contradictory updates without removing the current override', async () => {
     const ctx = seed()
+
     await expect(
       runTestEffect(updateWorkspaceBrand(ctx, 'workspace', { accent: '#abcdef', clear: ['accent'] })),
     ).rejects.toThrow('Validation failed')
+
     const current = await runTestEffect(getWorkspaceBrand(ctx, 'workspace'))
+
     expect(current.accent).toBe('#123456')
   })
 
   test('does not fabricate a brand record when the workspace is missing', async () => {
     const ctx = { ...seed(), workspaceId: 'missing' }
+
     await expect(runTestEffect(getWorkspaceBrand(ctx, 'workspace'))).rejects.toThrow('Workspace not found')
     await expect(runTestEffect(updateWorkspaceBrand(ctx, 'workspace', { accent: '#abcdef' }))).rejects.toThrow(
       'Workspace not found',

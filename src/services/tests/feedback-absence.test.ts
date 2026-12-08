@@ -39,6 +39,7 @@ describe('feedback absence at the Core boundary', () => {
     const reply = coreReply('apiListFeedbackSources', ApiResults.apiListFeedbackSources, Effect.succeed(sources))
     const json = await runTestEffect(reply)
     const { success } = await runTestEffect(readSourceReply(json))
+
     expect(success).toStrictEqual([
       {
         id: 'empty',
@@ -64,21 +65,31 @@ describe('feedback absence at the Core boundary', () => {
     const { ctx, sqlite } = seed()
     const row = sqlite.prepare("SELECT name, description FROM feedback_sources WHERE id = 'absent'")
     await updateFeedbackSource(ctx, { sourceId: 'absent', name: 'Renamed' })
+
     expect(row.get()).toMatchObject({ name: 'Renamed', description: 'Existing description' })
+
     await updateFeedbackSource(ctx, { sourceId: 'absent', description: '' })
+
     expect(row.get()).toMatchObject({ name: 'Renamed', description: '' })
+
     await updateFeedbackSource(ctx, { sourceId: 'absent', clearDescription: true })
+
     expect(row.get()?.description).toBeNull()
+
     const sources = await runTestEffect(listFeedbackSources(ctx, { projectId: 'p' }))
+
     expect(sources.find(({ id }) => id === 'absent')).not.toHaveProperty('description')
   })
 
   test('rejects contradictory description updates without changing the stored value', async () => {
     const { ctx, sqlite } = seed()
+
     await expect(
       updateFeedbackSource(ctx, { sourceId: 'absent', description: 'Not written', clearDescription: true }),
     ).rejects.toThrow('Validation failed')
+
     const row = sqlite.prepare("SELECT description FROM feedback_sources WHERE id = 'absent'")
+
     expect(row.get()?.description).toBe('Existing description')
   })
 })
@@ -93,13 +104,16 @@ describe('stored feedback source origins', () => {
       sqlite
         .prepare("UPDATE feedback_sources SET token_hash = ?, allowed_origins = ? WHERE id = 'absent'")
         .run(hash, stored)
+
       await expect(runTestEffect(listFeedbackSources(ctx, { projectId: 'p' }))).rejects.toBeInstanceOf(
         Schema.SchemaError,
       )
       await expect(runTestEffect(getFeedbackSource(ctx, { sourceId: 'absent' }))).rejects.toBeInstanceOf(
         Schema.SchemaError,
       )
+
       const submission = submitFeedback(ctx.db, { token, body: { body: 'Do not store' } })
+
       await expect(runTestEffect(submission)).rejects.toBeInstanceOf(Schema.SchemaError)
       expect(sqlite.prepare('SELECT COUNT(*) AS count FROM feedback').get()?.count).toBe(0)
     },
@@ -127,7 +141,9 @@ describe('stored feedback source origins', () => {
       const decoded = await runTestEffect(decodeSubmission(reply))
       return Result.getOrThrow(decoded)
     }
+
     await expect(submit(allowedToken, ORIGIN)).resolves.toMatchObject({ corsAllowOrigin: ORIGIN })
+
     const withoutAllowedOrigin = [
       await submit(allowedToken, 'https://other.example'),
       await submit(allowedToken),
@@ -135,6 +151,7 @@ describe('stored feedback source origins', () => {
       await submit(emptyToken, ORIGIN),
     ]
     const corsFields = withoutAllowedOrigin.map((reply) => Object.hasOwn(reply, 'corsAllowOrigin'))
+
     expect(corsFields).toStrictEqual([false, false, false, false])
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM feedback WHERE submitter_label IS NULL').get()?.count).toBe(5)
   })

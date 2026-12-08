@@ -27,6 +27,7 @@ describe('application chrome at the server rendering boundary', () => {
     const workspaceLabels = [...html.matchAll(/<option\b[^>]*>(?<label>[^<]*)<\/option>/gu)].map(
       ({ groups }) => groups?.label,
     )
+
     expect(workspaceLabels).toStrictEqual(['All workspaces', 'Alpha &lt;em&gt;text&lt;/em&gt;'])
     expect(html).toMatch(/<summary\b[^>]*>Account: owner<\/summary>/u)
     expect(html).not.toMatch(/<em\b|owner@example\.test|<script\b/u)
@@ -34,6 +35,7 @@ describe('application chrome at the server rendering boundary', () => {
 
   test('renders public navigation without attempting to resolve a private session', async () => {
     expect.hasAssertions()
+
     const html = await runTestEffect(
       Effect.gen(function* () {
         const { db } = featureDatabase()

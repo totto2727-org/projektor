@@ -47,6 +47,7 @@ describe('frontend application data authorization', () => {
   test('hides inaccessible project existence and enforces matching workspace catalog membership', () => {
     expect.hasAssertions()
     expect(requireDataProject(scope, 'pa', 'wa')).toBe(project)
+
     Iterable.forEach(
       [
         [scope, 'hidden', 'wa'],
@@ -58,6 +59,7 @@ describe('frontend application data authorization', () => {
         const result = Result.try(() => requireDataProject(current, id, workspaceId))
         assert(Result.isFailure(result), 'Expected project access to be denied')
         const denial = result.failure
+
         expect(denial).toHaveProperty('_tag', 'ScopeError')
         expect(denial).toMatchObject({ status: 404 })
       },
@@ -66,25 +68,32 @@ describe('frontend application data authorization', () => {
 
   test('authorizes workspace data with no project and project entities against the visible catalog', () => {
     const wiki = { projectId: undefined, title: 'Workspace page' }
+
     expect(authorizeDataEntity(scope, 'wa', wiki)).toBe(wiki)
     expect(authorizeDataEntity(scope, 'wa', { projectId: 'pa' })).toStrictEqual({ projectId: 'pa' })
     expect(() => authorizeDataEntity(scope, 'wa', { projectId: 'hidden' })).toThrow(
       'Selected project is not accessible.',
     )
-    expect(() => authorizeDataEntity(scope, 'wa', undefined)).toThrow('Not found.')
+    expect(() => {
+      authorizeDataEntity(scope, 'wa', undefined)
+    }).toThrow('Not found.')
     expect(() => authorizeDataEntity({ ...scope, workspaces: [] }, 'wa', wiki)).toThrow(
       'Selected workspace is not accessible.',
     )
   })
+})
 
+describe('frontend application data authorization (continued)', () => {
   test('keeps role/grant predicate policy in the web app with owner/admin bypass only', () => {
     expect.hasAssertions()
     expect(visibleProjectPredicate(scope, 'wa', schema.issues.projectId)).toBeDefined()
+
     Iterable.forEach(['owner', 'admin'] as const, (role) => {
       expect(
         visibleProjectPredicate({ ...scope, workspaces: [{ ...workspace, role }] }, 'wa', schema.issues.projectId),
       ).toBeUndefined()
     })
+
     expect(() => visibleProjectPredicate(scope, 'other', schema.issues.projectId)).toThrow(
       'Selected workspace is not accessible.',
     )
@@ -104,6 +113,7 @@ describe('frontend application data authorization', () => {
     } finally {
       database.close()
     }
+
     // @ts-expect-error Simulate a runtime deployment missing the required D1 binding.
     expect(() => makeDataContext({ db: undefined }, scope, 'wa')).toThrow('The application database is not configured.')
   })
@@ -113,15 +123,19 @@ describe('frontend application data authorization', () => {
       ...scope,
       user: { ...scope.user, email: 'public-viewer@projektor.local' },
     }
+
     expect(() => requireDataWorkspace(publicScope, 'wa')).toThrow('An interactive browser session is required.')
   })
 
   test('redacts driver causes and preserves existing typed API errors', () => {
     const error = dataError({ message: 'SQL private credentials' })
+
     expect(error).toHaveProperty('_tag', 'ApiError')
     expect(error).toMatchObject({ message: 'Unable to load project data.', status: 500 })
     expect(JSON.stringify(error)).not.toContain('SQL private credentials')
+
     const existing = new ApiError({ kind: 'configuration', status: 500, message: 'Unavailable' })
+
     expect(dataError(existing)).toBe(existing)
   })
 })

@@ -30,7 +30,9 @@ const createPage = async function createPage(
     headers: authHeaders(token, slug),
     body: JSON.stringify({ title, content }),
   })
+
   expect(res.status).toBe(201)
+
   return res.json()
 }
 
@@ -44,7 +46,9 @@ const updatePage = async function updatePage(
     headers: authHeaders(token, wsSlug),
     body: JSON.stringify(body),
   })
+
   expect(res.status).toBe(200)
+
   return res.json()
 }
 
@@ -53,6 +57,7 @@ const deletePage = async function deletePage(token: string, wsSlug: string, page
     method: 'DELETE',
     headers: authHeaders(token, wsSlug),
   })
+
   expect(res.status).toBe(200)
 }
 
@@ -61,6 +66,7 @@ const undeletePage = async function undeletePage(token: string, wsSlug: string, 
     method: 'POST',
     headers: authHeaders(token, wsSlug),
   })
+
   expect(res.status).toBe(200)
 }
 
@@ -71,7 +77,9 @@ const brokenLinks = async function brokenLinks(
   const res = await fetchFresh('http://localhost/api/wiki/broken-links', {
     headers: authHeaders(token, wsSlug),
   })
+
   expect(res.status).toBe(200)
+
   return res.json()
 }
 
@@ -83,7 +91,9 @@ const backlinks = async function backlinks(
   const res = await fetchFresh(`http://localhost/api/wiki/${pageSlug}/backlinks`, {
     headers: authHeaders(token, wsSlug),
   })
+
   expect(res.status).toBe(200)
+
   return res.json()
 }
 
@@ -112,13 +122,17 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
     const linker = await createPage({ token, slug: workspace.slug }, 'Linker', 'See [[Onboarding]].')
 
     const beforeCreate = await brokenLinks(token, workspace.slug)
+
     expect(beforeCreate).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Onboarding' }))
 
     const target = await createPage({ token, slug: workspace.slug }, 'Onboarding')
 
     const afterCreate = await brokenLinks(token, workspace.slug)
+
     expect(afterCreate.some((brokenLink) => brokenLink.sourcePageId === linker.id)).toBe(false)
+
     const back = await backlinks(token, workspace.slug, target.slug)
+
     expect(back.some((backlink) => backlink.pageId === linker.id)).toBe(true)
   })
 
@@ -134,6 +148,7 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
     await updatePage({ token, slug: workspace.slug }, target.slug, { title: 'Bar' })
 
     const afterRename = await brokenLinks(token, workspace.slug)
+
     expect(afterRename).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Foo' }))
     // Slug is unchanged (only the title was renamed) — target.slug still resolves the page.
     expect(hasBacklinkFrom(await backlinks(token, workspace.slug, target.slug), linker)).toBe(false)
@@ -143,6 +158,7 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
     await updatePage({ token, slug: workspace.slug }, claimant.slug, { title: 'Foo' })
 
     const afterClaim = await brokenLinks(token, workspace.slug)
+
     expect(afterClaim.some((brokenLink) => brokenLink.sourcePageId === linker.id)).toBe(false)
     expect(hasBacklinkFrom(await backlinks(token, workspace.slug, claimant.slug), linker)).toBe(true)
   })
@@ -155,11 +171,13 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
     // Written while "Vault" is trashed (treated as gone) — the link is unresolved.
     const linker = await createPage({ token, slug: workspace.slug }, 'Linker3', 'See [[Vault]].')
     const beforeRestore = await brokenLinks(token, workspace.slug)
+
     expect(beforeRestore).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Vault' }))
 
     await undeletePage(token, workspace.slug, target.id)
 
     const afterRestore = await brokenLinks(token, workspace.slug)
+
     expect(afterRestore.some((brokenLink) => brokenLink.sourcePageId === linker.id)).toBe(false)
     expect(hasBacklinkFrom(await backlinks(token, workspace.slug, target.slug), linker)).toBe(true)
   })
@@ -173,10 +191,12 @@ describe('covers PROJ-814: trash and purge link resolution', () => {
 
     await deletePage(token, workspace.slug, target.slug)
     const broken = await brokenLinks(token, workspace.slug)
+
     expect(broken).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Doomed' }))
     await expect(targetOf(linker.id)).resolves.toBe(target.id)
 
     await undeletePage(token, workspace.slug, target.id)
+
     expect(hasBacklinkFrom(await backlinks(token, workspace.slug, target.slug), linker)).toBe(true)
   })
 
@@ -190,6 +210,7 @@ describe('covers PROJ-814: trash and purge link resolution', () => {
     await env.DB.prepare('UPDATE wiki_pages SET created_at = 1 WHERE id = ?').bind(first.id).run()
     const lone = await createPage({ token, slug: workspace.slug }, 'Lonely')
     const linker = await createPage({ token, slug: workspace.slug }, 'Linker5', '[[Twin]] [[Lonely]]')
+
     // Oldest page wins a duplicate title.
     await expect(targetsOf(linker.id)).resolves.toStrictEqual([first.id, lone.id].toSorted())
 
@@ -212,6 +233,7 @@ describe('covers PROJ-814: trash and purge link resolution', () => {
       .bind(linker.id)
       .all<{ t: string; id: string | null }>()
     const byTitle = Object.fromEntries(rows.results.map((result) => [result.t, result.id]))
+
     // oxlint-disable-next-line unicorn/no-null -- A purged target is stored as SQL null in the unresolved link row.
     expect(byTitle).toStrictEqual({ Twin: second.id, Lonely: null })
   })
@@ -222,6 +244,7 @@ describe('covers PROJ-814: trash and purge link resolution', () => {
     const byUrl = await createPage({ token, slug: workspace.slug }, 'ByUrl', `[x](/wiki/${target.slug})`)
     const byTitle = await createPage({ token, slug: workspace.slug }, 'ByTitle', '[[Foo]]')
     await updatePage({ token, slug: workspace.slug }, target.slug, { title: 'Bar' })
+
     // The URL link still points at the page; the [[Foo]] title link no longer matches.
     await expect(targetOf(byUrl.id)).resolves.toBe(target.id)
     await expect(targetOf(byTitle.id)).resolves.toBeNull()

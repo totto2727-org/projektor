@@ -101,7 +101,9 @@ describe('handles GET /api/projects/:id/feedback/summary', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback/summary`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
+
     expect(res.status).toBe(200)
+
     const summary = await readNativeJson(res, ApiResults.apiGetFeedbackSummary)
 
     expect(summary).toMatchObject([
@@ -114,7 +116,9 @@ describe('handles GET /api/projects/:id/feedback/summary', () => {
         ],
       },
     ])
+
     const [{ versions }] = summary
+
     expect(versions[0]).not.toHaveProperty('thumbsUpPct')
     expect(versions[1]).not.toHaveProperty('avgFiveStar')
   })
@@ -134,6 +138,7 @@ describe('feedback summary grouping and access', () => {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
     const summary = await readNativeJson(res, ApiResults.apiGetFeedbackSummary)
+
     expect(summary[0].versions[0]).not.toHaveProperty('appVersion')
   })
 
@@ -143,6 +148,7 @@ describe('feedback summary grouping and access', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${owner.projectId}/feedback/summary`, {
       headers: authHeaders(stranger.token, stranger.slug),
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -151,6 +157,7 @@ describe('feedback summary grouping and access', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback/summary`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
+
     expect(res.status).toBe(200)
   })
 
@@ -159,6 +166,7 @@ describe('feedback summary grouping and access', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback/summary`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
+
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toStrictEqual([])
   })

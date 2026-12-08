@@ -274,9 +274,9 @@ const watchedPageIds = async function watchedPageIds(
  * changes inside a single second, and the alternative is a poll that can never advance.)
  */
 const trimTrailingPartialSecond = function trimTrailingPartialSecond<T extends { createdAt: number }>(
-  rows: Readonly<T[]>,
+  rows: T[],
   limit: number,
-): Readonly<T[]> {
+): T[] {
   if (rows.length !== limit || !Array.isReadonlyArrayNonEmpty(rows)) {
     return rows
   }

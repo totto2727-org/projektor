@@ -340,7 +340,7 @@ export const runMaintenance = (env: CoreEnvironment): Effect.Effect<void, unknow
 }
 
 type RetentionTarget = Readonly<{
-  params: Readonly<unknown[]>
+  params: unknown[]
   table: string
   whereSql: string
 }>

@@ -15,7 +15,9 @@ const readReview = async (request: Fixture['request'], path = detailPath): Promi
   const response = await request(path)
   const html = await response.text()
   assert(response.status === HTTP_OK, html)
+
   expect(html).toContain(`id="${REVIEW_FOCUS}"`)
+
   return html
 }
 
@@ -56,6 +58,7 @@ describe('native issue review targets', () => {
     const savedStatus = persistedStatus(sqlite)
     const cleared = await request(REVIEW_STATUS_PATH, postFields({ ...target, status: 'clear' }))
     const available = await readReview(request, focusPath)
+
     expect({
       selectionStatus: selected.status,
       selectionLink: selected.headers.get('location'),
@@ -89,6 +92,7 @@ describe('native issue review targets', () => {
     sqlite.exec("UPDATE attachments SET review_status = 'changes_requested' WHERE id = 'file-a'")
     const saved = await saveStatus(request, { status: 'done' })
     const viewed = await readReview(request, focusPath)
+
     expect({
       status: saved.status,
       state: persistedStatus(sqlite),
@@ -109,6 +113,7 @@ describe('native issue review notes and authorization', () => {
     const editing = await readReview(request, focusPath)
     const saved = await request(REVIEW_NOTE_PATH, postFields({ ...issueIdentity, body: noteText }))
     const reloaded = await readPage(request(focusPath))
+
     expect({
       status: saved.status,
       location: saved.headers.get('location'),
@@ -119,7 +124,9 @@ describe('native issue review notes and authorization', () => {
       comment: { body: noteText, author_id: 'user-a', issue_id: 'issue-a' },
     })
     expect(editing).toMatch(/<textarea\b[^>]* name="body" required\b/u)
+
     const visibleNotes = [...reloaded.matchAll(new RegExp(`<p>${RegExp.escape(noteText)}</p>`, 'gu'))]
+
     expect(visibleNotes).toHaveLength(1)
   })
 
@@ -133,6 +140,7 @@ describe('native issue review notes and authorization', () => {
     const badStatus = await saveStatus(request, { status: 'approved' })
     const foreignTarget = await saveStatus(request, { attachmentId: 'foreign-review' })
     const foreignIssue = await saveNote(request, { issueId: 'other-issue' })
+
     expect({
       failures: [crossOrigin.status, badStatus.status, foreignTarget.status, foreignIssue.status],
       changed: reviewChanges(sqlite),
@@ -150,6 +158,7 @@ describe('native issue review notes and authorization', () => {
     await readReview(request)
     const status = await saveStatus(request)
     const note = await saveNote(request)
+
     expect({
       failures: [status.status, note.status],
       changed: reviewChanges(sqlite),

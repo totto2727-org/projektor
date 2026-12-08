@@ -19,7 +19,7 @@ const hasTypeKey = Schema.is(Schema.Struct({ type_key: Schema.NonEmptyString }))
  * @returns {string | undefined} The selected project's description, when available.
  */
 export const deriveProjectDescription = function deriveProjectDescription(
-  projects: Readonly<ProjectMeta[]>,
+  projects: ProjectMeta[],
   filterProject: string,
 ): string | undefined {
   const selected = filterProject ? projects.find((project) => project.key === filterProject) : undefined
@@ -34,9 +34,9 @@ export const deriveProjectDescription = function deriveProjectDescription(
  * @returns {Readonly<StatusFilterOption[]>} The supplied status catalog, or the distinct statuses found in the loaded issues.
  */
 export const deriveStatusOptions = function deriveStatusOptions(
-  issues: Readonly<Issue[]>,
-  statuses: Readonly<TaskStatus[]>,
-): Readonly<StatusFilterOption[]> {
+  issues: Issue[],
+  statuses: TaskStatus[],
+): StatusFilterOption[] {
   if (Array.isReadonlyArrayNonEmpty(statuses)) {
     return statuses
   }
@@ -56,9 +56,7 @@ export const deriveStatusOptions = function deriveStatusOptions(
   ]
 }
 
-export const deriveProjectOptions = function deriveProjectOptions(
-  issues: Readonly<Issue[]>,
-): { key: string; name: string }[] {
+export const deriveProjectOptions = function deriveProjectOptions(issues: Issue[]): { key: string; name: string }[] {
   return [
     ...new Map(
       issues
@@ -68,7 +66,7 @@ export const deriveProjectOptions = function deriveProjectOptions(
   ]
 }
 
-export const deriveTypeOptions = function deriveTypeOptions(issues: Readonly<Issue[]>): [string, string][] {
+export const deriveTypeOptions = function deriveTypeOptions(issues: Issue[]): [string, string][] {
   return [
     ...new Map(
       issues.filter((issue) => hasTypeKey(issue)).map((issue) => [issue.type_key, issue.type_name ?? issue.type_key]),

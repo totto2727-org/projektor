@@ -21,7 +21,7 @@ export interface WikiListOptions extends WikiScopeOptions {
   parentId?: string
   type?: string
   status?: string
-  tags?: Readonly<string[]>
+  tags?: string[]
   includeTemplates?: boolean
 }
 export interface WikiPageOptions extends WikiScopeOptions {
@@ -33,10 +33,10 @@ export interface WikiSearchOptions extends Omit<WikiPageOptions, 'visibility'> {
   updatedSince?: number
   type?: string
   status?: string
-  tags?: Readonly<string[]>
+  tags?: string[]
   now: number
   /** Trusted app-authored fragment using alias p. Never accept request SQL. */
-  visibilitySql?: { sql: string; params: Readonly<unknown[]> }
+  visibilitySql?: { sql: string; params: unknown[] }
 }
 
 interface WikiSearchRowColumns {

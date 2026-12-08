@@ -60,7 +60,9 @@ const backfill = async function backfill(
     headers: authHeaders(token, slug),
     method: 'POST',
   })
+
   expect(res.status).toBe(200)
+
   return readNativeJson(res, ApiResults.apiBackfillWikiLinks)
 }
 
@@ -80,14 +82,18 @@ describe('covers PROJ-815: backfillWikiLinks batching, trash, cursor, updatedSin
       .run()
 
     const result = await backfill(token, workspace.slug)
+
     // Only "target" — the trashed page is skipped
     expect(result.processed).toBe(1)
     expect(result).not.toHaveProperty('nextCursor')
 
     const rows = await env.DB.prepare('SELECT * FROM wiki_links WHERE source_page_id = ?').bind(trashedId).all()
+
     expect(rows.results).toHaveLength(0)
+
     // Sanity: the live page was still processed and produced no links of its own.
     const targetRows = await env.DB.prepare('SELECT * FROM wiki_links WHERE source_page_id = ?').bind(targetId).all()
+
     expect(targetRows.results).toHaveLength(0)
   })
 
@@ -143,20 +149,25 @@ describe('wiki link backfill pagination', () => {
     })
 
     const first = await backfill(token, workspace.slug, { pageBudget: 4 })
+
     expect(first.processed).toBe(4)
+
     assert.isDefined(first.nextCursor)
 
     const second = await backfill(token, workspace.slug, {
       pageBudget: 4,
       cursor: first.nextCursor,
     })
+
     expect(second.processed).toBe(4)
+
     assert.isDefined(second.nextCursor)
 
     const third = await backfill(token, workspace.slug, {
       pageBudget: 4,
       cursor: second.nextCursor,
     })
+
     expect(third.processed).toBe(2)
     expect(third).not.toHaveProperty('nextCursor')
   })
@@ -168,6 +179,7 @@ describe('wiki link backfill pagination', () => {
     await insertPage(workspace.id, user.id, { slug: 'new', title: 'New', updatedAt: now })
 
     const result = await backfill(token, workspace.slug, { updatedSince: now - 10 })
+
     expect(result.processed).toBe(1)
   })
 })

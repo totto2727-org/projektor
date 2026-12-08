@@ -21,7 +21,7 @@ export interface Distribution {
   p90?: number
 }
 
-export const summarize = function summarize(durations: Readonly<number[]>): Distribution {
+export const summarize = function summarize(durations: number[]): Distribution {
   if (Array.isReadonlyArrayEmpty(durations)) {
     return { count: NO_EVENTS }
   }
@@ -59,7 +59,7 @@ interface CompletedIssueTiming {
 }
 
 const completedIssueTimings = function completedIssueTimings(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   startField: IssueStartTimeField,
   inWindow: (timestamp: number) => boolean,
 ): CompletedIssueTiming[] {
@@ -76,7 +76,7 @@ const completedIssueTimings = function completedIssueTimings(
 }
 
 export const computeCoreDistributions = function computeCoreDistributions(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   inWindow: (timestamp: number) => boolean,
 ): {
   leadTimes: number[]
@@ -105,7 +105,7 @@ export const computeCoreDistributions = function computeCoreDistributions(
  * out of review. The primary "how much human attention did this take" signal.
  */
 export const computeHumanInterventions = function computeHumanInterventions(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   humanCommentCounts: Map<string, number>,
   inWindow: (timestamp: number) => boolean,
 ): number[] {
@@ -130,7 +130,7 @@ const leaseRatio = function leaseRatio(
  * to [0, 1] — sequential re-leases can sum close to the full cycle but shouldn't exceed it.
  */
 export const computeAutonomyRatios = function computeAutonomyRatios(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   leaseHeldSeconds: Map<string, number>,
   inWindow: (timestamp: number) => boolean,
 ): number[] {
@@ -148,7 +148,7 @@ export const computeAutonomyRatios = function computeAutonomyRatios(
  * same reason as autonomyRatio (sequential re-leases can sum close to the full lead time).
  */
 export const computeFlowEfficiencies = function computeFlowEfficiencies(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   leaseHeldSeconds: Map<string, number>,
   inWindow: (timestamp: number) => boolean,
 ): number[] {
@@ -166,7 +166,7 @@ export const computeFlowEfficiencies = function computeFlowEfficiencies(
  * investigating before they finish and pollute the cycle-time percentiles.
  */
 export const buildAgingWip = function buildAgingWip(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   now: number,
 ): { id: string; status: 'in_progress' | 'in_review'; ageSeconds: number }[] {
   return Array.filterMap(issues, (issue) => {

@@ -51,10 +51,7 @@ const CHUNK_SIZE = D1_BOUND_PARAM_LIMIT - RESERVED_BINDS
  * @param {(chunk: I[]) => Promise<O[]>} op The function that executes one chunk and returns result rows.
  * @returns {Promise<O[]>} The concatenated result rows in chunk order.
  */
-export const inChunks = async function inChunks<I, O>(
-  items: Readonly<I[]>,
-  op: (chunk: I[]) => Promise<O[]>,
-): Promise<O[]> {
+export const inChunks = async function inChunks<I, O>(items: I[], op: (chunk: I[]) => Promise<O[]>): Promise<O[]> {
   const chunks = Iterable.chunksOf(items, CHUNK_SIZE)
   const batches = await globalThis.Array.fromAsync(chunks, op)
   return batches.flat()
@@ -72,7 +69,7 @@ type SelectRows<Row> = RunnableQuery<Row[], 'sqlite'> & PromiseLike<Row[]>
  */
 export const selectInChunks = async function selectInChunks<I, Row>(
   orm: Pick<DrizzleD1Database, 'batch'>,
-  items: Readonly<I[]>,
+  items: I[],
   select: (chunk: I[]) => SelectRows<Row>,
 ): Promise<Row[]> {
   const queries = globalThis.Array.from(Iterable.chunksOf(items, CHUNK_SIZE), select)

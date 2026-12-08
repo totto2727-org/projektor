@@ -52,12 +52,14 @@ describe('migrations', () => {
 
   test('discovers every root migration file in filename order', async () => {
     const files = await archivedFiles()
+
     expect(files.length).toBeGreaterThan(0)
     expect(loadMigrations()).toStrictEqual(await Promise.all(files.map(async (file) => archivedSql(file))))
   })
 
   test('reports a missing migration with its literal native filename', async () => {
     const name = 'missing # migration %.sql'
+
     await expect(readMigration(name)).rejects.toMatchObject({ code: 'ENOENT', path: paths.join(MIGRATIONS_DIR, name) })
   })
 
@@ -65,6 +67,7 @@ describe('migrations', () => {
     const db = migratedDb()
     const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
     const tables = rows.map((row) => row.name)
+
     expect(tables).toStrictEqual(
       expect.arrayContaining(['workspaces', 'users', 'workspace_members', 'projects', 'issues']),
     )
@@ -74,6 +77,7 @@ describe('migrations', () => {
 describe('schema constraints', () => {
   test('rejects a NULL in a NOT NULL column', () => {
     const db = migratedDb()
+
     expect(() =>
       // oxlint-disable-next-line unicorn/no-null -- Bind SQL NULL to exercise SQLite’s actual NOT NULL constraint.
       db.prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)').run('w1', null, 'acme', 0),
@@ -83,6 +87,7 @@ describe('schema constraints', () => {
   test('rejects a duplicate value in a UNIQUE column (workspaces.slug)', () => {
     const db = migratedDb()
     db.prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)').run('w1', 'Acme', 'acme', 0)
+
     expect(() =>
       db
         .prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
@@ -93,6 +98,7 @@ describe('schema constraints', () => {
   test('rejects a duplicate value in a UNIQUE column (users.email)', () => {
     const db = migratedDb()
     db.prepare('INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)').run('u1', 'a@example.com', 'A', 0)
+
     expect(() =>
       db
         .prepare('INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)')
@@ -103,6 +109,7 @@ describe('schema constraints', () => {
   test('rejects a foreign key violation (workspace_members.workspace_id -> workspaces)', () => {
     const db = migratedDb()
     db.prepare('INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)').run('u1', 'a@example.com', 'A', 0)
+
     expect(() =>
       db
         .prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)')
@@ -124,6 +131,7 @@ describe('schema constraints', () => {
     db.prepare('DELETE FROM workspaces WHERE id = ?').run('w1')
 
     const rows = db.prepare('SELECT * FROM workspace_members WHERE workspace_id = ?').all('w1')
+
     expect(rows).toHaveLength(0)
   })
 
@@ -177,6 +185,7 @@ describe('project slug migration', () => {
     ).run('p2', 'w1', 'Start_Line', 'SL2', 1, 1)
 
     const slugSql = await archivedSql(slugFile)
+
     expect(() => {
       Iterable.forEach(splitStatements(slugSql), (stmt) => {
         db.exec(stmt)
@@ -185,6 +194,7 @@ describe('project slug migration', () => {
 
     const rows = db.prepare('SELECT id, slug FROM projects ORDER BY id').all()
     const slugs = rows.map((row) => row.slug)
+
     expect(new Set(slugs).size).toBe(2)
     expect(slugs).toContain('start-line')
     expect(slugs).toContain('start-line-2')

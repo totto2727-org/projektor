@@ -31,6 +31,7 @@ const seedMemberSprintWithViewer = async function seedMemberSprintWithViewer(
 
   return { roles, id }
 }
+
 describe('viewer sprint write permissions', () => {
   test('viewer cannot create a sprint (403)', async () => {
     const roles = await seedWorkspaceRoles()
@@ -45,6 +46,7 @@ describe('viewer sprint write permissions', () => {
         JSON.stringify({ projectId: project.id, name: 'Viewer Sprint' }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -59,6 +61,7 @@ describe('viewer sprint write permissions', () => {
         JSON.stringify({ name: 'Hacked' }),
       ),
     )
+
     expect(patchRes.status).toBe(403)
   })
 
@@ -69,6 +72,7 @@ describe('viewer sprint write permissions', () => {
       headers: authHeaders(roles.viewer.token, roles.workspace.slug),
       method: 'DELETE',
     })
+
     expect(deleteRes.status).toBe(403)
   })
 
@@ -87,9 +91,11 @@ describe('viewer sprint write permissions', () => {
       headers: authHeaders(roles.viewer.token, roles.workspace.slug),
       method: 'POST',
     })
+
     expect(completeRes.status).toBe(403)
   })
 })
+
 describe('sprint move permissions', () => {
   test("covers PROJ-357: write access only on the sprint's project can't move an issue from an ungranted one", async () => {
     const roles = await seedWorkspaceRoles()
@@ -106,7 +112,9 @@ describe('sprint move permissions', () => {
         JSON.stringify({ projectId: projectA.id, name: 'Sprint A' }),
       ),
     )
+
     expect(createRes.status).toBe(201)
+
     const { id: sprintId } = await readNativeJson(createRes, IdResponse)
 
     const foreignIssue = await seedIssue(roles.workspace.id, projectB.id, roles.owner.user.id, {
@@ -121,12 +129,14 @@ describe('sprint move permissions', () => {
         JSON.stringify({ issueIds: [foreignIssue.id] }),
       ),
     )
+
     expect(moveRes.status).toBe(404)
 
     // The issue must be untouched — no partial mutation.
     const row = await env.DB.prepare('SELECT sprint_id FROM issues WHERE id = ?')
       .bind(foreignIssue.id)
       .first<{ sprint_id: string | null }>()
+
     expect(row?.sprint_id).toBeNull()
   })
 
@@ -156,6 +166,7 @@ describe('sprint move permissions', () => {
         JSON.stringify({ issueIds: [issue.id] }),
       ),
     )
+
     expect(moveRes.status).toBe(403)
   })
 })

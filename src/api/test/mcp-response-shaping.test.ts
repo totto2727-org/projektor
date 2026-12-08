@@ -20,8 +20,11 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const { projectId, userId, workspaceId } = issueMcpFixture
     await seedIssue(workspaceId, projectId, userId, { title: 'Minified check' })
     const res = await callIssueFixtureMcpTool(issueMcpFixture, { name: 'list_issues' })
+
     expect(res.error).toBeUndefined()
+
     const text = readNativeMcpResultText(res.result)
+
     expect(text).not.toContain('\n')
     expect(text).not.toContain('  ')
     expect(parseNativeMcpText(text, ItemsResponse).items).toBeInstanceOf(globalThis.Array)
@@ -36,6 +39,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(res, Schema.Record(Schema.String, Schema.Unknown))
+
     // The relationship keys are absent, but empty collections are still part of a complete issue.
     expect(issue.links).toStrictEqual([])
     expect(issue.customFields).toStrictEqual([])
@@ -49,8 +53,11 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const { projectId, userId, workspaceId } = issueMcpFixture
     const { id } = await seedIssue(workspaceId, projectId, userId, { title: 'Compact me' })
     const res = await callIssueFixtureMcpTool(issueMcpFixture, { arguments: { id }, name: 'get_issue' })
+
     expect(res.error).toBeUndefined()
+
     const issue = parseNativeMcpText(readNativeMcpResultText(res.result), JsonRecordResponse)
+
     expect(
       ['links', 'rollup', 'customFields', 'sprint_id', 'assignee_id', 'parent_id', 'labels'].filter(
         (field) => field in issue,
@@ -67,8 +74,11 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const { projectId, userId, workspaceId } = issueMcpFixture
     const { id } = await seedIssue(workspaceId, projectId, userId, { title: 'Verbose me' })
     const res = await callIssueFixtureMcpTool(issueMcpFixture, { arguments: { id, verbose: true }, name: 'get_issue' })
+
     expect(res.error).toBeUndefined()
+
     const issue = parseNativeMcpText(readNativeMcpResultText(res.result), JsonRecordResponse)
+
     expect(issue).toMatchObject({
       links: [],
       customFields: [],

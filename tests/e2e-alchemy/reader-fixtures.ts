@@ -39,7 +39,7 @@ type ReaderFixtures = Readonly<{
   shareToken: string
   sourceId: string
   sourceName: string
-  sprints: Readonly<{ status: string; name: string }[]>
+  sprints: { status: string; name: string }[]
   user: Readonly<{ email: string }>
   wiki: Readonly<{ slug: string; title?: string }>
 }>

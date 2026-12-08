@@ -33,11 +33,13 @@ describe('wiki move forms', () => {
       `<option value>No parent (root)</option><option value="${PARENT}">Folder</option></select>`,
       '<label for="wiki-parent">New parent page</label>',
     ]
+
     expect(expectedControls.filter((markup) => !article.includes(markup))).toStrictEqual([])
 
     const parent = db.sqlite.prepare("SELECT parent_id FROM wiki_pages WHERE id = 'page'")
     const moved = await request(MOVE_GUIDE, postForm({ parentId: PARENT }))
     const updated = await responseBody(request(GUIDE))
+
     expect({
       status: moved.status,
       location: moved.headers.get('location'),
@@ -46,6 +48,7 @@ describe('wiki move forms', () => {
     }).toStrictEqual({ status: 303, location: GUIDE, parent: PARENT, nested: true })
 
     const rooted = await request(MOVE_GUIDE, postForm({ parentId: '' }))
+
     expect([rooted.status, rooted.headers.get('location')]).toStrictEqual([303, GUIDE])
     expect(parent.get()?.parent_id).toBeNull()
   })
@@ -62,6 +65,7 @@ describe('wiki move forms', () => {
     const cycle = await request(MOVE_GUIDE, postForm({ parentId: DESCENDANT }))
     const hidden = await request(MOVE_GUIDE, postForm({ parentId: 'hidden-page' }))
     const missing = await request(MOVE_GUIDE, postForm())
+
     expect([foreign.status, cycle.status, hidden.status, missing.status]).toStrictEqual([403, 400, 404, 400])
     expect(stored.get()).toStrictEqual(before)
   })
@@ -103,6 +107,7 @@ describe('wiki forms in a selected project', () => {
       responseBody(request('/wiki/hidden-guide/revisions/hidden-rev?workspace=team&projectId=hidden')),
     ])
     const baseRevisionId = 'current-project-rev'
+
     expect({
       move: article.includes('method="post" action="/wiki/hidden-page/move?workspace=team&amp;projectId=hidden"'),
       restore: historyPage.includes(
@@ -110,10 +115,12 @@ describe('wiki forms in a selected project', () => {
       ),
       revision: historyPage.includes(`<input type="hidden" name="baseRevisionId" value="${baseRevisionId}">`),
     }).toStrictEqual({ move: true, restore: true, revision: true })
+
     const moveBody = postForm({ parentId: PROJECT_PARENT })
     const restoreBody = postForm({ baseRevisionId })
     const before = stored.get()
     db.sqlite.exec("UPDATE group_project_grants SET role = 'viewer'")
+
     expect([await statusOf(request(move, moveBody)), await statusOf(request(restore, restoreBody))]).toStrictEqual([
       403, 403,
     ])
@@ -121,9 +128,12 @@ describe('wiki forms in a selected project', () => {
 
     db.sqlite.exec("UPDATE group_project_grants SET role = 'member'")
     const invalid = await request(move, postForm({ parentId: PARENT }))
+
     expect([invalid.status, stored.get()]).toStrictEqual([400, before])
+
     const moved = await request(move, moveBody)
     const restored = await request(restore, restoreBody)
+
     expect({
       move: [moved.status, moved.headers.get('location')],
       restore: [restored.status, restored.headers.get('location')],
@@ -160,6 +170,7 @@ describe('wiki revision restore forms', () => {
     const foreign = await request(RESTORE_GUIDE, crossOrigin({ baseRevisionId }))
     const missing = await request(RESTORE_GUIDE, postForm())
     const empty = await request(RESTORE_GUIDE, postForm({ baseRevisionId: '' }))
+
     expect([foreign.status, missing.status, empty.status]).toStrictEqual([403, 400, 400])
     expect(history()).toStrictEqual(before)
   })
@@ -168,6 +179,7 @@ describe('wiki revision restore forms', () => {
     const { request } = fixture()
     const restored = await request(RESTORE_GUIDE, postForm({ baseRevisionId: 'rev' }))
     const updated = await responseBody(request(GUIDE))
+
     expect(restored.status).toBe(303)
     expect(updated).toMatch(/<div[^>]* class="markdown-content [^"]*">\s*<p>Initial<\/p>\s*<\/div>/u)
   })
@@ -180,10 +192,13 @@ describe('wiki revision restore forms', () => {
       edit,
       postForm({ ...fields, title: 'Guide', content: 'A newer publication', intent: 'publish' }),
     )
+
     expect(published.status).toBe(303)
+
     const publishedHistory = history()
     const stale = await request(RESTORE_GUIDE, postForm({ baseRevisionId: 'current-rev' }))
     const current = await responseBody(request(GUIDE))
+
     expect({
       status: stale.status,
       history: history(),
@@ -193,6 +208,7 @@ describe('wiki revision restore forms', () => {
     const { baseRevisionId } = editPreconditions(db, 'guide')
     const restored = await request(RESTORE_GUIDE, postForm({ baseRevisionId }))
     const updated = await responseBody(request(GUIDE))
+
     expect({
       status: restored.status,
       location: restored.headers.get('location'),

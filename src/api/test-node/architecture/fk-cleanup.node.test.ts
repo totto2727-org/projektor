@@ -89,7 +89,7 @@ const camel = function camel(snake: string): string {
   return snake.replaceAll(/_(?<letter>[a-z])/gu, (_match, letter: string) => letter.toUpperCase())
 }
 
-const cleanupProblems = async (key: string, refs: Readonly<string[]>): Promise<string[]> => {
+const cleanupProblems = async (key: string, refs: string[]): Promise<string[]> => {
   const [child] = key.split(' -> ')
   const sources = await Promise.all(refs.map(async (ref) => ({ ref, src: await declarationSource(ref) })))
   const problems = sources.filter(({ src }) => Predicate.isNullish(src)).map(({ ref }) => `${key}: ${ref} not found`)
@@ -114,6 +114,7 @@ describe('covers PROJ-923: FK ON DELETE actions have explicit app cleanup', asyn
 
   test('every FK with ON DELETE has an allowlist entry', () => {
     const missing = [...declared].filter((declarationKey) => !(declarationKey in FK_CLEANUP_ALLOWLIST))
+
     expect(
       missing,
       "New FK with ON DELETE: D1 won't reliably run it. Clean up explicitly in the parent's delete path and add an entry to fk-cleanup-allowlist.ts (AGENTS.md: 'Deletes never rely on FK cascades').",
@@ -131,6 +132,7 @@ describe('covers PROJ-923: FK ON DELETE actions have explicit app cleanup', asyn
   test('every cleanedBy reference exists and mentions the child table', async () => {
     const results = await Promise.all(cleanupReferences.map(async ({ key, refs }) => cleanupProblems(key, refs)))
     const problems = results.flat()
+
     expect(problems).toStrictEqual([])
   })
 })

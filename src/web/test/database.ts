@@ -1,6 +1,5 @@
 import type { SQLInputValue, SQLOutputValue } from 'node:sqlite'
 
-import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
 import { String, Predicate } from 'effect'
 
 import { migratedDb } from '#db/test/helpers.ts'

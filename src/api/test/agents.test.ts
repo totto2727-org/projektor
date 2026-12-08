@@ -22,17 +22,23 @@ describe('agent sessions', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Test Issue' })
 
     const res = await registerAgent({ slug, token }, { name: 'test-agent', issueId: issue.id })
+
     expect(res.status).toBe(201)
+
     const session = await readNativeJson(res, Schema.Struct({ id: Schema.String, status: Schema.String }))
+
     expect(isNonEmptyText(session.id)).toBe(true)
     expect(session.status).toBe('active')
 
     const listRes = await fetchNativeApi(`http://localhost/api/agents?issueId=${issue.id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(listRes.status).toBe(200)
+
     const bodyShape = Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable) })
     const body = await readNativeJson(listRes, bodyShape)
+
     expect(body.items.some((item) => item.id === session.id)).toBe(true)
   })
 
@@ -41,7 +47,9 @@ describe('agent sessions', () => {
     projectFixture: { slug, token },
   }) => {
     const res = await registerAgent({ slug, token }, { name: 'heartbeat-agent' })
+
     expect(res.status).toBe(201)
+
     const session = await readNativeJson(res, IdResponse)
 
     // Heartbeat should succeed
@@ -49,8 +57,11 @@ describe('agent sessions', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(hbRes.status).toBe(200)
+
     const updated = await readNativeJson(hbRes, Schema.Struct({ lastHeartbeatAt: Schema.Number }))
+
     expect(updated.lastHeartbeatAt).toSatisfy(Predicate.isNumber)
 
     // Backdate the heartbeat to simulate staleness (> 120s ago)
@@ -61,28 +72,40 @@ describe('agent sessions', () => {
     const listRes = await fetchNativeApi('http://localhost/api/agents', {
       headers: authHeaders(token, slug),
     })
+
     expect(listRes.status).toBe(200)
+
     const listBodyShape = Schema.Struct({
       items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
     })
     const listBody = await readNativeJson(listRes, listBodyShape)
+
     expect(listBody.items.some((item) => item.id === session.id)).toBe(false)
   })
+})
+
+describe('agent sessions (continued)', () => {
+  beforeEach<AgentApiTestContext>(seedAgentContext)
 
   // A3: end -> status='ended', excluded from active list
   test<AgentApiTestContext>('a3: POST /:id/end sets status=ended and excludes session from active list', async ({
     projectFixture: { slug, token },
   }) => {
     const res = await registerAgent({ slug, token }, { name: 'end-agent' })
+
     expect(res.status).toBe(201)
+
     const session = await readNativeJson(res, IdResponse)
 
     const endRes = await fetchNativeApi(`http://localhost/api/agents/${session.id}/end`, {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(endRes.status).toBe(200)
+
     const ended = await readNativeJson(endRes, Schema.Struct({ endedAt: Schema.Number, status: Schema.String }))
+
     expect(ended.status).toBe('ended')
     expect(ended.endedAt).toBeGreaterThan(0)
 
@@ -94,9 +117,11 @@ describe('agent sessions', () => {
       items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
     })
     const listBody = await readNativeJson(listRes, listBodyShape)
+
     expect(listBody.items.some((item) => item.id === session.id)).toBe(false)
   })
 })
+
 describe('agent registration and isolation', () => {
   beforeEach<AgentApiTestContext>(seedAgentContext)
 
@@ -104,12 +129,16 @@ describe('agent registration and isolation', () => {
     projectFixture: { slug, token },
   }) => {
     const agentRes = await registerAgent({ slug, token }, { name: 'bot' })
+
     expect(agentRes.status).toBe(201)
+
     const agentSession = await readNativeJson(agentRes, JsonRecordResponse)
     const missing = new Set(['kind', 'issueId', 'endedAt'])
+
     expect(Object.keys(agentSession).filter((field) => missing.has(field))).toStrictEqual([])
 
     const humanRes = await registerAgent({ slug, token }, { name: 'human-user', kind: 'human' })
+
     expect(humanRes.status).toBe(400)
 
     const listRes = await fetchNativeApi('http://localhost/api/agents', {
@@ -121,6 +150,7 @@ describe('agent registration and isolation', () => {
     const listBody = await readNativeJson(listRes, listBodyShape)
     const agent = listBody.items.find((item) => item.id === agentSession.id)
     assert(agent)
+
     expect(Object.keys(agent).filter((field) => missing.has(field))).toStrictEqual([])
     expect(listBody.items.some((item) => item.name === 'human-user')).toBe(false)
   })
@@ -143,6 +173,7 @@ describe('agent registration and isolation', () => {
       items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
     })
     const listBody = await readNativeJson(listRes, listBodyShape)
+
     expect(listBody.items.some((item) => item.id === session.id)).toBe(false)
 
     // Heartbeat from Y -> 404
@@ -150,6 +181,7 @@ describe('agent registration and isolation', () => {
       headers: authHeaders(other.token, other.workspace.slug),
       method: 'POST',
     })
+
     expect(hbRes.status).toBe(404)
 
     // End from Y -> 404
@@ -157,9 +189,11 @@ describe('agent registration and isolation', () => {
       headers: authHeaders(other.token, other.workspace.slug),
       method: 'POST',
     })
+
     expect(endRes.status).toBe(404)
   })
 })
+
 describe('session errors and listing', () => {
   beforeEach<AgentApiTestContext>(seedAgentContext)
 
@@ -168,6 +202,7 @@ describe('session errors and listing', () => {
   }) => {
     // oxlint-disable-next-line rules/no-empty-object -- A valid JSON object lacking name must reach agent validation instead of failing JSON parsing.
     const res = await registerAgent({ slug, token }, {})
+
     expect(res.status).toBe(400)
   })
 
@@ -175,6 +210,7 @@ describe('session errors and listing', () => {
     projectFixture: { slug, token },
   }) => {
     const res = await registerAgent({ slug, token }, { name: 'orphan', issueId: await runTestEffect(fixtureUuid) })
+
     expect(res.status).toBe(404)
   })
 
@@ -185,6 +221,7 @@ describe('session errors and listing', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -195,6 +232,7 @@ describe('session errors and listing', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -212,6 +250,7 @@ describe('session errors and listing', () => {
     })
     const body = await readNativeJson(listRes, bodyShape)
     const names = body.items.map((item) => item.name)
+
     expect(names).toContain('agent-1')
     expect(names).toContain('agent-2')
   })

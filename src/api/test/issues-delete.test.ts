@@ -39,7 +39,7 @@ const ONE_ROW = 1
 const TWO_ROWS = 2
 type TableCountCheck = Readonly<[sql: string, expected: number, ...params: unknown[]]>
 
-const expectTableCounts = async function expectTableCounts(checks: Readonly<TableCountCheck[]>): Promise<void> {
+const expectTableCounts = async function expectTableCounts(checks: TableCountCheck[]): Promise<void> {
   await runInOrder(checks, async ([sql, expected, ...params]): Promise<void> => {
     await expect(tableCount(sql, ...params)).resolves.toBe(expected)
   })
@@ -189,13 +189,16 @@ const uploadIssueAttachment = async function uploadIssueAttachment(
     headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Slug': slug },
     method: 'POST',
   })
+
   expect(uploadRes.status).toBe(201)
+
   const { id: attachmentId } = await readNativeJson(uploadRes, IdResponse)
   const result = await env.DB.prepare('SELECT r2_key FROM attachments WHERE id = ?')
     .bind(attachmentId)
     .first<{ r2_key: string }>()
   const r2Key = result?.r2_key
   assert(isNonEmptyText(r2Key), 'Expected the attachment to have an R2 key')
+
   await expect(env.R2.get(r2Key)).resolves.not.toBeNull()
 
   return r2Key
@@ -210,16 +213,19 @@ const expectDetachedReferences = async function expectDetachedReferences(
   const session = await env.DB.prepare('SELECT issue_id FROM agent_sessions WHERE id = ?')
     .bind(agentSessionId)
     .first<{ issue_id: string | null }>()
+
   expect(session?.issue_id).toBeNull()
 
   const fb = await env.DB.prepare('SELECT linked_issue_id FROM feedback WHERE id = ?')
     .bind(feedbackId)
     .first<{ linked_issue_id: string | null }>()
+
   expect(fb?.linked_issue_id).toBeNull()
 
   const child = await env.DB.prepare('SELECT parent_id FROM issues WHERE id = ?')
     .bind(childId)
     .first<{ parent_id: string | null }>()
+
   expect(child?.parent_id).toBeNull()
 }
 
@@ -258,6 +264,7 @@ describe('deleteIssue — dependent row cleanup (PROJ-922)', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(deleteRes.status).toBe(200)
 
     // --- assert: nothing references the deleted issue any more ---
@@ -265,6 +272,7 @@ describe('deleteIssue — dependent row cleanup (PROJ-922)', () => {
     await expect(
       env.DB.prepare('SELECT issue_id FROM issues_fts WHERE issue_id = ?').bind(issueId).first(),
     ).resolves.toBeNull()
+
     await expectTableCounts([
       ['SELECT COUNT(*) AS n FROM issue_comments WHERE issue_id = ?', NO_ROWS, issueId],
       ['SELECT COUNT(*) AS n FROM share_tokens WHERE issue_id = ?', NO_ROWS, issueId],
@@ -289,6 +297,7 @@ describe('deleteIssue — dependent row cleanup (PROJ-922)', () => {
     ])
 
     await expectDetachedReferences(agentSessionId, feedbackId, childId)
+
     // R2 object for the attachment is gone too.
     await expect(env.R2.get(r2Key)).resolves.toBeNull()
 
@@ -326,10 +335,13 @@ describe("covers PROJ-922: deleteIssue refuses another workspace's issue", () =>
       headers: buildRequesterHeaders(testFixture.token, testFixture.slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(404)
+
     const kept = await env.DB.prepare('SELECT COUNT(*) AS n FROM issue_comments WHERE issue_id = ?')
       .bind(bIssue.id)
       .first<{ n: number }>()
+
     expect(kept?.n).toBe(1)
   })
 })

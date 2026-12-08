@@ -53,6 +53,7 @@ describe('covers MCP prompts', () => {
     const prompt = json.result.prompts.find((listedPrompt) => listedPrompt.name === 'epic-goal')
     assert.isDefined(prompt)
     const argNames = prompt.arguments.map((argument) => argument.name)
+
     expect(argNames).toStrictEqual(['epicRef', 'variant', 'reviewModel', 'cadence', 'checkpointInterval'])
     expect(prompt.arguments.find((argument) => argument.name === 'epicRef')?.required).toBe(true)
     expect(prompt.arguments.find((argument) => argument.name === 'variant')?.required).toBe(false)
@@ -66,6 +67,7 @@ describe('covers MCP prompts', () => {
         arguments: { epicRef: `PROJ-${epicNumber}` },
       }),
     )
+
     expect(json.result.messages).toMatchObject([{ role: 'user', content: { type: 'text' } }])
     expect(json.result.messages[0].content.text).toContain('Ship the widget')
     expect(json.result.messages[0].content.text).toContain('Self-feed (bounded)')
@@ -88,6 +90,7 @@ describe('covers MCP prompts', () => {
       }),
     )
     const { text } = json.result.messages[0].content
+
     expect(text).toContain('Self-feed (full)')
     expect(text).toContain('every 5 completed tickets')
     expect(text).toContain('adversarial sonnet review')
@@ -103,6 +106,7 @@ describe('covers MCP prompts', () => {
       }),
     )
     const { text } = json.result.messages[0].content
+
     expect(text).toContain('every 2 completed tickets')
     expect(text).toContain('every 10 completed tickets')
   })
@@ -115,6 +119,7 @@ describe('covers MCP prompts', () => {
         name: 'epic-goal',
       }),
     )
+
     expect(json.error.code).toBe(-32_603)
     expect(json.error.message).toContain('not found')
   })
@@ -126,6 +131,7 @@ describe('covers MCP prompts', () => {
         name: 'does-not-exist',
       }),
     )
+
     expect(json.error.message).toContain('does-not-exist')
     expect(json.error.code).toBe(-32_602)
   })

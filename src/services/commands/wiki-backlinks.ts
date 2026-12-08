@@ -85,7 +85,7 @@ export interface WikiBacklink {
 // Resolves which of `rows` (all project-scoped) the caller has an effective grant on.
 const visibleSourcePageIds = async function visibleSourcePageIds(
   ctx: ServiceCtx,
-  rows: Readonly<{ pageId: string; projectId: string | null }[]>,
+  rows: { pageId: string; projectId: string | null }[],
 ): Promise<string[]> {
   if (Array.isReadonlyArrayEmpty(rows)) {
     return []

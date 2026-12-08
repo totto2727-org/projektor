@@ -23,6 +23,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(first.status).toBe(201)
 
       const second = await fetchNativeApi('http://localhost/api/wiki', {
@@ -30,6 +31,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(second.status).toBe(409)
     },
   ],
@@ -48,6 +50,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(409)
     },
   ],
@@ -60,6 +63,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -72,6 +76,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(201)
       await expect(readNativeJson(res, SlugResponse)).resolves.toHaveProperty('slug', 'view-page')
     },
@@ -91,6 +96,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'PUT',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -103,6 +109,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -121,6 +128,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'PUT',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -133,14 +141,18 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(201)
+
       const page = await readNativeJson(res, IdAndSlugResponse)
+
       expect(page.slug).toMatch(/^page-[0-9a-f]{8}$/u)
 
       const getRes = await fetchNativeApi(`http://localhost/api/wiki/${page.slug}`, {
         headers: authHeaders(token, slug),
       })
       const fetched = await readNativeJson(getRes, Schema.Struct({ title: Schema.String }))
+
       expect(fetched.title).toBe('測試')
     },
   ],
@@ -153,8 +165,11 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(201)
+
       const page = await readNativeJson(res, SlugResponse)
+
       expect(page.slug).toMatch(/^page-[0-9a-f]{8}$/u)
     },
   ],
@@ -167,6 +182,7 @@ const slugResolutionCases: WikiCase[] = [
         { arguments: { content: 'v1', slug: 'a/b', title: 'Nested' }, name: 'create_wiki_page' },
         authHeaders(token, slug),
       )
+
       expect(isMcpError(res)).toBe(false)
       expect(toolError(res)?.code).toBe('validation')
     },
@@ -195,6 +211,7 @@ const slugResolutionCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(isMcpError(res)).toBe(false)
       expect(toolError(res)?.code).toBe('validation')
     },
@@ -244,6 +261,7 @@ const slugResolutionCases: WikiCase[] = [
       const newRes = await fetchNativeApi('http://localhost/api/wiki/operations-admin-allow-list', {
         headers: authHeaders(token, slug),
       })
+
       expect(newRes.status).toBe(200)
 
       /*
@@ -259,6 +277,7 @@ const slugResolutionCases: WikiCase[] = [
         ),
         SlugResponse,
       )
+
       expect(oldPage.slug).toBe('operations-admin-allow-list')
     },
   ],
@@ -271,6 +290,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -283,6 +303,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(201)
       await expect(readNativeJson(res, SlugResponse)).resolves.toHaveProperty('slug', 'index-page')
     },
@@ -302,6 +323,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'PUT',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -315,6 +337,7 @@ const slugResolutionCases: WikiCase[] = [
         method: 'POST',
       })
       const created = await readNativeJson(createRes, SlugResponse)
+
       expect(created.slug).toBe('roadmap')
 
       const updateRes = await fetchNativeApi('http://localhost/api/wiki/roadmap', {
@@ -322,19 +345,24 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'PUT',
       })
+
       expect(updateRes.status).toBe(200)
+
       const updated = await readNativeJson(updateRes, Schema.Struct({ url: Schema.String }))
+
       expect(updated.url).toBe('/wiki/product-roadmap')
 
       const newRes = await fetchNativeApi('http://localhost/api/wiki/product-roadmap', {
         headers: authHeaders(token, slug),
       })
+
       expect(newRes.status).toBe(200)
 
       const oldRes = await fetchNativeApi('http://localhost/api/wiki/roadmap', {
         headers: authHeaders(token, slug),
       })
       const oldPage = await readNativeJson(oldRes, Schema.Struct({ slug: Schema.String, title: Schema.String }))
+
       expect({ status: oldRes.status, page: oldPage }).toMatchObject({
         status: 200,
         page: { slug: 'product-roadmap', title: 'Roadmap' },
@@ -361,6 +389,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'PUT',
       })
+
       expect(res.status).toBe(409)
     },
   ],
@@ -388,12 +417,14 @@ const slugResolutionCases: WikiCase[] = [
       const originalRes = await fetchNativeApi('http://localhost/api/wiki/docs', {
         headers: authHeaders(token, slug),
       })
+
       expect(originalRes.status).toBe(200)
       await expect(readNativeJson(originalRes, SlugResponse)).resolves.toHaveProperty('slug', 'docs-v3')
 
       const intermediateRes = await fetchNativeApi('http://localhost/api/wiki/docs-v2', {
         headers: authHeaders(token, slug),
       })
+
       expect(intermediateRes.status).toBe(200)
       await expect(readNativeJson(intermediateRes, SlugResponse)).resolves.toHaveProperty('slug', 'docs-v3')
     },
@@ -419,13 +450,17 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(reclaimRes.status).toBe(201)
 
       const res = await fetchNativeApi('http://localhost/api/wiki/old-name', {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
+
       const page = await readNativeJson(res, Schema.Struct({ title: Schema.String }))
+
       expect(page.title).toBe('Reclaimed')
     },
   ],
@@ -440,6 +475,7 @@ const slugResolutionCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(first.status).toBe(201)
 
       const second = await fetchNativeApi(
@@ -450,8 +486,11 @@ const slugResolutionCases: WikiCase[] = [
           JSON.stringify({ content: 'workspace two', title: 'Shared Name' }),
         ),
       )
+
       expect(second.status).toBe(201)
+
       const secondPage = await readNativeJson(second, SlugResponse)
+
       expect(secondPage.slug).toBe('shared-name')
     },
   ],
@@ -476,6 +515,7 @@ const slugResolutionCases: WikiCase[] = [
       const crossWorkspaceRes = await fetchNativeApi('http://localhost/api/wiki/isolated', {
         headers: authHeaders(other.token, other.workspace.slug),
       })
+
       expect(crossWorkspaceRes.status).toBe(404)
 
       // A page in the other workspace is free to use "isolated" as its own live slug.
@@ -487,6 +527,7 @@ const slugResolutionCases: WikiCase[] = [
           JSON.stringify({ content: 'other workspace', slug: 'isolated', title: 'Isolated' }),
         ),
       )
+
       expect(createRes.status).toBe(201)
     },
   ],
@@ -502,6 +543,7 @@ const slugResolutionCases: WikiCase[] = [
         ),
         SlugResponse,
       )
+
       expect(created.slug).toBe('handbook')
 
       const updatedResult = mcpData(
@@ -512,6 +554,7 @@ const slugResolutionCases: WikiCase[] = [
         ),
         Schema.Struct({ url: Schema.String }),
       )
+
       expect(updatedResult.url).toBe('/wiki/team-handbook')
 
       const oldPage = mcpData(
@@ -522,6 +565,7 @@ const slugResolutionCases: WikiCase[] = [
         ),
         SlugResponse,
       )
+
       expect(oldPage.slug).toBe('team-handbook')
     },
   ],
@@ -539,6 +583,7 @@ const slugResolutionCases: WikiCase[] = [
         { arguments: { title: 'Conflict Page' }, name: 'create_wiki_page' },
         authHeaders(token, slug),
       )
+
       expect(isMcpError(res)).toBe(false)
       expect(toolError(res)?.code).toBe('conflict')
     },
@@ -549,6 +594,7 @@ const slugResolutionCases: WikiCase[] = [
 describe('wiki slug uniqueness and redirects (PROJ-483)', () => {
   test.for(slugResolutionCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

@@ -45,8 +45,11 @@ const patchOperationsCases: WikiCase[] = [
           text: 'Extra alpha line.',
         }),
       )
+
       expect(res.status).toBe(200)
+
       const page = await getPage('patch-append')
+
       expect(page.content).toContain('Alpha body.\n\nExtra alpha line.')
       expect(page.content).toContain('## Beta\nBeta body.')
     },
@@ -64,8 +67,11 @@ const patchOperationsCases: WikiCase[] = [
           text: 'Replaced alpha body.',
         }),
       )
+
       expect(res.status).toBe(200)
+
       const page = await getPage('patch-replace')
+
       expect(page.content).toContain('## Alpha\nReplaced alpha body.')
       expect(page.content).not.toContain('Alpha body.\n')
       expect(page.content).toContain('## Beta\nBeta body.')
@@ -84,10 +90,13 @@ const patchOperationsCases: WikiCase[] = [
           text: 'Inserted line.',
         }),
       )
+
       expect(res.status).toBe(200)
+
       const page = await getPage('patch-insert')
       const inserted = page.content.indexOf('Inserted line.')
       const body = page.content.indexOf('Alpha body.')
+
       expect(inserted).toBeGreaterThan(-1)
       expect(inserted).toBeLessThan(body)
     },
@@ -101,8 +110,11 @@ const patchOperationsCases: WikiCase[] = [
         'http://localhost/api/wiki/patch-append-page',
         patchWithoutRevision(authHeaders(token, slug), { op: 'append_to_page', text: '## Gamma\nGamma body.' }),
       )
+
       expect(res.status).toBe(200)
+
       const page = await getPage('patch-append-page')
+
       expect(page.content.trim().endsWith('## Gamma\nGamma body.')).toBe(true)
     },
   ],
@@ -132,6 +144,7 @@ const patchOperationsCases: WikiCase[] = [
         Schema.Struct({ id: Schema.String, summary: Schema.optional(Schema.String) }),
       ).pipe(Schema.mutable)
       const revisions = await readNativeJson(revRes, revisionsShape)
+
       expect(revisions).toHaveLength(1)
       expect(revisions[0].summary).toBe('added alpha detail')
 
@@ -139,6 +152,7 @@ const patchOperationsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const snapshot = await readNativeJson(snapshotRes, Schema.Struct({ content: Schema.String }))
+
       expect(snapshot.content).toBe(TWO_SECTIONS)
     },
   ],
@@ -151,8 +165,11 @@ const patchOperationsCases: WikiCase[] = [
         'http://localhost/api/wiki/patch-missing-heading',
         patchWithoutRevision(authHeaders(token, slug), { op: 'append_to_section', heading: 'Gamma', text: 'x' }),
       )
+
       expect(res.status).toBe(404)
+
       const body = await readNativeJson(res, Schema.Struct({ currentHeadings: FieldMessages, error: Schema.String }))
+
       expect(body.currentHeadings).toStrictEqual(['Alpha', 'Beta'])
     },
   ],
@@ -164,6 +181,7 @@ const patchOperationsCases: WikiCase[] = [
       const revRes = await req('http://localhost/api/wiki/patch-disjoint/revisions', {
         headers: authHeaders(token, slug),
       })
+
       // No revisions yet (page just created) and the base declares no revision.
       await expect(readNativeJson(revRes, JsonListResponse)).resolves.toHaveLength(0)
 
@@ -176,6 +194,7 @@ const patchOperationsCases: WikiCase[] = [
           text: 'From agent A.',
         }),
       )
+
       expect(resA.status).toBe(200)
 
       /*
@@ -191,9 +210,11 @@ const patchOperationsCases: WikiCase[] = [
           text: 'From agent B.',
         }),
       )
+
       expect(resB.status).toBe(200)
 
       const page = await getPage('patch-disjoint')
+
       expect(page.content).toContain('Alpha body.\n\nFrom agent A.')
       expect(page.content).toContain('Beta body.\n\nFrom agent B.')
     },
@@ -226,11 +247,14 @@ const patchOperationsCases: WikiCase[] = [
           text: 'From agent B.',
         }),
       )
+
       expect(res.status).toBe(409)
+
       const body = await readNativeJson(
         res,
         Schema.Struct({ currentRevisionId: Schema.String, diff: Schema.String, error: Schema.String }),
       )
+
       expect(body.currentRevisionId).toSatisfy(Predicate.isString)
       expect(body.diff).toContain('From agent A.')
     },
@@ -243,6 +267,7 @@ const patchOperationsCases: WikiCase[] = [
       const revRes = await req('http://localhost/api/wiki/patch-deleted-section/revisions', {
         headers: authHeaders(token, slug),
       })
+
       await expect(readNativeJson(revRes, JsonListResponse)).resolves.toHaveLength(0)
 
       // Someone replaces the whole page, removing the Beta heading entirely.
@@ -255,8 +280,11 @@ const patchOperationsCases: WikiCase[] = [
         'http://localhost/api/wiki/patch-deleted-section',
         patchWithoutRevision(authHeaders(token, slug), { op: 'append_to_section', heading: 'Beta', text: 'x' }),
       )
+
       expect(res.status).toBe(404)
+
       const body = await readNativeJson(res, Schema.Struct({ currentHeadings: FieldMessages }))
+
       expect(body.currentHeadings).toStrictEqual(['Alpha'])
     },
   ],
@@ -270,7 +298,9 @@ const patchOperationsCases: WikiCase[] = [
         'http://localhost/api/wiki/patch-frontmatter',
         patchWithoutRevision(authHeaders(token, slug), { op: 'append_to_section', heading: 'Alpha', text: 'More.' }),
       )
+
       expect(res.status).toBe(200)
+
       const getRes = await req('http://localhost/api/wiki/patch-frontmatter', {
         headers: authHeaders(token, slug),
       })
@@ -278,6 +308,7 @@ const patchOperationsCases: WikiCase[] = [
         getRes,
         Schema.Struct({ content: Schema.String, status: Schema.String, type: Schema.String }),
       )
+
       expect(page.content).toContain('type: runbook')
       expect(page.type).toBe('runbook')
       expect(page.status).toBe('current')
@@ -297,6 +328,7 @@ const patchOperationsCases: WikiCase[] = [
           JSON.stringify({ content: TWO_SECTIONS, slug: 'patch-viewer', title: 'Patch Viewer' }),
         ),
       )
+
       expect(createRes.status).toBe(201)
 
       await resetRateLimits()
@@ -313,6 +345,7 @@ const patchOperationsCases: WikiCase[] = [
           }),
         ),
       )
+
       expect(res.status).toBe(403)
     },
   ],
@@ -335,6 +368,7 @@ const patchOperationsCases: WikiCase[] = [
           }),
         ),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -362,6 +396,7 @@ const patchOperationsCases: WikiCase[] = [
           }),
         ),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -378,7 +413,9 @@ const patchOperationsCases: WikiCase[] = [
           text: 'First edit.',
         }),
       )
+
       expect(firstRes.status).toBe(200)
+
       const revisionsResponse = await req('http://localhost/api/wiki/patch-append-stale-base/revisions', {
         headers: authHeaders(token, slug),
       })
@@ -396,8 +433,11 @@ const patchOperationsCases: WikiCase[] = [
           }),
         ),
       )
+
       expect(res.status).toBe(200)
+
       const page = await getPage('patch-append-stale-base')
+
       expect(page.content.trim().endsWith('Appended after stale base.')).toBe(true)
     },
   ],
@@ -426,6 +466,7 @@ const patchOperationsCases: WikiCase[] = [
         text: 'From MCP agent A.',
         baseRevision: { kind: 'no-revision' },
       })
+
       expect(isMcpError(okA)).toBe(false)
 
       const okB = await mcp('patch_wiki_page', {
@@ -435,6 +476,7 @@ const patchOperationsCases: WikiCase[] = [
         text: 'From MCP agent B.',
         baseRevision: { kind: 'no-revision' },
       })
+
       expect(isMcpError(okB)).toBe(false)
 
       const conflict = await mcp('patch_wiki_page', {
@@ -445,6 +487,7 @@ const patchOperationsCases: WikiCase[] = [
         baseRevision: { kind: 'no-revision' },
       })
       const conflictError = toolError(conflict)
+
       expect({
         protocolError: isMcpError(conflict),
         code: conflictError?.code,
@@ -459,6 +502,7 @@ const patchOperationsCases: WikiCase[] = [
         baseRevision: { kind: 'no-revision' },
       })
       const missingErr = toolError(missingHeading)
+
       expect({
         protocolError: isMcpError(missingHeading),
         code: missingErr?.code,
@@ -500,6 +544,7 @@ const patchOperationsCases: WikiCase[] = [
 describe('wiki patch operations (PROJ-490)', () => {
   test.for(patchOperationsCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

@@ -35,7 +35,7 @@ const makeR2Object = function makeR2Object(
   key: string,
   value: { bytes: Uint8Array<ArrayBuffer>; httpMetadata?: R2HTTPMetadata },
 ): R2Object {
-  return {
+  const object = {
     key,
     size: value.bytes.byteLength,
     version: 'test',
@@ -52,6 +52,8 @@ const makeR2Object = function makeR2Object(
       }
     },
   }
+  // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- R2Object is a Workers host class without a public constructor; this unit test double implements its read surface.
+  return object
 }
 
 /**

@@ -83,12 +83,13 @@ const ownerCtx = function ownerCtx(fixture: Fixture): ServiceCtx {
 
 // ValidationError's message is generic; the human-readable reason is in issues.formErrors.
 const formErrorOf = async function formErrorOf(pending: Promise<unknown>): Promise<string[]> {
-  const err: unknown = await pending.then(
-    () => assert.fail('expected issue validation to reject'),
-    (error: unknown) => error,
-  )
-  assert(err instanceof ValidationError, 'expected the call to reject with a validation error')
-  return err.issues.formErrors
+  const outcome = await pending
+    .then(() => ({ ok: true as const }))
+    .catch((error: unknown) => ({ ok: false as const, error }))
+  assert(!outcome.ok, 'expected issue validation to reject')
+  const { error } = outcome
+  assert(error instanceof ValidationError, 'expected the call to reject with a validation error')
+  return error.issues.formErrors
 }
 
 const seedChain = async function seedChain(fixture: Fixture, length: number): Promise<string[]> {
@@ -115,24 +116,31 @@ const seedOwnerFixture = async function seedOwnerFixture(context: IssueWriteTest
 
 const expectCreatedIssueIndexes = async function expectCreatedIssueIndexes(issueId: string): Promise<void> {
   const fts = await env.DB.prepare('SELECT title, body FROM issues_fts WHERE issue_id = ?').bind(issueId).first()
+
   expect(fts).toStrictEqual({ body: 'hello body', title: 'Batched create' })
+
   const cf = await env.DB.prepare(
     `SELECT d.key, v.value FROM custom_field_values v
 			 JOIN custom_field_definitions d ON d.id = v.field_id WHERE v.issue_id = ? ORDER BY d.key`,
   )
     .bind(issueId)
     .all()
+
   expect(cf.results).toStrictEqual([
     { key: 'points', value: '3' },
     { key: 'team', value: 'core' },
   ])
+
   const activity = await env.DB.prepare("SELECT action FROM activity WHERE entity_id = ? AND entity_type = 'issue'")
     .bind(issueId)
     .all()
+
   expect(activity.results).toStrictEqual([{ action: 'created' }])
 }
+
 describe('covers PROJ-870: issue write batching', () => {
   beforeEach<IssueWriteTestContext>(seedOwnerFixture)
+
   afterEach(() => vi.restoreAllMocks())
 
   test<IssueWriteTestContext>('createIssue with parent chain, status, type and custom fields uses ≤8 D1 round trips', async ({
@@ -162,11 +170,13 @@ describe('covers PROJ-870: issue write batching', () => {
 
     // Behaviour is unchanged: number comes back (via RETURNING), and every write landed.
     expect(created.number).toBe(5)
+
     const row = await env.DB.prepare(
       'SELECT number, status, status_id, status_category, parent_id, type_id FROM issues WHERE id = ?',
     )
       .bind(created.id)
       .first()
+
     expect(row).toStrictEqual({
       number: 5,
       status: 'doing',
@@ -175,6 +185,7 @@ describe('covers PROJ-870: issue write batching', () => {
       parent_id: chain[3],
       type_id: type.id,
     })
+
     await expectCreatedIssueIndexes(created.id)
   })
 
@@ -205,6 +216,7 @@ describe('covers PROJ-870: issue write batching', () => {
       .bind(issue.id)
       .first()
     const timestamp: unknown = expect.any(Number)
+
     expect(row).toMatchObject({
       completed_at: timestamp,
       done_at: timestamp,
@@ -213,15 +225,20 @@ describe('covers PROJ-870: issue write batching', () => {
       status_category: 'done',
       parent_id: chain[3],
     })
+
     const fts = await env.DB.prepare('SELECT title, body FROM issues_fts WHERE issue_id = ?').bind(issue.id).all()
+
     expect(fts.results).toStrictEqual([{ body: 'new body', title: 'After' }])
+
     const cf = await env.DB.prepare('SELECT value FROM custom_field_values WHERE issue_id = ?').bind(issue.id).first()
+
     expect(cf).toStrictEqual({ value: '8' })
   })
 })
 
 describe('issue indexing and review updates', () => {
   beforeEach<IssueWriteTestContext>(seedOwnerFixture)
+
   afterEach(() => vi.restoreAllMocks())
 
   test<IssueWriteTestContext>('title-only update reindexes FTS with the untouched body (no re-SELECT needed)', async ({
@@ -230,6 +247,7 @@ describe('issue indexing and review updates', () => {
     const created = await create(ctx, { projectId: fixture.projectId, title: 'Original', body: 'kept body' })
     await update(ctx, created.id, { title: 'Renamed' })
     const fts = await env.DB.prepare('SELECT title, body FROM issues_fts WHERE issue_id = ?').bind(created.id).all()
+
     expect(fts.results).toStrictEqual([{ body: 'kept body', title: 'Renamed' }])
   })
 
@@ -249,6 +267,7 @@ describe('issue indexing and review updates', () => {
     })
     const toReview = tracker.count()
     vi.restoreAllMocks()
+
     // 7 before PROJ-870 (comment + its visibility re-check were separate round trips),
     // 4 after; ≤5 keeps this discriminating rather than just restating the ≤7 budget.
     expect(toReview).toBeLessThanOrEqual(5)
@@ -256,6 +275,7 @@ describe('issue indexing and review updates', () => {
     const comments = await env.DB.prepare('SELECT body FROM issue_comments WHERE issue_id = ?')
       .bind(issue.id)
       .all<{ body: string }>()
+
     expect(comments.results).toHaveLength(1)
     expect(comments.results[0].body).toContain('**Summary:** Did it')
 
@@ -263,6 +283,7 @@ describe('issue indexing and review updates', () => {
     const rejections = await env.DB.prepare('SELECT COUNT(*) AS n FROM issue_gate_rejections WHERE issue_id = ?')
       .bind(issue.id)
       .first<{ n: number }>()
+
     expect(rejections?.n).toBe(1)
   })
 })
@@ -285,6 +306,7 @@ describe('covers PROJ-870 review: completion report comment limit', () => {
       ]),
     )
     const res = await fetchNativeApi(requestUrl, requestOptions)
+
     expect(res.status).toBe(400)
     expect(JSON.stringify(await res.json())).toMatch(/Completion report is too long/u)
 
@@ -292,17 +314,21 @@ describe('covers PROJ-870 review: completion report comment limit', () => {
     const row = await env.DB.prepare('SELECT status, completion_report_at FROM issues WHERE id = ?')
       .bind(issue.id)
       .first()
+
     // oxlint-disable-next-line unicorn/no-null -- A rejected completion leaves the persisted D1 timestamp SQL NULL.
     expect(row).toStrictEqual({ completion_report_at: null, status: 'in_progress' })
+
     const comments = await env.DB.prepare('SELECT COUNT(*) AS n FROM issue_comments WHERE issue_id = ?')
       .bind(issue.id)
       .first<{ n: number }>()
+
     expect(comments?.n).toBe(0)
   })
 })
 
 describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
   beforeEach<IssueWriteTestContext>(seedOwnerFixture)
+
   afterEach(() => vi.restoreAllMocks())
 
   test<IssueWriteTestContext>('walks a 4-ancestor chain in one query regardless of depth', async ({
@@ -331,6 +357,7 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
     ownerFixture: { ctx, fixture },
   }) => {
     const chain = await seedChain(fixture, 6)
+
     await expect(
       formErrorOf(create(ctx, { projectId: fixture.projectId, title: 'too deep', parentId: chain[5] })),
     ).resolves.toStrictEqual(['Maximum nesting depth (5) exceeded'])
@@ -345,6 +372,7 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
     /* The chain[0] entry is the 5th ancestor of chain[5] — the same step at which the cap fires.
      * The original loop checked the cycle before the cap on each step; so must the CTE. */
     const chain = await seedChain(fixture, 6)
+
     await expect(formErrorOf(update(ctx, chain[0], { parentId: chain[5] }))).resolves.toStrictEqual([
       'Setting this parent would create a cycle',
     ])
@@ -354,6 +382,7 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
     ownerFixture: { ctx, fixture },
   }) => {
     const chain = await seedChain(fixture, 3)
+
     await expect(formErrorOf(update(ctx, chain[0], { parentId: chain[2] }))).resolves.toStrictEqual([
       'Setting this parent would create a cycle',
     ])
@@ -367,6 +396,7 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
   }) => {
     const other = await seedProjectFixture({ role: 'owner' })
     const foreign = await seedIssue(other.workspaceId, other.projectId, other.userId)
+
     await expect(create(ctx, { projectId: fixture.projectId, title: 'x', parentId: foreign.id })).rejects.toThrow(
       'Parent issue not found',
     )

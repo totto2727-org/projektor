@@ -141,15 +141,21 @@ describe('feedback conversion transaction', () => {
 
   test('permits exactly one concurrent single conversion without orphan issues, mirrors, activity or events', async () => {
     expect.hasAssertions()
+
     const testFixture = singleFeedbackFixture(2)
     const results = await Promise.allSettled([convertOne(testFixture.ctx), convertOne(testFixture.ctx)])
+
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
+
     Iterable.forEach(['issues', 'issues_fts', 'activity'], (table) => {
       expect(testFixture.count(table)).toBe(1)
     })
+
     expect(testFixture.fetch).toHaveBeenCalledOnce()
+
     const issue = testFixture.sqlite.prepare('SELECT id,number FROM issues').get()
+
     expect(issue?.number).toBe(1)
     expect(testFixture.sqlite.prepare('SELECT linked_issue_id,status FROM feedback').get()).toMatchObject({
       linked_issue_id: issue?.id,
@@ -166,6 +172,7 @@ describe('feedback conversion transaction', () => {
       convertMany(testFixture.ctx, ['a', 'b']),
       convertMany(testFixture.ctx, ['b', 'c']),
     ])
+
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
     expect(testFixture.count('issues')).toBe(1)
@@ -177,23 +184,37 @@ describe('feedback conversion transaction', () => {
       activity: 1,
     })
   })
+})
+
+describe('feedback conversion transaction (continued)', () => {
+  afterEach(() => {
+    Iterable.forEach(databases.splice(0), (database) => {
+      database.close()
+    })
+  })
 
   test('rolls back issue number, FTS and activity when linking fails, then retries cleanly', async () => {
     expect.hasAssertions()
+
     const testFixture = singleFeedbackFixture()
     testFixture.sqlite.exec(`CREATE TRIGGER fail_link BEFORE UPDATE OF linked_issue_id ON feedback
       BEGIN SELECT RAISE(ABORT,'link failure'); END;`)
+
     await expect(convertOne(testFixture.ctx)).rejects.toThrow('link failure')
+
     Iterable.forEach(['issues', 'issues_fts', 'activity'], (table) => {
       expect(testFixture.count(table)).toBe(0)
     })
+
     expect(testFixture.fetch).not.toHaveBeenCalled()
     expect(testFixture.sqlite.prepare('SELECT linked_issue_id,status FROM feedback').get()).toMatchObject({
       // oxlint-disable-next-line unicorn/no-null -- The rolled-back feedback row must retain its SQL NULL issue link.
       linked_issue_id: null,
       status: 'new',
     })
+
     testFixture.sqlite.exec('DROP TRIGGER fail_link')
+
     await expect(convertOne(testFixture.ctx)).resolves.toMatchObject({ number: 1 })
   })
 
@@ -203,6 +224,7 @@ describe('feedback conversion transaction', () => {
     Iterable.forEach(ids, (id) => {
       testFixture.seed(id)
     })
+
     await expect(convertMany(testFixture.ctx, ids)).resolves.toMatchObject({
       convertedCount: 500,
       number: 1,
@@ -215,6 +237,7 @@ describe('feedback conversion transaction', () => {
 
   test('preserves ordinary issue creation and sequential number allocation', async () => {
     const testFixture = fixture()
+
     await expect(
       runTestEffect(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal' })),
     ).resolves.toMatchObject({

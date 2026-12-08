@@ -14,7 +14,9 @@ const prepareMalformedInput = async function prepareMalformedInput(): Promise<Is
   const unhandled = vi.spyOn(console, 'error')
   onTestFinished(() => {
     const escaped = unhandled.mock.calls.filter((args: unknown[]) => args[0] === 'unhandled error')
+
     expect(escaped).toStrictEqual([])
+
     vi.restoreAllMocks()
   })
   return fixture
@@ -50,6 +52,7 @@ describe('covers REST: invalid JSON bodies → 400', () => {
       headers: authHeaders(fixture.token, fixture.slug),
       method,
     })
+
     expect(res.status).toBe(400)
     await expect(res.json()).resolves.toStrictEqual({ error: { formErrors: ['Request body must be valid JSON'] } })
   })
@@ -61,6 +64,7 @@ describe('covers REST: invalid JSON bodies → 400', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
     await expect(res.json()).resolves.toStrictEqual({
       error: { formErrors: ['Request body does not match the expected JSON shape'] },
@@ -69,6 +73,7 @@ describe('covers REST: invalid JSON bodies → 400', () => {
 
   test('authenticates before parsing a workspace payload', async () => {
     const res = await fetchNativeApi('http://localhost/api/issues', { body: '{', method: 'POST' })
+
     expect(res.status).toBe(401)
   })
 
@@ -86,6 +91,7 @@ describe('covers REST: invalid JSON bodies → 400', () => {
       },
     })
     const res = await fetchNativeApi('http://localhost/api/issues', { body, headers, method: 'POST' })
+
     expect(res.status).toBe(HTTP_PAYLOAD_TOO_LARGE)
   })
 })

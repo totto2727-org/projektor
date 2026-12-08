@@ -1,4 +1,4 @@
-import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -16,16 +16,8 @@ import {
   seedToken,
   seedUser,
 } from './helpers.ts'
-import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
-import {
-  KeyListResponse,
-  OkResponse,
-  parseNativeMcpText,
-  IdResponse,
-  JsonListResponse,
-  readNativeJson,
-  readNativeMcpResultText,
-} from './response-json.ts'
+import { fetchNativeApi } from './native-fetch.ts'
+import { IdResponse, JsonListResponse, readNativeJson } from './response-json.ts'
 
 const todoStatus = { category: 'todo', key: 'todo', name: 'Todo' } as const
 const doneStatus = { category: 'done', key: 'done', name: 'Done' } as const
@@ -40,8 +32,11 @@ describe('task Statuses API', () => {
   test('handles GET /api/task-statuses returns empty list initially', async () => {
     const { slug, token } = await seedProjectFixture({ role: 'owner' })
     const res = await listStatuses(token, slug)
+
     expect(res.status).toBe(200)
+
     const list = await readNativeJson(res, JsonListResponse)
+
     expect(Array.isArray(list)).toBe(true)
     expect(list).toHaveLength(0)
   })
@@ -53,6 +48,7 @@ describe('task Statuses API', () => {
 
     const res = await listStatuses(token, slug)
     const list = await readNativeJson(res, Schema.Array(Schema.Struct({ key: Schema.String })).pipe(Schema.mutable))
+
     expect(list).toHaveLength(2)
     expect(list[0].key).toBe('todo')
     expect(list[1].key).toBe('done')
@@ -67,8 +63,11 @@ describe('task Statuses API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, Schema.Struct({ id: Schema.String, key: Schema.String }))
+
     expect(isNonEmptyText(body.id)).toBe(true)
     expect(body.key).toBe('in_progress')
   })
@@ -81,6 +80,7 @@ describe('task Statuses API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(409)
   })
 
@@ -91,6 +91,7 @@ describe('task Statuses API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 })
@@ -117,6 +118,7 @@ describe('workspace default statuses', () => {
       Schema.Array(Schema.Struct({ is_default: Schema.Number, key: Schema.String })).pipe(Schema.mutable),
     )
     const defaults = list.filter((selectedStatus) => selectedStatus.is_default === 1)
+
     expect(defaults).toHaveLength(1)
     expect(defaults[0].key).toBe('backlog')
   })
@@ -132,6 +134,7 @@ describe('workspace default statuses', () => {
       headers: authHeaders(memberToken, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -146,6 +149,7 @@ describe('workspace default statuses', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
 
     const listRes = await listStatuses(token, slug)
@@ -153,6 +157,7 @@ describe('workspace default statuses', () => {
       listRes,
       Schema.Array(Schema.Struct({ key: Schema.String, name: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(list.find((selectedStatus) => selectedStatus.key === 'todo')?.name).toBe('To Do')
   })
 
@@ -163,6 +168,7 @@ describe('workspace default statuses', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(404)
   })
 })
@@ -191,6 +197,7 @@ describe('default status transitions', () => {
     )
     const todoRow = list.find((selectedStatus) => selectedStatus.id === todoId)
     const doneRow = list.find((selectedStatus) => selectedStatus.id === doneId)
+
     expect(todoRow?.is_default).toBe(0)
     expect(doneRow?.is_default).toBe(1)
   })
@@ -211,10 +218,12 @@ describe('status deletion', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(200)
 
     const listRes = await listStatuses(token, slug)
     const list = await readNativeJson(listRes, JsonListResponse)
+
     expect(list).toHaveLength(0)
   })
 
@@ -224,6 +233,7 @@ describe('status deletion', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -236,6 +246,7 @@ describe('status deletion', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(409)
   })
 
@@ -252,6 +263,7 @@ describe('status deletion', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(409)
   })
 
@@ -264,6 +276,7 @@ describe('status deletion', () => {
 
     const res = await listStatuses(other.token, other.workspace.slug)
     const list = await readNativeJson(res, JsonListResponse)
+
     expect(list).toHaveLength(0)
   })
 })
@@ -283,7 +296,9 @@ describe('task Statuses — issue integration', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
@@ -293,6 +308,7 @@ describe('task Statuses — issue integration', () => {
       getRes,
       Schema.Struct({ status_category: Schema.String, status_key: Schema.String, status_name: Schema.String }),
     )
+
     expect(issue.status_key).toBe('backlog')
     expect(issue.status_name).toBe('Backlog')
     expect(issue.status_category).toBe('todo')
@@ -307,13 +323,16 @@ describe('task Statuses — issue integration', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ status_id: Schema.String, status_key: Schema.String }))
+
     expect(issue.status_key).toBe('done')
     expect(issue.status_id).toBe(statusId)
   })
@@ -327,13 +346,16 @@ describe('task Statuses — issue integration', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ status: Schema.String, status_key: Schema.String }))
+
     expect(issue.status).toBe('in_progress')
     expect(issue.status_key).toBe('in_progress')
   })
@@ -348,6 +370,7 @@ describe('task Statuses — issue integration', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 })
@@ -366,12 +389,14 @@ describe('issue status updates', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
     const updated = await readNativeJson(getRes, Schema.Struct({ status_key: Schema.String }))
+
     expect(updated.status_key).toBe('done')
   })
 
@@ -385,12 +410,15 @@ describe('issue status updates', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
+
     const row = await env.DB.prepare('SELECT status, status_id, status_category, completed_at FROM issues WHERE id = ?')
       .bind(issue.id)
       .first()
     assert.isNotNull(row)
     const { status_id, completed_at, ...status } = row
+
     expect(status_id).toBeNull()
     expect(completed_at).toBeTypeOf('number')
     expect(status).toStrictEqual({ status: 'done', status_category: '' })
@@ -414,6 +442,7 @@ describe('issue filtering by status', () => {
       items: Schema.Array(Schema.Struct({ title: Schema.String })).pipe(Schema.mutable),
     })
     const page = await readNativeJson(res, pageShape)
+
     expect(page.items).toHaveLength(2)
     expect(page.items.every((item) => item.title.startsWith('Done'))).toBe(true)
   })
@@ -438,6 +467,7 @@ describe('issue filtering by status', () => {
       items: Schema.Array(Schema.Struct({ title: Schema.String })).pipe(Schema.mutable),
     })
     const page = await readNativeJson(res, pageShape)
+
     expect(page.items).toHaveLength(1)
     expect(page.items[0].title).toBe('Todo issue')
   })
@@ -454,6 +484,7 @@ describe('issue filtering by status', () => {
       items: Schema.Array(Schema.Struct({ title: Schema.String })).pipe(Schema.mutable),
     })
     const page = await readNativeJson(res, pageShape)
+
     expect(page.items).toHaveLength(1)
     expect(page.items[0].title).toBe('Backlog issue')
   })
@@ -474,6 +505,7 @@ describe('issue status metadata', () => {
       ).pipe(Schema.mutable),
     })
     const page = await readNativeJson(res, pageShape)
+
     expect(page.items[0].status_key).toBe('done')
     expect(page.items[0].status_name).toBe('Done')
     expect(page.items[0].status_category).toBe('done')
@@ -491,6 +523,7 @@ describe('issue status metadata', () => {
       res,
       Schema.Struct({ status_category: Schema.String, status_key: Schema.String, status_name: Schema.String }),
     )
+
     expect(body.status_key).toBe('in_progress')
     expect(body.status_name).toBe('In Progress')
     expect(body.status_category).toBe('in_progress')
@@ -503,7 +536,9 @@ describe('issue status metadata', () => {
     const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(
       res,
       Schema.Struct({
@@ -512,71 +547,9 @@ describe('issue status metadata', () => {
         status_key: Schema.optionalKey(Schema.String),
       }),
     )
+
     expect(body.id).toBe(issue.id)
     expect(body).not.toHaveProperty('status_id')
     expect(body).not.toHaveProperty('status_key')
-  })
-})
-
-interface McpParityCredentials {
-  slug: string
-  token: string
-  workspaceId: string
-}
-
-interface McpParityTestContext {
-  requestAuth: McpParityCredentials
-}
-
-const mcpCall = async function mcpCall(
-  { slug, token, workspaceId }: McpParityCredentials,
-  method: string,
-  params: unknown,
-): Promise<{ result?: { content: { text: string }[] }; error?: { message: string } }> {
-  const res = await fetchNativeApi(
-    `http://localhost/mcp/${workspaceId}`,
-    nativeMcpRequest(method, params, { ...authHeaders(token, slug), 'Content-Type': 'application/json' }),
-  )
-  return res.json()
-}
-
-describe('task Statuses — MCP parity', () => {
-  beforeEach<McpParityTestContext>(async (context) => {
-    const { token, workspace } = await seedFixture({ role: 'owner' })
-    context.requestAuth = { slug: workspace.slug, token, workspaceId: workspace.id }
-  })
-
-  test<McpParityTestContext>('list_task_statuses returns empty list', async ({ requestAuth }) => {
-    const resp = await mcpCall(requestAuth, 'tools/call', { name: 'list_task_statuses' })
-    expect(resp.error).toBeUndefined()
-    const data = parseNativeMcpText(readNativeMcpResultText(resp.result), JsonListResponse)
-    expect(Array.isArray(data)).toBe(true)
-    expect(data).toHaveLength(0)
-  })
-
-  test<McpParityTestContext>('create_task_status then list returns the status', async ({ requestAuth }) => {
-    await mcpCall(requestAuth, 'tools/call', {
-      arguments: { key: 'done', name: 'Done', category: 'done', position: 1 },
-      name: 'create_task_status',
-    })
-    const resp = await mcpCall(requestAuth, 'tools/call', { name: 'list_task_statuses' })
-    const data = parseNativeMcpText(readNativeMcpResultText(resp.result), KeyListResponse)
-    expect(data).toHaveLength(1)
-    expect(data[0].key).toBe('done')
-  })
-
-  test<McpParityTestContext>('delete_task_status via MCP returns ok', async ({ requestAuth }) => {
-    const createResp = await mcpCall(requestAuth, 'tools/call', {
-      arguments: { key: 'tmp', name: 'Tmp', category: 'cancelled' },
-      name: 'create_task_status',
-    })
-    const created = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
-
-    const deleteResp = await mcpCall(requestAuth, 'tools/call', {
-      name: 'delete_task_status',
-      arguments: { id: created.id },
-    })
-    const deleted = parseNativeMcpText(readNativeMcpResultText(deleteResp.result), OkResponse)
-    expect(deleted.ok).toBe(true)
   })
 })

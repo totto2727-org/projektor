@@ -18,6 +18,7 @@ describe('covers UTC calendar issue filters', () => {
       filterDateFrom: '2026-03-08',
       filterDateTo: '2026-03-08',
     })
+
     expect(query.get('updatedAfter')).toBe('1772928000')
     expect(Number(query.get('updatedBefore')) - Number(query.get('updatedAfter'))).toBe(86_399)
   })
@@ -25,6 +26,7 @@ describe('covers UTC calendar issue filters', () => {
   test('does not normalize impossible dates to a different calendar day', () => {
     const query = new URLSearchParams()
     applyDateRangeParams(query, { filterDateField: 'completed', filterDateFrom: '2026-02-30', filterDateTo: '' })
+
     expect(query.get('completedAfter')).toBe('NaN')
   })
 })

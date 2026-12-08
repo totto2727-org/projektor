@@ -29,12 +29,15 @@ describe('public Help in Effect UI', () => {
 
   test('serves the guide as private HTML without a Core binding or a session', async () => {
     const response = await handler(new Request(`${ORIGIN}/help`))
+
     expect({
       status: response.status,
       htmlContentType: response.headers.get('content-type')?.includes('text/html'),
       cacheControl: response.headers.get('cache-control'),
     }).toStrictEqual({ status: HTTP_OK, htmlContentType: true, cacheControl: 'private, no-store' })
+
     const html = await response.text()
+
     expect(html).toMatch(/<html\b[^>]*\blang="en"/u)
     expect(html).toMatch(/<title\b[^>]*>Help · Projektor<\/title>/u)
     expect(html).toMatch(/<body\b[^>]*\bdata-projektor-page="help"/u)
@@ -54,11 +57,13 @@ describe('public Help in Effect UI', () => {
         }
       }),
     )
+
     expect(result).toStrictEqual({ failures: [], models: [['/ProjektorHelp', 'Static']], props })
   })
 
   test('presents the glossary, workflow and native login within the guide', async () => {
     expect.hasAssertions()
+
     const host = TestHost.layer()
     await runTestEffect(
       Effect.gen(function* () {
@@ -69,10 +74,12 @@ describe('public Help in Effect UI', () => {
         yield* play.expect(Locator.inside(main, heading)).toHaveText('Getting started')
         const glossary = play.root.all(Locator.inside(Locator.tag('dl'), Locator.tag('dd')))
         const workflow = play.root.all(Locator.inside(Locator.tag('ol'), Locator.tag('li')))
+
         expect(glossary.map((node) => Locator.textOf(node)).at(0)).toBe(
           'A named body of work (e.g. “Website Redesign”). Every issue lives inside a project.',
         )
         expect(workflow.map((node) => Locator.textOf(node)).at(-1)).toBe("Once accepted, it's marked Done.")
+
         const form = Locator.and(
           Locator.tag('form'),
           Locator.attr('action', '/auth/session'),
@@ -84,6 +91,7 @@ describe('public Help in Effect UI', () => {
           Locator.inside(form, Locator.and(Locator.tag('input'), Locator.attr('name', name)))
         const action = play.root.get(field('action'))
         const destination = play.root.get(field('redirect_url'))
+
         expect(HtmlLocator.value(action)).toBe('login')
         expect(HtmlLocator.value(destination)).toBe(returnTo)
         // oxlint-disable-next-line rules/no-effect-provide -- Mount the help form in the Effect UI test host for route and field assertions.
@@ -97,6 +105,7 @@ describe('public Help in Effect UI', () => {
       handler(new Request(`${ORIGIN}/issues`)),
       handler(new Request(`${ORIGIN}/help`, { method: 'POST' })),
     ])
+
     expect(head.status).toBe(HTTP_OK)
     await expect(head.text()).resolves.toBe('')
     expect(unrelated.status).toBe(HTTP_NOT_FOUND)

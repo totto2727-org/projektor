@@ -37,8 +37,11 @@ describe('task Types API', () => {
     const res = await fetchNativeApi('http://localhost/api/task-types', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const list = await readNativeJson(res, JsonListResponse)
+
     expect(Array.isArray(list)).toBe(true)
     expect(list).toHaveLength(0)
   })
@@ -52,6 +55,7 @@ describe('task Types API', () => {
       headers: authHeaders(token, slug),
     })
     const list = await readNativeJson(res, Schema.Array(Schema.Struct({ key: Schema.String })).pipe(Schema.mutable))
+
     expect(list).toHaveLength(2)
     expect(list[0].key).toBe('task')
     expect(list[1].key).toBe('bug')
@@ -66,8 +70,11 @@ describe('task Types API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, Schema.Struct({ id: Schema.String, key: Schema.String }))
+
     expect(isNonEmptyText(body.id)).toBe(true)
     expect(body.key).toBe('epic')
   })
@@ -80,6 +87,7 @@ describe('task Types API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(409)
   })
 
@@ -90,6 +98,7 @@ describe('task Types API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 })
@@ -117,6 +126,7 @@ describe('task Types API default and permissions', () => {
       Schema.Array(Schema.Struct({ is_default: Schema.Number, key: Schema.String })).pipe(Schema.mutable),
     )
     const defaults = list.filter((taskType) => taskType.is_default === 1)
+
     expect(defaults).toHaveLength(1)
     expect(defaults[0].key).toBe('story')
   })
@@ -132,6 +142,7 @@ describe('task Types API default and permissions', () => {
       headers: authHeaders(memberToken, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -148,6 +159,7 @@ describe('task Types API updates', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
 
     const listRes = await fetchNativeApi('http://localhost/api/task-types', {
@@ -157,6 +169,7 @@ describe('task Types API updates', () => {
       listRes,
       Schema.Array(Schema.Struct({ key: Schema.String, name: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(list.find((taskType) => taskType.key === 'bug')?.name).toBe('Defect')
   })
 
@@ -167,6 +180,7 @@ describe('task Types API updates', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -194,6 +208,7 @@ describe('task Types API updates', () => {
     )
     const taskRow = list.find((taskType) => taskType.id === taskId)
     const bugRow = list.find((taskType) => taskType.id === bugId)
+
     expect(taskRow?.is_default).toBe(0)
     expect(bugRow?.is_default).toBe(1)
   })
@@ -210,12 +225,14 @@ describe('task Types API deletion and isolation', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(200)
 
     const listRes = await fetchNativeApi('http://localhost/api/task-types', {
       headers: authHeaders(token, slug),
     })
     const list = await readNativeJson(listRes, JsonListResponse)
+
     expect(list).toHaveLength(0)
   })
 
@@ -225,6 +242,7 @@ describe('task Types API deletion and isolation', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -237,6 +255,7 @@ describe('task Types API deletion and isolation', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(409)
   })
 
@@ -251,6 +270,7 @@ describe('task Types API deletion and isolation', () => {
       headers: authHeaders(other.token, other.workspace.slug),
     })
     const list = await readNativeJson(res, JsonListResponse)
+
     expect(list).toHaveLength(0)
   })
 })
@@ -265,13 +285,16 @@ describe('task Types — issue integration', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ type_key: Schema.String, type_name: Schema.String }))
+
     expect(issue.type_key).toBe('task')
     expect(issue.type_name).toBe('Task')
   })
@@ -285,13 +308,16 @@ describe('task Types — issue integration', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ type_key: Schema.String }))
+
     expect(issue.type_key).toBe('bug')
   })
 
@@ -308,6 +334,7 @@ describe('task Types — issue integration', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 })
@@ -329,12 +356,14 @@ describe('task Types — issue updates', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
     const updated = await readNativeJson(getRes, Schema.Struct({ type_key: Schema.String }))
+
     expect(updated.type_key).toBe('story')
   })
 
@@ -348,13 +377,17 @@ describe('task Types — issue updates', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(getRes.status).toBe(200)
+
     const updated = await readNativeJson(getRes, IssueTypeFields)
+
     expect(updated.id).toBe(issue.id)
     expect(updated).not.toHaveProperty('type_id')
     expect(updated).not.toHaveProperty('type_key')
@@ -378,6 +411,7 @@ describe('task Types — issue display and filtering', () => {
       items: Schema.Array(Schema.Struct({ title: Schema.String })).pipe(Schema.mutable),
     })
     const page = await readNativeJson(res, pageShape)
+
     expect(page.items).toHaveLength(2)
     expect(page.items.every((item) => item.title.startsWith('Bug'))).toBe(true)
   })
@@ -394,6 +428,7 @@ describe('task Types — issue display and filtering', () => {
       items: Schema.Array(Schema.Struct({ type_key: Schema.String, type_name: Schema.String })).pipe(Schema.mutable),
     })
     const page = await readNativeJson(res, pageShape)
+
     expect(page.items[0].type_key).toBe('epic')
     expect(page.items[0].type_name).toBe('Epic')
   })
@@ -407,6 +442,7 @@ describe('task Types — issue display and filtering', () => {
       headers: authHeaders(token, slug),
     })
     const body = await readNativeJson(res, Schema.Struct({ type_key: Schema.String, type_name: Schema.String }))
+
     expect(body.type_key).toBe('bug')
     expect(body.type_name).toBe('Bug')
   })
@@ -418,14 +454,19 @@ describe('task Types — issue display and filtering', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(getRes.status).toBe(200)
+
     const issue = await readNativeJson(getRes, IssueTypeFields)
+
     expect(issue.id).toBe(id)
     expect(issue).not.toHaveProperty('type_id')
     expect(issue).not.toHaveProperty('type_key')
@@ -457,8 +498,11 @@ describe('task Types — MCP parity', () => {
   test('list_task_types returns empty list', async () => {
     const mcpFixture = await seedFixture({ role: 'owner' })
     const resp = await callTaskTypeMcp(mcpFixture, 'tools/call', { name: 'list_task_types' })
+
     expect(resp.error).toBeUndefined()
+
     const data = parseNativeMcpText(readNativeMcpResultText(resp.result), JsonListResponse)
+
     expect(Array.isArray(data)).toBe(true)
     expect(data).toHaveLength(0)
   })
@@ -471,6 +515,7 @@ describe('task Types — MCP parity', () => {
     })
     const resp = await callTaskTypeMcp(mcpFixture, 'tools/call', { name: 'list_task_types' })
     const data = parseNativeMcpText(readNativeMcpResultText(resp.result), KeyListResponse)
+
     expect(data).toHaveLength(1)
     expect(data[0].key).toBe('epic')
   })
@@ -488,6 +533,7 @@ describe('task Types — MCP parity', () => {
       arguments: { id: created.id },
     })
     const deleted = parseNativeMcpText(readNativeMcpResultText(deleteResp.result), OkResponse)
+
     expect(deleted.ok).toBe(true)
   })
 })

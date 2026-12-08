@@ -57,7 +57,9 @@ const requireResource = async ({ browser }: OAuthTestContext): Promise<void> => 
    * so the client gets a real OAuth error instead of a callback that never fires.
    */
   expect(res.status).toBe(302)
+
   const location = redirectLocation(res)
+
   expect(location.origin + location.pathname).toBe(CLIENT_REDIRECT)
   expect(location.searchParams.get('error')).toBe('invalid_target')
   expect(location.searchParams.get('state')).toBe('opaque-state')
@@ -112,6 +114,7 @@ describe('oauth authorization and grant lifecycle', () => {
     ])('with registration metadata %j', (metadata) => {
       test<OAuthTestContext>('rejects metadata outside the public loopback flow', async ({ browser }) => {
         const response = await registerClient(browser, metadata)
+
         expect(response.status).toBe(400)
         await expect(response.json()).resolves.toMatchObject({ error: 'invalid_client_metadata' })
       })
@@ -121,16 +124,21 @@ describe('oauth authorization and grant lifecycle', () => {
       browser,
     }) => {
       expect.hasAssertions()
+
       await runIndexedInOrder(3, async (): Promise<void> => {
         const result = await registerClient(browser)
+
         expect(result.status).toBe(201)
       })
       const resolvedValue = await registerClient(browser)
+
       expect(resolvedValue.status).toBe(429)
+
       const response = await exchange(
         { grant_type: 'authorization_code', code: 'nope', client_id: 'nope' },
         browser.clientIp,
       )
+
       expect(response.status).toBe(401)
     })
   })
@@ -167,6 +175,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test<OAuthTestContext>('refuses the shared PUBLIC_READ_ONLY viewer', async (context) => {
       expect.hasAssertions()
+
       await rejectPublicViewerConsent(context)
     })
   })
@@ -174,16 +183,19 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('the authorization request must name a workspace the user belongs to', () => {
     test<OAuthTestContext>('rejects a request with no resource parameter', async (context) => {
       expect.hasAssertions()
+
       await requireResource(context)
     })
 
     test<OAuthTestContext>('rejects a resource that is not an MCP endpoint', async (context) => {
       expect.hasAssertions()
+
       await rejectNonMcpResource(context)
     })
 
     test<OAuthTestContext>('refuses a workspace the signed-in user is not a member of', async (context) => {
       expect.hasAssertions()
+
       await requireWorkspaceMembership(context)
     })
   })

@@ -53,6 +53,7 @@ const seedPrioritizedApiFixture = async function seedPrioritizedApiFixture(): Pr
   }
   return { getPrioritized, projectId, slug, token, userId, workspaceId }
 }
+
 describe('issues API', () => {
   test('handles GET /api/issues/search with projectId filters to that project', async () => {
     const { projectId, slug, token, workspaceId } = await seedScenarioFixture()
@@ -76,6 +77,7 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
     })
     const results = await readNativeJson(res, TitleListResponse)
+
     expect(results).toHaveLength(1)
     expect(results[0].title).toBe('Alpha project issue')
   })
@@ -104,18 +106,22 @@ describe('issues API', () => {
         }),
       ).pipe(Schema.mutable),
     )
+
     expect(results).toHaveLength(1)
     expect(results[0].project_key).toBe('PROJ')
     expect(results[0].status).toBeDefined()
     expect(results[0].priority).toBeDefined()
     expect(results[0].number).toBeDefined()
   })
+})
 
+describe('issues API (continued)', () => {
   test('handles GET /api/issues/search returns 400 when query is missing', async () => {
     const { slug, token } = await seedScenarioFixture()
     const res = await fetchNativeApi('http://localhost/api/issues/search', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -145,12 +151,16 @@ describe('issues API', () => {
     const res = await fetchNativeApi('http://localhost/api/issues/search?q=authentication', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const results = await readNativeJson(res, TitleListResponse)
+
     expect(results).toHaveLength(2)
     expect(results[0].title).toBe('Authentication bug')
   })
 })
+
 describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => {
   test('search_issues with a visible project key returns matching results', async () => {
     const issueMcpFixture = await seedIssueRefFixture()
@@ -159,14 +169,18 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       arguments: { projectId, title: 'Findable via key search' },
       name: 'create_issue',
     })
+
     expect(createRes.error).toBeUndefined()
 
     const res = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { projectId: projectKey, query: 'Findable' },
       name: 'search_issues',
     })
+
     expect(res.error).toBeUndefined()
+
     const results = parseNativeMcpText(readNativeMcpResultText(res.result), TitleItemsResponse).items
+
     expect(results.map((result) => result.title)).toContain('Findable via key search')
   })
 
@@ -182,8 +196,11 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       arguments: { includeNotReady: true, projectId: projectKey },
       name: 'get_prioritized_issues',
     })
+
     expect(res.error).toBeUndefined()
+
     const { issues } = parseNativeMcpText(readNativeMcpResultText(res.result), IssueTitlesResponse)
+
     expect(issues.map((issue) => issue.title)).toContain('Prioritizable')
   })
 
@@ -193,12 +210,16 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       arguments: { parentRef: 'PROJ-1' },
       name: 'list_issues',
     })
+
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('validation')
+
     const err = toolError(res)
+
     expect(`${err?.message} ${JSON.stringify(err?.fields)} ${err?.hint}`).toContain('parentRef')
   })
 })
+
 describe('covers PROJ-931 — get_issues project visibility', () => {
   test('a member without a grant gets refs and ids from a hidden project as missing (MCP + REST)', async () => {
     const roles = await seedWorkspaceRoles()
@@ -221,7 +242,9 @@ describe('covers PROJ-931 — get_issues project visibility', () => {
         name: 'get_issues',
       },
     )
+
     expect(res.error).toBeUndefined()
+
     const data = parseNativeMcpText(
       readNativeMcpResultText(res.result),
       Schema.Struct({
@@ -229,6 +252,7 @@ describe('covers PROJ-931 — get_issues project visibility', () => {
         missing: Schema.Array(Schema.String).pipe(Schema.mutable),
       }),
     )
+
     expect(data.items.map((item) => item.id)).toStrictEqual([visible.id])
     expect(data.missing).toStrictEqual([hiddenRef, hidden.id])
 
@@ -241,6 +265,7 @@ describe('covers PROJ-931 — get_issues project visibility', () => {
       missing: Schema.Array(Schema.String).pipe(Schema.mutable),
     })
     const restData = await readNativeJson(rest, restDataShape)
+
     expect(restData.items.map((item) => item.id)).toStrictEqual([visible.id])
     expect(restData.missing).toStrictEqual([hiddenRef, hidden.id])
   })
@@ -268,10 +293,12 @@ describe('covers PROJ-931 — get_issues project visibility', () => {
         missing: Schema.Array(Schema.String).pipe(Schema.mutable),
       }),
     )
+
     expect(data.items).toStrictEqual([])
     expect(data.missing).toStrictEqual([ref, theirIssue.id])
   })
 })
+
 describe('get_prioritized_issues MCP tool', () => {
   // ─── PROJ-324: projectId scoping ───────────────────────────────────────────
   test('scopes ranking to projectId, and droppedNotReady reflects only that project', async () => {
@@ -281,9 +308,12 @@ describe('get_prioritized_issues MCP tool', () => {
     await seedIssue(workspaceId, otherProject.id, userId, { title: 'In other project' })
 
     const body = await callPrioritized({ includeNotReady: true, projectId })
+
     expect(body.error).toBeUndefined()
+
     const data = parseNativeMcpText(readNativeMcpResultText(body.result), IssueTitlesResponse)
     const titles = data.issues.map((issue) => issue.title)
+
     expect(titles).toContain('In target project')
     expect(titles).not.toContain('In other project')
   })
@@ -293,7 +323,9 @@ describe('get_prioritized_issues MCP tool', () => {
     await seedIssue(workspaceId, projectId, userId, { title: 'Not ready' })
 
     const body = await callPrioritized()
+
     expect(body.error).toBeUndefined()
+
     const groomingStatus = Schema.Struct({ needsGrooming: Schema.optional(Schema.Boolean), title: Schema.String })
     const data = parseNativeMcpText(
       readNativeMcpResultText(body.result),
@@ -303,6 +335,7 @@ describe('get_prioritized_issues MCP tool', () => {
         issues: Schema.Array(groomingStatus),
       }),
     )
+
     expect(data.issues.map((issue) => issue.title)).toContain('Not ready')
     expect(data.issues.find((issue) => issue.title === 'Not ready')?.needsGrooming).toBe(true)
     expect(data.droppedNotReady).toBe(1)
@@ -317,11 +350,14 @@ describe('get_prioritized_issues MCP tool', () => {
     await seedIssue(workspaceId, otherProject.id, userId, { title: 'Not ready in other' })
 
     const body = await callPrioritized({ projectId })
+
     expect(body.error).toBeUndefined()
+
     const data = parseNativeMcpText(
       readNativeMcpResultText(body.result),
       Schema.Struct({ droppedNotReady: Schema.Number }),
     )
+
     expect(data.droppedNotReady).toBe(1)
   })
 
@@ -332,13 +368,17 @@ describe('get_prioritized_issues MCP tool', () => {
     await seedIssue(workspaceId, otherProject.id, userId, { title: 'In other project' })
 
     const body = await callPrioritized({ includeNotReady: true })
+
     expect(body.error).toBeUndefined()
+
     const data = parseNativeMcpText(readNativeMcpResultText(body.result), IssueTitlesResponse)
     const titles = data.issues.map((issue) => issue.title)
+
     expect(titles).toContain('In target project')
     expect(titles).toContain('In other project')
   })
 })
+
 describe('handles GET /api/issues/prioritized', () => {
   test('ranks higher-priority issues first', async () => {
     const { getPrioritized, projectId, userId, workspaceId } = await seedPrioritizedApiFixture()
@@ -346,6 +386,7 @@ describe('handles GET /api/issues/prioritized', () => {
     await seedIssue(workspaceId, projectId, userId, { priority: 'high', title: 'High prio' })
 
     const { res, body } = await getPrioritized({ includeNotReady: 'true' })
+
     expect(res.status).toBe(200)
     /*
      * Seeded low-first so a route that returned insertion order rather than the
@@ -366,6 +407,7 @@ describe('handles GET /api/issues/prioritized', () => {
     })
 
     const { res, body } = await getPrioritized({ limit: '3', includeNotReady: 'true' })
+
     expect(res.status).toBe(200)
     expect(body.issues).toHaveLength(3)
   })
@@ -377,8 +419,11 @@ describe('handles GET /api/issues/prioritized', () => {
     await seedIssue(workspaceId, otherProject.id, userId, { title: 'In other project' })
 
     const { res, body } = await getPrioritized({ projectId, includeNotReady: 'true' })
+
     expect(res.status).toBe(200)
+
     const titles = body.issues.map((issue) => issue.title)
+
     expect(titles).toContain('In target project')
     expect(titles).not.toContain('In other project')
   })

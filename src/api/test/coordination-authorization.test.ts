@@ -40,6 +40,7 @@ const fixture = async function fixture(): Promise<
 describe('coordination project authorization', () => {
   test('does not expose or displace a hidden project claim through a visible issue', async () => {
     expect.hasAssertions()
+
     const testFixture = await fixture()
     await seedGroupGrant(testFixture.workspace.id, testFixture.user.id, testFixture.project.id, 'member')
     const hiddenProject = await seedProject(testFixture.workspace.id, 'HIDDEN')
@@ -56,10 +57,13 @@ describe('coordination project authorization', () => {
         kind: 'not_found',
       })
     })
+
     await expect(releaseFiles(testFixture.ctx, { paths: ['src/shared.ts'] })).rejects.toMatchObject({
       kind: 'not_found',
     })
+
     const claim = await env.DB.prepare('SELECT released_at FROM issue_file_claims WHERE id = ?').bind(id).first()
+
     expect(claim?.released_at).toBeNull()
     await expect(
       env.DB.prepare('SELECT COUNT(*) AS n FROM claim_conflicts WHERE workspace_id = ?')
@@ -70,6 +74,7 @@ describe('coordination project authorization', () => {
 
   test('rejects hidden project coordination before any side effect', async () => {
     expect.hasAssertions()
+
     const testFixture = await fixture()
     await expectHidden(runTestEffect(registerAgent(testFixture.ctx, { name: 'agent', issueId: testFixture.issue.id })))
     const agentId = await runTestEffect(fixtureUuid)
@@ -102,11 +107,14 @@ describe('coordination project authorization', () => {
     const claim = await runTestEffect(
       claimFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] }),
     )
+
     expect(claim.created).toHaveLength(1)
+
     await runTestEffect(postMessage(testFixture.ctx, { scope: `issue:${testFixture.issue.id}`, body: 'visible' }))
     await env.DB.prepare('UPDATE group_project_grants SET role = ? WHERE project_id = ?')
       .bind('viewer', testFixture.project.id)
       .run()
+
     await expect(
       runTestEffect(claimFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/b.ts'] })),
     ).rejects.toMatchObject({

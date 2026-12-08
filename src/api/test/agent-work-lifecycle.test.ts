@@ -81,13 +81,16 @@ describe('start work claims', () => {
         name: 'worker-1',
       },
     )
+
     expect(res.status).toBe(201)
+
     const bodyShape = Schema.Struct({
       claimedFiles: Schema.Array(Schema.Struct({ path: Schema.String })).pipe(Schema.mutable),
       lease: Schema.Struct({ issueId: Schema.String }),
       sessionId: Schema.String,
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(isNonEmptyText(body.sessionId)).toBe(true)
     expect({
       issueId: body.lease.issueId,
@@ -99,24 +102,33 @@ describe('start work claims', () => {
     )
       .bind(issue.id)
       .first<{ agent_session_id: string }>()
+
     expect(leaseRow?.agent_session_id).toBe(body.sessionId)
 
     const messages = await env.DB.prepare('SELECT body FROM agent_messages WHERE scope = ?')
       .bind(`issue:${issue.id}`)
       .all<{ body: string }>()
+
     expect(messages.results.some((result) => result.body.includes('started work'))).toBe(true)
   })
+})
+
+describe('start work claims (continued)', () => {
+  beforeEach<AgentApiTestContext>(seedAgentContext)
 
   test<AgentApiTestContext>('works with no paths given', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'No paths' })
     const res = await startWork({ slug, token }, { issue: issue.id, name: 'worker-1' })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(
       res,
       Schema.Struct({ claimedFiles: Schema.Array(Schema.Unknown).pipe(Schema.mutable) }),
     )
+
     expect(body.claimedFiles).toStrictEqual([])
   })
 
@@ -124,8 +136,10 @@ describe('start work claims', () => {
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
     expect.hasAssertions()
+
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Contended' })
     const first = await startWork({ slug, token }, { issue: issue.id, name: 'worker-1' })
+
     expect(first.status).toBe(201)
 
     const second = await startWork(
@@ -136,6 +150,7 @@ describe('start work claims', () => {
         name: 'worker-2',
       },
     )
+
     // Same ConflictError as claim_issue today
     expect(second.status).toBe(409)
 
@@ -154,6 +169,7 @@ describe('start work claims', () => {
     const claim = await env.DB.prepare('SELECT id FROM issue_file_claims WHERE path = ?')
       .bind('src/never-claimed.ts')
       .first()
+
     expect(claim).toBeNull()
   })
 
@@ -162,8 +178,10 @@ describe('start work claims', () => {
    * not let its own failure hide the original error, or silently crash the request.
    */
 })
+
 describe('compensating endAgent failure is isolated (PROJ-929 fix-up)', () => {
   beforeEach<AgentApiTestContext>(seedAgentContext)
+
   afterEach(() => {
     vi.restoreAllMocks()
   })
@@ -230,6 +248,7 @@ describe('work completion and cleanup', () => {
         name: 'holder',
       },
     )
+
     expect(heldRes.status).toBe(201)
 
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Wants file' })
@@ -241,6 +260,7 @@ describe('work completion and cleanup', () => {
         name: 'wants-it',
       },
     )
+
     // Same ConflictError as claim_files today
     expect(res.status).toBe(409)
 
@@ -248,8 +268,13 @@ describe('work completion and cleanup', () => {
     const lease = await env.DB.prepare('SELECT id FROM issue_leases WHERE issue_id = ? AND released_at IS NULL')
       .bind(issue2.id)
       .first()
+
     expect(lease).toBeNull()
   })
+})
+
+describe('work completion and cleanup (continued)', () => {
+  beforeEach<AgentApiTestContext>(seedAgentContext)
 
   test<AgentApiTestContext>('finish_work transitions the issue, releases everything, and ends the session', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
@@ -267,26 +292,31 @@ describe('work completion and cleanup', () => {
         completionReport: { summary: 'Done', verification: 'pnpm test' },
       },
     )
+
     expect(res.status).toBe(200)
 
     const issueRow = await env.DB.prepare('SELECT status FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ status: string }>()
+
     expect(issueRow?.status).toBe('done')
 
     const lease = await env.DB.prepare('SELECT id FROM issue_leases WHERE issue_id = ? AND released_at IS NULL')
       .bind(issue.id)
       .first()
+
     expect(lease).toBeNull()
 
     const claim = await env.DB.prepare('SELECT id FROM issue_file_claims WHERE issue_id = ? AND released_at IS NULL')
       .bind(issue.id)
       .first()
+
     expect(claim).toBeNull()
 
     const session = await env.DB.prepare('SELECT status FROM agent_sessions WHERE id = ?')
       .bind(sessionId)
       .first<{ status: string }>()
+
     expect(session?.status).toBe('ended')
   })
 
@@ -298,20 +328,24 @@ describe('work completion and cleanup', () => {
     const { sessionId } = await readNativeJson(started, Schema.Struct({ sessionId: Schema.String }))
 
     const res = await finishWork({ slug, token }, { sessionId, issue: issue.id })
+
     expect(res.status).toBe(200)
 
     const issueRow = await env.DB.prepare('SELECT status FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ status: string }>()
+
     // Unchanged
     expect(issueRow?.status).toBe('backlog')
 
     const session = await env.DB.prepare('SELECT status FROM agent_sessions WHERE id = ?')
       .bind(sessionId)
       .first<{ status: string }>()
+
     expect(session?.status).toBe('ended')
   })
 })
+
 describe('session heartbeat and MCP tools', () => {
   beforeEach<AgentApiTestContext>(seedAgentContext)
 
@@ -327,6 +361,7 @@ describe('session heartbeat and MCP tools', () => {
     const session = await env.DB.prepare('SELECT last_heartbeat_at FROM agent_sessions WHERE id = ?')
       .bind(sessionId)
       .first<{ last_heartbeat_at: number }>()
+
     expect(session?.last_heartbeat_at).toBeGreaterThanOrEqual(before)
   })
 
@@ -336,12 +371,15 @@ describe('session heartbeat and MCP tools', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'MCP path' })
 
     const started = await mcpCall({ slug, token, workspaceId }, 'start_work', { issue: issue.id, name: 'mcp-worker' })
+
     expect(started.status).toBe(200)
+
     assert(Schema.is(RpcTextResponse)(started.body))
     const startedResult = parseNativeMcpText(
       readNativeMcpResultText(started.body.result),
       Schema.Struct({ sessionId: Schema.String }),
     )
+
     expect(isNonEmptyText(startedResult.sessionId)).toBe(true)
 
     const finished = await mcpCall({ slug, token, workspaceId }, 'finish_work', {
@@ -349,12 +387,14 @@ describe('session heartbeat and MCP tools', () => {
       issue: issue.id,
       status: 'cancelled',
     })
+
     expect(finished.status).toBe(200)
     expect(finished.body.result?.isError).not.toBe(true)
 
     const issueRow = await env.DB.prepare('SELECT status FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ status: string }>()
+
     expect(issueRow?.status).toBe('cancelled')
   })
 
@@ -370,12 +410,14 @@ describe('session heartbeat and MCP tools', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(claim.status).toBe(201)
 
     const end = await fetchNativeApi(`http://localhost/api/agents/${agentId}/end`, {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(end.status).toBe(200)
   })
 })

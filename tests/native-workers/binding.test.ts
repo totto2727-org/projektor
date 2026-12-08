@@ -16,6 +16,7 @@ const check = async (binding: FixtureCore): Promise<unknown> =>
 describe('actual native API and Core topology', () => {
   test('does not give the public API database, cache or file capabilities', () => {
     expect.hasAssertions()
+
     Iterable.forEach(['DB', 'KV', 'R2'], (name) => {
       expect(name in nativeApiEnv).toBe(false)
     })
@@ -23,24 +24,29 @@ describe('actual native API and Core topology', () => {
 
   test('keeps real native storage in the private Core isolate', async () => {
     assert.isDefined(core, 'The actual native Core fixture binding is missing')
+
     await expect(core.fixtureEnvironment()).resolves.toMatchObject({ cache: true, database: true, files: true })
   })
 
   test('dispatches the official named Core RPC protocol through root and configured session bindings', async () => {
     expect.hasAssertions()
+
     const session = await core.fixtureSession({ DEV_USER_EMAIL: '' })
     await runInOrder([core, session], async (binding): Promise<void> => {
       const wire = await runTestEffect(
         makeCoreClient(binding).apiCheckRateLimit({ authorization: undefined, ip: undefined }),
       )
+
       expect(wire).toSatisfy(Predicate.isString)
       expect(JSON.parse(wire)).toHaveProperty('_tag')
+
       const decoded = await runTestEffect(
         decodeCoreReply(
           Schema.Unknown,
           makeCoreClient(binding).apiCheckRateLimit({ authorization: undefined, ip: undefined }),
         ),
       )
+
       expect(decoded).toHaveProperty('_tag', 'None')
     })
   })
@@ -59,8 +65,11 @@ describe('actual native API and Core topology', () => {
         RATE_LIMIT_AUTH_MAX: '10',
       }),
     ])
+
     await expect(check(restricted)).resolves.toHaveProperty('_tag', 'None')
+
     const limited = await check(restricted)
+
     expect(limited).toHaveProperty('_tag', 'Some')
     expect(limited).toHaveProperty('value.retryAfter', expect.any(Number))
     await expect(check(ordinary)).resolves.toHaveProperty('_tag', 'None')
@@ -76,6 +85,7 @@ describe('actual native API and Core topology', () => {
       second.fixtureEnvironment(),
       core.fixtureEnvironment(),
     ])
+
     expect(firstPolicy).toMatchObject({ brandName: 'First', devEmail: 'first@example.test' })
     expect(secondPolicy).toMatchObject({ brandName: 'Second', devEmail: 'second@example.test' })
     expect(rootPolicy).toMatchObject({ devEmail: '' })
@@ -93,11 +103,16 @@ describe('native R2 fixture operations', () => {
 
       const content = await env.R2.get(key)
       assert.isNotNull(content)
+
       await expect(content.text()).resolves.toBe(bytes)
+
       const metadata = await env.R2.head(key)
+
       expect(metadata).toMatchObject({ key, httpMetadata: { contentType: 'text/plain' } })
       expect(metadata).not.toHaveProperty('body')
+
       const unmodified = await env.R2.get(key, { onlyIf: { etagDoesNotMatch: stored.etag } })
+
       expect(unmodified).toMatchObject({ key, etag: stored.etag })
       expect(unmodified).not.toHaveProperty('body')
     } finally {
@@ -115,8 +130,11 @@ describe('native R2 fixture operations', () => {
 
       const page = await env.R2.list({ prefix, limit: 1 })
       assert.isTrue(page.truncated)
+
       expect(page.objects).toMatchObject([{ key: firstKey }])
+
       const next = await env.R2.list({ prefix, cursor: page.cursor })
+
       expect(next.objects).toMatchObject([{ key: secondKey }])
       await expect(env.R2.get(`${prefix}missing`)).resolves.toBeNull()
     } finally {

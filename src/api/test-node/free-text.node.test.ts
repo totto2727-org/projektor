@@ -14,8 +14,11 @@ describe('shared free-text boundaries', () => {
     const body = '😀'.repeat(MAX_ISSUE_BODY_LENGTH)
     const over = `${body}界`
     const acceptsWeb = Schema.is(IssueBodyText)
+
     expect([acceptsWeb(body), acceptsWeb(over)]).toStrictEqual([true, false])
+
     const issue = { projectId: 'project-a', title: 'Boundary', body }
+
     expect([
       CreateIssueSchema.safeParse(issue).success,
       CreateIssueSchema.safeParse({ ...issue, body: over }).success,
@@ -26,6 +29,7 @@ describe('shared free-text boundaries', () => {
     const content = '😀'.repeat(MAX_PAGE_CONTENT_LENGTH)
     const over = `${content}界`
     const acceptsWeb = Schema.is(WikiContentText)
+
     expect([acceptsWeb(content), acceptsWeb(over)]).toStrictEqual([true, false])
     expect([
       CreatePageSchema.safeParse({ title: 'Boundary', content }).success,
@@ -38,6 +42,7 @@ describe('shared free-text boundaries', () => {
     const over = `${goal}界`
     const sprint = { projectId: '09eff829-9889-46cd-a346-a32da562b12e', name: 'Boundary', goal }
     const acceptsWeb = Schema.is(SprintGoalText)
+
     expect([acceptsWeb(goal), acceptsWeb(over)]).toStrictEqual([true, false])
     expect([
       CreateSprintSchema.safeParse(sprint).success,

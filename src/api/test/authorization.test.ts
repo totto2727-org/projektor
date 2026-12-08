@@ -80,6 +80,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       'http://localhost/api/projects',
       requestOptionsWithBody('POST', viewerHeaders, JSON.stringify({ key: 'PRJ', name: 'Proj' })),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -89,6 +90,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       'http://localhost/api/projects',
       requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'PRJ', name: 'Proj' })),
     )
+
     expect(res.status).toBe(201)
   })
 
@@ -105,6 +107,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       `http://localhost/api/projects/${id}`,
       requestOptionsWithBody('PATCH', viewerHeaders, JSON.stringify({ name: 'Renamed' })),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -120,6 +123,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       headers: viewerHeaders,
       method: 'DELETE',
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -131,6 +135,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       'http://localhost/api/task-types',
       requestOptionsWithBody('POST', viewerHeaders, JSON.stringify({ key: 'epic', name: 'Epic' })),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -140,6 +145,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       'http://localhost/api/task-types',
       requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'epic', name: 'Epic' })),
     )
+
     expect(res.status).toBe(201)
   })
 
@@ -150,6 +156,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       `http://localhost/api/task-types/${id}`,
       requestOptionsWithBody('PATCH', viewerHeaders, JSON.stringify({ name: 'Renamed Bug' })),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -160,6 +167,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       headers: viewerHeaders,
       method: 'DELETE',
     })
+
     expect(res.status).toBe(403)
   })
 })
@@ -177,6 +185,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
         JSON.stringify({ category: 'todo', key: 'triage', name: 'Triage' }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -186,6 +195,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       'http://localhost/api/task-statuses',
       requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ category: 'todo', key: 'triage', name: 'Triage' })),
     )
+
     expect(res.status).toBe(201)
   })
 
@@ -196,6 +206,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       `http://localhost/api/task-statuses/${id}`,
       requestOptionsWithBody('PATCH', viewerHeaders, JSON.stringify({ name: 'Updated' })),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -206,10 +217,15 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       headers: viewerHeaders,
       method: 'DELETE',
     })
+
     expect(res.status).toBe(403)
   })
 
   // -- Custom fields --
+})
+
+describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes — status and custom field writes (continued)', () => {
+  // -- Task statuses --
 
   test('viewer cannot POST /api/custom-fields', async () => {
     const { viewerHeaders } = await seedTestData()
@@ -221,6 +237,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
         JSON.stringify({ key: 'priority_score', label: 'Priority Score', type: 'number' }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -234,6 +251,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
         JSON.stringify({ key: 'priority_score', label: 'Priority Score', type: 'number' }),
       ),
     )
+
     expect(res.status).toBe(201)
   })
 
@@ -244,6 +262,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       `http://localhost/api/custom-fields/${id}`,
       requestOptionsWithBody('PATCH', viewerHeaders, JSON.stringify({ label: 'Updated' })),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -254,6 +273,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes 
       headers: viewerHeaders,
       method: 'DELETE',
     })
+
     expect(res.status).toBe(403)
   })
 })
@@ -279,6 +299,7 @@ describe('covers PROJ-78: same-workspace viewer role receives 403 on comment cre
       `http://localhost/api/issues/${issue.id}/comments`,
       requestOptionsWithBody('POST', viewerHeaders, JSON.stringify({ body: 'a comment' })),
     )
+
     expect(res.status).toBe(403)
   })
 })
@@ -295,6 +316,7 @@ describe('covers PROJ-78: MCP tools – viewer role → error', () => {
       { name: 'create_project', arguments: { key: 'BLK', name: 'Blocked' } },
       viewerHeaders,
     )
+
     expect(toolError(res)?.code).toBe('forbidden')
   })
 
@@ -305,6 +327,7 @@ describe('covers PROJ-78: MCP tools – viewer role → error', () => {
       { name: 'create_project', arguments: { key: 'OWN', name: 'Owner Made' } },
       ownerHeaders,
     )
+
     expect(isMcpError(res)).toBe(false)
   })
 
@@ -315,6 +338,7 @@ describe('covers PROJ-78: MCP tools – viewer role → error', () => {
       { name: 'create_task_type', arguments: { key: 'epic', name: 'Epic' } },
       viewerHeaders,
     )
+
     expect(toolError(res)?.code).toBe('forbidden')
   })
 
@@ -325,6 +349,7 @@ describe('covers PROJ-78: MCP tools – viewer role → error', () => {
       { name: 'create_task_type', arguments: { key: 'epic', name: 'Epic' } },
       ownerHeaders,
     )
+
     expect(isMcpError(res)).toBe(false)
   })
 
@@ -335,6 +360,7 @@ describe('covers PROJ-78: MCP tools – viewer role → error', () => {
       { name: 'create_task_status', arguments: { category: 'todo', key: 'triage', name: 'Triage' } },
       viewerHeaders,
     )
+
     expect(toolError(res)?.code).toBe('forbidden')
   })
 
@@ -345,6 +371,7 @@ describe('covers PROJ-78: MCP tools – viewer role → error', () => {
       { name: 'create_custom_field', arguments: { key: 'cf1', label: 'CF 1', type: 'text' } },
       viewerHeaders,
     )
+
     expect(isMcpError(res)).toBe(true)
   })
 })

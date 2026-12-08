@@ -14,7 +14,7 @@ export type { MarkdownHeading } from './comark.ts'
 
 export type RenderedMarkdown = Readonly<{
   html: string
-  toc: Readonly<MarkdownHeading[]>
+  toc: MarkdownHeading[]
 }>
 
 const OPEN_NESTING = 1

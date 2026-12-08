@@ -39,8 +39,11 @@ const requestTool = async function requestTool(
 const expectToolError = function expectToolError(resp: McpErrorReply, code: string): ReturnType<typeof toolError> {
   expect('error' in resp).toBe(false)
   expect(resp.result?.isError).toBe(true)
+
   const err = toolError(resp)
+
   expect(err?.code).toBe(code)
+
   return err
 }
 
@@ -70,6 +73,7 @@ const rejectUnknownWorkspace = async (): Promise<void> => {
       'X-Workspace-Slug': missingSlug,
     }),
   )
+
   expect(res.status).toBe(404)
 }
 
@@ -85,6 +89,7 @@ describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes
     requestAuth,
   }) => {
     expect.hasAssertions()
+
     const resp = await requestTool(requestAuth, 'create_wiki_page', { title: '', content: 'body' })
     expectToolError(resp, 'validation')
   })
@@ -94,12 +99,14 @@ describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes
   }) => {
     const resp = await requestTool(requestAuth, 'get_issue', { id: await runTestEffect(fixtureUuid) })
     const err = expectToolError(resp, 'not_found')
+
     expect(err?.message).toMatch(/not found/iu)
   })
 
   // ForbiddenError (triggered by viewer calling a restricted tool)
   test('covers ForbiddenError maps to a forbidden tool error', async () => {
     expect.hasAssertions()
+
     const roles = await seedWorkspaceRoles()
     const viewerHeaders = authHeaders(roles.viewer.token, roles.workspace.slug)
     const resp = await requestTool({ headers: viewerHeaders, workspaceId: roles.workspace.id }, 'create_task_type', {
@@ -118,6 +125,7 @@ describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes
     // Create again with same slug → ConflictError
     const resp = await requestTool(requestAuth, 'create_workspace', { slug: 'conflict-slug', name: 'Second' })
     const err = expectToolError(resp, 'conflict')
+
     expect(err?.message).toMatch(asciiCaseInsensitivePattern('slug already taken'))
   })
 })
@@ -129,6 +137,7 @@ describe('authentication before MCP decoding', () => {
     const body = '{malformed'
 
     const unauthenticated = await fetchNativeApi(url, { ...nativeMcpRequest('tools/list'), body })
+
     expect(unauthenticated.status).toBe(401)
     expect(unauthenticated.headers.get('WWW-Authenticate')).toContain(
       `resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp/${workspaceId}"`,
@@ -138,14 +147,18 @@ describe('authentication before MCP decoding', () => {
       ...nativeMcpRequest('tools/list', undefined, ownerHeaders),
       body,
     })
+
     expect(authenticated.status).toBe(200)
+
     const errorResponse = Schema.Struct({ error: Schema.Struct({ code: Schema.Number }) })
     const parsed = await readNativeJson(authenticated, errorResponse)
+
     expect(parsed.error.code).toBe(-32_700)
   })
 
   test('returns 404 for an unknown workspace before handling the request body', async () => {
     expect.hasAssertions()
+
     await rejectUnknownWorkspace()
   })
 })

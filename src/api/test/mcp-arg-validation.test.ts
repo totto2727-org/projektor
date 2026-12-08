@@ -91,6 +91,7 @@ const invalidArgumentCase = function invalidArgumentCase(
 }
 
 const protocolError = Schema.Struct({ error: Schema.Struct({ code: Schema.Number, message: Schema.String }) })
+
 describe('covers PROJ-920: MCP tool arguments are type-checked before the handler runs', () => {
   beforeAll(raiseCatalogRateLimit)
 
@@ -104,7 +105,9 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const {
       result: { tools },
     } = await readNativeJson(response, catalog)
+
     expect(tools.length).toBeGreaterThan(50)
+
     const cases = tools.flatMap((tool) => invalidArgumentCase(tool))
 
     // Every request is rejected before its handler runs, so these checks do not depend on call order.
@@ -119,6 +122,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       { concurrency: 8 },
     )
     const observations = await runTestEffect(calls)
+
     expect(cases.length).toBeGreaterThan(50)
     expect(observations).toStrictEqual(
       cases.map(({ name, target }) => ({ name, target, code: 'validation', fieldReported: true })),
@@ -133,6 +137,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       arguments: { id: 42 },
     })
     const err = toolError(res)
+
     expect(err?.code).toBe('validation')
     expect(err?.fields).toHaveProperty('id.0', expect.stringMatching(/must be string/u))
   })
@@ -146,10 +151,12 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       arguments: { id: null },
     })
     const err = toolError(res)
+
     expect(err?.code).toBe('validation')
     expect(err?.fields).toHaveProperty('id.0', expect.stringContaining('null'))
   })
 })
+
 describe('validateToolArgs against the registered input schema', () => {
   const schema: ArgumentSchema = {
     type: 'object',
@@ -185,6 +192,7 @@ describe('validateToolArgs against the registered input schema', () => {
       title: 'toolong',
     })
     const paths = issues.map((issue) => issue.path).toSorted()
+
     expect(paths).toStrictEqual(['labels', 'labels[1]', 'limit', 'status', 'title'])
   })
 
@@ -208,6 +216,7 @@ describe('validateToolArgs against the registered input schema', () => {
       properties: { value: { type: 'string', nullable: true } },
       required: ['value'],
     }
+
     // oxlint-disable-next-line unicorn/no-null -- A required nullable key is present, unlike an omitted key.
     expect(validateToolArgs(requiredNullable, { value: null })).toStrictEqual([])
     // oxlint-disable-next-line rules/no-empty-object -- The exact missing-key case distinguishes omission from the explicit null assertion above.
@@ -221,6 +230,7 @@ describe('validateToolArgs against the registered input schema', () => {
     expect(validateToolArgs(schema, { status: 'todo' })).toStrictEqual([])
   })
 })
+
 describe('covers MCP endpoint', () => {
   test('returns JSON-RPC error for unknown method', async () => {
     const { headers, workspaceId } = await seedTestData()
@@ -228,6 +238,7 @@ describe('covers MCP endpoint', () => {
       await mcpFetch({ workspaceId, headers }, { method: 'not/a/method' }),
       protocolError,
     )
+
     expect(res.error.code).toBe(-32_601)
   })
 
@@ -238,6 +249,7 @@ describe('covers MCP endpoint', () => {
       { method: 'tools/call', params: { name: 'does_not_exist' } },
     )
     const res = await readNativeJson(response, protocolError)
+
     expect(res.error.code).toBe(-32_602)
     expect(res.error.message).toContain('does_not_exist')
   })
@@ -248,6 +260,7 @@ describe('covers MCP endpoint', () => {
     const { headers, projectId, workspaceId } = await seedTestData()
     const res = await mcpCall(workspaceId, { name: 'create_issue', arguments: { projectId, title: 123 } }, headers)
     const err = toolError(res)
+
     expect(err?.code).toBe('validation')
     expect(isNonEmptyText(err?.message)).toBe(true)
     expect(globalThis.Array.isArray(err?.fields?.title)).toBe(true)
@@ -266,8 +279,11 @@ describe('covers MCP endpoint', () => {
       headers,
     )
     const err = toolError(res)
+
     expect(err?.code).toBe('not_found')
+
     assert(err, 'Expected a tool error')
+
     expect('details' in err).toBe(false)
   })
 })

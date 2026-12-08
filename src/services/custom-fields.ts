@@ -67,7 +67,7 @@ export const listCustomFieldDefs = function listCustomFieldDefs(
 export const batchLoadCustomFields = function batchLoadCustomFields(
   db: D1Database,
   workspaceId: string,
-  issueIds: Readonly<string[]>,
+  issueIds: string[],
 ): Effect.Effect<Record<string, CustomFieldValue[]>, DataQueryError> {
   return queryEffect('batchLoadCustomFields', async () => {
     const orm = drizzle(db, { schema })

@@ -40,6 +40,7 @@ const trashLifecycleCases: WikiCase[] = [
 
       const listRes = await req('http://localhost/api/wiki', { headers: authHeaders(token, slug) })
       const listed = await readNativeJson(listRes, ApiResults.apiListWikiPages)
+
       expect(listed.some((listedPage) => listedPage.id === page.id)).toBe(false)
 
       const treeRes = await req('http://localhost/api/wiki/tree', {
@@ -49,14 +50,15 @@ const trashLifecycleCases: WikiCase[] = [
         id: string
         children: TreeNode[]
       }
-      const flatten = (nodes: Readonly<TreeNode[]>): string[] =>
-        nodes.flatMap((node) => [node.id, ...flatten(node.children)])
+      const flatten = (nodes: TreeNode[]): string[] => nodes.flatMap((node) => [node.id, ...flatten(node.children)])
       const tree = await readNativeJson(treeRes, ApiResults.apiGetWikiTree)
+
       expect(flatten(tree)).not.toContain(page.id)
 
       const searchRes = await req('http://localhost/api/wiki/search?q=trash-list-searchterm', {
         headers: authHeaders(token, slug),
       })
+
       await expect(searchRes.json()).resolves.toStrictEqual([])
 
       const templatePage = await createPage(
@@ -68,6 +70,7 @@ const trashLifecycleCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const templates = await readNativeJson(templatesRes, ApiResults.apiListWikiTemplates)
+
       expect(templates.some((template) => template.id === templatePage.id)).toBe(false)
     },
   ],
@@ -81,11 +84,13 @@ const trashLifecycleCases: WikiCase[] = [
       const bySlug = await req(`http://localhost/api/wiki/${page.slug}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(bySlug.status).toBe(404)
 
       const byId = await req(`http://localhost/api/wiki/${page.id}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(byId.status).toBe(404)
     },
   ],
@@ -99,6 +104,7 @@ const trashLifecycleCases: WikiCase[] = [
       const liveSourceBacklinks = await req(`http://localhost/api/wiki/${target.slug}/backlinks`, {
         headers: authHeaders(token, slug),
       })
+
       await expect(readNativeJson(liveSourceBacklinks, SlugListResponse)).resolves.toStrictEqual([
         expect.objectContaining({ slug: source.slug, title: 'Trash Backlink Source' }),
       ])
@@ -107,6 +113,7 @@ const trashLifecycleCases: WikiCase[] = [
       const trashedSourceBacklinks = await req(`http://localhost/api/wiki/${target.slug}/backlinks`, {
         headers: authHeaders(token, slug),
       })
+
       await expect(trashedSourceBacklinks.json()).resolves.toStrictEqual([])
     },
   ],
@@ -123,12 +130,14 @@ const trashLifecycleCases: WikiCase[] = [
           JSON.stringify({ slug: 'trash-redirect-target-renamed' }),
         ),
       )
+
       expect(renameRes.status).toBe(200)
 
       // The OLD slug is now just a redirect; it must still resolve to the live page...
       const stillLive = await req(`http://localhost/api/wiki/${page.slug}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(stillLive.status).toBe(200)
 
       /*
@@ -139,6 +148,7 @@ const trashLifecycleCases: WikiCase[] = [
       const afterTrash = await req(`http://localhost/api/wiki/${page.slug}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(afterTrash.status).toBe(404)
     },
   ],
@@ -146,6 +156,7 @@ const trashLifecycleCases: WikiCase[] = [
     'cascade trash moves the whole subtree as one unit: same deleted_at, all 404 via the API',
     async (): Promise<void> => {
       expect.hasAssertions()
+
       const { createPage, req, slug, token, trashPage } = await seedAdminWikiTrashFixture()
       const parent = await createPage('Trash Cascade Parent', 'content')
       const child = await createPage('Trash Cascade Child', 'content', { parentId: parent.id })
@@ -158,8 +169,11 @@ const trashLifecycleCases: WikiCase[] = [
       const rows = await env.DB.prepare('SELECT id, deleted_at FROM wiki_pages WHERE id IN (?, ?, ?)')
         .bind(parent.id, child.id, grandchild.id)
         .all<{ id: string; deleted_at: number | null }>()
+
       expect(rows.results).toHaveLength(3)
+
       const deletedAts = new Set(rows.results.map((result) => result.deleted_at))
+
       expect(deletedAts.size).toBe(1)
       expect(rows.results.every((result) => Predicate.isNotNullish(result.deleted_at))).toBe(true)
 
@@ -167,6 +181,7 @@ const trashLifecycleCases: WikiCase[] = [
         const res = await req(`http://localhost/api/wiki/${page.slug}`, {
           headers: authHeaders(token, slug),
         })
+
         expect(res.status).toBe(404)
       })
     },
@@ -180,16 +195,21 @@ const trashLifecycleCases: WikiCase[] = [
       await trashPage(trashed.slug)
 
       const res = await req('http://localhost/api/wiki/trash', { headers: authHeaders(token, slug) })
+
       expect(res.status).toBe(200)
+
       const rows = await readNativeJson(
         res,
         Schema.Array(Schema.Struct({ deleted_at: Schema.Number, id: Schema.String, purgeAfter: Schema.Number })).pipe(
           Schema.mutable,
         ),
       )
+
       expect(rows.some((selectedRow) => selectedRow.id === live.id)).toBe(false)
+
       const row = rows.find((selectedRow) => selectedRow.id === trashed.id)
       assert.isDefined(row)
+
       expect(row.purgeAfter).toBe(row.deleted_at + 30 * 24 * 60 * 60)
     },
   ],
@@ -213,12 +233,14 @@ const trashLifecycleCases: WikiCase[] = [
         await mcp('list_wiki_trash'),
         Schema.Array(Schema.Struct({ id: Schema.String, purgeAfter: Schema.Number })).pipe(Schema.mutable),
       )
+
       expect(trashList.some((trashedPage) => trashedPage.id === page.id)).toBe(true)
 
       const restored = mcpData(
         await mcp('undelete_wiki_page', { id: page.id }),
         Schema.Struct({ id: Schema.String, ok: Schema.Boolean }),
       )
+
       expect(restored).toMatchObject({ ok: true, id: page.id })
 
       await trashPage(page.slug)
@@ -227,6 +249,7 @@ const trashLifecycleCases: WikiCase[] = [
         await mcp('purge_wiki_trash'),
         Schema.Struct({ purgedCount: Schema.Number, purgedIds: Schema.Array(Schema.String).pipe(Schema.mutable) }),
       )
+
       expect(purged.purgedIds).toContain(page.id)
     },
   ],
@@ -241,6 +264,7 @@ const trashLifecycleCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const initialBrokenLinks = await readNativeJson(brokenRes, ApiResults.apiListBrokenWikiLinks)
+
       expect(initialBrokenLinks.some((brokenLink) => brokenLink.targetTitle === 'Trash Broken Link Target')).toBe(false)
 
       /*
@@ -254,6 +278,7 @@ const trashLifecycleCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const updatedBrokenLinks = await readNativeJson(updatedBrokenRes, ApiResults.apiListBrokenWikiLinks)
+
       expect(updatedBrokenLinks).toContainEqual(
         expect.objectContaining({ targetTitle: 'Trash Broken Link Target', sourceSlug: source.slug }),
       )
@@ -283,12 +308,14 @@ const trashLifecycleCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const listed = await readNativeJson(listRes, IdListResponse)
+
       expect(listed.some((resultPage) => resultPage.id === otherPage.id)).toBe(false)
 
       const undeleteRes = await req(`http://localhost/api/wiki/trash/${otherPage.id}/undelete`, {
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(undeleteRes.status).toBe(404)
     },
   ],
@@ -312,6 +339,7 @@ const trashLifecycleCases: WikiCase[] = [
 describe('wiki trash (PROJ-496)', () => {
   test.for(trashLifecycleCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

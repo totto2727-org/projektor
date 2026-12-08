@@ -39,6 +39,7 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
         'Content-Type': 'application/json',
       }),
     )
+
     expect(res.status).toBe(200)
   })
 
@@ -54,8 +55,11 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
         Host: `${fixture.workspace.slug}.example.com`,
       },
     })
+
     expect(res.status).toBe(400)
+
     const body = await readNativeJson(res, ErrorMessageResponse)
+
     expect(body.error).toContain('X-Workspace-Slug')
   })
 
@@ -70,6 +74,7 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
         'Content-Type': 'application/json',
       }),
     )
+
     expect(res.status).toBe(200)
   })
 
@@ -84,6 +89,7 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
         'Content-Type': 'application/json',
       }),
     )
+
     expect(res.status).toBe(200)
   })
 
@@ -94,6 +100,7 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
     const res = await fetchNativeApi(`http://localhost/api/task-types?workspace=${fixture.workspace.slug}`, {
       headers: { Authorization: `Bearer ${fixture.token}` },
     })
+
     expect(res.status).toBe(400)
   })
 })
@@ -101,6 +108,7 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
 describe('workspace subdomain routing diagnostics', () => {
   test('flag off + no header + a resolvable subdomain warns before the 400', async () => {
     expect.hasAssertions()
+
     env.WORKSPACE_SUBDOMAIN_ROUTING = undefined
     const fixture = await seedFixture()
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(Function.constVoid)
@@ -110,6 +118,7 @@ describe('workspace subdomain routing diagnostics', () => {
         Host: `${fixture.workspace.slug}.example.com`,
       }
       const res = await fetchNativeApi('http://localhost/api/task-types', { headers })
+
       expect(res.status).toBe(400)
       await expect(res.json()).resolves.toMatchObject({
         error: 'Workspace not specified: missing X-Workspace-Slug header',
@@ -130,10 +139,12 @@ describe('workspace subdomain routing diagnostics', () => {
       const handle = HttpEffect.toWebHandler(handler)
       const direct = await handle(request)
       await waitOnExecutionContext(executionCtx)
+
       expect(direct.status).toBe(400)
       expect(warnSpy).toHaveBeenCalledWith(
         'An authorized workspace subdomain was ignored because WORKSPACE_SUBDOMAIN_ROUTING is off; rejecting request',
       )
+
       Iterable.forEach(warnSpy.mock.calls, ([warning]) => {
         expect(String(warning)).not.toContain(fixture.token)
         expect(String(warning)).not.toContain(fixture.workspace.slug)

@@ -10,6 +10,6 @@ export const sqliteRowFields = function sqliteRowFields(row: SqliteRecord | unde
   return Predicate.isNullish(row) ? undefined : copySqliteRecord(row)
 }
 
-export const sqliteRowsFields = function sqliteRowsFields(rows: Readonly<SqliteRecord[]>): SqliteRecord[] {
+export const sqliteRowsFields = function sqliteRowsFields(rows: SqliteRecord[]): SqliteRecord[] {
   return rows.map((row) => copySqliteRecord(row))
 }

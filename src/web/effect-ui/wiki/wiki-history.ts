@@ -18,11 +18,15 @@ const INDENT_PER_LEVEL_REM = 0.75
 
 type HtmlBuilder = View.WithTags<never, unknown, Html.Elements>
 
-const tocNavigation = (html: HtmlBuilder, toc: RenderedMarkdown['toc']): View.Content<never> | undefined => {
-  if (toc.length < MIN_TOC_ENTRIES) {
+const tocNavigation = (
+  html: HtmlBuilder,
+  toc: Iterable<RenderedMarkdown['toc'][number]>,
+): View.Content<never> | undefined => {
+  const entries = [...toc]
+  if (entries.length < MIN_TOC_ENTRIES) {
     return undefined
   }
-  const links = toc.map(({ id, level, text }) => {
+  const links = entries.map(({ id, level, text }) => {
     const link = html.a.attr('href', `#${encodeURIComponent(id)}`).children(text)
     return html.li
       .key(id)
@@ -31,11 +35,11 @@ const tocNavigation = (html: HtmlBuilder, toc: RenderedMarkdown['toc']): View.Co
   })
   const contents = html.details
     .attr('open', '')
-    .children(html.summary.children(`Contents (${toc.length})`), html.ol.children(links))
+    .children(html.summary.children(`Contents (${entries.length})`), html.ol.children(links))
   return html.nav.attr('aria-label', 'Table of contents').children(contents)
 }
 
-export const wikiMarkdown = (html: HtmlBuilder, toc: RenderedMarkdown['toc']): View.Content<never> =>
+export const wikiMarkdown = (html: HtmlBuilder, toc: Iterable<RenderedMarkdown['toc'][number]>): View.Content<never> =>
   html.article.class('min-w-0').children(tocNavigation(html, toc), html.div.id(WIKI_MARKDOWN_ID))
 
 const HistoryProps = Schema.Struct({ seed: WikiSeedDataSchema })

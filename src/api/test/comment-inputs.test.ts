@@ -41,6 +41,7 @@ describe('comment target and text contracts', () => {
           }),
         ),
       )
+
       expect(responses.map((response) => response.status)).toStrictEqual([400, 400, 400])
       await expect(responses[0].json()).resolves.toHaveProperty('error.fieldErrors.issueId')
       await expect(responses[1].json()).resolves.toHaveProperty('error.fieldErrors.commentId')
@@ -63,10 +64,13 @@ describe('comment target and text contracts', () => {
       },
       headers,
     )
+
     expect(toolError(await update.json())?.code).toBe('validation')
+
     const row = await env.DB.prepare('SELECT body FROM issue_comments WHERE issue_id = ? AND id = ?')
       .bind(issueId, commentId)
       .first<{ body: string }>()
+
     expect(row?.body).toBe(body)
   })
 })

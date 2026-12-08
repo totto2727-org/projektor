@@ -56,6 +56,7 @@ const fixture = (): ((path: string) => Promise<Response>) => {
 
 const htmlFor = async (response: Response): Promise<string> => {
   expect(response.status).toBe(HTTP_OK)
+
   return response.text()
 }
 const wikiLinks = (html: string): { href: string; title: string }[] => {
@@ -85,10 +86,14 @@ describe('native Wiki search and filters with real Core storage', () => {
   test('shows only scoped matching pages and reflects all parameters in the native GET form', async () => {
     const request = fixture()
     const tree = await htmlFor(await request(scoped))
+
     expect(tree).toMatch(/<select[^>]* name="type">[^]*<option value="reference"/u)
     expect(tree).not.toContain('<option value="private-type"')
+
     const filtered = await htmlFor(await request(`${scoped}&q=&type=reference&status=current&tags=missing%2C+ops`))
+
     expect(resultTitles(filtered).toSorted()).toStrictEqual(['Allowed guide', 'Quiet guide'])
+
     const expectedFormMarkup = [
       /<form[^>]* action="\/wiki" method="get">/u,
       /<input type="hidden" name="workspace" value="team">/u,
@@ -99,16 +104,20 @@ describe('native Wiki search and filters with real Core storage', () => {
       /<input[^>]* name="tags"[^>]* value="missing, ops">/u,
       /reference · current · ops<\/p>/u,
     ]
+
     expect(expectedFormMarkup.filter((fragment) => !fragment.test(filtered))).toStrictEqual([])
   })
 
   test('combines FTS with filters and retains the effective project scope on navigation and clear', async () => {
     const request = fixture()
     const list = await htmlFor(await request(`${scoped}&type=reference&status=current&tags=ops&q=Quick`))
+
     expect(resultTitles(list)).toStrictEqual(['Allowed guide'])
+
     const href = wikiLinks(list)[0]?.href
     assert(Predicate.isString(href))
     const target = new URL(href, origin)
+
     expect(target.pathname).toBe('/wiki/allowed-guide')
     expect(Object.fromEntries(target.searchParams)).toStrictEqual({
       workspace: 'team',
@@ -118,9 +127,11 @@ describe('native Wiki search and filters with real Core storage', () => {
       status: 'current',
       tags: 'ops',
     })
+
     const opened = await htmlFor(await request(href))
     const clear = clearLink(opened)
     const cleared = await htmlFor(await request(clear))
+
     expect({
       opened: opened.includes('<h1>Allowed guide</h1>'),
       current: opened.includes('aria-current="page">Allowed guide</a>'),
@@ -139,10 +150,13 @@ describe('native Wiki search and filters with real Core storage', () => {
   test('preserves workspace-wide view, excludes unauthorized results and reports no matches', async () => {
     const request = fixture()
     const list = await htmlFor(await request(`${workspace}&type=reference&status=current&tags=ops&q=Quick`))
+
     expect(resultTitles(list).toSorted()).toStrictEqual(['Allowed guide', 'Alternate guide'])
     expect(list).toContain('<input type="hidden" name="scope" value="workspace">')
     expect(clearLink(list)).toBe(workspace)
+
     const missing = await htmlFor(await request(`${workspace}&type=absent&q=Quick`))
+
     expect(missing).toContain('<p>No matching pages</p>')
     expect(missing).toContain('<option value="absent" selected>')
   })
@@ -150,6 +164,7 @@ describe('native Wiki search and filters with real Core storage', () => {
   test('lets Core reject unsupported lifecycle status', async () => {
     const request = fixture()
     const result = await request(`${scoped}&status=not-a-status`)
+
     expect(result.status).toBe(HTTP_BAD_REQUEST)
     await expect(result.text()).resolves.toContain('Invalid wiki filters.')
   })

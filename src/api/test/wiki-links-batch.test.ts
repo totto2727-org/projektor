@@ -98,7 +98,9 @@ describe('covers PROJ-858: batched slug link resolution on save', () => {
       ]),
     )
     const res = await fetchNativeApi('http://localhost/api/wiki', requestOptions)
+
     expect(res.status).toBe(201)
+
     vi.restoreAllMocks()
 
     /*
@@ -108,6 +110,7 @@ describe('covers PROJ-858: batched slug link resolution on save', () => {
     const wikiReads = sqls
       .filter((sql) => SELECT_PATTERN.test(sql.trim()))
       .filter((sql) => WIKI_LOOKUP_PATTERN.test(sql))
+
     expect(wikiReads.length).toBeLessThanOrEqual(12)
 
     const { id: hubId } = await readNativeJson(res, IdResponse)

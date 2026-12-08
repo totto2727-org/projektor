@@ -14,15 +14,16 @@ const [ClaimsHeatmapResponse, ContentionHeatmapResponse] = ApiResults.apiGetCode
 
 const expectHeatmapOk = async function expectHeatmapOk(res: Response): Promise<typeof ClaimsHeatmapResponse.Type> {
   expect(res.status).toBe(200)
+
   return readNativeJson(res, ClaimsHeatmapResponse)
 }
 
-const expectAppsGroup = function expectAppsGroup<E extends { path: string; isLeaf: boolean }>(
-  entries: Readonly<E[]>,
-): E {
+const expectAppsGroup = function expectAppsGroup<E extends { path: string; isLeaf: boolean }>(entries: E[]): E {
   const apps = entries.find((entry) => entry.path === 'apps')
   assert.isDefined(apps)
+
   expect(apps.isLeaf).toBe(false)
+
   return apps
 }
 
@@ -105,6 +106,7 @@ describe('code heatmap (PROJ-332)', () => {
     expect(body.totalDistinctIssues).toBe(3)
 
     const apps = expectAppsGroup(body.entries)
+
     expect(apps.distinctIssueCount).toBe(3)
     expect(apps.claimCount).toBe(4)
   })
@@ -125,8 +127,11 @@ describe('code heatmap (PROJ-332)', () => {
       prefix: 'apps/api/src/services',
     })
     const apiBody = await expectHeatmapOk(apiRes)
+
     expect(apiBody.prefix).toBe('apps/api/src/services')
+
     const paths = apiBody.entries.map((entry) => entry.path).toSorted()
+
     expect(paths).toStrictEqual(['apps/api/src/services/code-heatmap.ts', 'apps/api/src/services/flow-metrics.ts'])
     expect(apiBody.entries.every((entry) => entry.isLeaf)).toBe(true)
     expect(apiBody.entries.every((entry) => entry.distinctIssueCount === 1)).toBe(true)
@@ -143,6 +148,7 @@ describe('code heatmap (PROJ-332)', () => {
 
     const res = await getHeatmap({ since: String(now - 3600), until: String(now) })
     const body = await readNativeJson(res, ClaimsHeatmapResponse)
+
     expect(body.totalDistinctIssues).toBe(1)
   })
 
@@ -158,6 +164,7 @@ describe('code heatmap (PROJ-332)', () => {
     const res = await getHeatmap({ since: String(now - 3600), until: String(now) })
     const body = await readNativeJson(res, ClaimsHeatmapResponse)
     const docs = body.entries.find((entry) => entry.path === 'docs')
+
     expect(docs).toBeDefined()
     expect(docs?.isLeaf).toBe(false)
     expect(docs?.distinctIssueCount).toBe(2)
@@ -167,8 +174,11 @@ describe('code heatmap (PROJ-332)', () => {
     const { getHeatmap } = await seedHeatmapFixture()
     const now = currentEpochSeconds()
     const res = await getHeatmap({ since: String(now - 3600), until: String(now) })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, ClaimsHeatmapResponse)
+
     expect(body.entries).toStrictEqual([])
     expect(body.totalDistinctIssues).toBe(0)
   })
@@ -235,17 +245,22 @@ describe('contention mode (PROJ-338)', () => {
       until: String(now),
       mode: 'contention',
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, ContentionHeatmapResponse)
 
     expect(body.prefix).toBe('')
     expect(body.totalDistinctIssues).toBe(3)
 
     const apps = expectAppsGroup(body.entries)
+
     expect(apps.distinctRejectedIssueCount).toBe(3)
     expect(apps.conflictCount).toBe(4)
   })
+})
 
+describe('contention mode (PROJ-338) (continued)', () => {
   test('drills down via prefix, one segment at a time', async () => {
     const { getHeatmap, projectId, seedConflict, userId, workspaceId } = await seedHeatmapFixture()
     const now = currentEpochSeconds()
@@ -272,10 +287,15 @@ describe('contention mode (PROJ-338)', () => {
       prefix: 'apps/api/src/services',
       mode: 'contention',
     })
+
     expect(apiRes.status).toBe(200)
+
     const apiBody = await readNativeJson(apiRes, ContentionHeatmapResponse)
+
     expect(apiBody.prefix).toBe('apps/api/src/services')
+
     const paths = apiBody.entries.map((entry) => entry.path).toSorted()
+
     expect(paths).toStrictEqual(['apps/api/src/services/code-heatmap.ts', 'apps/api/src/services/flow-metrics.ts'])
     expect(apiBody.entries.every((entry) => entry.isLeaf)).toBe(true)
     expect(apiBody.entries.every((entry) => entry.distinctRejectedIssueCount === 1)).toBe(true)
@@ -289,8 +309,11 @@ describe('contention mode (PROJ-338)', () => {
       until: String(now),
       mode: 'contention',
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, ContentionHeatmapResponse)
+
     expect(body.entries).toStrictEqual([])
     expect(body.totalDistinctIssues).toBe(0)
   })

@@ -135,14 +135,13 @@ export const healTitleFolds = async function healTitleFolds(ctx: ServiceCtx): Pr
 }
 
 // A JSON array keeps membership checks within D1's bind limit regardless of the number of link targets.
-export const linkTargetSet = (values: Readonly<string[]>): SQL =>
-  sql`(SELECT value FROM json_each(${JSON.stringify(values)}))`
+export const linkTargetSet = (values: string[]): SQL => sql`(SELECT value FROM json_each(${JSON.stringify(values)}))`
 
 // Live pages with equal folded titles resolve to the oldest page, breaking ties by ID.
 const resolveTitleTargets = async function resolveTitleTargets(
   orm: Orm,
   workspaceId: string,
-  titles: Readonly<string[]>,
+  titles: string[],
 ): Promise<Map<string, string>> {
   const byLower = new Map<string, string>()
   if (Array.isReadonlyArrayEmpty(titles)) {
@@ -184,7 +183,7 @@ const resolveTitleTargets = async function resolveTitleTargets(
 const resolveSlugTargets = async function resolveSlugTargets(
   orm: Orm,
   workspaceId: string,
-  slugs: Readonly<string[]>,
+  slugs: string[],
 ): Promise<Map<string, { id: string; title: string }>> {
   const bySlug = new Map<string, { id: string; title: string }>()
   const unique = [...new Set(slugs)]
@@ -250,7 +249,7 @@ interface ResolvedLink {
  * pair per page.
  */
 const resolveTargetsFromMaps = function resolveTargetsFromMaps(
-  targets: Readonly<ParsedLinkTarget[]>,
+  targets: ParsedLinkTarget[],
   titleMatches: ReadonlyMap<string, string>,
   slugMatches: ReadonlyMap<string, { id: string; title: string }>,
 ): ResolvedLink[] {
@@ -290,7 +289,7 @@ const resolveTargetsFromMaps = function resolveTargetsFromMaps(
 const resolveLinkTargets = async function resolveLinkTargets(
   orm: Orm,
   workspaceId: string,
-  targets: Readonly<ParsedLinkTarget[]>,
+  targets: ParsedLinkTarget[],
 ): Promise<ResolvedLink[]> {
   const [titleMatches, slugMatches] = await Promise.all([
     resolveTitleTargets(
@@ -316,7 +315,7 @@ const resolveLinkTargets = async function resolveLinkTargets(
 export const resolveLinkTargetsForPages = async function resolveLinkTargetsForPages(
   orm: Orm,
   workspaceId: string,
-  pages: Readonly<{ id: string; targets: Readonly<ParsedLinkTarget[]> }[]>,
+  pages: { id: string; targets: ParsedLinkTarget[] }[],
 ): Promise<Map<string, ResolvedLink[]>> {
   const allTargets = pages.flatMap((page) => page.targets)
   const [titleMatches, slugMatches] = await Promise.all([
@@ -355,7 +354,7 @@ const LINK_INSERT_CHUNK_SIZE = 11
 export const buildLinkWriteStatements = function buildLinkWriteStatements(
   ctx: ServiceCtx,
   sourcePageId: string,
-  resolved: Readonly<ResolvedLink[]>,
+  resolved: ResolvedLink[],
 ): D1PreparedStatement[] {
   const now = currentEpochSeconds()
   const rows = resolved.map((link) => ({

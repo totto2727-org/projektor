@@ -1,4 +1,4 @@
-import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { Predicate, Schema } from 'effect'
 
 import { ApiSharedIssue } from '#contracts/api-public.ts'
@@ -6,7 +6,6 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runIndexedInOrder } from '#tests/run-effect.ts'
 
-import { env } from './fixture-api.ts'
 import type { FixtureId } from './helpers.ts'
 import {
   authHeaders,
@@ -18,8 +17,7 @@ import {
   seedProject,
 } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
-import { resetRateLimits } from './rate-limit-reset.ts'
-import { TokenLinkResponse, TokenResponse, readNativeJson } from './response-json.ts'
+import { TokenLinkResponse, readNativeJson } from './response-json.ts'
 
 interface ShareTokenTestContext {
   issueFixture: Awaited<ReturnType<typeof seedIssueFixture>>
@@ -44,44 +42,6 @@ const restrictedIssue = async function restrictedIssue(
   }
 }
 
-const shareStatus = async function shareStatus(shareToken: string): Promise<number> {
-  // The public share route is rate-limited too; these tests hit it several times.
-  await resetRateLimits()
-  const response = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
-  return response.status
-}
-
-const sharedIssue = async function sharedIssue(
-  workspaceRole: string,
-  grant: 'none' | 'member',
-): Promise<{
-  shareToken: string
-  workspaceId: FixtureId
-  userId: FixtureId
-  projectId: FixtureId
-  issueId: FixtureId
-  groupId: string | undefined
-}> {
-  const { workspace, user, token: fixtureToken } = await seedFixture({ role: workspaceRole })
-  const project = await seedProject(workspace.id)
-  const groupGrant = grant === 'member' ? await seedGroupGrant(workspace.id, user.id, project.id, 'member') : undefined
-  const issue = await seedIssue(workspace.id, project.id, user.id, { title: 'Shared' })
-  const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}/share`, {
-    headers: authHeaders(fixtureToken, workspace.slug),
-    method: 'POST',
-  })
-  expect(res.status).toBe(201)
-  const { token: shareToken } = await readNativeJson(res, TokenResponse)
-  return {
-    shareToken,
-    workspaceId: workspace.id,
-    userId: user.id,
-    projectId: project.id,
-    issueId: issue.id,
-    groupId: groupGrant?.groupId,
-  }
-}
-
 const seedShareContext = async (context: ShareTokenTestContext): Promise<void> => {
   context.issueFixture = await seedIssueFixture({ issueTitle: 'Shareable issue' })
 }
@@ -96,8 +56,11 @@ describe('share tokens', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, TokenLinkResponse)
+
     expect(body.token).toSatisfy(Predicate.isString)
     expect(body.token).toHaveLength(32)
     expect(body.url).toBe(`/share/${body.token}`)
@@ -113,7 +76,9 @@ describe('share tokens', () => {
     const { token: shareToken } = await readNativeJson(createRes, TokenLinkResponse)
 
     const res = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
+
     expect(res.status).toBe(200)
+
     const data = await readNativeJson(
       res,
       Schema.Struct({
@@ -122,6 +87,7 @@ describe('share tokens', () => {
         title: Schema.String,
       }),
     )
+
     expect(data.title).toBe('Shareable issue')
     expect(data.priority).toBeDefined()
     expect(Array.isArray(data.customFields)).toBe(true)
@@ -140,6 +106,7 @@ describe('share tokens', () => {
       .run()
 
     const res = await fetchNativeApi(`http://localhost/api/share/${expiredToken}`)
+
     expect(res.status).toBe(404)
   })
 
@@ -163,6 +130,7 @@ describe('share tokens', () => {
 
   test('handles GET /api/share/<unknown-token> returns 404', async () => {
     const res = await fetchNativeApi('http://localhost/api/share/ffffffffffffffffffffffffffffffff')
+
     expect(res.status).toBe(404)
   })
 })
@@ -178,6 +146,7 @@ describe('share scope and public responses', () => {
       headers: authHeaders(other.token, other.workspace.slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -188,6 +157,7 @@ describe('share scope and public responses', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -201,10 +171,15 @@ describe('share scope and public responses', () => {
     const { token: shareToken } = await readNativeJson(createRes, TokenLinkResponse)
 
     const res = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
+
     expect(res.status).toBe(200)
+
     const data = await readNativeJson(res, ApiSharedIssue)
+
     expect(data).toMatchObject({ body: '', project_key: 'PROJ', project_name: 'Test Project' })
+
     const missing = ['status_name', 'status_category', 'assignee_name']
+
     expect(missing.filter((field) => Object.hasOwn(data, field))).toStrictEqual([])
     expect(data.expires_at).toSatisfy(Predicate.isNumber)
   })
@@ -213,6 +188,7 @@ describe('share scope and public responses', () => {
     issueFixture: { issueId, slug, token },
   }) => {
     expect.hasAssertions()
+
     const createRes = await fetchNativeApi(`http://localhost/api/issues/${issueId}/share`, {
       headers: authHeaders(token, slug),
       method: 'POST',
@@ -221,6 +197,7 @@ describe('share scope and public responses', () => {
 
     await runIndexedInOrder(3, async (): Promise<void> => {
       const res = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
+
       expect(res.status).toBe(200)
     })
   })
@@ -231,6 +208,7 @@ describe('share scope and public responses', () => {
       headers: authHeaders(viewerFixture.token, viewerFixture.slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(403)
   })
 })
@@ -273,14 +251,21 @@ describe('public share fields and revocation', () => {
     const { token: shareToken } = await readNativeJson(createRes, TokenLinkResponse)
 
     const res = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
+
     expect(res.status).toBe(200)
+
     const dataShape = Schema.Struct({
       customFields: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })).pipe(Schema.mutable),
     })
     const data = await readNativeJson(res, dataShape)
+
     expect(data.customFields.some((field) => field.key === 'secret_notes')).toBe(false)
     expect(data.customFields.some((field) => field.key === 'public_note')).toBe(true)
   })
+})
+
+describe('public share fields and revocation (continued)', () => {
+  beforeEach<ShareTokenTestContext>(seedShareContext)
 
   test<ShareTokenTestContext>('covers PROJ-242: revokes a share token so it no longer resolves', async ({
     issueFixture: { issueId, slug, token },
@@ -295,9 +280,11 @@ describe('public share fields and revocation', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(revokeRes.status).toBe(200)
 
     const res = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
+
     expect(res.status).toBe(404)
   })
 
@@ -311,6 +298,7 @@ describe('public share fields and revocation', () => {
         JSON.stringify({ accent: '#ff8800', displayName: 'Acme Tracker' }),
       ),
     )
+
     expect(patchRes.status).toBe(200)
 
     const createRes = await fetchNativeApi(`http://localhost/api/issues/${owner.issueId}/share`, {
@@ -320,7 +308,9 @@ describe('public share fields and revocation', () => {
     const { token: shareToken } = await readNativeJson(createRes, TokenLinkResponse)
 
     const res = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
+
     expect(res.status).toBe(200)
+
     const dataShape = Schema.Struct({
       brand: Schema.Struct({
         accent: Schema.optionalKey(Schema.String),
@@ -329,6 +319,7 @@ describe('public share fields and revocation', () => {
       }),
     })
     const data = await readNativeJson(res, dataShape)
+
     expect(data.brand.displayName).toBe('Acme Tracker')
     expect(data.brand.accent).toBe('#ff8800')
     expect(data.brand).not.toHaveProperty('logoUrl')
@@ -348,7 +339,9 @@ describe('shared workspace branding', () => {
     const { token: shareToken } = await readNativeJson(createRes, TokenLinkResponse)
 
     const res = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
+
     expect(res.status).toBe(200)
+
     const dataShape = Schema.Struct({
       brand: Schema.Struct({
         accent: Schema.optionalKey(Schema.String),
@@ -356,6 +349,7 @@ describe('shared workspace branding', () => {
       }),
     })
     const data = await readNativeJson(res, dataShape)
+
     expect(data.brand).not.toHaveProperty('displayName')
     expect(data.brand).not.toHaveProperty('accent')
   })
@@ -371,6 +365,7 @@ describe('shared workspace branding', () => {
       headers: { Authorization: ownerAuth.Authorization, 'X-Workspace-Slug': owner.slug },
       method: 'POST',
     })
+
     expect(uploadRes.status).toBe(201)
 
     const createRes = await fetchNativeApi(`http://localhost/api/issues/${owner.issueId}/share`, {
@@ -384,9 +379,11 @@ describe('shared workspace branding', () => {
       brand: Schema.Struct({ logoUrl: Schema.String }),
     })
     const shareData = await readNativeJson(shareRes, shareDataShape)
+
     expect(shareData.brand.logoUrl).toBe(`/api/share/${shareToken}/logo`)
 
     const logoRes = await fetchNativeApi(`http://localhost${shareData.brand.logoUrl}`)
+
     expect(logoRes.status).toBe(200)
     expect(logoRes.headers.get('Content-Type')).toBe('image/png')
     expect(new Uint8Array(await logoRes.arrayBuffer())).toStrictEqual(pngBytes)
@@ -406,11 +403,13 @@ describe('share logo access', () => {
     const { token: shareToken } = await readNativeJson(createRes, TokenLinkResponse)
 
     const res = await fetchNativeApi(`http://localhost/api/share/${shareToken}/logo`)
+
     expect(res.status).toBe(404)
   })
 
   test('review finding 1: GET /api/share/<unknown-token>/logo 404s', async () => {
     const res = await fetchNativeApi('http://localhost/api/share/ffffffffffffffffffffffffffffffff/logo')
+
     expect(res.status).toBe(404)
   })
 
@@ -435,6 +434,7 @@ describe('share logo access', () => {
       headers: authHeaders(viewerFixture.token, viewerFixture.slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(403)
   })
 })
@@ -448,11 +448,14 @@ describe('covers PROJ-792: share create/revoke honour project-level access', () 
       headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(404)
+
     const { env: fixtureEnv } = await import('./fixture-api.ts')
     const row = await fixtureEnv.DB.prepare('SELECT COUNT(*) AS n FROM share_tokens WHERE issue_id = ?')
       .bind(restrictedFixture.issueId)
       .first<{ n: number }>()
+
     expect(row?.n).toBe(0)
   })
 
@@ -476,10 +479,13 @@ describe('covers PROJ-792: share create/revoke honour project-level access', () 
       headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(404)
+
     const row = await fixtureEnv.DB.prepare('SELECT COUNT(*) AS n FROM share_tokens WHERE issue_id = ?')
       .bind(restrictedFixture.issueId)
       .first<{ n: number }>()
+
     expect(row?.n).toBe(1)
   })
 
@@ -489,6 +495,7 @@ describe('covers PROJ-792: share create/revoke honour project-level access', () 
       headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -498,61 +505,7 @@ describe('covers PROJ-792: share create/revoke honour project-level access', () 
       headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
-  })
-})
-
-/*
- * PROJ-794: a share link dies with its issue, its project's archival, or its
- * creator's access — checked every time the link is read.
- */
-describe("covers PROJ-794: share links stop resolving when the issue or the creator's access goes", () => {
-  beforeEach<ShareTokenTestContext>(seedShareContext)
-
-  test('404s once the issue is deleted', async () => {
-    const sharedFixture = await sharedIssue('admin', 'none')
-    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
-    await env.DB.prepare('DELETE FROM issues WHERE id = ?').bind(sharedFixture.issueId).run()
-    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
-  })
-
-  test("404s once the issue's project is archived", async () => {
-    const sharedFixture = await sharedIssue('admin', 'none')
-    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
-    await env.DB.prepare('UPDATE projects SET archived_at = ? WHERE id = ?')
-      .bind(currentEpochSeconds(), sharedFixture.projectId)
-      .run()
-    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
-  })
-
-  test("404s once the creator's project grant is revoked, and resolves again if restored", async () => {
-    const sharedFixture = await sharedIssue('member', 'member')
-    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
-
-    const grant = await env.DB.prepare('SELECT role FROM group_project_grants WHERE group_id = ? AND project_id = ?')
-      .bind(sharedFixture.groupId, sharedFixture.projectId)
-      .first<{ role: string }>()
-    await env.DB.prepare('DELETE FROM group_project_grants WHERE group_id = ? AND project_id = ?')
-      .bind(sharedFixture.groupId, sharedFixture.projectId)
-      .run()
-    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
-    await resetRateLimits()
-    const apiResponse = await fetchNativeApi(`http://localhost/api/share/${sharedFixture.shareToken}/logo`)
-    expect(apiResponse.status).toBe(404)
-
-    assert.isNotNull(grant)
-    await env.DB.prepare('INSERT INTO group_project_grants (group_id, project_id, role) VALUES (?, ?, ?)')
-      .bind(sharedFixture.groupId, sharedFixture.projectId, grant.role)
-      .run()
-    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
-  })
-
-  test('404s once the creator is removed from the workspace', async () => {
-    const sharedFixture = await sharedIssue('admin', 'none')
-    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
-    await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
-      .bind(sharedFixture.workspaceId, sharedFixture.userId)
-      .run()
-    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
   })
 })

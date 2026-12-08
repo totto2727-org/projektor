@@ -32,7 +32,9 @@ describe('workspaces MCP', () => {
     )
 
     expect('error' in res).toBe(false)
+
     const data = parseNativeMcpText(res.result.content[0].text, OkResponse)
+
     expect(data.ok).toBe(true)
   })
 
@@ -62,6 +64,7 @@ describe('workspaces MCP', () => {
     const memberHeaders = authHeaders(memberToken, ws.slug)
 
     const res = await mcpCall(ws.id, { arguments: { workspaceSlug: ws.slug }, name: 'delete_workspace' }, memberHeaders)
+
     expect(toolError(res)?.code).toBe('forbidden')
   })
 
@@ -75,6 +78,7 @@ describe('workspaces MCP', () => {
       { arguments: { workspaceSlug: extra.workspace.slug }, name: 'delete_workspace' },
       extraHeaders,
     )
+
     expect(toolError(res)?.code).toBe('conflict')
     expect(toolError(res)?.message).toBe('Delete all projects before deleting the workspace')
   })

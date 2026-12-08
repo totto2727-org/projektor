@@ -56,7 +56,9 @@ const send = async (path: string, credentials: HeadersInit, body: ReadableStream
   const headers = new Headers(credentials)
   headers.set('Content-Type', `multipart/form-data; boundary=${boundary}`)
   const request = new Request(`http://localhost${path}`, { body, headers, method: 'POST' })
+
   expect(request.headers.has('Content-Length')).toBe(false)
+
   return fetchNativeApi(request)
 }
 
@@ -68,10 +70,13 @@ describe('bounds headerless multipart uploads on the native Core binding', () =>
       authHeaders(token, workspace.slug),
       multipart(MAX_UPLOAD_SIZE, attachments),
     )
+
     expect(response.status).toBe(201)
+
     const row = await env.DB.prepare('SELECT size FROM attachments WHERE workspace_id = ?')
       .bind(workspace.id)
       .first<{ size: number }>()
+
     expect(row?.size).toBe(MAX_UPLOAD_SIZE)
   })
 
@@ -82,12 +87,19 @@ describe('bounds headerless multipart uploads on the native Core binding', () =>
       authHeaders(token, workspace.slug),
       multipart(MAX_UPLOAD_SIZE + 1, attachments),
     )
+
     expect(response.status).toBe(413)
+
     const { error } = await readNativeJson(response, ErrorMessageResponse)
+
     expect(error).toBe('File too large (max 50 MB)')
+
     const rows = await env.DB.prepare('SELECT id FROM attachments WHERE workspace_id = ?').bind(workspace.id).all()
+
     expect(rows.results).toStrictEqual([])
+
     const stored = await env.R2.list({ prefix: `${workspace.id}/` })
+
     expect(stored.objects).toStrictEqual([])
   })
 
@@ -95,8 +107,11 @@ describe('bounds headerless multipart uploads on the native Core binding', () =>
     const { token, workspace } = await seedFixture({ role: 'owner' })
     const path = `/api/workspaces/${workspace.slug}/brand/logo`
     const response = await send(path, authHeaders(token, workspace.slug), multipart(logoMaxBytes))
+
     expect(response.status).toBe(201)
+
     const stored = await env.R2.list({ prefix: `${workspace.id}/brand-logo/` })
+
     expect(stored.objects.map(({ size }) => size)).toStrictEqual([logoMaxBytes])
   })
 
@@ -120,11 +135,16 @@ describe('bounds headerless multipart uploads on the native Core binding', () =>
       env.DB.prepare('SELECT brand FROM workspaces WHERE id = ?').bind(workspace.id).first()
     const before = await getBrand()
     const response = await send(path, authHeaders(token, workspace.slug), multipart(size, '', paddingBytes))
+
     expect(response.status).toBe(413)
+
     const { error } = await readNativeJson(response, ErrorMessageResponse)
+
     expect(error).toBe(message)
     await expect(getBrand()).resolves.toStrictEqual(before)
+
     const stored = await env.R2.list({ prefix: `${workspace.id}/` })
+
     expect(stored.objects).toStrictEqual([])
   })
 
@@ -132,8 +152,11 @@ describe('bounds headerless multipart uploads on the native Core binding', () =>
     const { token, workspace } = await seedFixture({ role: 'owner' })
     const path = `/api/workspaces/${workspace.slug}/brand/logo`
     const response = await send(path, authHeaders(token, workspace.slug), new Blob(['invalid multipart']).stream())
+
     expect(response.status).toBe(400)
+
     const { error } = await readNativeJson(response, ErrorMessageResponse)
+
     expect(error).toBe('Expected multipart/form-data')
   })
 })

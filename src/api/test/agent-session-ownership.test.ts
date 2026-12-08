@@ -18,16 +18,22 @@ const ownershipFixture = async function ownershipFixture(role: 'owner' | 'admin'
       ),
     )
   const registered = await send('/api/agents', { name: 'holder', issueId: testFixture.issueId })
+
   expect(registered.status).toBe(201)
+
   const session = z.object({ id: z.string() }).parse(await registered.json())
   const result = await send(`/api/issues/${testFixture.issueId}/claim`, { agentId: session.id })
+
   expect(result.status).toBe(201)
+
   const resolvedValue = await send('/api/file-claims', {
     issueId: testFixture.issueId,
     agentId: session.id,
     paths: ['src/held.ts'],
   })
+
   expect(resolvedValue.status).toBe(201)
+
   return { ...testFixture, foreignToken, sessionId: session.id, send }
 }
 
@@ -117,6 +123,7 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
   test('ignores an unknown ownership action without changing coordination state', async () => {
     const fixture = await ownershipFixture(role)
     const before = await coordinationState(fixture)
+
     expect(actAs(fixture, 'future action')).toBeUndefined()
     await expect(coordinationState(fixture)).resolves.toStrictEqual(before)
   })
@@ -127,6 +134,7 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
       const testFixture = await ownershipFixture(role)
       const before = await coordinationState(testFixture)
       const response = await actAs(testFixture, action)
+
       expect(response?.status).toBe(403)
       await expect(coordinationState(testFixture)).resolves.toStrictEqual(before)
     },
@@ -140,6 +148,7 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
       { name: 'heartbeat_agent', arguments: { id: testFixture.sessionId, allowAdministrativeOverride: true } },
       authHeaders(testFixture.foreignToken, testFixture.slug),
     )
+
     expect(response.status).toBe(200)
     expect(toolError(await response.json())).toMatchObject({ code: 'validation' })
     await expect(coordinationState(testFixture)).resolves.toStrictEqual(before)
@@ -150,8 +159,11 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
     const response = await testFixture.send(`/api/issues/${testFixture.issueId}/release`, undefined, {
       token: testFixture.foreignToken,
     })
+
     expect(response.status).toBe(200)
+
     const result = await coordinationState(testFixture)
+
     expect(result.lease).toHaveProperty('released_at', expect.any(Number))
   })
 
@@ -162,9 +174,12 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
       { paths: ['src/held.ts'] },
       { token: testFixture.foreignToken },
     )
+
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toMatchObject({ count: 1 })
+
     const result = await coordinationState(testFixture)
+
     expect(releasedClaimRows.parse(result.claims).map((claim) => claim.path)).toStrictEqual(['src/held.ts'])
   })
 
@@ -173,10 +188,13 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
     const response = await testFixture.send(`/api/agents/${testFixture.sessionId}/end`, undefined, {
       token: testFixture.foreignToken,
     })
+
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toMatchObject({ id: testFixture.sessionId, status: 'ended' })
+
     const state = await coordinationState(testFixture)
     const session = z.object({ ended_at: z.number(), status: z.string() }).parse(state.session)
+
     expect(session.status).toBe('ended')
     expect(state.lease).toHaveProperty('released_at', expect.any(Number))
     expect(releasedClaimRows.parse(state.claims).map((claim) => claim.path)).toStrictEqual(['src/held.ts'])

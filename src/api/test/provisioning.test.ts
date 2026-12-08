@@ -95,6 +95,7 @@ describe('login provisioning', () => {
 
     const ws = await env.DB.prepare('SELECT id FROM workspaces WHERE slug = ?').bind(slug).first<{ id: string }>()
     assert.isNotNull(ws)
+
     await expect(memberRole(ws.id, admin.id)).resolves.toBe('owner')
   })
 
@@ -125,6 +126,7 @@ describe('login provisioning', () => {
     )
 
     const ws = await env.DB.prepare('SELECT id FROM workspaces WHERE slug = ?').bind(slug).first()
+
     expect(ws).toBeNull()
   })
 
@@ -247,6 +249,7 @@ describe('admin and domain provisioning', () => {
 
     const ws = await env.DB.prepare('SELECT id FROM workspaces WHERE slug = ?').bind(slug).first<{ id: string }>()
     assert.isNotNull(ws)
+
     await expect(memberRole(ws.id, user.id)).resolves.toBe('owner')
   })
 })
@@ -330,6 +333,7 @@ describe('covers PROJ-433: provisioning runs once per user, not per request', ()
     const config = envWith({ ADMIN_EMAILS: '', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' })
 
     await runTestEffect(ensureUserProvisioned(config, user))
+
     await expect(memberRole(ws.id, user.id)).resolves.toBe('viewer')
 
     await dropMembership(ws.id, user.id)
@@ -478,6 +482,7 @@ describe('public viewer provisioning (PROJ-373)', () => {
     const ws = await env.DB.prepare('SELECT id FROM workspaces WHERE slug = ?')
       .bind('prov-public-viewer-not-yet')
       .first()
+
     expect(ws).toBeNull()
   })
 

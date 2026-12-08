@@ -81,7 +81,7 @@ interface JwtFields {
   payload: JwtPayload
 }
 
-const decodeJwtFields = function decodeJwtFields(parts: Readonly<string[]>): JwtFields | undefined {
+const decodeJwtFields = function decodeJwtFields(parts: string[]): JwtFields | undefined {
   if (parts.length !== JWT_SEGMENT_COUNT) {
     return undefined
   }
@@ -107,10 +107,7 @@ interface AccessClaims {
   audience: string
   issuer: string
 }
-const validJwtPayload = function validJwtPayload(
-  parts: Readonly<string[]>,
-  claims: AccessClaims,
-): JwtPayload | undefined {
+const validJwtPayload = function validJwtPayload(parts: string[], claims: AccessClaims): JwtPayload | undefined {
   const decoded = decodeJwtFields(parts)
   return decoded && jwtClaimsValid(decoded, claims) ? decoded.payload : undefined
 }
@@ -118,7 +115,7 @@ const isPublicJwk = Schema.is(Jwk.PublicJwk)
 
 export const verifyJwtPayload = Effect.fn('verifyJwtPayload')(function* (
   jwt: string,
-  keys: Readonly<JsonWebKey[]>,
+  keys: JsonWebKey[],
   claims: AccessClaims,
 ): Effect.fn.Return<{ email: string } | undefined, never, Signature.Signature> {
   const parts = jwt.split('.')

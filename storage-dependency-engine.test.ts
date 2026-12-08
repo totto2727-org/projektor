@@ -47,6 +47,7 @@ const fixtureProviders = (
       reconcile: ({ id, news, olds, output }) =>
         Effect.sync(() => {
           expect(news.env.ENVIRONMENT).toBe('production')
+
           if (output && olds?.version === news.version && olds.env.ENVIRONMENT === news.env.ENVIRONMENT) {
             return output
           }
@@ -68,6 +69,7 @@ describe('covers Cloudflare storage dependency propagation', () => {
     'gates Worker updates on database reconciliation when %s',
     async (scenario) => {
       expect.hasAssertions()
+
       const events: string[] = []
       const state = inMemoryState()
       const providers = fixtureProviders(events, scenario)
@@ -91,7 +93,9 @@ describe('covers Cloudflare storage dependency propagation', () => {
           (compiled) =>
             Effect.gen(function* () {
               const plan = yield* Plan.make(compiled)
+
               expect(events).toStrictEqual([])
+
               yield* apply(plan)
             }),
           { stage: 'fixture' },
@@ -115,8 +119,10 @@ describe('covers Cloudflare storage dependency propagation', () => {
       }
 
       await deploy(1)
+
       expect(events.slice(0, 2)).toStrictEqual(['database:start', 'database:complete'])
       expect(events.slice(2).toSorted()).toStrictEqual(workers)
+
       events.length = 0
 
       const [result] = await Promise.allSettled([deploy(2)])
@@ -141,6 +147,7 @@ describe('covers Cloudflare storage dependency propagation', () => {
         },
       }[scenario]
       const reason: unknown = rejectionReason(result)
+
       expect(String(reason)).toMatch(expectedReason)
       expect({
         settlement: result.status,

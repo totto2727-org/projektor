@@ -31,7 +31,9 @@ const mcpUrl = function mcpUrl(workspaceId: string): string {
  */
 const parseChallenge = function parseChallenge(header: string | null): Map<string, string> {
   assert(isNonEmptyText(header))
+
   expect(header.startsWith('Bearer ')).toBe(true)
+
   const out = new Map<string, string>()
   Iterable.forEach(header.slice(7).matchAll(/(?<key>[a-z_]+)="(?<value>(?:[^"\\]|\\.)*)"/gu), ([, key, value]) => {
     out.set(key, value.replaceAll(/\\(?<character>.)/gu, '$<character>'))
@@ -47,7 +49,9 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
     const res = await fetchNativeApi(mcpUrl(workspaceId), nativeMcpRequest('server/discover'))
 
     expect(res.status).toBe(401)
+
     const challenge = parseChallenge(res.headers.get('WWW-Authenticate'))
+
     // Per-workspace, not origin-level: Claude matches the PRM document's
     // `resource` against the URL the user typed, path component included.
     expect(challenge.get('resource_metadata')).toBe(`${HOST}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
@@ -62,6 +66,7 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
     const res = await fetchNativeApi(`${other}/mcp/${workspaceId}`, nativeMcpRequest('server/discover'))
 
     const challenge = parseChallenge(res.headers.get('WWW-Authenticate'))
+
     expect(challenge.get('resource_metadata')).toBe(`${other}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
   })
 
@@ -80,6 +85,7 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
     )
 
     const authenticated = await fetchNativeApi(url, { headers: { ...headers, Authorization: `Bearer ${token}` } })
+
     expect(authenticated.status).toBe(405)
     expect(authenticated.headers.get('Allow')).toBe('POST')
     expect(authenticated.headers.get('WWW-Authenticate')).toBeNull()
@@ -159,6 +165,7 @@ describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error
     expect(res.status).toBe(403)
 
     const challenge = parseChallenge(res.headers.get('WWW-Authenticate'))
+
     expect(challenge.get('error')).toBe('insufficient_scope')
     expect(challenge.get('resource_metadata')).toBe(`${HOST}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
     /*
@@ -176,6 +183,7 @@ describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error
     })
 
     const body = await res.json<{ error: { code: number; message: string } }>()
+
     expect(body.error.code).toBe(-32_003)
     expect(body.error.message).toBe("Token lacks 'write' scope")
   })

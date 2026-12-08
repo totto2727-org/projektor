@@ -30,10 +30,13 @@ describe('activity audit log', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
 
     const rows = await activityForEntity(id)
+
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ action: 'created', entity_type: 'issue', workspace_id: workspaceId })
     expect(isNonEmptyText(rows[0].actor_id)).toBe(true)
@@ -53,14 +56,20 @@ describe('activity audit log', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(patchRes.status).toBe(200)
 
     const rows = await activityForEntity(id)
+
     expect(rows).toHaveLength(2)
+
     const { 1: updateRow } = rows
+
     expect(updateRow.action).toBe('updated')
+
     const { diff } = updateRow
     assert.isNotNull(diff)
+
     expect(JSON.parse(diff)).toMatchObject({ priority: 'high', status: 'in_progress' })
   })
 
@@ -71,10 +80,13 @@ describe('activity audit log', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
 
     const rows = await activityForEntity(id)
+
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ action: 'created', entity_type: 'wiki_page' })
   })
@@ -91,10 +103,13 @@ describe('activity audit log', () => {
         JSON.stringify({ key: 'ACTV', name: 'Activity Project' }),
       ),
     )
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
 
     const rows = await activityForEntity(id)
+
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ action: 'created', entity_type: 'project' })
   })

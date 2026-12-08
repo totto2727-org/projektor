@@ -39,6 +39,7 @@ describe('feedback submit (public) — unavailable rate limiter', () => {
         ),
       )
       const calls = await getCoreLimiterCalls()
+
       expect(calls).toBe(2)
       expect(res.status).toBe(201)
     } finally {
@@ -60,11 +61,15 @@ describe('feedback submit (public) — stored feedback', () => {
         JSON.stringify({ body: 'Love it' }),
       ),
     )
+
     expect(res.status).toBe(201)
+
     const data = await readNativeJson(res, FeedbackIdResponse)
+
     expect(data).toStrictEqual({ id: data.id })
 
     const row = await readStoredFeedback(data.id)
+
     expect(row).toMatchObject({
       body: 'Love it',
       id: data.id,
@@ -73,6 +78,7 @@ describe('feedback submit (public) — stored feedback', () => {
       status: 'new',
       workspace_id: testFixture.workspaceId,
     })
+
     const SubmittedAt = Schema.Int.check(Schema.isBetween({ minimum: start, maximum: currentEpochSeconds() }))
     const BodyOnlyFields = Schema.Struct({
       app_version: Schema.Null,
@@ -83,6 +89,7 @@ describe('feedback submit (public) — stored feedback', () => {
       source_url: Schema.Null,
       submitter_label: Schema.Null,
     })
+
     expect(row).toSatisfy(Schema.is(BodyOnlyFields))
   })
 
@@ -97,9 +104,12 @@ describe('feedback submit (public) — stored feedback', () => {
         JSON.stringify({ rating: -1, ratingScale: 'thumbs', submitterLabel: '', sourceUrl: '', appVersion: '' }),
       ),
     )
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
     const row = await readStoredFeedback(id)
+
     expect(row).toMatchObject({
       app_version: '',
       rating: -1,
@@ -123,11 +133,14 @@ describe('feedback submit (public) — project resolution, source and payload re
         JSON.stringify({ body: 'x', projectId: '00000000-0000-0000-0000-000000000000' }),
       ),
     )
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
     const row = await env.DB.prepare('SELECT project_id FROM feedback WHERE id = ?')
       .bind(id)
       .first<{ project_id: string }>()
+
     expect(row?.project_id).toBe(testFixture.projectId)
   })
 
@@ -137,6 +150,7 @@ describe('feedback submit (public) — project resolution, source and payload re
       headers: { Authorization: 'Bearer nope', 'Content-Type': 'application/json' },
       method: 'POST',
     })
+
     expect(res.status).toBe(401)
   })
 
@@ -159,6 +173,7 @@ describe('feedback submit (public) — project resolution, source and payload re
         JSON.stringify({ body: 'x' }),
       ),
     )
+
     expect(res.status).toBe(401)
   })
 
@@ -185,6 +200,7 @@ describe('feedback submit (public) — project resolution, source and payload re
         JSON.stringify({ body: 'x' }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -199,6 +215,7 @@ describe('feedback submit (public) — project resolution, source and payload re
       'http://localhost/api/feedback/submit',
       requestOptionsWithBody('POST', { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body),
     )
+
     expect(res.status).toBe(400)
   })
 })
@@ -220,6 +237,7 @@ describe('feedback submit (public) — CORS', () => {
         JSON.stringify({ body: 'x' }),
       ),
     )
+
     expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe('https://acme.test')
 
     const other = await fetchNativeApi(
@@ -234,6 +252,7 @@ describe('feedback submit (public) — CORS', () => {
         JSON.stringify({ body: 'x' }),
       ),
     )
+
     expect(other.headers.get('Access-Control-Allow-Origin')).toBeNull()
   })
 
@@ -266,11 +285,14 @@ describe('feedback submit (public) — CORS', () => {
         )
       const first = await submit({ Origin: 'https://acme.test' })
       const second = await submit()
+
       expect([first.status, second.status]).toStrictEqual([500, 500])
       expect([first, second].some((response) => response.headers.has('Access-Control-Allow-Origin'))).toBe(false)
+
       const row = await env.DB.prepare('SELECT COUNT(*) AS count FROM feedback WHERE source_id = ?')
         .bind(id)
         .first<{ count: number }>()
+
       expect(row?.count).toBe(0)
     },
   )
@@ -280,6 +302,7 @@ describe('feedback submit (public) — CORS', () => {
       method: 'OPTIONS',
       headers: { Origin: 'https://acme.test', 'Access-Control-Request-Method': 'POST' },
     })
+
     expect(res.status).toBe(204)
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://acme.test')
     expect(res.headers.get('Access-Control-Allow-Headers')).toContain('Authorization')
@@ -301,6 +324,7 @@ describe('feedback submit (public) — rate limits', () => {
         JSON.stringify({ body: 'x' }),
       ),
     )
+
     expect(res.status).toBe(429)
   })
 
@@ -319,6 +343,7 @@ describe('feedback submit (public) — rate limits', () => {
         JSON.stringify({ body: 'x' }),
       ),
     )
+
     expect(res.status).toBe(429)
   })
 })

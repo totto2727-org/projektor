@@ -110,7 +110,7 @@ interface HeatmapPrefix {
  * how they extract the distinct id to count per group.
  */
 const groupItemsByNextSegment = function groupItemsByNextSegment<T extends { path: string }>(
-  items: Readonly<T[]>,
+  items: T[],
   { prefix, prefixWithSlash }: HeatmapPrefix,
   getId: (item: T) => string,
 ): Map<string, SegmentGroup> {
@@ -142,7 +142,7 @@ const groupItemsByNextSegment = function groupItemsByNextSegment<T extends { pat
 }
 
 const groupClaimsByNextSegment = function groupClaimsByNextSegment(
-  claims: Readonly<HeatmapClaimRow[]>,
+  claims: HeatmapClaimRow[],
   prefix: string,
 ): CodeHeatmapEntry[] {
   const prefixWithSlash = prefix ? `${prefix}/` : ''
@@ -164,7 +164,7 @@ const groupClaimsByNextSegment = function groupClaimsByNextSegment(
 }
 
 const groupConflictsByNextSegment = function groupConflictsByNextSegment(
-  conflicts: Readonly<HeatmapConflictRow[]>,
+  conflicts: HeatmapConflictRow[],
   prefix: string,
 ): ContentionHeatmapEntry[] {
   const prefixWithSlash = prefix ? `${prefix}/` : ''

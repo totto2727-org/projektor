@@ -23,12 +23,14 @@ describe('example GitHub plugin', () => {
       properties: { prNumber: { type: 'number' } },
     })
     await expect(tool.handler({ ...input, prNumber: '42' }, ctx)).rejects.toMatchObject({ kind: 'validation' })
+
     const reply = await tool.handler({ ...input, ignoredProperty: true }, ctx)
     const { results } = await env.DB.prepare(
       'SELECT id, issue_id AS issueId, pr_url AS prUrl, pr_number AS prNumber, repo FROM github_links WHERE issue_id = ?',
     )
       .bind(issueId)
       .all<{ id: string }>()
+
     expect(results).toHaveLength(1)
     expect(results[0]).toMatchObject(input)
     expect(reply).toStrictEqual({ id: results[0]?.id })

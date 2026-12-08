@@ -23,14 +23,15 @@ export type Capability = 'read' | 'write'
  * @param {Capability} required The capability the operation requires.
  * @returns {boolean} Whether the token grants the capability.
  */
-export const tokenAllows = function tokenAllows(scopes: Readonly<string[]>, required: Capability): boolean {
-  if (scopes.includes('*')) {
+export const tokenAllows = function tokenAllows(scopes: Iterable<string>, required: Capability): boolean {
+  const scopeSet = new Set(scopes)
+  if (scopeSet.has('*')) {
     return true
   }
   if (required === 'write') {
-    return scopes.includes('write')
+    return scopeSet.has('write')
   }
-  return scopes.includes('read') || scopes.includes('write')
+  return scopeSet.has('read') || scopeSet.has('write')
 }
 
 /**

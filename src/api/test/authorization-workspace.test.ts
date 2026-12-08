@@ -85,6 +85,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
       `http://localhost/api/workspaces/${slug}`,
       requestOptionsWithBody('PATCH', memberHeaders, JSON.stringify({ name: 'Renamed' })),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -94,6 +95,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
       `http://localhost/api/workspaces/${slug}`,
       requestOptionsWithBody('PATCH', viewerHeaders, JSON.stringify({ name: 'Renamed' })),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -103,6 +105,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
       `http://localhost/api/workspaces/${slug}`,
       requestOptionsWithBody('PATCH', ownerHeaders, JSON.stringify({ name: 'Renamed By Owner' })),
     )
+
     expect(res.status).toBe(200)
   })
 
@@ -114,6 +117,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
       `http://localhost/api/workspaces/${slug}/members`,
       requestOptionsWithBody('POST', memberHeaders, JSON.stringify({ email: 'newbie@example.com', role: 'viewer' })),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -123,6 +127,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
       `http://localhost/api/workspaces/${slug}/members`,
       requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ email: 'newbie@example.com', role: 'viewer' })),
     )
+
     expect(res.status).toBe(201)
   })
 })
@@ -146,6 +151,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
       headers: memberHeaders,
       method: 'DELETE',
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -164,6 +170,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
       headers: ownerHeaders,
       method: 'DELETE',
     })
+
     expect(res.status).toBe(200)
   })
 
@@ -183,6 +190,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
       `http://localhost/api/workspaces/${slug}/members/${viewerRow.user_id}`,
       requestOptionsWithBody('PATCH', memberHeaders, JSON.stringify({ role: 'member' })),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -199,6 +207,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
       `http://localhost/api/workspaces/${slug}/members/${viewerRow.user_id}`,
       requestOptionsWithBody('PATCH', ownerHeaders, JSON.stringify({ role: 'member' })),
     )
+
     expect(res.status).toBe(200)
   })
 })
@@ -211,6 +220,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/tokens`, {
       headers: memberHeaders,
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -219,6 +229,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/tokens`, {
       headers: viewerHeaders,
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -227,6 +238,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/tokens`, {
       headers: ownerHeaders,
     })
+
     expect(res.status).toBe(200)
   })
 
@@ -239,14 +251,18 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
   test('member cannot POST /api/workspaces/:slug/tokens', async () => {
     const { memberEmail, slug } = await seedWorkspaceAuthorizationFixture()
     const res = await mintWorkspaceToken(slug, memberEmail, { name: 'my-token', scopes: ['read'] })
+
     expect(res.status).toBe(403)
   })
 
   test('owner CAN POST /api/workspaces/:slug/tokens', async () => {
     const { ownerEmail, slug } = await seedWorkspaceAuthorizationFixture()
     const res = await mintWorkspaceToken(slug, ownerEmail, { name: 'my-token', scopes: ['read', 'write'] })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, Schema.Struct({ id: Schema.String, token: Schema.String }))
+
     expect(isNonEmptyText(body.token)).toBe(true)
     expect(isNonEmptyText(body.id)).toBe(true)
   })
@@ -256,6 +272,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
     const response = await mintWorkspaceToken(slug, ownerEmail, { name: 'to-revoke', scopes: ['read'] })
     const { id } = await readNativeJson(response, IdResponse)
     const res = await revokeWorkspaceToken(slug, memberEmail, id)
+
     expect(res.status).toBe(403)
   })
 
@@ -264,6 +281,7 @@ describe('covers PROJ-78: Workspace routes – non-owner blocked, owner allowed 
     const response = await mintWorkspaceToken(slug, ownerEmail, { name: 'revocable', scopes: ['read'] })
     const { id } = await readNativeJson(response, IdResponse)
     const res = await revokeWorkspaceToken(slug, ownerEmail, id)
+
     expect(res.status).toBe(200)
   })
 })
@@ -279,6 +297,7 @@ describe('covers PROJ-78: seedToken scopes parameter', () => {
       .bind(fixture.workspace.id, fixture.user.id)
       .first<{ scopes: string }>()
     assert.exists(row)
+
     expect(JSON.parse(row.scopes)).toStrictEqual(['*'])
   })
 
@@ -296,6 +315,7 @@ describe('covers PROJ-78: seedToken scopes parameter', () => {
       .bind(ws.id, user.id)
       .first<{ scopes: string }>()
     assert.exists(row)
+
     expect(JSON.parse(row.scopes)).toStrictEqual(['read'])
   })
 
@@ -313,6 +333,7 @@ describe('covers PROJ-78: seedToken scopes parameter', () => {
       .bind(ws.id, user.id)
       .first<{ expires_at: number }>()
     assert.exists(row)
+
     expect(row.expires_at).toBe(expiresAt)
   })
 })

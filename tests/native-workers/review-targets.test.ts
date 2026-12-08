@@ -111,12 +111,15 @@ describe('native named review target browser command', () => {
     reviewFixture: { persistedStatus, update },
   }) => {
     expect.hasAssertions()
+
     await expectNoReviewSelection(persistedStatus)
     await runInOrder(['fixing', 'in_review', 'changes_requested', 'done'], async (status): Promise<void> => {
       await expect(update({ kind: 'set', status })).resolves.toStrictEqual({ ok: true })
       await expect(persistedStatus()).resolves.toStrictEqual({ review_status: status })
     })
+
     await expect(update({ kind: 'clear' })).resolves.toStrictEqual({ ok: true })
+
     await expectNoReviewSelection(persistedStatus)
   })
 
@@ -129,6 +132,7 @@ describe('native named review target browser command', () => {
         { ...proof, request: { ...proof.request, headers: [['origin', 'https://evil.test']] } },
       ),
     ).rejects.toMatchObject({ status: 403 })
+
     await expectNoReviewSelection(persistedStatus)
   })
 
@@ -139,6 +143,7 @@ describe('native named review target browser command', () => {
     await expect(update({ kind: 'set', status: 'fixing' }, proof, 'missing-issue')).rejects.toMatchObject({
       status: 404,
     })
+
     await expectNoReviewSelection(persistedStatus)
   })
 
@@ -146,9 +151,13 @@ describe('native named review target browser command', () => {
     reviewFixture: { groupId, persistedStatus, update },
   }) => {
     await env.DB.prepare("UPDATE group_project_grants SET role = 'viewer' WHERE group_id = ?").bind(groupId).run()
+
     await expect(update({ kind: 'set', status: 'fixing' })).rejects.toMatchObject({ status: 403 })
+
     await env.DB.prepare('DELETE FROM group_project_grants WHERE group_id = ?').bind(groupId).run()
+
     await expect(update({ kind: 'set', status: 'fixing' })).rejects.toMatchObject({ status: 404 })
+
     await expectNoReviewSelection(persistedStatus)
   })
 
@@ -157,6 +166,7 @@ describe('native named review target browser command', () => {
   }) => {
     await update({ kind: 'set', status: 'fixing' })
     await env.DB.prepare('UPDATE projects SET archived_at = 2 WHERE id = ?').bind(projectId).run()
+
     await expect(update({ kind: 'set', status: 'done' })).rejects.toMatchObject({ status: 404 })
     await expect(persistedStatus()).resolves.toStrictEqual({ review_status: 'fixing' })
   })
@@ -165,7 +175,9 @@ describe('native named review target browser command', () => {
     reviewFixture: { persistedStatus, update, workspaceId },
   }) => {
     await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ?').bind(workspaceId).run()
+
     await expect(update({ kind: 'set', status: 'fixing' })).rejects.toMatchObject({ status: 403 })
+
     await expectNoReviewSelection(persistedStatus)
   })
 })

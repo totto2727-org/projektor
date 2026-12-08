@@ -422,7 +422,7 @@ export class NativeFixtureCore extends FixtureCore {
     }
   }
 
-  public async fixtureD1Batch(statements: Readonly<FixtureStatement[]>): Promise<D1Result[]> {
+  public async fixtureD1Batch(statements: FixtureStatement[]): Promise<D1Result[]> {
     const { DB: db } = fixtureBindings(this.env)
     return db.batch(statements.map(({ sql, params }) => db.prepare(sql).bind(...params)))
   }

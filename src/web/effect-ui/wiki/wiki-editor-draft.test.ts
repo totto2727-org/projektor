@@ -46,7 +46,9 @@ describe('reopening a Wiki draft after another publication', () => {
   test.each([false, true])('keeps the saved draft base (has revision: %s)', async (hasRevision) => {
     const { request, other } = await startDraftScenario(hasRevision)
     const original = editFields(await responseBody(request(edit)))
+
     expect(Boolean(original.baseRevisionId)).toBe(hasRevision)
+
     const saved = await request(
       edit,
       postForm({ ...original, title, content: 'Private first draft', intent: 'save-draft' }),
@@ -69,6 +71,7 @@ describe('reopening a Wiki draft after another publication', () => {
     const recovery = await attempted.text()
     const current = await responseBody(request(page))
     const retained = await responseBody(request(edit))
+
     expect({
       reopened: reopened.baseRevisionId,
       resaved: next.baseRevisionId,

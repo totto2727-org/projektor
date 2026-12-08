@@ -4,7 +4,7 @@ import { newSearchRowid } from './wiki-page-search-rowid.ts'
 interface WikiSearchDocument {
   title: string
   content: string
-  tags: Readonly<string[]>
+  tags: string[]
 }
 
 /*

@@ -35,6 +35,13 @@ const makeRequestFixture =
   (role = 'owner') => {
     const database = featureDatabase()
     database.sqlite.prepare('UPDATE workspace_members SET role = ? WHERE user_id = ?').run(role, 'u1')
+    if (role === 'member') {
+      database.sqlite.exec(`
+        INSERT INTO user_groups (id,workspace_id,name,created_at) VALUES ('g1','w1','Members',1);
+        INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('g1','u1','u1',1);
+        INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('g1','p1','member');
+      `)
+    }
     const environment = testEnvironment(database.db, 'owner@example.test', {
       DEFAULT_WORKSPACE_SLUG: 'alpha',
       AUTO_JOIN_ROLE: 'none',
@@ -83,6 +90,7 @@ describe('project Core replies', () => {
       created_at: 1,
       updated_at: 1,
     }
+
     expect(catalog).toStrictEqual([
       {
         ...base,
@@ -115,6 +123,7 @@ describe('project Core replies', () => {
         Effect.promise(async () => CORE.webProjectOverview(request, 'w1', 'p1')),
       ),
     )
+
     expect(overview.project).toStrictEqual({
       id: 'p1',
       name: 'Project',
@@ -163,6 +172,7 @@ describe('project catalog search', () => {
         return yield* decodeState(HtmlServer.serializeState(rendered.state))
       }),
     )
+
     expect(state).toMatchObject({
       '/ProjektorCatalog': { query: '' },
       '/ProjektorCatalog/ProjektorCreateProject[]': 'Static',
@@ -172,6 +182,7 @@ describe('project catalog search', () => {
 
   test('filters existing project links in place when the user edits the search', async () => {
     expect.hasAssertions()
+
     const common = { workspaceName: 'Alpha', archived: false, openIssues: 0 }
     const interaction = Effect.gen(function* () {
       const catalog = yield* HtmlPlay.make(ProjectCatalog, {
@@ -190,6 +201,7 @@ describe('project catalog search', () => {
       yield* catalog.expect(results).toHaveCount(2)
       yield* catalog.type(filter, 'other')
       yield* catalog.expect(results).toHaveText('Other')
+
       expect(catalog.root.get(filter)).toBe(original)
     })
     const host = TestHost.layer()
@@ -207,11 +219,14 @@ describe('project catalog routes', () => {
   test('server-renders allowed projects, correct project links, and an accessible create form', async () => {
     const request = requestFixture()
     const response = await request('/')
+
     expect({ status: response.status, cache: response.headers.get('cache-control') }).toStrictEqual({
       status: HTTP_OK,
       cache: 'private, no-store',
     })
+
     const html = await response.text()
+
     expect(html).toMatch(/<title\b[^>]*>Projects · Projektor<\/title>/u)
     expect(html).toMatch(
       /<a\b[^>]* href="\/projects\/view\/other\?projectId=other&amp;workspace=alpha"[^>]*>Other<\/a>/u,
@@ -223,47 +238,72 @@ describe('project catalog routes', () => {
   test('creates the project via the same-origin form without JavaScript, then lists it', async () => {
     const request = requestFixture()
     const result = await request('/projects/new', createForm(ORIGIN))
+
     expect(result.status).toBe(REDIRECT_STATUS)
     expect(result.headers.get('location')).toMatch(/^\/projects\/view\/project-fresh\?projectId=.+&workspace=alpha$/u)
+
     const listing = await request('/')
+
     await expect(listing.text()).resolves.toContain('Project fresh')
   })
 
   test('denies a cross-origin request before a project is stored', async () => {
     const request = requestFixture()
     const result = await request('/projects/new', createForm('https://other.example'))
+
     expect(result.status).toBe(HTTP_FORBIDDEN)
+
     const listing = await request('/')
+
     await expect(listing.text()).resolves.not.toContain('Project fresh')
   })
 
   test('denies an otherwise valid create command for a different workspace', async () => {
     const request = requestFixture()
     const result = await request('/projects/new', createForm(ORIGIN, 'beta'))
+
     expect(result.status).toBe(HTTP_FORBIDDEN)
   })
 
   test('hides the form and rejects forged writes for a viewer', async () => {
     const request = requestFixture('viewer')
     const listing = await request('/')
+
     await expect(listing.text()).resolves.not.toContain('/projects/new')
+
     const result = await request('/projects/new', createForm(ORIGIN))
+
     expect(result.status).toBe(HTTP_FORBIDDEN)
   })
 
   test('omits archived projects from the default catalog even when selected, unless includeArchived=true', async () => {
     const request = requestFixture()
     const archive = await request('/projects/archive', projectForm({ operation: 'archive', projectId: 'other' }))
+
     expect(archive.status).toBe(REDIRECT_STATUS)
-    const defaultHtml = await (await request('/')).text()
-    expect(defaultHtml).toContain('Project')
-    expect(defaultHtml).not.toContain('Other')
-    const selectedHtml = await (await request('/?projectId=other&workspace=alpha')).text()
-    expect(selectedHtml).toContain('Project')
-    expect(selectedHtml).not.toContain('Other')
-    const archivedHtml = await (await request('/?includeArchived=true')).text()
-    expect(archivedHtml).toContain('Project')
-    expect(archivedHtml).toContain('Other')
+
+    const defaultResponse = await request('/')
+    const defaultHtml = await defaultResponse.text()
+    const selectedResponse = await request('/?projectId=other&workspace=alpha')
+    const selectedHtml = await selectedResponse.text()
+    const archivedResponse = await request('/?includeArchived=true')
+    const archivedHtml = await archivedResponse.text()
+
+    expect({
+      defaultHasProject: defaultHtml.includes('Project'),
+      defaultHasOther: defaultHtml.includes('Other'),
+      selectedHasProject: selectedHtml.includes('Project'),
+      selectedHasOther: selectedHtml.includes('Other'),
+      archivedHasProject: archivedHtml.includes('Project'),
+      archivedHasOther: archivedHtml.includes('Other'),
+    }).toStrictEqual({
+      defaultHasProject: true,
+      defaultHasOther: false,
+      selectedHasProject: true,
+      selectedHasOther: false,
+      archivedHasProject: true,
+      archivedHasOther: true,
+    })
   })
 })
 
@@ -275,13 +315,18 @@ describe('project overview routes', () => {
 
   test('renders the selected project and its flow tables without JavaScript', async () => {
     const response = await requestFixture()(overviewPath)
+
     expect({ status: response.status, cache: response.headers.get('cache-control') }).toStrictEqual({
       status: HTTP_OK,
       cache: 'private, no-store',
     })
+
     const html = await response.text()
+
     expect(html).toMatch(/<title\b[^>]*>Project · Projektor<\/title>/u)
+
     const captions = html.matchAll(/<caption\b[^>]*>(?<text>[^<]+)<\/caption>/gu)
+
     expect(Array.from(captions, ({ groups }) => groups?.text)).toStrictEqual([
       'Throughput',
       'Cumulative flow by status',
@@ -291,33 +336,59 @@ describe('project overview routes', () => {
   test('saves a project description and renders the submitted text as text', async () => {
     const request = requestFixture()
     const result = await request('/projects/description', projectForm({ description: ' A <b>plain</b> description. ' }))
+
     expect(result.status).toBe(REDIRECT_STATUS)
+
     const response = await request(overviewPath)
     const html = await response.text()
+
     expect(html).toMatch(/<textarea\b[^>]*>A &lt;b&gt;plain&lt;\/b&gt; description\.<\/textarea>/u)
     expect(html).not.toMatch(/<b[\s>]/u)
   })
 
   test('archives and restores a project from a same-origin form', async () => {
     const request = requestFixture()
-    const before = await (await request(overviewPath)).text()
+    const beforeResponse = await request(overviewPath)
+    const before = await beforeResponse.text()
+
     expect(before).toContain(
       'Archiving hides this project from shared views. Its issues, wiki pages, and attachments are kept.',
     )
+
     const archive = await request('/projects/archive', projectForm({ operation: 'archive' }))
-    expect(archive.status).toBe(REDIRECT_STATUS)
-    const archived = await (await request(overviewPath)).text()
-    expect(archived).toContain('Unarchive project')
-    expect(archived).toContain('Restoring returns this project and its content to shared views.')
+    const archivedResponse = await request(overviewPath)
+    const archived = await archivedResponse.text()
+
+    expect({
+      status: archive.status,
+      hasUnarchive: archived.includes('Unarchive project'),
+      hasRestoreHint: archived.includes('Restoring returns this project and its content to shared views.'),
+    }).toStrictEqual({
+      status: REDIRECT_STATUS,
+      hasUnarchive: true,
+      hasRestoreHint: true,
+    })
+
     const restore = await request('/projects/archive', projectForm({ operation: 'restore' }))
+
     expect(restore.status).toBe(REDIRECT_STATUS)
+
     const restored = await request(overviewPath)
+
     await expect(restored.text()).resolves.toContain('Archive project')
   })
+})
+
+describe('project overview route guards', () => {
+  const { handler, dispose } = openProjectRoutes()
+  const requestFixture = makeRequestFixture(handler)
+
+  afterAll(dispose)
 
   test('hides project editing controls for workspace members', async () => {
     const request = requestFixture('member')
     const response = await request(overviewPath)
+
     expect(response.status).toBe(HTTP_OK)
     await expect(response.text()).resolves.not.toContain('Edit project')
   })
@@ -326,16 +397,22 @@ describe('project overview routes', () => {
     const request = requestFixture()
     await request('/projects/archive', projectForm({ operation: 'archive' }))
     const missing = await request('/projects/archive', projectForm({ archived: 'false' }))
+
     expect(missing.status).toBe(HTTP_BAD_REQUEST)
+
     const stillArchived = await request(overviewPath)
+
     await expect(stillArchived.text()).resolves.toContain('Unarchive project')
   })
 
   test('rejects a cross-origin change and hides details of a foreign project', async () => {
     const request = requestFixture()
     const mutation = await request('/projects/archive', projectForm({ operation: 'archive' }, 'https://other.example'))
+
     expect(mutation.status).toBe(HTTP_FORBIDDEN)
+
     const response = await request('/projects/view/foreign?workspace=beta')
+
     expect(response.status).toBe(HTTP_FORBIDDEN)
     await expect(response.text()).resolves.not.toContain('Foreign')
   })

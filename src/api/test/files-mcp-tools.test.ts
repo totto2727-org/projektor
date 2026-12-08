@@ -36,6 +36,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         },
         CreatedAttachment,
       )
+
       expect(created.kind).toBe('url')
 
       const list = await mcpToolResult(
@@ -43,6 +44,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         { name: 'list_attachments', arguments: { entityType: 'issue', entityId } },
         AttachmentList,
       )
+
       expect(list.map(({ id, url }) => ({ id, url }))).toStrictEqual([{ id: created.id, url: 'https://example.com' }])
 
       const meta = await mcpToolResult(
@@ -50,6 +52,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         { name: 'get_attachment', arguments: { id: created.id } },
         NamedAttachment,
       )
+
       expect(meta.filename).toBe('Docs')
 
       await mcpToolResult(
@@ -63,6 +66,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         { name: 'list_attachments', arguments: { entityType: 'issue', entityId } },
         JsonListResponse,
       )
+
       expect(afterDelete).toHaveLength(0)
     },
   ],
@@ -76,6 +80,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         { name: 'get_attachment', arguments: { id: await runTestEffect(fixtureUuid) } },
         authHeaders(token, slug),
       )
+
       expect('error' in res).toBe(false)
       expect(toolError(res)?.code).toBe('not_found')
     },
@@ -98,6 +103,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         },
         authHeaders(token, slug),
       )
+
       expect('error' in res).toBe(false)
       expect(toolError(res)?.code).toBe('not_found')
     },
@@ -122,6 +128,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         .bind(id)
         .first<{ r2_key: string }>()
       assert(row, 'Expected the stored attachment row')
+
       await expect(env.R2.get(row.r2_key)).resolves.not.toBeNull()
 
       await mcpToolResult(
@@ -144,6 +151,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         { name: 'list_attachments', arguments: { entityType: 'issue', entityId: ENTITY_ID } },
         JsonListResponse,
       )
+
       expect(result).toStrictEqual([])
     },
   ],
@@ -166,6 +174,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         },
         authHeaders(viewer.token, workspace.slug),
       )
+
       expect('error' in res).toBe(false)
       expect(toolError(res)?.code).toBe('forbidden')
     },
@@ -195,14 +204,17 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         { name: 'delete_attachment', arguments: { id: created.id } },
         authHeaders(viewer.token, workspace.slug),
       )
+
       expect('error' in res).toBe(false)
       expect(toolError(res)?.code).toBe('forbidden')
     },
   ],
 ]
+
 describe('files MCP tools', () => {
   test.for(scenarios)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

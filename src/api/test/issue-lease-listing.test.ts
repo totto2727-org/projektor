@@ -75,13 +75,17 @@ describe('active lease listing', () => {
     const { workspaceId, projectId, userId } = leaseFixture
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Stale by default' })
     const agent = await registerAgent(leaseFixture, 'stale-holder')
+
     await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
+
     await prepareStaleHeartbeat(agent).run()
 
     const withoutFlag = await readFixtureLeases(leaseFixture, { issueId: issue.id })
+
     expect(withoutFlag.items).toHaveLength(0)
 
     const withFlag = await readFixtureLeases(leaseFixture, { issueId: issue.id, includeStale: true })
+
     expect(withFlag.items).toHaveLength(1)
     expect(withFlag.items[0].live).toBe(false)
   })
@@ -93,11 +97,14 @@ describe('active lease listing', () => {
     const { token, slug, workspaceId, projectId, userId } = leaseFixture
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Released' })
     const agent = await registerAgent(leaseFixture, 'releaser')
+
     await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
+
     const response = await fetchNativeApi(`http://localhost/api/issues/${issue.id}/release`, {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(response.status).toBe(200)
 
     await expect(readFixtureLeases(leaseFixture, { issueId: issue.id })).resolves.toHaveProperty(['items', 'length'], 0)
@@ -114,9 +121,11 @@ describe('active lease listing', () => {
     const { workspaceId, projectId, userId } = leaseFixture
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Ref check' })
     const agent = await registerAgent(leaseFixture, 'ref-holder')
+
     await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
 
     const { items } = await readFixtureLeases(leaseFixture, { issueId: issue.id })
+
     expect(items).toHaveLength(1)
     expect(items[0].issueRef).toBe(`${projectKey}-${issue.number}`)
   })
@@ -140,12 +149,15 @@ describe('active lease listing', () => {
     await seedAgentLease(workspaceId, issueB.id, { name: 'b' })
 
     const byKey = await readFixtureLeases(leaseFixture, { projectId: projectKey })
+
     expect(byKey.items.map((item) => item.issueId)).toStrictEqual([issueA.id])
 
     const byUuid = await readFixtureLeases(leaseFixture, { projectId })
+
     expect(byUuid.items.map((item) => item.issueId)).toStrictEqual([issueA.id])
   })
 })
+
 describe('rest lease listing', () => {
   test('covers REST parity: GET /api/issues/:id/leases accepts includeStale', async () => {
     const leaseFixture = await seedProjectFixture({
@@ -154,19 +166,23 @@ describe('rest lease listing', () => {
     const { token, slug, workspaceId, projectId, userId } = leaseFixture
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'REST parity' })
     const agent = await registerAgent(leaseFixture, 'rest-holder')
+
     await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
+
     await prepareStaleHeartbeat(agent).run()
 
     const defaultRes = await fetchNativeApi(`http://localhost/api/issues/${issue.id}/leases`, {
       headers: authHeaders(token, slug),
     })
     const defaultBody = await readNativeJson(defaultRes, ItemsResponse)
+
     expect(defaultBody.items).toHaveLength(0)
 
     const staleRes = await fetchNativeApi(`http://localhost/api/issues/${issue.id}/leases?includeStale=true`, {
       headers: authHeaders(token, slug),
     })
     const staleBody = await readNativeJson(staleRes, ItemsResponse)
+
     expect(staleBody.items).toHaveLength(1)
   })
 
@@ -191,6 +207,7 @@ describe('rest lease listing', () => {
     })
 
     const byIssueBody = await readNativeJson(byIssue, byIssueBodyShape)
+
     expect({
       status: byIssue.status,
       items: byIssueBody.items.map(({ issueId, issueRef }) => ({ issueId, issueRef })),
@@ -201,6 +218,7 @@ describe('rest lease listing', () => {
     })
 
     const byAgentBody = await readNativeJson(byAgent, byAgentBodyShape)
+
     expect(byAgentBody.items.some((item) => item.agentSessionId === agent)).toBe(true)
 
     const byProjectKey = await fetchNativeApi(`http://localhost/api/issue-leases?projectId=${projectKey}`, {
@@ -208,6 +226,7 @@ describe('rest lease listing', () => {
     })
 
     const byProjectKeyBody = await readNativeJson(byProjectKey, byProjectKeyBodyShape)
+
     expect(byProjectKeyBody.items.some((item) => item.issueId === issue.id)).toBe(true)
 
     await prepareStaleHeartbeat(agent).run()
@@ -216,6 +235,7 @@ describe('rest lease listing', () => {
     })
 
     const defaultBody = await readNativeJson(defaultRes, defaultBodyShape)
+
     expect(defaultBody.items.some((item) => item.issueId === issue.id)).toBe(false)
 
     const staleRes = await fetchNativeApi('http://localhost/api/issue-leases?includeStale=true', {
@@ -224,9 +244,11 @@ describe('rest lease listing', () => {
 
     const staleBody = await readNativeJson(staleRes, staleBodyShape)
     const staleItem = staleBody.items.find((item) => item.issueId === issue.id)
+
     expect(staleItem).toMatchObject({ live: false })
   })
 })
+
 /*
  * PROJ-932: a member without a group grant on a project must get an empty result for
  * that project's key or uuid — not just fewer results, none at all — proving the

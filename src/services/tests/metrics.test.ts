@@ -64,6 +64,7 @@ describe('shared metrics migrated SQLite reads', () => {
     const result = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa', since: DAY, until: now - 1 }, now),
     )
+
     expect(result).toStrictEqual({
       agingWip: [{ ageSeconds: 0, id: 'future-open', status: 'in_progress' }],
       arrivalVsCompletionOverTime: [
@@ -103,18 +104,22 @@ describe('shared metrics migrated SQLite reads', () => {
   test('retains unbounded default distributions and deterministic default day/ISO-week buckets', async () => {
     const { db } = metricFixture()
     const result = await runTestEffect(getFlowMetrics(db, 'wa', { granularity: 'week', projectId: 'pa' }, now))
+
     expect(result.leadTime).toStrictEqual(distribution(50))
     expect(result).toMatchObject({ humanInterventions: { count: 2 }, leadTimeExcluded: 1 })
     expect(result.throughputOverTime).toHaveLength(6)
     expect(result.wipOverTime).toHaveLength(31)
     expect(result.throughputOverTime.at(-1)).toStrictEqual({ bucketStart: '1969-12-29', count: 2 })
   })
+})
 
+describe('shared metrics migrated SQLite reads (continued)', () => {
   test('reports a zero bug share for an untyped completion without a review sample', async () => {
     const { db } = metricFixture()
     const result = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa', since: 0, until: DAY - 1 }, now),
     )
+
     expect(result.bugShareOverTime).toStrictEqual([
       { bucketStart: '1970-01-01', total: 1, bugCount: 0, bugSharePercent: 0 },
     ])
@@ -128,6 +133,7 @@ describe('shared metrics migrated SQLite reads', () => {
     const result = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa', since: 0, until: DAY - 1 }, now),
     )
+
     expect(result.leadTime).toStrictEqual(distribution(0))
     expect(result.cycleTime).toStrictEqual(distribution(0))
     expect(result.flowEfficiency).toStrictEqual({ count: 0 })
@@ -139,15 +145,18 @@ describe('shared metrics migrated SQLite reads', () => {
     const partial = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'week', projectId: 'pa', since: DAY + 60, until: DAY + 70 }, now),
     )
+
     expect(partial.throughputOverTime).toStrictEqual([{ bucketStart: '1969-12-29', count: 1 }])
     expect(partial.arrivalVsCompletionOverTime[0]).toMatchObject({
       completed: 1,
       created: 0,
       net: -1,
     })
+
     const foreign = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pb', since: DAY, until: now }, now),
     )
+
     expect(foreign.leadTime).toStrictEqual({ count: 0 })
     expect(foreign.agingWip).toStrictEqual([])
     expect(foreign.factoryHealth).toStrictEqual({
@@ -176,6 +185,7 @@ describe('claim activity and contention', () => {
     insertOpen.run('foreign-claim', 'wb', 'foreign', 'foreign.ts', DAY)
     insertOpen.run('other-claim', 'wa', 'other-project', 'other.ts', DAY)
     const result = await runTestEffect(getCodeHeatmap(db, 'wa', { projectId: 'pa', since: DAY, until: now }, now))
+
     expect(result).toStrictEqual({
       entries: [
         { claimCount: 3, distinctIssueCount: 2, isLeaf: false, path: 'src', segment: 'src' },
@@ -186,9 +196,11 @@ describe('claim activity and contention', () => {
       prefix: '',
       totalDistinctIssues: 3,
     })
+
     const nested = await runTestEffect(
       getCodeHeatmap(db, 'wa', { prefix: 'src', projectId: 'pa', since: DAY, until: now }, now),
     )
+
     expect(nested).toStrictEqual({
       entries: [
         { claimCount: 1, distinctIssueCount: 1, isLeaf: true, path: 'src/a.ts', segment: 'a.ts' },
@@ -217,6 +229,7 @@ describe('claim activity and contention', () => {
     insert.run('cf', 'wb', 'foreign.ts', 'foreign', 'foreign', DAY)
     insert.run('cp', 'wa', 'other.ts', 'other-project', 'done', DAY)
     const result = await runTestEffect(getCodeHeatmap(db, 'wa', { mode: 'contention', projectId: 'pa' }, now))
+
     expect(result).toStrictEqual({
       entries: [
         {
@@ -248,9 +261,12 @@ describe('metric query execution', () => {
     const recordQuery = vi.spyOn(sqlite, 'prepare')
     const flow = getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa', since: DAY, until: now }, now)
     const heatmap = getCodeHeatmap(db, 'wa', { projectId: 'pa' }, now)
+
     expect(recordQuery).not.toHaveBeenCalled()
+
     await runTestEffect(flow)
     await runTestEffect(heatmap)
+
     expect(recordQuery).toHaveBeenCalledWith(expect.any(String))
   })
 
@@ -260,11 +276,14 @@ describe('metric query execution', () => {
       'ALTER TABLE issues RENAME TO unavailable_issues; ALTER TABLE issue_file_claims RENAME TO unavailable_claims',
     )
     const error = await runTestEffect(getCodeHeatmap(db, 'wa', { projectId: 'pa' }, now).pipe(Effect.flip))
+
     expect(error).toBeInstanceOf(DataQueryError)
     expect(error.operation).toBe('getCodeHeatmap')
+
     const flowError = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa' }, now).pipe(Effect.flip),
     )
+
     expect(flowError).toBeInstanceOf(DataQueryError)
     expect(flowError.operation).toBe('getFlowMetrics')
   })

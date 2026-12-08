@@ -64,19 +64,28 @@ describe('core shared logo binary delivery', () => {
     const response = await handleSharedLogoRequest(testFixture.request(), testFixture.env)
     const other = await handleSharedLogoRequest(testFixture.request(), testFixture.env)
     assert.exists(response)
+
     expect([response.status, response.headers.get('content-type')]).toStrictEqual([200, 'image/png'])
+
     const { body } = response
     assert.exists(body)
     const reader = body.getReader()
     const result = await reader.read()
+
     expect(result.value).toStrictEqual(testFixture.bytes)
+
     await reader.cancel('disconnected')
+
     expect(testFixture.cancel).toHaveBeenCalledWith('disconnected')
+
     assert.exists(other?.body)
     const otherReader = other.body.getReader()
     const otherResult = await otherReader.read()
+
     expect(otherResult.value).toStrictEqual(testFixture.bytes)
+
     await otherReader.cancel()
+
     expect(testFixture.buffer).not.toHaveBeenCalled()
   })
 
@@ -84,6 +93,7 @@ describe('core shared logo binary delivery', () => {
     const testFixture = await fixture()
     testFixture.sqlite.exec('DELETE FROM workspace_members')
     const resolvedValue = await handleSharedLogoRequest(testFixture.request(), testFixture.env)
+
     expect(resolvedValue?.status).toBe(404)
     expect(testFixture.get).not.toHaveBeenCalled()
   })
@@ -91,6 +101,7 @@ describe('core shared logo binary delivery', () => {
   test('closes the authorized logo stream on HEAD without buffering it', async () => {
     const testFixture = await fixture()
     const response = await handleSharedLogoRequest(testFixture.request('HEAD'), testFixture.env)
+
     expect(response?.status).toBe(200)
     expect(response?.body).toBeNull()
     expect(testFixture.cancel).toHaveBeenCalledOnce()
@@ -101,8 +112,11 @@ describe('core shared logo binary delivery', () => {
     const testFixture = await fixture()
     testFixture.sqlite.exec('UPDATE projects SET archived_at = 2')
     const result = await handleSharedLogoRequest(testFixture.request(), testFixture.env)
+
     expect(result?.status).toBe(404)
+
     const resolvedValue = await handleSharedLogoRequest(testFixture.request('POST'), testFixture.env)
+
     expect(resolvedValue?.status).toBe(405)
     await expect(
       handleSharedLogoRequest(new Request('https://core.internal/unrelated'), testFixture.env),

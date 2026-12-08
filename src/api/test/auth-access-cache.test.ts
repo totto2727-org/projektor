@@ -52,6 +52,7 @@ describe('covers PROJ-79: CF Access JWT HTTP rejection paths', () => {
         'X-Workspace-Slug': 'any-slug',
       },
     })
+
     expect(res.status).toBe(401)
   })
 
@@ -62,6 +63,7 @@ describe('covers PROJ-79: CF Access JWT HTTP rejection paths', () => {
         'X-Workspace-Slug': 'any-slug',
       },
     })
+
     expect(res.status).toBe(401)
   })
 
@@ -83,6 +85,7 @@ describe('covers PROJ-79: CF Access JWT HTTP rejection paths', () => {
         'X-Workspace-Slug': 'any-slug',
       },
     })
+
     expect(res.status).toBe(401)
   })
 
@@ -104,6 +107,7 @@ describe('covers PROJ-79: CF Access JWT HTTP rejection paths', () => {
         'X-Workspace-Slug': 'any-slug',
       },
     })
+
     expect(res.status).toBe(401)
   })
 
@@ -129,6 +133,7 @@ describe('covers PROJ-79: CF Access JWT HTTP rejection paths', () => {
           'X-Workspace-Slug': 'x',
         },
       })
+
       expect(res.status).toBe(401)
     } finally {
       env.CF_ACCESS_AUDIENCE = prev.a
@@ -167,8 +172,11 @@ describe('covers PROJ-354: CF Access auth caches are isolate-local', () => {
     ])
 
     const first = await fetchAccessIdentity(jwt)
+
     expect(first.status).toBe(200)
+
     const { user: firstUser } = await readAccessUser(first)
+
     expect(firstUser.email).toBe(email)
 
     /*
@@ -182,9 +190,11 @@ describe('covers PROJ-354: CF Access auth caches are isolate-local', () => {
     await env.KV.delete(`user-by-email:${email}`)
 
     const second = await fetchAccessIdentity(jwt)
+
     expect(second.status).toBe(200)
     await expect(readAccessUser(second)).resolves.toMatchObject({ user: { email, id: firstUser.id } })
     await expect(getCoreObservations()).resolves.toHaveProperty('jwksFetches.length', 0)
+
     await configureCore()
   })
 })
@@ -194,6 +204,7 @@ describe('covers PROJ-354: CF Access auth caches are isolate-local', () => {
 describe('native Core authentication invocation isolation', () => {
   test('concurrent signed Access sessions fetch only their own configured JWKS endpoint', async () => {
     expect.hasAssertions()
+
     const sessions = await Promise.all(
       ['first', 'second'].map(async (name) => {
         const pair = await generateAccessSigningKeys()
@@ -236,8 +247,10 @@ describe('native Core authentication invocation isolation', () => {
     )
 
     expect(principals.map((principal) => principal.user.email)).toStrictEqual(sessions.map(({ email }) => email))
+
     await runInOrder(sessions, async ({ epoch, domain }): Promise<void> => {
       const observation = await getCoreObservations(epoch)
+
       expect(observation.authenticateCalls).toBe(1)
       expect(observation.jwksFetches).toStrictEqual([`https://${domain}/cdn-cgi/access/certs`])
       expect(observation.authCacheGets).toContain('cf-access-certs')
@@ -282,6 +295,7 @@ describe('covers PROJ-358: JWKS force-refresh on signature verification failure'
         ['email', email],
       ])
       const rotated = await fetchAccessIdentity(currentJwt)
+
       expect(rotated.status).toBe(200)
       await expect(getCoreObservations()).resolves.toHaveProperty('jwksFetches.length', 1)
 
@@ -297,6 +311,7 @@ describe('covers PROJ-358: JWKS force-refresh on signature verification failure'
         ['email', email],
       ])
       const stillBad = await fetchAccessIdentity(badJwt)
+
       expect(stillBad.status).toBe(401)
       await expect(getCoreObservations()).resolves.toHaveProperty('jwksFetches.length', 1)
     } finally {
@@ -334,7 +349,9 @@ describe("covers PROJ-730: JWKS cache write failure doesn't fail auth", () => {
       const res = await fetchAccessIdentity(jwt)
 
       expect(res.status).toBe(200)
+
       const authObservations = await getCoreObservations()
+
       expect(authObservations.authCachePuts).toContain('cf-access-certs')
       await expect(env.KV.get('cf-access-certs')).resolves.toBeNull()
     } finally {
@@ -371,7 +388,9 @@ describe('covers PROJ-735: JWKS cache read failure falls back to a fresh fetch',
       const res = await fetchAccessIdentity(jwt)
 
       expect(res.status).toBe(200)
+
       const observation = await getCoreObservations()
+
       expect(observation.authCacheGets).toContain('cf-access-certs')
       expect(observation.jwksFetches).toHaveLength(1)
     } finally {
@@ -409,9 +428,13 @@ describe('covers PROJ-746: user-by-email cache read failure falls back to the DB
       const res = await fetchAccessIdentity(jwt)
 
       expect(res.status).toBe(200)
+
       const row = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first()
+
       expect(row).not.toBeNull()
+
       const authObservations = await getCoreObservations()
+
       expect(authObservations.authCacheGets).toContain(`user-by-email:${email}`)
     } finally {
       await configureCore()
@@ -458,9 +481,13 @@ describe('covers PROJ-430: CF Access certs fetch failure', () => {
       const res = await fetchAccessIdentity(jwt)
 
       expect(res.status).toBe(503)
+
       const jwksObservations = await getCoreObservations()
+
       expect(jwksObservations.jwksFetches).toStrictEqual([`https://${domain}/cdn-cgi/access/certs`])
+
       const body = await readNativeJson(res, ErrorMessageResponse)
+
       expect(body).toStrictEqual({
         error: 'Authentication temporarily unavailable',
       })
@@ -474,6 +501,7 @@ describe('covers PROJ-430: CF Access certs fetch failure', () => {
       const res = await fetchNativeApi('http://localhost/auth/login', {
         redirect: 'manual',
       })
+
       expect(res.status).toBe(302)
       expect(res.headers.get('location')).toBe('/')
     })
@@ -482,6 +510,7 @@ describe('covers PROJ-430: CF Access certs fetch failure', () => {
       const res = await fetchNativeApi('http://localhost/auth/login?redirect_url=/projects/view/proj-1', {
         redirect: 'manual',
       })
+
       expect(res.status).toBe(302)
       expect(res.headers.get('location')).toBe('/projects/view/proj-1')
     })
@@ -490,6 +519,7 @@ describe('covers PROJ-430: CF Access certs fetch failure', () => {
       const res = await fetchNativeApi('http://localhost/auth/login?redirect_url=https://evil.example.com', {
         redirect: 'manual',
       })
+
       expect(res.status).toBe(302)
       expect(res.headers.get('location')).toBe('/')
     })
@@ -498,6 +528,7 @@ describe('covers PROJ-430: CF Access certs fetch failure', () => {
       const res = await fetchNativeApi('http://localhost/auth/login?redirect_url=//evil.example.com', {
         redirect: 'manual',
       })
+
       expect(res.status).toBe(302)
       expect(res.headers.get('location')).toBe('/')
     })
@@ -507,6 +538,7 @@ describe('covers PROJ-430: CF Access certs fetch failure', () => {
         `http://localhost/auth/login?redirect_url=${encodeURIComponent(REJECTED_SCRIPT_URL)}`,
         { redirect: 'manual' },
       )
+
       expect(res.status).toBe(302)
       expect(res.headers.get('location')).toBe('/')
     })

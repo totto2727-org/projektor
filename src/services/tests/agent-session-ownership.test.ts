@@ -94,6 +94,7 @@ describe('agent session ownership at shared command boundaries', () => {
 
   test('denies foreign admin act-as but permits explicit administrative cleanup', async () => {
     expect.hasAssertions()
+
     const testFixture = await fixture()
     const session = await runTestEffect(
       registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'holder' }),
@@ -107,9 +108,11 @@ describe('agent session ownership at shared command boundaries', () => {
       role: 'admin',
       auth: { kind: 'agent', method: 'oauth', credentialId: 'foreign-admin' },
     }
+
     await expect(heartbeatAgent(admin, { allowAdministrativeOverride: true, id: session.id })).rejects.toMatchObject({
       kind: 'validation',
     })
+
     await expectForbidden(heartbeatAgent(admin, { id: session.id }))
     await expectForbidden(
       runTestEffect(postMessage(admin, { agentId: session.id, body: 'spoofed', scope: 'workspace' })),
@@ -132,10 +135,16 @@ describe('agent session ownership at shared command boundaries', () => {
       runTestEffect(finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' })),
     )
     await releaseIssue(admin, { issueId: testFixture.issueId })
+
     await expect(releaseFiles(admin, { paths: ['src/admin.ts'] })).resolves.toMatchObject({ count: 1 })
     await expect(endAgent(admin, { id: session.id })).resolves.toMatchObject({ status: 'ended' })
+
     expectUnchangedIssueClaims(testFixture.sqlite, testFixture.issueId)
   })
+})
+
+describe('agent session ownership at shared command boundaries (continued)', () => {
+  afterEach(closeDatabases)
 
   test('uses a legacy token owner only when no newer credential owner exists', async () => {
     const testFixture = await fixture()
@@ -144,8 +153,10 @@ describe('agent session ownership at shared command boundaries', () => {
     testFixture.ctx.auth = { kind: 'agent', method: 'pat', credentialId: 'token-a' }
     const session = await runTestEffect(registerAgent(testFixture.ctx, { name: 'legacy' }))
     testFixture.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
+
     // oxlint-disable-next-line rules/no-empty-object -- Heartbeat requires a JSON object while this case exercises omission of the agent id.
     await expect(heartbeatAgent(testFixture.ctx, {})).resolves.toMatchObject({ id: session.id })
+
     testFixture.sqlite
       .prepare("UPDATE agent_sessions SET credential_id = 'different-owner' WHERE id = ?")
       .run(session.id)
@@ -154,6 +165,7 @@ describe('agent session ownership at shared command boundaries', () => {
 
   test('rejects explicit cross-credential impersonation and release omissions before any mutation', async () => {
     expect.hasAssertions()
+
     const testFixture = await fixture()
     const session = await runTestEffect(
       registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'holder' }),
@@ -168,6 +180,7 @@ describe('agent session ownership at shared command boundaries', () => {
     const before = testFixture.sqlite.prepare('SELECT * FROM agent_sessions WHERE id = ?').get(session.id)
     const other: ServiceCtx = { ...testFixture.ctx, auth: { kind: 'agent', method: 'oauth', credentialId: 'grant-b' } }
     await verifyForeignCommands(other, session.id, testFixture.issueId)
+
     expect(testFixture.sqlite.prepare('SELECT * FROM agent_sessions WHERE id = ?').get(session.id)).toStrictEqual(
       before,
     )
@@ -197,10 +210,13 @@ describe('current grants and legacy session ownership', () => {
     testFixture.ctx.role = 'admin'
     const first = await runTestEffect(registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'one' }))
     const second = await runTestEffect(registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'two' }))
+
     await expect(heartbeatAgent(testFixture.ctx, { id: first.id })).resolves.toMatchObject({ id: first.id })
     await expect(heartbeatAgent(testFixture.ctx, { id: second.id })).resolves.toMatchObject({ id: second.id })
+
     testFixture.ctx.role = 'member'
     testFixture.sqlite.exec("DELETE FROM group_project_grants WHERE project_id = 'p'")
+
     await expect(heartbeatAgent(testFixture.ctx, { id: first.id })).rejects.toMatchObject({ kind: 'not_found' })
     await expect(endAgent(testFixture.ctx, { id: second.id })).rejects.toMatchObject({ kind: 'not_found' })
   })
@@ -209,16 +225,19 @@ describe('current grants and legacy session ownership', () => {
     const testFixture = await fixture()
     testFixture.ctx.auth = { kind: 'human', method: 'access' }
     const session = await runTestEffect(registerAgent(testFixture.ctx, { name: 'browser' }))
+
     expect(
       testFixture.sqlite.prepare('SELECT credential_id,token_id FROM agent_sessions WHERE id = ?').get(session.id),
       // oxlint-disable-next-line unicorn/no-null -- A human-owned session stores its credential with a SQL NULL token ID.
     ).toMatchObject({ credential_id: 'user:u', token_id: null })
     // oxlint-disable-next-line rules/no-empty-object -- Heartbeat requires a JSON object while this case exercises omission of the agent id.
     await expect(heartbeatAgent(testFixture.ctx, {})).resolves.toMatchObject({ id: session.id })
+
     testFixture.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
     await expectForbidden(heartbeatAgent(testFixture.ctx, { id: session.id }))
     testFixture.ctx.role = 'admin'
     await expectForbidden(heartbeatAgent(testFixture.ctx, { id: session.id }))
+
     await expect(endAgent(testFixture.ctx, { id: session.id })).resolves.toMatchObject({ status: 'ended' })
     await expect(
       assertAgentSessionAccess({ ...testFixture.ctx, workspaceId: 'another' }, session.id),
@@ -233,8 +252,10 @@ const wireSuccess = async function wireSuccess<S extends Schema.Codec<unknown>>(
   value: S['Type'],
 ): Promise<string> {
   const wire = await runTestEffect(coreReply('coordination test', schema, Effect.succeed(value)))
+
   expect(wire).toContain('"_tag":"Success"')
   expect(wire).not.toContain(':null')
+
   return wire
 }
 
@@ -245,17 +266,21 @@ describe('coordination reply omission', () => {
     const { ctx, issueId } = await fixture()
     const live = await runTestEffect(registerAgent(ctx, { name: 'unlinked' }))
     const sessionWire = await wireSuccess(ApiResults.apiRegisterAgent, live)
+
     expect(sessionWire).not.toMatch(/"(?:issueId|tokenId|endedAt)":/u)
 
     const active = await runTestEffect(listActiveAgents(ctx, { includeStale: false }))
     const activeWire = await wireSuccess(ApiResults.apiListActiveAgents, active)
+
     expect(activeWire).not.toContain('"issueRef":')
 
     const lease = await runTestEffect(claimIssue(ctx, { issueId, agentId: live.id }))
     const leaseWire = await wireSuccess(ApiResults.apiClaimIssue, lease)
+
     expect(leaseWire).not.toMatch(/"(?:releasedAt|releaseReason)":/u)
 
     const ended = await endAgent(ctx, { id: live.id })
+
     expect(ended.endedAt).toBeGreaterThan(0)
     await expect(wireSuccess(ApiResults.apiEndAgent, ended)).resolves.toContain(`"endedAt":${String(ended.endedAt)}`)
   })
@@ -264,8 +289,11 @@ describe('coordination reply omission', () => {
     const { ctx, issueId } = await fixture()
     const scope = `issue:${issueId}`
     const message = await runTestEffect(postMessage(ctx, { scope, body: 'message' }))
+
     await expect(wireSuccess(ApiResults.apiPostMessage, message)).resolves.not.toContain('"agentId":')
+
     const page = await listMessages(ctx, { scope, limit: 1 })
+
     expect(page.items).toHaveLength(1)
     await expect(wireSuccess(ApiResults.apiListMessages, page)).resolves.not.toMatch(/"(?:agentId|nextCursor)":/u)
   })
@@ -278,12 +306,16 @@ describe('coordination reply omission', () => {
     const listed = await runTestEffect(listFileClaims(ctx, { issueId }))
     const listedWire = await wireSuccess(ApiResults.apiListFileClaims, listed)
     const activeWire = [createdWire, listedWire]
+
     expect(activeWire.every((wire) => wire.includes(`"path":"${path}"`))).toBe(true)
     expect(activeWire.some((wire) => /"(?:agentId|releasedAt)":/u.test(wire))).toBe(false)
 
     const released = await releaseFiles(ctx, { paths: [path] })
+
     expect(released.released[0]).toMatchObject({ path, releaseReason: 'released' })
+
     const releasedWire = await wireSuccess(ApiResults.apiReleaseFiles, released)
+
     expect(releasedWire).toContain('"releasedAt":')
     expect(releasedWire).not.toContain('"agentId":')
   })

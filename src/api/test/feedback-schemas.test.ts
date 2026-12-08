@@ -41,6 +41,7 @@ describe('covers SubmitFeedbackSchema', () => {
 
   test('accepts five_star ratings 1 through 5', () => {
     expect.hasAssertions()
+
     Iterable.forEach([1, 2, 3, 4, 5], (rating) => {
       expect(SubmitFeedbackSchema.safeParse({ rating, ratingScale: 'five_star' }).success).toBe(true)
     })

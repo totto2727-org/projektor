@@ -52,7 +52,9 @@ const call = async function call(
 ): Promise<typeof McpRpcResponse.Type> {
   const { workspaceId, token } = scenario.fixture
   const res = await fetchNativeMcpTool(workspaceId, { name, arguments: args }, { Authorization: `Bearer ${token}` })
+
   expect(res.status).toBe(200)
+
   return readNativeJson(res, McpRpcResponse)
 }
 
@@ -70,8 +72,10 @@ const failure = async function failure(
   args: unknown,
 ): Promise<ToolErrorBody> {
   const res = await call(scenario, name, args)
+
   expect(res.error, 'must not be a JSON-RPC error').toBeUndefined()
   expect(res.result?.isError).toBe(true)
+
   const body = toolError(res)
   assert.isDefined(body)
   return body
@@ -79,12 +83,14 @@ const failure = async function failure(
 
 describe('covers PROJ-893: MCP tool failures are isError results', () => {
   beforeAll(raiseApiLimit)
+
   beforeEach<ToolErrorFixture>(seedToolScenario)
 
   afterAll(restoreApiLimit)
 
   test<ToolErrorFixture>('not_found on an issue ref: code, message, and a hint naming the ref format and search_issues', async (scenario) => {
     const toolFailure = await failure(scenario, 'get_issue', { ref: 'PROJ-99999' })
+
     expect(toolFailure.code).toBe('not_found')
     expect(toolFailure.message).toMatch(/not found/iu)
     expect(toolFailure.hint).toContain('PROJ-42')
@@ -93,18 +99,21 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
 
   test<ToolErrorFixture>('not_found on a wiki slug: the hint points at search_wiki', async (scenario) => {
     const toolFailure = await failure(scenario, 'get_wiki_page', { slug: 'no-such-page' })
+
     expect(toolFailure.code).toBe('not_found')
     expect(toolFailure.hint).toContain('search_wiki')
   })
 
   test<ToolErrorFixture>('not_found on an unknown agent session hints at register_agent, not at issue refs', async (scenario) => {
     const toolFailure = await failure(scenario, 'heartbeat_agent', { id: await runTestEffect(fixtureUuid) })
+
     expect(toolFailure.code).toBe('not_found')
     expect(toolFailure.hint).toContain('register_agent')
   })
 
   test<ToolErrorFixture>('validation: the offending fields are named in `fields` and in the hint', async (scenario) => {
     const toolFailure = await failure(scenario, 'create_wiki_page', { title: '', content: 'x' })
+
     expect(toolFailure.code).toBe('validation')
     expect(toolFailure.fields).toHaveProperty('title')
     expect(toolFailure.hint).toContain('title')
@@ -113,6 +122,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
   test<ToolErrorFixture>('validation: a missing required argument is named', async (scenario) => {
     // oxlint-disable-next-line rules/no-empty-object -- Send a valid argument object with the required id absent, rather than a malformed tool call.
     const toolFailure = await failure(scenario, 'get_project', {})
+
     expect(toolFailure.code).toBe('validation')
     expect(toolFailure.message).toMatch(/Missing required argument/u)
     expect(toolFailure.fields).toBeDefined()
@@ -121,9 +131,18 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
 
   test<ToolErrorFixture>('validation: a wrongly-typed argument is caught before the handler runs', async (scenario) => {
     const toolFailure = await failure(scenario, 'get_issue', { ref: 42 })
+
     expect(toolFailure.code).toBe('validation')
     expect(toolFailure.fields).toHaveProperty('ref')
   })
+})
+
+describe('covers PROJ-893: MCP tool failures are isError results (continued)', () => {
+  beforeAll(raiseApiLimit)
+
+  beforeEach<ToolErrorFixture>(seedToolScenario)
+
+  afterAll(restoreApiLimit)
 
   test('forbidden: the hint says what role is needed', async () => {
     const viewer = await seedProjectFixture({ role: 'viewer' })
@@ -133,8 +152,11 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
       { Authorization: `Bearer ${viewer.token}` },
     )
     const body = await readNativeJson(res, McpRpcResponse)
+
     expect(body.error).toBeUndefined()
+
     const problem = toolError(body)
+
     expect(problem?.code).toBe('forbidden')
     expect(problem?.hint).toContain('viewer')
   })
@@ -151,6 +173,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
     )
     const baseRevision = { kind: 'matches', revisionId: revisions[0].id }
     const update = await call(scenario, 'update_wiki_page', { slug: created.slug, content: 'v3', baseRevision })
+
     expect(parseNativeMcpText(firstContentText(update), OkResponse).ok).toBe(true)
 
     const toolFailure = await failure(scenario, 'update_wiki_page', {
@@ -158,6 +181,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
       content: 'v4',
       baseRevision,
     })
+
     expect(toolFailure.code).toBe('conflict')
     expect(toolFailure.hint).toContain('get_wiki_page')
     expect(toolFailure.hint).toContain('patch_wiki_page')
@@ -166,6 +190,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
 
   test<ToolErrorFixture>('a successful call is not flagged', async (scenario) => {
     const res = await call(scenario, 'get_issue', { ref: `PROJ-1` })
+
     expect(res.error).toBeUndefined()
     expect(res.result?.isError).toBeUndefined()
   })

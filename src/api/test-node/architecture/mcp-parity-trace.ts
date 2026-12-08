@@ -320,7 +320,7 @@ export const domainOperations = function domainOperations(
         return
       }
       keys.add(`${paths.basename(path)}:${name}`)
-      if (!(FILE_IO_WRAPPERS as Readonly<string[]>).includes(name)) {
+      if (!new Set<string>(FILE_IO_WRAPPERS).has(name)) {
         return
       }
     } else if (!isTraceableModule(path, binary)) {

@@ -35,6 +35,7 @@ describe('native issue content editing', () => {
     const invalidPage = await invalid.text()
     const foreign = await request(EDIT_ISSUE_PATH, { ...submission, headers: { origin: 'https://elsewhere.example' } })
     const unchanged = await readPage(request(detailPath))
+
     expect({
       validation: invalid.status,
       foreign: foreign.status,
@@ -42,8 +43,10 @@ describe('native issue content editing', () => {
       validation: HTTP_BAD_REQUEST,
       foreign: HTTP_FORBIDDEN,
     })
+
     expectEditFields(invalidPage, draft)
     expectEditFields(unchanged, original)
+
     expect(invalidPage).toContain(
       'role="alert">Enter a title and keep the title and description within their length limits.</p>',
     )
@@ -63,14 +66,17 @@ describe('native issue content editing', () => {
     sqlite.exec('DROP TRIGGER reject_title_update')
     expectEditFields(failurePage, { title: '  Updated &amp; &lt;b&gt;safe&lt;/b&gt;  ', body: escapedBody })
     expectEditFields(unchanged, original)
+
     expect({
       injectedMarkup: /<em\b/u.test(failurePage),
       safeMessage: failurePage.includes('role="alert">Issue data is temporarily unavailable.</p>'),
     }).toStrictEqual({ injectedMarkup: false, safeMessage: true })
+
     const retry = await request(EDIT_ISSUE_PATH, postFields({ ...issueIdentity, ...draft }))
     const location = retry.headers.get('location')
     assert(Predicate.isString(location))
     const saved = await readPage(request(location))
+
     expect({
       failed: failure.status,
       cache: failure.headers.get('cache-control'),
@@ -84,6 +90,7 @@ describe('native issue content editing', () => {
     })
     expect(saved).toMatch(/<h1\b[^>]*>Updated &amp; &lt;b&gt;safe&lt;\/b&gt;<\/h1>/u)
     expect(saved).toContain('<strong>Preserved Markdown</strong>')
+
     expectEditFields(saved, { title: 'Updated &amp; &lt;b&gt;safe&lt;/b&gt;', body: escapedBody })
   })
 
@@ -97,11 +104,14 @@ describe('native issue content editing', () => {
     sqlite.exec("UPDATE projects SET archived_at = 20 WHERE id = 'project-a'")
     const archived = await request(EDIT_ISSUE_PATH, form)
     const archivedPage = await readPage(request(detailPath))
+
     expect({ saved: success.status, archived: archived.status }).toMatchObject({
       saved: HTTP_SEE_OTHER,
       archived: HTTP_FORBIDDEN,
     })
+
     expectEditFields(cleared, { title: original.title, body: '' })
+
     expect(cleared).toContain('No description.')
     expect(archivedPage).not.toContain(`action="${EDIT_ISSUE_PATH}"`)
   })
@@ -129,6 +139,7 @@ describe('native issue attachment list', () => {
         Effect.map(HttpServerResponse.toWeb),
       ),
     )
+
     expect({
       href,
       status: response.status,

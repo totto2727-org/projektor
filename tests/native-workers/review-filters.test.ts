@@ -53,9 +53,12 @@ const verifyReviewFilter = async function verifyReviewFilter(
     .map((row) => row.id)
     .toSorted()
   const result = await page(`review=${review}&limit=100`)
+
   expect(result.total).toBe(expected.length)
   expect(result.items.map((row) => row.id).toSorted()).toStrictEqual(expected)
+
   const resolvedValue = await search(review)
+
   expect(resolvedValue.map((row) => row.id).toSorted()).toStrictEqual(expected)
 }
 
@@ -69,8 +72,10 @@ const appendReviewPages = async (
   }
   const query = new URLSearchParams({ review: 'active', limit: '7', cursor })
   const next = await page(query.toString())
+
   expect(next).not.toHaveProperty('total')
   expect(next.items).toHaveLength(7)
+
   seen.push(...next.items.map((row) => row.id))
   await appendReviewPages(page, next.nextCursor, seen)
 }
@@ -261,10 +266,13 @@ describe('cross-project review filters through actual named Core bindings', () =
     reviewFixture: { page, selected },
   }) => {
     const first = await page('review=active&limit=7')
+
     expect(first.total).toBe(35)
     expect(first.items).toHaveLength(7)
+
     const seen = first.items.map((row) => row.id)
     await appendReviewPages(page, first.nextCursor, seen)
+
     expect(seen).toStrictEqual(selected.map((row) => row.id).toReversed())
   })
 
@@ -272,6 +280,7 @@ describe('cross-project review filters through actual named Core bindings', () =
     reviewFixture,
   }) => {
     expect.hasAssertions()
+
     await verifyReviewFilter(reviewFixture, 'fixing')
   })
 
@@ -279,6 +288,7 @@ describe('cross-project review filters through actual named Core bindings', () =
     reviewFixture,
   }) => {
     expect.hasAssertions()
+
     await verifyReviewFilter(reviewFixture, 'in_review')
   })
 
@@ -286,6 +296,7 @@ describe('cross-project review filters through actual named Core bindings', () =
     reviewFixture,
   }) => {
     expect.hasAssertions()
+
     await verifyReviewFilter(reviewFixture, 'changes_requested')
   })
 
@@ -293,6 +304,7 @@ describe('cross-project review filters through actual named Core bindings', () =
     reviewFixture: { firstProject, search, secondProject, selected },
   }) => {
     const rows = await search('active')
+
     expect(rows).toHaveLength(20)
     expect(rows.every((row) => selected.some((entry) => entry.id === row.id))).toBe(true)
     expect(new Set(rows.map((row) => row.project_id))).toStrictEqual(new Set([firstProject, secondProject]))
@@ -306,9 +318,13 @@ describe('cross-project review filters through actual named Core bindings', () =
       .map((row) => row.id)
       .toSorted()
     const result = await page(`review=active&project=${secondProject}&limit=100`)
+
     expect(result.items.map((row) => row.id).toSorted()).toStrictEqual(expected)
+
     const resolvedValue = await search('active', secondProject)
+
     expect(resolvedValue.map((row) => row.id).toSorted()).toStrictEqual(expected)
+
     await verifyDeniedReviewQueries({ page, search, hiddenProject, foreignWorkspaceId })
   })
 
@@ -323,9 +339,12 @@ describe('cross-project review filters through actual named Core bindings', () =
       .map((row) => row.id)
       .toSorted()
     const result = await page('review=active&limit=100')
+
     expect(result.total).toBe(expected.length)
     expect(result.items.map((row) => row.id).toSorted()).toStrictEqual(expected)
+
     const resolvedValue = await search('active')
+
     expect(resolvedValue.map((row) => row.id).toSorted()).toStrictEqual(expected)
   })
 
@@ -333,6 +352,7 @@ describe('cross-project review filters through actual named Core bindings', () =
     reviewFixture: { page },
   }) => {
     expect.hasAssertions()
+
     await runInOrder(['done', 'invalid', ''], async (review): Promise<void> => {
       await expect(page(`review=${review}`)).rejects.toMatchObject({ status: 400 })
     })

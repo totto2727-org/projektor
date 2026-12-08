@@ -39,6 +39,7 @@ describe('tool input schemas', () => {
   ])('%s advertises an object schema and accepts omitted arguments', (name) => {
     const inputSchema = inputSchemaFor(name)
     const args = omittedArgumentsFor(name)
+
     expect(inputSchema).toStrictEqual({ type: 'object' })
     expect(validateToolArgs(inputSchema, args)).toStrictEqual([])
   })
@@ -46,6 +47,7 @@ describe('tool input schemas', () => {
   test('reports missing and incorrectly typed required arguments', () => {
     const inputSchema = inputSchemaFor('get_sprint')
     const omitted = omittedArgumentsFor('get_sprint')
+
     expect(validateToolArgs(inputSchema, omitted)).toStrictEqual([{ path: 'id', message: 'is required' }])
     expect(validateToolArgs(inputSchema, { id: 123 })).toStrictEqual([
       { path: 'id', message: 'must be string, got number' },
@@ -55,6 +57,7 @@ describe('tool input schemas', () => {
   test('reports nested argument paths and allowed values', () => {
     const inputSchema = inputSchemaFor('compose_playbook')
     const args = { name: 'epic-goal', params: { variant: 'invalid' } }
+
     expect(validateToolArgs(inputSchema, args)).toStrictEqual([
       { path: 'params.epicRef', message: 'is required' },
       { path: 'params.variant', message: 'must be one of "bounded", "full"' },
@@ -63,12 +66,14 @@ describe('tool input schemas', () => {
 
   test.each(['add_comment', 'update_comment'])('%s advertises the Core Unicode comment constraints', (name) => {
     const schema = inputSchemaFor(name)
+
     expect(schema.properties?.body).toMatchObject({ type: 'string', minLength: 1, maxLength: MAX_ISSUE_COMMENT_LENGTH })
   })
 
   test('checks required keys even without property constraints', () => {
     const inputSchema = { type: 'object', required: ['query'] }
     const omitted = omittedArgumentsFor('lookup')
+
     expect(validateToolArgs(inputSchema, omitted)).toStrictEqual([{ path: 'query', message: 'is required' }])
     expect(validateToolArgs(inputSchema, { query: 'text' })).toStrictEqual([])
   })

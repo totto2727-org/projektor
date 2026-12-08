@@ -46,6 +46,7 @@ describe('project/workspace pure queries', () => {
   test('retains camelCase project rows, ordering, archive opt-in and app-supplied visibility', async () => {
     const { db } = seedDatabase()
     const projects = await runTestEffect(listProjects(db, 'wa'))
+
     expect(projects.map((project) => project.id)).toStrictEqual(['p3', 'p1'])
     expect(projects[1]).toStrictEqual({
       // oxlint-disable-next-line unicorn/no-null -- This project has no configured WIP limit.
@@ -62,18 +63,23 @@ describe('project/workspace pure queries', () => {
       updatedAt: 101,
       workspaceId: 'wa',
     })
+
     const projectsIncludingArchived = await runTestEffect(listProjects(db, 'wa', { includeArchived: true }))
+
     expect(projectsIncludingArchived.map((project) => project.id)).toStrictEqual(['p2', 'p3', 'p1'])
+
     const visibleProjects = await runTestEffect(
       listProjects(db, 'wa', {
         visibility: eq(schema.projects.id, 'p1'),
       }),
     )
+
     expect(visibleProjects.map((project) => project.id)).toStrictEqual(['p1'])
   })
 
   test('scopes id, slug and key lookups to the explicit workspace and retains missing results', async () => {
     const { db } = seedDatabase()
+
     await expect(runTestEffect(findProjectById(db, 'wa', 'p4'))).resolves.toBeUndefined()
     await expect(runTestEffect(findProjectById(db, 'wa', 'p1'))).resolves.toMatchObject({ id: 'p1' })
     await expect(runTestEffect(findProjectBySlug(db, 'wa', 'same'))).resolves.toMatchObject({
@@ -86,11 +92,14 @@ describe('project/workspace pure queries', () => {
 
   test('resolves project keys within the requested workspace', async () => {
     const { db } = seedDatabase()
+
     await expect(runTestEffect(findProjectIdByKey(db, 'wa', 'SAME'))).resolves.toStrictEqual({ id: 'p1' })
     await expect(runTestEffect(findProjectIdByKey(db, 'wb', 'SAME'))).resolves.toStrictEqual({ id: 'p4' })
     await expect(runTestEffect(findProjectIdByKey(db, 'wa', 'MISSING'))).resolves.toBeUndefined()
   })
+})
 
+describe('project/workspace pure queries (continued)', () => {
   test('retains summary column names, membership join, archive filtering and custom status counts', async () => {
     const { sqlite, db } = seedDatabase()
     const insert = sqlite.prepare(`INSERT INTO issues
@@ -105,6 +114,7 @@ describe('project/workspace pure queries', () => {
         visibility: { sql: 'p.id = ?', bindings: ['p1'] },
       }),
     )
+
     expect(rows.map((row) => Object.fromEntries(Object.entries(row)))).toStrictEqual([
       {
         // oxlint-disable-next-line unicorn/no-null -- The summary includes the nullable archive timestamp for active projects.
@@ -124,14 +134,18 @@ describe('project/workspace pure queries', () => {
         workspace_slug: 'alpha',
       },
     ])
+
     // Even a permissive caller predicate never drops the membership relation.
     const projectSummaries = await runTestEffect(
       listProjectSummaries(db, 'u1', { visibility: { sql: '1 = 1', bindings: [] } }),
     )
+
     expect(projectSummaries.map((project) => project.id)).toStrictEqual(['p3', 'p1'])
+
     const archivedSummaries = await runTestEffect(
       listProjectSummaries(db, 'u1', { visibility: { sql: '1 = 1', bindings: [] }, includeArchived: true }),
     )
+
     expect(archivedSummaries.map((project) => project.id)).toStrictEqual(['p2', 'p3', 'p1'])
     await expect(
       runTestEffect(listProjectSummaries(db, 'unknown', { visibility: { sql: '1 = 1', bindings: [] } })),
@@ -142,6 +156,7 @@ describe('project/workspace pure queries', () => {
 describe('workspace retrieval', () => {
   test('loads workspace/membership relations without authorizing roles or selecting an implicit tenant', async () => {
     const { db } = seedDatabase()
+
     await expect(runTestEffect(listWorkspaces(db, 'u2'))).resolves.toStrictEqual([
       { createdAt: 10, id: 'wa', name: 'Alpha workspace', role: 'viewer', slug: 'alpha' },
       { createdAt: 20, id: 'wb', name: 'Beta workspace', role: 'member', slug: 'beta' },
@@ -156,6 +171,7 @@ describe('workspace retrieval', () => {
 
   test('scopes workspace membership and member ordering', async () => {
     const { db } = seedDatabase()
+
     await expect(runTestEffect(findWorkspaceMembership(db, 'wa', 'u2'))).resolves.toStrictEqual({
       joinedAt: 10,
       role: 'viewer',
@@ -163,12 +179,15 @@ describe('workspace retrieval', () => {
       workspaceId: 'wa',
     })
     await expect(runTestEffect(findWorkspaceMembership(db, 'wb', 'u1'))).resolves.toBeUndefined()
+
     const members = await runTestEffect(listWorkspaceMembers(db, 'wa'))
+
     expect(members.map((member) => member.id)).toStrictEqual(['u2', 'u1'])
   })
 
   test('decodes stored brand JSON but does not synthesize API URLs', async () => {
     const { db } = seedDatabase()
+
     await expect(runTestEffect(readWorkspaceBrand(db, 'wa'))).resolves.toStrictEqual({
       accent: '#abcdef',
       logoR2Key: 'wa/brand-logo/x',
@@ -183,6 +202,7 @@ describe('workspace retrieval', () => {
 		 ('t2','wa','u1','Second','secret2','["write"]',20),
 		 ('t3','wb','u2','Other','secret3','["read"]',30);
        UPDATE api_tokens SET last_used_at = 15, expires_at = 30 WHERE id = 't1';`)
+
     await expect(runTestEffect(listWorkspaceTokenMetadata(db, 'wa'))).resolves.toStrictEqual([
       {
         createdAt: 20,
@@ -208,7 +228,9 @@ describe('workspace retrieval', () => {
       throw cause
     })
     const query = listProjects(db, 'wa')
+
     expect(prepare).not.toHaveBeenCalled()
+
     const failure = await runTestEffect(
       query.pipe(
         Effect.match({
@@ -217,6 +239,7 @@ describe('workspace retrieval', () => {
         }),
       ),
     )
+
     expect(prepare).toHaveBeenCalledOnce()
     expect(failure).toBeInstanceOf(DataQueryError)
     expect(failure).toHaveProperty('_tag', 'DataQueryError')

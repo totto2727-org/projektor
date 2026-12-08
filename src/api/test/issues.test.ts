@@ -19,10 +19,13 @@ const expectOmittedIssueFields = async function expectOmittedIssueFields(
   )
     .bind(id)
     .first('id')
+
   expect(absent).toBe(id)
 
   const issue = await fetchNativeApi(`http://localhost/api/issues/${id}`, { headers })
+
   expect(issue.status).toBe(200)
+
   const response = Schema.Struct({
     id: Schema.String,
     assignee_id: Schema.optionalKey(Schema.String),
@@ -30,6 +33,7 @@ const expectOmittedIssueFields = async function expectOmittedIssueFields(
     type_id: Schema.optionalKey(Schema.String),
   })
   const body = await readNativeJson(issue, response)
+
   expect(body.id).toBe(id)
   expect(['assignee_id', 'parent_id', 'type_id'].filter((key) => Object.hasOwn(body, key))).toStrictEqual([])
 }
@@ -38,6 +42,7 @@ describe('issues API', () => {
   test('handles GET /api/issues returns empty list initially', async () => {
     const { listIssues } = await seedScenarioFixture()
     const { res, page } = await listIssues()
+
     expect(res.status).toBe(200)
     expect(Array.isArray(page.items)).toBe(true)
     expect(page.items).toHaveLength(0)
@@ -52,9 +57,13 @@ describe('issues API', () => {
       headers,
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
+
     expect(id).toMatch(/./su)
+
     await expectOmittedIssueFields(id, headers)
   })
 
@@ -70,12 +79,15 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, IdResponse)
 
     const row = await env.DB.prepare('SELECT author_kind FROM issues WHERE id = ?')
       .bind(body.id)
       .first<{ author_kind: string | null }>()
+
     expect(row?.author_kind).toBe('agent')
   })
 
@@ -86,6 +98,7 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -98,6 +111,7 @@ describe('issues API', () => {
     })
 
     const { page } = await listIssues()
+
     expect(page.items).toHaveLength(1)
     expect(page.items[0].title).toBe('Visible issue')
   })
@@ -112,15 +126,18 @@ describe('issues API', () => {
     const created = await readNativeJson(createRes, Schema.Struct({ id: Schema.String, number: Schema.Number }))
 
     const { page } = await listIssues()
+
     expect(page.items[0].url).toBe(`/projects/PROJ/issues/${created.number}/wiki-full-text-search`)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${created.id}`, {
       headers: authHeaders(token, slug),
     })
     const fetched = await readNativeJson(getRes, Schema.Struct({ url: Schema.String }))
+
     expect(fetched.url).toBe(`/projects/PROJ/issues/${created.number}/wiki-full-text-search`)
   })
 })
+
 describe('covers MCP endpoint', () => {
   // --- Issues: REST/MCP parity tests ---
 
@@ -143,10 +160,12 @@ describe('covers MCP endpoint', () => {
       headers,
     )
     const created = parseNativeMcpText(createRes.result.content[0].text, IdResponse)
+
     expect(isNonEmptyText(created.id)).toBe(true)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${created.id}`, { headers })
     const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.String, labels: Schema.String }))
+
     expect(issue.assignee_id).toBe(assignee.id)
     expect(JSON.parse(issue.labels)).toStrictEqual(['mcp', 'test'])
   })
@@ -171,6 +190,7 @@ describe('covers MCP endpoint', () => {
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, { headers })
     const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.String, labels: Schema.String }))
+
     expect(issue.assignee_id).toBe(assignee.id)
     expect(JSON.parse(issue.labels)).toStrictEqual(['updated'])
   })
@@ -195,6 +215,7 @@ describe('covers MCP endpoint', () => {
       headers,
     )
     const mcpData = parseNativeMcpText(mcpRes.result.content[0].text, IssuePageResponse)
+
     expect(mcpData.items).toHaveLength(1)
     expect(mcpData.items[0]).toHaveProperty('title', 'Assigned')
 
@@ -203,10 +224,12 @@ describe('covers MCP endpoint', () => {
       headers,
     })
     const restData = await readNativeJson(restRes, IssuePageResponse)
+
     expect(restData.items).toHaveLength(1)
     expect(restData.items[0]).toHaveProperty('title', 'Assigned')
   })
 })
+
 describe('issues MCP — typeId', () => {
   test('covers MCP create_issue with typeId persists the type', async () => {
     const { mcpCall, projectId, slug, token, workspaceId } = await seedOwnerMcpFixture()
@@ -216,13 +239,16 @@ describe('issues MCP — typeId', () => {
       arguments: { projectId, title: 'Epic issue', typeId },
       name: 'create_issue',
     })
+
     expect(createResp.error).toBeUndefined()
+
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.String, type_key: Schema.String }))
+
     expect(issue.type_id).toBe(typeId)
     expect(issue.type_key).toBe('epic')
   })
@@ -240,19 +266,23 @@ describe('issues MCP — typeId', () => {
       key: 'epic',
       name: 'Epic',
     })
+
     expect(typeId).toBe(hashId)
 
     const createResp = await mcpCall({
       arguments: { projectId, title: 'Epic via hash id', typeId },
       name: 'create_issue',
     })
+
     expect(createResp.error).toBeUndefined()
+
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.String }))
+
     expect(issue.type_id).toBe(hashId)
   })
 
@@ -267,12 +297,14 @@ describe('issues MCP — typeId', () => {
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
     const updateResp = await mcpCall({ arguments: { id, typeId }, name: 'update_issue' })
+
     expect(updateResp.error).toBeUndefined()
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.String }))
+
     expect(issue.type_id).toBe(typeId)
   })
 
@@ -292,6 +324,7 @@ describe('issues MCP — typeId', () => {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.optionalKey(Schema.String) }))
+
     expect(issue).not.toHaveProperty('type_id')
   })
 })

@@ -37,7 +37,7 @@ export interface ProjectListOptions {
  */
 export interface ProjectSummaryVisibility {
   sql: string
-  bindings: Readonly<string[]>
+  bindings: string[]
 }
 
 export interface WorkspaceMembership {

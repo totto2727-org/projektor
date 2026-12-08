@@ -59,6 +59,7 @@ describe('request environment and route context', () => {
         }),
       ),
     )
+
     expect(result).toBe(params)
     await expect(runTestEffect(getRouteParams)).resolves.toBeUndefined()
   })
@@ -74,12 +75,14 @@ describe('request-local scope ownership', () => {
 
   test('keeps request-local cache key classes out of native browserScope arguments', async () => {
     expect.hasAssertions()
+
     const database = fixture()
     const env = testEnvironment(database.db, 'first@example.test')
     const original = env.CORE.browserScope
     const checked = vi.fn<() => void>()
     env.CORE.browserScope = async (request, options) => {
       assert(Predicate.isNotNullish(options))
+
       expect(Object.getPrototypeOf(options)).toBe(Object.prototype)
       expect(Object.keys(options).toSorted()).toStrictEqual([
         'projectHint',
@@ -87,10 +90,12 @@ describe('request-local scope ownership', () => {
         'requireWorkspace',
         'workspaceHint',
       ])
+
       checked()
       return original(request, options)
     }
     const services = await runTestEffect(makeRequestServices(incoming(), env))
+
     await expect(
       runTestEffect(services.scope({ workspaceHint: 'alpha', requireWorkspace: true })),
     ).resolves.toMatchObject({ selection: { kind: 'workspace' } })
@@ -109,6 +114,7 @@ describe('request-local scope ownership', () => {
         return { a: firstScope, repeated, b: secondScope, first }
       }),
     )
+
     expect(result.a).toMatchObject({
       user: { id: 'first' },
       workspaces: [{ slug: 'alpha' }],
@@ -123,6 +129,7 @@ describe('request-local scope ownership', () => {
     const services = await runTestEffect(
       makeRequestServices(incoming(), testEnvironment(database.db, 'first@example.test')),
     )
+
     expect(services).not.toHaveProperty('api')
     expect(services).not.toHaveProperty('db')
   })
@@ -144,6 +151,7 @@ describe('request-local scope ownership', () => {
         return { first, cached, refreshed, independent, otherCached }
       }),
     )
+
     expect(actual.cached).toBe(actual.first)
     expect(actual.first.workspaces[0].name).toBe('Before')
     expect(actual.refreshed.workspaces[0].name).toBe('After')
@@ -172,6 +180,7 @@ describe('request-scoped authorization retries', () => {
         return { first, recovered }
       }),
     )
+
     expect(actual.first).toHaveProperty('_tag', 'Failure')
     expect(actual.first).toHaveProperty('failure._tag', 'ApiError')
     expect(actual.first).toMatchObject({ failure: { status: 401 } })

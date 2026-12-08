@@ -17,8 +17,11 @@ describe('official Effect MCP transport', () => {
     const { token, slug, workspaceId } = await seedIssueFixture({ role: 'owner' })
     const request = nativeMcpRequest('tools/list', undefined, authHeaders(token, slug))
     const response = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, { ...request, body })
+
     expect(response.status).toBe(status)
+
     const result = await readNativeJson(response, McpRpcResponse)
+
     expect(result.error?.code).toBe(code)
     expect(result.result).toBeUndefined()
   })
@@ -26,6 +29,7 @@ describe('official Effect MCP transport', () => {
   it.live('the official client discovers capabilities and calls a workspace tool through the Worker', () =>
     Effect.gen(function* () {
       expect.hasAssertions()
+
       const fixture = yield* Effect.promise(async () =>
         seedIssueFixture({ role: 'owner', issueTitle: 'Official MCP client smoke test' }),
       )
@@ -49,8 +53,10 @@ describe('official Effect MCP transport', () => {
         expect(client.protocolVersion).toBe('2026-07-28')
         expect(client.serverInfo?.name).toBe('projektor')
         expect(catalog.cacheHint?.cacheScope).toBe('private')
+
         const [content] = result.content
         assert(content.type === 'text')
+
         expect(content.text).toContain(fixture.issueId)
         expect(prompts.map(({ name }) => name)).toContain('epic-goal')
       })
@@ -73,9 +79,12 @@ describe('official Effect MCP transport', () => {
     const headers = new Headers(request.headers)
     headers.set('Mcp-Name', 'list_issues')
     const response = await fetchNativeApi(`http://localhost/mcp/${fixture.workspaceId}`, { ...request, headers })
+
     expect(response.status).toBe(400)
+
     const error = Schema.Struct({ error: Schema.Struct({ message: Schema.String }) })
     const body = await readNativeJson(response, error)
+
     expect(body.error.message).toContain('Mcp-Name')
   })
 })

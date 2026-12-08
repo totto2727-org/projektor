@@ -14,12 +14,14 @@ import {
 describe('neutral OAuth workspace audience and scope protocol', () => {
   test('requires exactly one MCP workspace audience', () => {
     expect.assertions(5)
+
     Iterable.forEach(
       [undefined, [], ['https://host/mcp/a', 'https://host/mcp/b'], 'https://host/api/issues'],
       (resource) => {
         expect(() => workspaceIdFromResource(resource)).toThrow(OAuthRequestError)
       },
     )
+
     expect(workspaceIdFromResource(['https://host/mcp/workspace-id'])).toBe('workspace-id')
   })
 

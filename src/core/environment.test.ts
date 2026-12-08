@@ -3,7 +3,7 @@ import { Function } from 'effect'
 
 import { isCoreEnvironment } from './environment.ts'
 
-const binding = (methods: Readonly<string[]>): Record<string, typeof Function.constUndefined> =>
+const binding = (methods: string[]): Record<string, typeof Function.constUndefined> =>
   Object.fromEntries(methods.map((key) => [key, Function.constUndefined]))
 const environment = {
   DB: binding(['prepare', 'batch', 'exec', 'withSession', 'dump']),

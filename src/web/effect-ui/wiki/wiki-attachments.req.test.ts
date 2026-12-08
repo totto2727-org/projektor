@@ -34,6 +34,7 @@ describe('wiki attachment HTTP contract', () => {
     const slug = await request(ATTACHMENT_UPLOAD_PATH, uploadTo('guide'))
     const invisible = await request(ATTACHMENT_UPLOAD_PATH, uploadTo('hidden-page'))
     const persisted = db.sqlite.prepare('SELECT id FROM attachments').all()
+
     expect([slug.status, invisible.status]).toStrictEqual([HTTP_NOT_FOUND, HTTP_NOT_FOUND])
     expect(persisted).toStrictEqual([])
   })
@@ -42,20 +43,26 @@ describe('wiki attachment HTTP contract', () => {
     const { request, db } = fixture()
     const metadata = db.sqlite.prepare('SELECT id, filename FROM attachments WHERE entity_id = ?')
     const created = await request(ATTACHMENT_UPLOAD_PATH, uploadTo('page'))
+
     expect({ status: created.status, location: created.headers.get('location') }).toStrictEqual({
       status: HTTP_SEE_OTHER,
       location: guide,
     })
+
     const attachmentId = metadata.get('page')?.id
     assert(isNonEmptyText(attachmentId))
     const foreign = await request(wikiAttachmentRemovePath(scope, 'child'), postForm({ attachmentId }))
+
     expect(foreign.status).toBe(HTTP_NOT_FOUND)
 
     db.sqlite.exec("UPDATE workspace_members SET role = 'viewer' WHERE user_id = 'user'")
     const staleRemoval = await request(wikiAttachmentRemovePath(scope, 'page'), postForm({ attachmentId }))
     const staleUpload = await request(ATTACHMENT_UPLOAD_PATH, uploadTo('page'))
+
     expect([staleRemoval.status, staleUpload.status]).toStrictEqual([HTTP_FORBIDDEN, HTTP_FORBIDDEN])
+
     const rows = metadata.all('page').map((row) => sqliteRowFields(row))
+
     expect(rows).toStrictEqual([{ id: attachmentId, filename: fileName }])
   })
 })

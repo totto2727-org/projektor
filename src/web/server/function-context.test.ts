@@ -53,7 +53,7 @@ interface FunctionContextFixture {
 const fixture = function fixture(
   path = '/issues',
   auth: AuthSession = session,
-  catalog: Readonly<ProjectSummary[]> = [project],
+  catalog: ProjectSummary[] = [project],
 ): FunctionContextFixture {
   resetAuthCachesForTests()
   const database = createTestDatabase()
@@ -131,6 +131,7 @@ describe('workspace and project selectors', () => {
   test('resolves a workspace query without a page URL or inferred project', async () => {
     const { run, invalidated } = fixture()
     const context = await run(resolveFunctionContext({ workspaceSlug: 'alpha' }, { requireWorkspace: true }))
+
     expect(context).toMatchObject({
       workspaceSlug: 'alpha',
       scope: { selection: { kind: 'workspace' }, user: { id: 'user-a' }, auth: { kind: 'human', method: 'dev' } },
@@ -145,6 +146,7 @@ describe('workspace and project selectors', () => {
     const context = await run(
       resolveFunctionContext({ projectId: 'project-a' }, { requireProject: true, requireWorkspace: true }),
     )
+
     expect(context.workspaceSlug).toBe('alpha')
     expect(context.projectId).toBe('project-a')
   })
@@ -152,6 +154,7 @@ describe('workspace and project selectors', () => {
   test('does not inherit workspace/project hints from the invoking page', async () => {
     const { run } = fixture('/issues?workspace=alpha&projectId=project-a')
     const context = await run(resolveFunctionContext({ workspaceSlug: undefined }))
+
     expect(context.scope.selection).toStrictEqual({ kind: 'global' })
     expect(context.workspaceSlug).toBeUndefined()
     expect(context.projectId).toBeUndefined()
@@ -160,6 +163,7 @@ describe('workspace and project selectors', () => {
   test('lets explicit workspace selection replace unrelated page context', async () => {
     const { run } = fixture('/issues?workspace=alpha&projectId=project-a')
     const context = await run(resolveFunctionContext({ workspaceSlug: 'beta' }, { requireWorkspace: true }))
+
     expect(context.workspaceSlug).toBe('beta')
     expect(context.projectId).toBeUndefined()
   })
@@ -171,7 +175,7 @@ describe('invalid and unauthorized selectors', () => {
   test.each([
     [{ requireWorkspace: true }, 'Select a workspace for this operation.'],
     [{ requireProject: true }, 'Select a project for this operation.'],
-  ] satisfies Readonly<Readonly<[FunctionOptions, string]>[]>)(
+  ] satisfies Readonly<[FunctionOptions, string]>[])(
     'rejects missing explicit selectors even with a unique catalog: %o',
     async (options, message) => {
       const { run } = fixture('/issues', {
@@ -179,17 +183,19 @@ describe('invalid and unauthorized selectors', () => {
         workspaces: [session.workspaces[0]],
       })
       const operation = run(resolveFunctionContext({ workspaceSlug: undefined }, options))
+
       await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
       await expect(operation).rejects.toMatchObject({ message, status: 400 })
     },
   )
 
-  test.each([{ workspaceSlug: '' }, { projectId: '' }] satisfies Readonly<FunctionSelector[]>)(
+  test.each([{ workspaceSlug: '' }, { projectId: '' }] satisfies FunctionSelector[])(
     'rejects malformed semantic selection: %o',
     async (selector) => {
       const { run, database } = fixture()
       database.sqlite.exec('DROP TABLE users')
       const operation = run(resolveFunctionContext(selector))
+
       await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
       await expect(operation).rejects.toMatchObject({ status: 400 })
     },
@@ -198,6 +204,7 @@ describe('invalid and unauthorized selectors', () => {
   test('rejects a workspace outside current membership', async () => {
     const { run } = fixture()
     const operation = run(resolveFunctionContext({ workspaceSlug: 'missing' }))
+
     await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
     await expect(operation).rejects.toMatchObject({ status: 403 })
   })
@@ -205,6 +212,7 @@ describe('invalid and unauthorized selectors', () => {
   test('rejects contradictory workspace/project selection', async () => {
     const { run } = fixture()
     const operation = run(resolveFunctionContext({ workspaceSlug: 'beta', projectId: 'project-a' }))
+
     await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
     await expect(operation).rejects.toMatchObject({ status: 404 })
   })
@@ -212,6 +220,7 @@ describe('invalid and unauthorized selectors', () => {
   test('requires actual project IDs, not a matching key or slug alias', async () => {
     const { run } = fixture()
     const operation = run(resolveFunctionContext({ projectId: 'ALPHA' }))
+
     await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
     await expect(operation).rejects.toMatchObject({ status: 404 })
   })
@@ -219,6 +228,7 @@ describe('invalid and unauthorized selectors', () => {
   test('rejects catalog entities whose membership has been revoked', async () => {
     const { run } = fixture('/issues', { ...session, workspaces: [] })
     const operation = run(resolveFunctionContext({ projectId: 'project-a' }))
+
     await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
     await expect(operation).rejects.toMatchObject({ status: 404 })
   })
@@ -231,6 +241,7 @@ describe('serverfn failure propagation', () => {
     const { run, env, invalidated } = fixture()
     env.ENVIRONMENT = 'production'
     const operation = run(resolveFunctionContext({ workspaceSlug: undefined }))
+
     await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
     await expect(operation).rejects.toMatchObject({ status: 401 })
     expect(invalidated).not.toHaveBeenCalled()
@@ -250,7 +261,9 @@ describe('serverfn failure propagation', () => {
       }),
     )
     assert(Exit.isFailure(defect), 'Expected a failed exit')
+
     expect(Cause.hasDies(defect.cause)).toBe(true)
+
     const interrupted = await run(
       Effect.gen(function* () {
         const services = yield* RequestServices
@@ -262,6 +275,7 @@ describe('serverfn failure propagation', () => {
       }),
     )
     assert(Exit.isFailure(interrupted), 'Expected a failed exit')
+
     expect(Cause.hasInterrupts(interrupted.cause)).toBe(true)
   })
 })

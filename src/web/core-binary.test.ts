@@ -32,9 +32,12 @@ describe('web same-binding binary transport', () => {
         headers: { cookie: 'other=value; CF_Authorization=verified.jwt', 'x-user-id': 'forged' },
       })
       const response = yield* execute(incoming, new CoreFetchBinding({ send: fetch }))
+
       expect(response.body).toBe(stream)
       expect(fetch).toHaveBeenCalledOnce()
+
       const [[forwarded]] = fetch.mock.calls
+
       expect(forwarded.url).toBe('https://core.internal/files/a?workspaceId=w')
       expect(forwarded.headers.get('x-user-id')).toBeNull()
       expect(forwarded.headers.get(CORE_ACTOR_HEADER)).toBe(
@@ -54,10 +57,14 @@ describe('web same-binding binary transport', () => {
     })
     const transfer = runTestEffect(execute(incoming, { fetch }))
     const forwarded = await dispatched.promise
+
     expect(forwarded.signal.aborted).toBe(false)
+
     abort.abort('disconnected')
+
     expect(forwarded.signal.aborted).toBe(true)
     expect(forwarded.signal.reason).toBe('disconnected')
+
     pendingResponse.resolve(new Response())
     await transfer
   })
@@ -68,10 +75,13 @@ describe('web same-binding binary transport', () => {
       const fetch = vi.fn<(request: Request) => Promise<Response>>()
       fetch.mockRejectedValueOnce(new DOMException('private driver diagnostic', 'NetworkError'))
       const failure = yield* execute(incoming, { fetch }).pipe(Effect.flip)
+
       expect(failure.status).toBe(502)
       expect(failure.message).not.toContain('private driver')
+
       fetch.mockResolvedValueOnce(new Response('private SQL diagnostic', { status: 500 }))
       const malformed = yield* execute(incoming, { fetch }).pipe(Effect.flip)
+
       expect(malformed.status).toBe(500)
       expect(malformed.message).toBe('The operation could not be completed.')
     }),

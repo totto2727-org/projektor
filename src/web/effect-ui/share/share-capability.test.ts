@@ -23,6 +23,7 @@ const invalidated = [
 
 describe('native share Core capability boundary', () => {
   const harness = shareHarness()
+
   afterEach(closeShareDatabases)
 
   afterAll(harness.dispose)
@@ -32,6 +33,7 @@ describe('native share Core capability boundary', () => {
     const access = vi.spyOn(storage.env.R2, 'get')
     storage.sqlite.exec(change)
     const [page, logo] = await Promise.all([storage.request(), storage.request(LOGO_PATH)])
+
     expect([page.status, logo.status]).toStrictEqual([HTTP_NOT_FOUND, HTTP_NOT_FOUND])
     expect(access).not.toHaveBeenCalled()
     await expect(page.text()).resolves.toContain('<h1>Link not found or expired</h1>')
@@ -43,6 +45,7 @@ describe('native share Core capability boundary', () => {
       storage.request(LOGO_PATH, { headers: { cookie: 'private=session', authorization: 'Bearer ignored' } }),
       storage.request(LOGO_PATH, { method: 'HEAD' }),
     ])
+
     expect([get.status, head.status]).toStrictEqual([HTTP_OK, HTTP_OK])
     expect({
       get: get.headers.get('content-type'),
@@ -81,8 +84,11 @@ describe('native share Core capability boundary', () => {
     assert.exists(response.body)
     const reader = response.body.getReader()
     const first = await reader.read()
+
     expect(first.value).toStrictEqual(bytes)
+
     await reader.cancel('client disconnected')
+
     expect(cancel).toHaveBeenCalledWith('client disconnected')
   })
 
@@ -90,6 +96,7 @@ describe('native share Core capability boundary', () => {
     const [alpha, beta] = await Promise.all([fixture(harness, 'Alpha issue'), fixture(harness, 'Beta issue')])
     const responses = await Promise.all([alpha.request(), beta.request()])
     const [alphaHtml, betaHtml] = await Promise.all(responses.map(async (response) => response.text()))
+
     expect(alphaHtml).toContain('<h1>Alpha issue</h1>')
     expect(alphaHtml).not.toContain('Beta issue')
     expect(betaHtml).toContain('<h1>Beta issue</h1>')
@@ -101,6 +108,7 @@ describe('native share Core capability boundary', () => {
     vi.spyOn(storage.core, 'webSharedIssue').mockResolvedValue('sensitive Core diagnostics')
     const response = await storage.request()
     const html = await response.text()
+
     expect(response.status).toBe(HTTP_BAD_GATEWAY)
     expect(html).toContain('Unable to load the shared issue.')
     expect(html).not.toContain('sensitive Core diagnostics')

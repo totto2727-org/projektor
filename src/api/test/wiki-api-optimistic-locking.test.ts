@@ -81,11 +81,13 @@ const optimisticUpdatesCases: WikiCase[] = [
         'http://localhost/api/wiki/transitional',
         requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v2' })),
       )
+
       expect(res.status).toBe(200)
 
       const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/transitional', {
         headers: authHeaders(token, slug),
       })
+
       await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
         'content',
         'v2',
@@ -119,11 +121,13 @@ const optimisticUpdatesCases: WikiCase[] = [
           JSON.stringify({ content: 'v3', baseRevision: { kind: 'matches', revisionId: latest.id } }),
         ),
       )
+
       expect(res.status).toBe(200)
 
       const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/locked-doc', {
         headers: authHeaders(token, slug),
       })
+
       await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
         'content',
         'v3',
@@ -154,6 +158,7 @@ const optimisticUpdatesCases: WikiCase[] = [
         requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v3' })),
       )
       const [currentLatest] = await getRevisions('contested-doc')
+
       expect(currentLatest.id).not.toBe(staleRevision.id)
 
       const res = await resetRateLimitAndFetch(
@@ -167,11 +172,14 @@ const optimisticUpdatesCases: WikiCase[] = [
           }),
         ),
       )
+
       expect(res.status).toBe(409)
+
       const body = await readNativeJson(
         res,
         Schema.Struct({ currentRevisionId: Schema.String, diff: Schema.String, error: Schema.String }),
       )
+
       expect({ currentRevisionId: body.currentRevisionId, hasDiff: Predicate.isString(body.diff) }).toStrictEqual({
         currentRevisionId: currentLatest.id,
         hasDiff: true,
@@ -185,6 +193,7 @@ const optimisticUpdatesCases: WikiCase[] = [
       const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/contested-doc', {
         headers: authHeaders(token, slug),
       })
+
       await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
         'content',
         'v3',
@@ -209,6 +218,7 @@ const optimisticUpdatesCases: WikiCase[] = [
       )
 
       const [revision] = await getRevisions('snapshot-title')
+
       expect(revision.title).toBe('Snapshot Title')
     },
   ],
@@ -234,6 +244,7 @@ const optimisticUpdatesCases: WikiCase[] = [
       )
 
       const [revision] = await getRevisions('summarized-doc')
+
       expect(revision.summary).toBe('Fixed a typo')
     },
   ],
@@ -258,6 +269,7 @@ const optimisticUpdatesCases: WikiCase[] = [
           JSON.stringify({ content: 'v2', baseRevision: { kind: 'matches', revisionId: unknownRevisionId } }),
         ),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -278,6 +290,7 @@ const optimisticUpdatesCases: WikiCase[] = [
         baseRevision: { kind: 'matches', revisionId: staleRevision.id },
         summary: 'v3 edit',
       })
+
       expect(isMcpError(okResult)).toBe(false)
 
       const revisionsAfterSecondEdit = mcpData(
@@ -285,6 +298,7 @@ const optimisticUpdatesCases: WikiCase[] = [
         Schema.Array(Schema.Struct({ id: Schema.String, summary: RevisionSummary })).pipe(Schema.mutable),
       )
       const [currentLatest] = revisionsAfterSecondEdit
+
       expect(currentLatest.id).not.toBe(staleRevision.id)
       expect(currentLatest.summary).toBe('v3 edit')
 
@@ -299,6 +313,7 @@ const optimisticUpdatesCases: WikiCase[] = [
       assert.exists(conflictErr)
       const { details } = conflictErr
       assert.exists(details)
+
       expect({
         protocolError: isMcpError(conflictResult),
         code: conflictErr.code,
@@ -316,6 +331,7 @@ const optimisticUpdatesCases: WikiCase[] = [
 describe('wiki optimistic locking (PROJ-484)', () => {
   test.for(optimisticUpdatesCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

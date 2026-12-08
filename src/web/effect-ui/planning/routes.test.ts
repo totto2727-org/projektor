@@ -82,8 +82,11 @@ describe('native planning pages with migrated Core storage', () => {
   test('offers the visible project picker and never includes foreign projects', async () => {
     const { request } = fixture()
     const picker = await request(SPRINTS)
+
     expect(picker.status).toBe(HTTP_OK)
+
     const html = await picker.text()
+
     expect(html).toContain(`href="${planningHref(SPRINTS, scope).replaceAll('&', '&amp;')}"`)
     expect(html).toMatch(/>Planning · Alpha<\/a>/u)
     expect(html).not.toContain('Foreign')
@@ -92,14 +95,17 @@ describe('native planning pages with migrated Core storage', () => {
   test('renders scoped sprint and issue navigation with native forms and no client props', async () => {
     const { get } = fixture()
     const result = await get(SPRINTS, { sprintId: planningIds.source, status: 'planned' })
+
     expect({
       status: result.status,
       cache: result.headers.get('cache-control'),
     }).toStrictEqual({ status: HTTP_OK, cache: 'private, no-store' })
+
     const html = await result.text()
     const moveForm = /<form\b[^>]* action="\/sprints\/move-issues[^"\s]*"[^>]*>[\s\S]*?<\/form>/u.exec(html)?.[0]
     assert(isNonEmptyText(moveForm))
     const state = /<script\b[^>]* id="state"[^>]*>[\s\S]*?<\/script>/u.exec(html)?.[0]
+
     expect({
       title: /<title\b[^>]*>Sprints · Planning · Projektor<\/title>/u.test(html),
       scopedEpics: html.includes(`href="${planningHref(EPICS, scope).replaceAll('&', '&amp;')}"`),
@@ -126,8 +132,11 @@ describe('native planning pages with migrated Core storage', () => {
       .prepare("UPDATE issues SET status_category = 'done', done_at = ? WHERE id = ?")
       .run(dateEpochStart(day), SPRINT_ISSUE)
     const result = await get(METRICS, { since: day, until: day, granularity: 'day', prefix: 'src' })
+
     expect(result.status).toBe(HTTP_OK)
+
     const html = await result.text()
+
     expect(html).toMatch(/<title\b[^>]*>Metrics · Planning · Projektor<\/title>/u)
     expect(html).toMatch(/<input\b[^>]* name="since"[^>]* value="2026-10-04"/u)
     expect(html).toMatch(
@@ -139,6 +148,7 @@ describe('native planning pages with migrated Core storage', () => {
   test('rejects invalid metrics windows without returning project data', async () => {
     const { get } = fixture()
     const result = await get(METRICS, { since: '2026-11-05', until: '2026-10-04' })
+
     expect(result.status).toBe(HTTP_BAD_REQUEST)
     await expect(result.text()).resolves.not.toMatch(/<table[\s>]/u)
   })
@@ -162,14 +172,17 @@ describe('native planning forms with migrated Core storage', () => {
       end: '',
     })
     const completed = await post(SET_SPRINT_STATUS, { sprintId, status: 'completed' })
+
     expect({
       create: result.status,
       edit: edited.status,
       complete: completed.status,
     }).toStrictEqual({ create: SEE_OTHER, edit: SEE_OTHER, complete: SEE_OTHER })
     await expect(created.text()).resolves.toMatch(/<h2\b[^>]*>Native sprint<\/h2>/u)
+
     const page = await get(SPRINTS, { status: 'completed' })
     const html = await page.text()
+
     expect(html).toContain('Changed sprint')
     expect(html).not.toContain('Current sprint')
     expect(
@@ -187,6 +200,7 @@ describe('native planning forms with migrated Core storage', () => {
     const repeated = await postStatus(post(MOVE_SPRINT_ISSUES, selected))
     const unconfirmed = await postStatus(post(DELETE_SPRINT, { sprintId: planningIds.target }))
     const deleted = await postStatus(post(DELETE_SPRINT, { sprintId: planningIds.target, confirm: 'yes' }))
+
     expect({ moved, current, repeated, unconfirmed, deleted }).toStrictEqual({
       moved: SEE_OTHER,
       current: planningIds.target,
@@ -196,7 +210,9 @@ describe('native planning forms with migrated Core storage', () => {
     })
     expect(sqlite.prepare('SELECT sprint_id FROM issues WHERE id=?').get(SPRINT_ISSUE)?.sprint_id).toBeNull()
   })
+})
 
+describe('native planning forms with migrated Core storage (continued)', () => {
   test('accepts repeated native issue fields and moves all distinct issues', async () => {
     const { request, sqlite } = fixture()
     sqlite
@@ -223,6 +239,7 @@ describe('native planning forms with migrated Core storage', () => {
     const { get, post, sqlite } = fixture()
     const result = await post(CREATE_EPIC, { title: 'Native epic', body: 'Description', typeId: TASK_TYPE })
     const epic = sqlite.prepare("SELECT type_id, project_id FROM issues WHERE title='Native epic'").get()
+
     expect({
       status: result.status,
       location: result.headers.get('location'),
@@ -234,10 +251,12 @@ describe('native planning forms with migrated Core storage', () => {
       actualType: EPIC_TYPE,
       actualProject: scope.projectId,
     })
+
     const page = await get(EPICS)
     const filtered = await get(EPICS, { priority: 'urgent' })
     const html = await page.text()
     const table = /<table\b[^>]*>[\s\S]*?<\/table>/u.exec(html)?.[0]
+
     expect(table).toContain('Native epic')
     expect(table).not.toContain('Scoped task')
     await expect(filtered.text()).resolves.toContain('No epics match')
@@ -253,6 +272,7 @@ describe('native planning authorization with migrated Core storage', () => {
       headers: { Origin: ORIGIN },
       body: form.toString(),
     })
+
     expect(wrongMedia.status).toBe(HTTP_BAD_REQUEST)
     expect(sqlite.prepare("SELECT id FROM sprints WHERE name = 'Native sprint'").get()).toBeUndefined()
   })
@@ -263,6 +283,7 @@ describe('native planning authorization with migrated Core storage', () => {
     const workspace = await postStatus(post(CREATE_SPRINT, { ...draft, workspaceSlug: 'beta' }))
     const wrongProjectSprint = await postStatus(post(EDIT_SPRINT, { ...draft, sprintId: 's1' }))
     const wrongWorkspaceSprint = await postStatus(get(SPRINTS, { sprintId: 'foreign-sprint' }))
+
     expect({ origin, workspace, wrongProjectSprint, wrongWorkspaceSprint }).toStrictEqual({
       origin: HTTP_FORBIDDEN,
       workspace: HTTP_FORBIDDEN,
@@ -282,6 +303,7 @@ describe('native planning authorization with migrated Core storage', () => {
     const read = await postStatus(get(SPRINTS))
     const sprint = await postStatus(post(CREATE_SPRINT, draft))
     const epic = await postStatus(post(CREATE_EPIC, { title: 'Forged epic', body: '' }))
+
     expect({ read, sprint, epic }).toStrictEqual({ read: HTTP_OK, sprint: HTTP_FORBIDDEN, epic: HTTP_FORBIDDEN })
     expect(sqlite.prepare("SELECT id FROM sprints WHERE name='Native sprint'").get()).toBeUndefined()
     expect(sqlite.prepare("SELECT id FROM issues WHERE title='Forged epic'").get()).toBeUndefined()

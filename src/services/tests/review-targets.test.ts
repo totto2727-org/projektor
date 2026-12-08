@@ -59,13 +59,17 @@ const readAttachment = async (db: D1Database, id: string, workspaceId = 'w'): Pr
 describe('issue attachment review target persistence', () => {
   test('omits unselected status, persists every review state, and clears selection idempotently', async () => {
     expect.hasAssertions()
+
     const testFixture = fixture()
+
     await expect(readAttachment(testFixture.db, 'a')).resolves.not.toHaveProperty('reviewStatus')
+
     await runInOrder(['fixing', 'in_review', 'changes_requested', 'done'], async (status): Promise<void> => {
       await expect(testFixture.set('a', status)).resolves.toStrictEqual({ ok: true })
       await expect(readAttachment(testFixture.db, 'a')).resolves.toMatchObject({ reviewStatus: status })
     })
     const clear = { issueId: 'i', attachmentId: 'a', action: { kind: 'clear' } }
+
     await expect(setAttachmentReviewStatus(testFixture.ctx, clear)).resolves.toStrictEqual({ ok: true })
     await expect(setAttachmentReviewStatus(testFixture.ctx, clear)).resolves.toStrictEqual({ ok: true })
     await expect(readAttachment(testFixture.db, 'a')).resolves.not.toHaveProperty('reviewStatus')
@@ -76,6 +80,7 @@ describe('issue attachment review target persistence', () => {
     const testFixture = fixture()
     await testFixture.set('a', 'fixing')
     await testFixture.set('b', 'in_review')
+
     await expect(
       runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ['i', 'other', 'missing'])),
     ).resolves.toStrictEqual(
@@ -89,8 +94,10 @@ describe('issue attachment review target persistence', () => {
         ],
       ]),
     )
+
     await testFixture.set('b', 'done')
     const result = await runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ['i']))
+
     expect(result.get('i')?.map((target) => target.id)).toStrictEqual(['a', 'b'])
   })
 })
@@ -105,6 +112,7 @@ describe('issue attachment review target authorization and validation', () => {
     ['hidden', 'hidden'],
   ])('rejects ineligible or unowned target %s on %s without changing selection', async (attachmentId, issueId) => {
     const testFixture = fixture()
+
     await expect(testFixture.set(attachmentId, 'fixing', issueId)).rejects.toBeInstanceOf(NotFoundError)
     expect(
       sqliteRowFields(
@@ -119,6 +127,7 @@ describe('issue attachment review target authorization and validation', () => {
     const testFixture = fixture()
     testFixture.ctx.role = 'owner'
     testFixture.sqlite.exec("UPDATE projects SET archived_at=2 WHERE id='p'")
+
     await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(NotFoundError)
     await expect(readAttachment(testFixture.db, 'a')).resolves.not.toHaveProperty('reviewStatus')
   })
@@ -126,14 +135,18 @@ describe('issue attachment review target authorization and validation', () => {
   test('rechecks current grants and forbids project viewers', async () => {
     const testFixture = fixture()
     testFixture.sqlite.exec("UPDATE group_project_grants SET role='viewer'")
+
     await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(ForbiddenError)
+
     testFixture.sqlite.exec('DELETE FROM group_project_grants')
+
     await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(NotFoundError)
   })
 
   test('rejects malformed actions without changing the selected target', async () => {
     const testFixture = fixture()
     await testFixture.set('a', 'fixing')
+
     await expect(testFixture.set('a', 'review')).rejects.toBeInstanceOf(ValidationError)
     await expect(
       setAttachmentReviewStatus(testFixture.ctx, { issueId: 'i', attachmentId: 'a', status: 'done' }),
@@ -151,6 +164,7 @@ describe('issue attachment review target authorization and validation', () => {
   test('enforces review status and ownership constraints in storage', () => {
     const testFixture = fixture()
     const reviewStatusConstraint = 'CHECK constraint failed: review_status'
+
     expect(() => {
       testFixture.sqlite.exec("UPDATE attachments SET review_status='fixing' WHERE id='wiki'")
     }).toThrow(reviewStatusConstraint)
@@ -179,16 +193,21 @@ describe('issue lifecycle and review synchronization', () => {
     const attachmentCount = testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()
     await runTestEffect(updateIssue(testFixture.ctx, 'i', { status }))
     const selected = await Promise.all(['a', 'b'].map(async (id) => readAttachment(testFixture.db, id)))
+
     expect(selected.map(({ reviewStatus }) => reviewStatus)).toStrictEqual([expected, expected])
     await expect(readAttachment(testFixture.db, 'wiki')).resolves.not.toHaveProperty('reviewStatus')
+
     const unrelated = await Promise.all([
       readAttachment(testFixture.db, 'sibling-target'),
       readAttachment(testFixture.db, 'other', 'other'),
     ])
+
     expect(unrelated).toMatchObject([{ reviewStatus: 'fixing' }, { reviewStatus: 'fixing' }])
     expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toStrictEqual(attachmentCount)
+
     await runTestEffect(updateIssue(testFixture.ctx, 'i', { status: 'todo' }))
     const reopened = await readAttachment(testFixture.db, 'a')
+
     expect([Object.hasOwn(reopened, 'reviewStatus'), reopened.reviewStatus]).toStrictEqual([
       Predicate.isNotNullish(expected),
       expected,
@@ -205,10 +224,13 @@ describe('issue lifecycle and review synchronization', () => {
       .run(statusId)
     await testFixture.set('a', 'in_review')
     await runTestEffect(updateIssue(testFixture.ctx, 'i', { status: 'in_progress' }))
+
     await expect(readAttachment(testFixture.db, 'a')).resolves.toMatchObject({
       reviewStatus: 'in_review',
     })
+
     await runTestEffect(updateIssue(testFixture.ctx, 'i', { statusId }))
+
     await expect(readAttachment(testFixture.db, 'a')).resolves.toMatchObject({
       reviewStatus: 'done',
     })
@@ -230,6 +252,7 @@ describe('issue lifecycle and review synchronization', () => {
     })
     const ids = [...Array.from({ length: 205 }, (_value, index) => `missing-${index}`), 'i', 'i']
     const result = await runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ids))
+
     expect(result.get('i')).toHaveLength(1)
     expect(bindings).toStrictEqual([2])
     await expect(runTestEffect(listIssueReviewTargets(testFixture.db, 'w', []))).resolves.toStrictEqual(new Map())

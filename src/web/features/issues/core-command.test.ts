@@ -74,6 +74,7 @@ describe('private browser command boundary', () => {
       ...proof.request,
       headers: [...proof.request.headers, ['Cf-Access-Jwt-Assertion', signed.token] as const],
     }
+
     expect(Exit.isSuccess(await invoke({ ...proof, request }))).toBe(true)
   })
 
@@ -90,6 +91,7 @@ describe('private browser command boundary', () => {
     const { env, proof, invoke, database } = fixture()
     Object.assign(env, environment)
     const request = { ...proof.request, headers: [...proof.request.headers, ...headers] }
+
     expect(Exit.isFailure(await invoke({ ...proof, request }))).toBe(true)
     expect(database.sqlite.prepare("SELECT title FROM issues WHERE id='issue-a'").get()).not.toMatchObject({
       title: 'From Core',
@@ -98,6 +100,7 @@ describe('private browser command boundary', () => {
 
   test('persists the explicit authorized operation through the encoded boundary', async () => {
     const { database, proof, invoke } = fixture()
+
     expect(Exit.isSuccess(await invoke(proof))).toBe(true)
     expect(database.sqlite.prepare("SELECT title FROM issues WHERE id='issue-a'").get()).toMatchObject({
       title: 'From Core',
@@ -107,6 +110,7 @@ describe('private browser command boundary', () => {
   test('rejects a forged cross-origin call without trusting frontend preflight', async () => {
     const { database, proof, invoke } = fixture()
     const result = await invoke({ ...proof, request: { ...proof.request, headers: [['origin', 'https://evil.test']] } })
+
     expect(Exit.isFailure(result)).toBe(true)
     expect(database.sqlite.prepare("SELECT title FROM issues WHERE id='issue-a'").get()).not.toMatchObject({
       title: 'From Core',
@@ -116,6 +120,7 @@ describe('private browser command boundary', () => {
   test('rechecks the current identity and selected workspace inside Core', async () => {
     const { database, env, proof, invoke } = fixture()
     env.DEV_USER_EMAIL = 'not-a-member@example.test'
+
     expect(Exit.isFailure(await invoke(proof))).toBe(true)
     expect(database.sqlite.prepare("SELECT title FROM issues WHERE id='issue-a'").get()).not.toMatchObject({
       title: 'From Core',

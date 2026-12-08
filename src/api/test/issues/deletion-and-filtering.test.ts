@@ -37,6 +37,7 @@ describe('issues API', () => {
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(getRes.status).toBe(404)
   })
 
@@ -60,6 +61,7 @@ describe('issues API', () => {
     })
 
     const { page } = await listIssues('http://localhost/api/issues?status=in_progress')
+
     expect(page.items).toHaveLength(1)
     expect((page.items[0] as { title: string }).title).toBe('In progress item')
   })
@@ -70,6 +72,7 @@ describe('issues API', () => {
     const res = await fetchNativeApi('http://localhost/api/issues', {
       headers: authHeaders(other.token, slug),
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -89,6 +92,7 @@ describe('issues API', () => {
     })
 
     const { page } = await listIssues('http://localhost/api/issues?noParent=true')
+
     expect(page.items).toHaveLength(1)
     expect((page.items[0] as { title: string }).title).toBe('Parent issue')
   })
@@ -101,10 +105,12 @@ describe('issues API', () => {
 
     const { page } = await listIssues(`http://localhost/api/issues?excludeTypeIds=${epic.id}`)
     const titles = (page.items as { title: string }[]).map((issue) => issue.title).toSorted()
+
     // The epic is excluded; the untyped (NULL type_id) issue must NOT be dropped.
     expect(titles).toStrictEqual(['A plain issue'])
   })
 })
+
 describe('issues — assignee workspace membership (PROJ-785)', () => {
   test('covers MCP create_issue accepts a real workspace member as assignee', async () => {
     const { mcpCall, projectId, workspaceId } = await seedOwnerMcpFixture()
@@ -114,6 +120,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
       arguments: { assigneeId: assignee.id, projectId, title: 'Good assignee via MCP' },
       name: 'create_issue',
     })
+
     expect(res.error).toBeUndefined()
   })
 
@@ -127,6 +134,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
     const res = await mcpCall({ arguments: { assigneeId: otherFixture.user.id, id }, name: 'update_issue' })
+
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('validation')
     expect(toolError(res)?.fields?.assigneeId).toBeDefined()
@@ -146,15 +154,18 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
       arguments: { clear: ['assigneeId'], id },
       name: 'update_issue',
     })
+
     expect(res.error).toBeUndefined()
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.optionalKey(Schema.String) }))
+
     expect(issue).not.toHaveProperty('assignee_id')
   })
 })
+
 describe('covers PROJ-920: MCP tool arguments are type-checked before the handler runs', () => {
   beforeAll(raiseCatalogRateLimit)
 
@@ -168,15 +179,20 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       name: 'update_group',
       arguments: { description: 'temporary description', id: groupId },
     })
+
     expect(toolError(setDescription)).toBeUndefined()
+
     const clearDescription = await rpc(testFixture.workspace.id, headers, {
       name: 'update_group',
       arguments: { clear: ['description'], id: groupId },
     })
+
     expect(toolError(clearDescription)).toBeUndefined()
+
     const group = await env.DB.prepare('SELECT description FROM user_groups WHERE id = ?')
       .bind(groupId)
       .first<{ description: string | null }>()
+
     expect(group?.description).toBeNull()
 
     const projectSet = await rpc(testFixture.workspace.id, headers, {
@@ -192,6 +208,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const projectRow = await env.DB.prepare('SELECT agent_wip_limit FROM projects WHERE id = ?')
       .bind(project.id)
       .first<{ agent_wip_limit: number | null }>()
+
     expect([toolError(projectSet), toolError(projectClear)]).toStrictEqual([undefined, undefined])
     expect(projectRow?.agent_wip_limit).toBeNull()
   })
@@ -207,6 +224,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
         title: 'Without optional references',
       },
     })
+
     expect(toolError(res)).toBeUndefined()
   })
 })

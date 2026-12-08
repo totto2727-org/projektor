@@ -132,16 +132,21 @@ const expectBatchFailureOpen = async function expectBatchFailureOpen(
   // oxlint-disable-next-line rules/require-tagged-error -- The fallback exercises a D1 driver rejection during its atomic batch.
   vi.spyOn(testFixture.db, 'batch').mockRejectedValueOnce(new Error('D1 unavailable'))
   vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
+
   await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
 }
+
 describe('shared request rate-limit policy', () => {
   afterEach(resetRateLimitFixture)
 
   test('retains 300 IP and 600 bearer defaults, with no JWT or app auth bindings', async () => {
     const testFixture = fixture()
     await consume(300, request(), testFixture.env)
+
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toStrictEqual({ retryAfter: 55 })
+
     await consume(600, request({ Authorization: 'Bearer token' }), testFixture.env)
+
     await expect(checkRateLimit(request({ Authorization: 'Bearer token' }), testFixture.env)).resolves.toStrictEqual({
       retryAfter: 55,
     })
@@ -154,6 +159,7 @@ describe('shared request rate-limit policy', () => {
     const testFixture = fixture()
     testFixture.env.RATE_LIMIT_API_MAX = '1'
     testFixture.env.RATE_LIMIT_AUTH_MAX = '1'
+
     await expect(
       checkRateLimit(request({ Authorization: 'Bearer user:grant:first' }), testFixture.env),
     ).resolves.toBeUndefined()
@@ -165,6 +171,7 @@ describe('shared request rate-limit policy', () => {
     await expect(
       checkRateLimit(request({ Authorization: 'Bearer user:other:first' }), testFixture.env),
     ).resolves.toBeUndefined()
+
     await expectIpBudgets(testFixture.env)
   })
 
@@ -173,10 +180,15 @@ describe('shared request rate-limit policy', () => {
     testFixture.env.RATE_LIMIT_AUTH_MAX = '1'
     testFixture.env.RATE_LIMIT_WINDOW_SECS = '30'
     await checkRateLimit(request(), testFixture.env)
+
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toStrictEqual({ retryAfter: 25 })
+
     testFixture.env.RATE_LIMIT_TEST_NOW_MS = '150000'
+
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
+
     testFixture.increment.mockResolvedValueOnce({ count: 2, slot: 0 })
+
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toStrictEqual({ retryAfter: 30 })
   })
 
@@ -184,10 +196,14 @@ describe('shared request rate-limit policy', () => {
     const testFixture = fixture()
     vi.spyOn(Date, 'now').mockReturnValue(185_000)
     testFixture.env.RATE_LIMIT_TEST_EPOCH = 'epoch'
+
     expect(rateLimiterObjectName(testFixture.env, 'ip:test')).toBe('epoch|ip:test')
+
     testFixture.env.ENVIRONMENT = 'production'
     await checkRateLimit(request(), testFixture.env)
+
     expect(testFixture.increment).toHaveBeenCalledWith('ip:127.0.0.1', 60, 185)
+
     await expectSharedAdapterCounter(testFixture)
   })
 })
@@ -200,11 +216,14 @@ describe('rate limit storage failures and pruning', () => {
     vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
     // oxlint-disable-next-line rules/require-tagged-error -- A failed Durable Object RPC rejects with a native untagged Error.
     testFixture.increment.mockRejectedValueOnce(new Error('offline'))
+
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
+
     vi.useFakeTimers()
     testFixture.increment.mockReturnValueOnce(Promise.withResolvers<{ count: number; slot: number }>().promise)
     const pending = checkRateLimit(request(), testFixture.env)
     await vi.advanceTimersByTimeAsync(LIMITER_TIMEOUT_MS)
+
     await expect(pending).resolves.toBeUndefined()
     expect(vi.getTimerCount()).toBe(0)
     expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM rate_limit').get()?.count).toBe(0)
@@ -218,14 +237,18 @@ describe('rate limit storage failures and pruning', () => {
     vi.spyOn(Date, 'now').mockReturnValue(125_000)
     vi.spyOn(Math, 'random').mockReturnValue(0)
     testFixture.sqlite.exec("INSERT INTO rate_limit (key,count,window_start) VALUES ('stale',1,-1000)")
+
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toStrictEqual({ retryAfter: 55 })
     expect(testFixture.sqlite.prepare('SELECT key, count, window_start FROM rate_limit').all()).toMatchObject([
       { count: 2, key: 'ip:127.0.0.1', window_start: 120 },
     ])
+
     testFixture.env.RATE_LIMIT_TEST_NOW_MS = '180000'
+
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
     expect(testFixture.sqlite.prepare('SELECT count FROM rate_limit').get()?.count).toBe(1)
+
     await expectBatchFailureOpen(testFixture)
   })
 
@@ -263,9 +286,12 @@ describe('rate limits through the API binding', () => {
     testFixture.env.RATE_LIMIT_AUTH_MAX = '1'
     testFixture.apiEnv.RATE_LIMIT_AUTH_MAX = '1'
     const result = await callApi(request(), testFixture.apiEnv)
+
     expect(result.status).toBe(200)
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toStrictEqual({ retryAfter: 55 })
+
     const denied = await callApi(request(), testFixture.apiEnv)
+
     expect(denied.status).toBe(429)
     expect(denied.headers.get('Retry-After')).toBe('55')
     await expect(denied.json()).resolves.toStrictEqual({ error: 'Too Many Requests' })
@@ -282,6 +308,7 @@ describe('rate limits through the API binding', () => {
     const allowedReply = await runTestEffect(testFixture.handlers.apiCheckRateLimit(input))
     const received = Effect.succeed(allowedReply)
     const wireValue = decodeCoreReply(Schema.Unknown, received)
+
     await expect(runTestEffect(wireValue)).resolves.toHaveProperty('_tag', 'None')
     await expect(runTestEffect(decodeCoreReply(RateLimitResult, received))).resolves.toStrictEqual(Option.none())
     await expect(runTestEffect(checkLimit())).resolves.toStrictEqual(Option.some({ retryAfter: 55 }))
@@ -294,6 +321,7 @@ describe('rate limits through the API binding', () => {
     delete testFixture.env.RATE_LIMITER
     vi.spyOn(console, 'warn').mockImplementation(Function.constVoid)
     const { DB: _db, ...withoutDatabase } = { ...testFixture.apiEnv, DB: testFixture.db }
+
     expect(withoutDatabase).not.toHaveProperty('DB')
     await expect(runTestEffect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60))).resolves.toBe(1)
     await expect(runTestEffect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60))).resolves.toBe(2)
@@ -314,6 +342,7 @@ describe('rate limits through the API binding', () => {
       },
     }
     const response = await callApi(request(), env)
+
     expect(response.status).toBe(200)
     expect(JSON.stringify(log.mock.calls)).not.toContain('private-driver-detail')
   })
@@ -323,6 +352,7 @@ describe('rate limits through the API binding', () => {
     const invocation = testFixture.handlers.apiBumpRateCounter({ key: 'authfail:ip:test', windowSecs: 0 })
     const decoded = decodeCoreReply(Schema.Number, invocation)
     const result = await runTestEffect(Effect.flip(decoded))
+
     expect(result.status).toBe(400)
     expect(testFixture.increment).not.toHaveBeenCalled()
     expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM rate_limit').get()?.count).toBe(0)

@@ -31,6 +31,7 @@ describe('inChunks for bounded database operations', () => {
   test('returns an empty array without calling op for an empty input', async () => {
     const operation = vi.fn<(chunk: number[]) => Promise<number[]>>().mockResolvedValue([])
     const result = await inChunks([], operation)
+
     expect(result).toStrictEqual([])
     expect(operation).not.toHaveBeenCalled()
   })
@@ -44,12 +45,14 @@ describe('inChunks for bounded database operations', () => {
         return chunk.map((item) => item * 2)
       }),
     )
+
     expect(chunks).toHaveLength(1)
     expect(result).toStrictEqual(items.map((item) => item * 2))
   })
 
   test("splits a 250-item array into 3 chunks, each at or under D1's 100 bound-parameter cap", async () => {
     expect.hasAssertions()
+
     const items = Array.from({ length: 250 }, (_value, index) => index)
     const chunkSizes: number[] = []
     const result = await inChunks(items, async (chunk) =>
@@ -60,16 +63,21 @@ describe('inChunks for bounded database operations', () => {
     )
 
     expect(chunkSizes).toHaveLength(3)
+
     Iterable.forEach(chunkSizes, (size) => {
       expect(size).toBeLessThanOrEqual(100)
     })
+
     expect(chunkSizes.reduce((total, size) => total + size, 0)).toBe(250)
     // Concatenation preserves order and every item exactly once
     expect(result).toStrictEqual(items)
   })
+})
 
+describe('inChunks for bounded database operations (continued)', () => {
   test('chunks exactly at a 100-item boundary into more than one call', async () => {
     expect.hasAssertions()
+
     const items = Array.from({ length: 100 }, (_value, index) => index)
     const chunkSizes: number[] = []
     await inChunks(items, async (chunk) =>
@@ -78,7 +86,9 @@ describe('inChunks for bounded database operations', () => {
         return []
       }),
     )
+
     expect(chunkSizes.length).toBeGreaterThan(1)
+
     Iterable.forEach(chunkSizes, (size) => {
       expect(size).toBeLessThanOrEqual(100)
     })
@@ -93,6 +103,7 @@ describe('inChunks for bounded database operations', () => {
         return []
       }),
     )
+
     expect(result).toStrictEqual([])
     expect(seen).toStrictEqual(items)
   })
@@ -113,8 +124,11 @@ describe('inChunks for bounded database operations', () => {
 
     const result = inChunks(items, operation)
     await started.promise
+
     expect(operation).toHaveBeenCalledOnce()
+
     firstChunk.resolve([])
+
     await expect(result).rejects.toBe(failure)
     expect(operation).toHaveBeenCalledTimes(2)
   })

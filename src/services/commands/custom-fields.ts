@@ -323,7 +323,7 @@ const CUSTOM_FIELD_UPSERT_CHUNK_SIZE = 30
 export const buildCustomFieldUpsertStatements = function buildCustomFieldUpsertStatements(
   db: D1Database,
   issueId: string,
-  writes: Readonly<{ fieldId: string; value: string }[]>,
+  writes: { fieldId: string; value: string }[],
 ): D1PreparedStatement[] {
   if (Array.isReadonlyArrayEmpty(writes)) {
     return []

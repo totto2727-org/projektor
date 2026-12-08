@@ -38,6 +38,7 @@ const fixture = function fixture(): {
   )
   return { database, env, run, context }
 }
+
 describe('storage-free browser command composition', () => {
   afterEach(() => {
     Iterable.forEach(databases.splice(0), (database) => {
@@ -48,6 +49,7 @@ describe('storage-free browser command composition', () => {
   test('creates only request proof and a named Core client, never a storage capability', async () => {
     const { run, context } = fixture()
     const client = await run(context.pipe(Effect.flatMap((ctx) => runCommand(ctx, Effect.succeed))))
+
     expect(Object.keys(client).toSorted()).toStrictEqual(['core', 'proof'])
     expect(Object.keys(client.proof).toSorted()).toStrictEqual(['projectId', 'request', 'workspaceSlug'])
     expect(client.proof).toMatchObject({
@@ -72,6 +74,7 @@ describe('storage-free browser command composition', () => {
         ),
       ),
     )
+
     expect(database.sqlite.prepare("SELECT title FROM issues WHERE id='issue-a'").get()).toMatchObject({
       title: 'Native Core mutation',
     })
@@ -81,6 +84,7 @@ describe('storage-free browser command composition', () => {
     const { database, run, context } = fixture()
     const selected = await run(context)
     database.sqlite.exec("DELETE FROM workspace_members WHERE user_id='user-a' AND workspace_id='workspace-a'")
+
     await expect(
       run(
         runCommand(selected, (client) =>
@@ -96,6 +100,7 @@ describe('storage-free browser command composition', () => {
   test('rejects a noninteractive local principal before invoking any operation', async () => {
     const { run, context } = fixture()
     const selected = await run(context)
+
     await expect(
       run(runCommand({ ...selected, scope: { ...selected.scope, auth: undefined } }, () => Effect.die('must not run'))),
     ).rejects.toMatchObject({ status: 403 })

@@ -59,7 +59,7 @@ const CONFLICT_INSERT_CHUNK_SIZE = 8
  * Quoted, comma-separated paths, cut short with "…and N more" so the result (plus the
  * caller's `overhead` characters of surrounding text) fits within MAX_MESSAGE_LENGTH.
  */
-const formatPathList = function formatPathList(paths: Readonly<string[]>, overhead: number): string {
+const formatPathList = function formatPathList(paths: string[], overhead: number): string {
   const max = MAX_MESSAGE_LENGTH - overhead
   const firstPath = 0
   const nextPath = 1
@@ -80,7 +80,7 @@ const formatPathList = function formatPathList(paths: Readonly<string[]>, overhe
 }
 
 const formatClaimOverrideMessage = function formatClaimOverrideMessage(
-  paths: Readonly<string[]>,
+  paths: string[],
   render: (list: string) => string,
 ): string {
   const overhead = render('').length
@@ -129,7 +129,7 @@ const buildConflictInsertStatements = Effect.fn('buildConflictInsertStatements')
 const buildClaimInsertStatements = function buildClaimInsertStatements(
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  rows: Readonly<(typeof schema.issueFileClaims.$inferInsert)[]>,
+  rows: (typeof schema.issueFileClaims.$inferInsert)[],
 ): D1PreparedStatement[] {
   return chunk(rows, CLAIM_INSERT_CHUNK_SIZE).map((rowChunk) =>
     prepareQuery(ctx.db, orm.insert(schema.issueFileClaims).values(rowChunk).toSQL()),
@@ -289,7 +289,7 @@ const authorizeClaimAgent = async function authorizeClaimAgent(
 
 const createClaimRows = Effect.fn('createClaimRows')(function* (
   workspaceId: string,
-  paths: Readonly<string[]>,
+  paths: string[],
   { issueId, agentId, now }: { issueId: string; agentId: string | undefined; now: number },
 ) {
   const cryptoService = yield* SecureRandom.SecureRandom

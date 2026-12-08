@@ -34,6 +34,7 @@ const indexIssue = async function indexIssue(
 const searchIssues = async function searchIssues({ slug, token }: SearchFixture, query: string): Promise<Response> {
   return fetchNativeApi(`http://localhost/api/issues/search?q=${query}`, { headers: authHeaders(token, slug) })
 }
+
 describe('issues API', () => {
   test('handles GET /api/issues/search finds issues by title keyword', async () => {
     const fixture = await seedScenarioFixture()
@@ -41,8 +42,11 @@ describe('issues API', () => {
     await indexIssue(fixture, { body: 'Slow query on dashboard', title: 'Performance regression' })
 
     const res = await searchIssues(fixture, 'Authentication')
+
     expect(res.status).toBe(200)
+
     const results = await readNativeJson(res, TitleListResponse)
+
     expect(results).toHaveLength(1)
     expect(results[0].title).toBe('Authentication bug')
   })
@@ -54,6 +58,7 @@ describe('issues API', () => {
 
     const res = await searchIssues(fixture, 'wrangler')
     const results = await readNativeJson(res, TitleListResponse)
+
     expect(results).toHaveLength(1)
     expect(results[0].title).toBe('Some issue')
   })
@@ -71,6 +76,7 @@ describe('issues API', () => {
 
     const res = await searchIssues(fixture, 'unique-sentinel')
     const results = await readNativeJson(res, TitleListResponse)
+
     expect(results).toHaveLength(1)
     expect(results[0].title).toBe('Workspace A issue')
   })
@@ -91,6 +97,7 @@ describe('issues API', () => {
     // Search from the primary workspace must not see the other workspace's issue
     const res = await searchIssues(fixture, 'fts-sentinel')
     const results = await readNativeJson(res, TitleListResponse)
+
     expect(results).toHaveLength(1)
     expect(results[0].title).toBe('Primary workspace fts-sentinel')
   })
@@ -99,8 +106,11 @@ describe('issues API', () => {
     const fixture = await seedScenarioFixture()
     await indexIssue(fixture, { title: 'Noise issue' })
     const res = await searchIssues(fixture, '+++')
+
     expect(res.status).toBe(200)
+
     const results = await readNativeJson(res, JsonListResponse)
+
     expect(results).toHaveLength(0)
   })
 
@@ -108,11 +118,15 @@ describe('issues API', () => {
     const fixture = await seedScenarioFixture()
     await indexIssue(fixture, { title: 'Noise issue' })
     const res = await searchIssues(fixture, '!!!')
+
     expect(res.status).toBe(200)
+
     const results = await readNativeJson(res, JsonListResponse)
+
     expect(results).toHaveLength(0)
   })
 })
+
 describe('covers MCP endpoint', () => {
   test('tools/list responses differ by query string back to back, same path (PROJ-717)', async () => {
     const { headers, workspaceId } = await seedTestData()
@@ -124,6 +138,7 @@ describe('covers MCP endpoint', () => {
     const filtered = await readNativeJson(filteredResponse, listResult)
     const unfilteredResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: undefined })
     const unfiltered = await readNativeJson(unfilteredResponse, listResult)
+
     expect(filtered.result.tools.length).toBeLessThan(unfiltered.result.tools.length)
   })
 
@@ -132,6 +147,7 @@ describe('covers MCP endpoint', () => {
     const resResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: undefined })
     const res = await readNativeJson(resResponse, listResult)
     const names = res.result.tools.map((tool) => tool.name)
+
     expect(names).toContain('list_issues')
     expect(names).toContain('create_issue')
     expect(names).toContain('search_wiki')
@@ -142,6 +158,7 @@ describe('covers MCP endpoint', () => {
     const { headers, workspaceId } = await seedTestData()
     const res = await callMcpTool(workspaceId, { name: 'list_issues' }, headers)
     const data = parseNativeMcpText(res.result.content[0].text, IssuePageResponse)
+
     expect(Array.isArray(data.items)).toBe(true)
     expect(data.items).toHaveLength(0)
     expect(data.next).toBeUndefined()
@@ -157,6 +174,7 @@ describe('covers MCP endpoint', () => {
 
     const listRes = await callMcpTool(workspaceId, { name: 'list_issues' }, headers)
     const data = parseNativeMcpText(listRes.result.content[0].text, IssuePageResponse)
+
     expect(data.items).toHaveLength(1)
     expect(data.items[0]).toHaveProperty('title', 'MCP-created issue')
     expect(data.items[0]).toHaveProperty('priority', 'high')
@@ -175,6 +193,7 @@ describe('covers MCP endpoint', () => {
 
     const res = await callMcpTool(workspaceId, { arguments: { query: 'MCP endpoint' }, name: 'search_wiki' }, headers)
     const results = parseNativeMcpText(res.result.content[0].text, TitleItemsResponse).items
+
     expect(results.length).toBeGreaterThan(0)
     expect(results[0].title).toBe('MCP Docs')
   })
@@ -191,6 +210,7 @@ describe('covers MCP endpoint', () => {
       res.result.content[0].text,
       Schema.Struct({ content: Schema.String, title: Schema.String }),
     )
+
     expect(page.title).toBe('Runbook')
     expect(page.content).toBe('## Steps')
   })

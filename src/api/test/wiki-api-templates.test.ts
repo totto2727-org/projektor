@@ -32,7 +32,9 @@ const seedScenarioFixture = async function seedScenarioFixture(): Promise<
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     return readNativeJson(res, Schema.Struct({ id: Schema.String, isTemplate: Schema.Boolean, slug: Schema.String }))
   }
   return { createTemplate, slug, token, workspaceId }
@@ -44,12 +46,14 @@ const pageTemplatesCases: WikiCase[] = [
     async (): Promise<void> => {
       const { createTemplate, slug, token } = await seedScenarioFixture()
       const created = await createTemplate()
+
       expect(created.isTemplate).toBe(true)
 
       const getRes = await fetchNativeApi(`http://localhost/api/wiki/${created.slug}`, {
         headers: authHeaders(token, slug),
       })
       const page = await readNativeJson(getRes, Schema.Struct({ is_template: Schema.Boolean }))
+
       expect(page.is_template).toBe(true)
     },
   ],
@@ -64,11 +68,14 @@ const pageTemplatesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(201)
+
       const created = await readNativeJson(
         res,
         Schema.Struct({ isTemplate: Schema.Boolean, slug: Schema.String, type: Schema.String }),
       )
+
       /*
        * The seeded page keeps the template's other frontmatter (type) but is not itself
        * a template — only the `template` key is stripped.
@@ -79,6 +86,7 @@ const pageTemplatesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const page = await readNativeJson(getRes, Schema.Struct({ content: Schema.String, is_template: Schema.Boolean }))
+
       expect(page.content).toContain('## Steps')
       expect(page.content).not.toContain('template: true')
       expect(page.is_template).toBe(false)
@@ -98,6 +106,7 @@ const pageTemplatesCases: WikiCase[] = [
         ),
         Schema.Struct({ isTemplate: Schema.Boolean, type: Schema.String }),
       )
+
       expect(result.isTemplate).toBe(false)
       expect(result.type).toBe('runbook')
     },
@@ -111,6 +120,7 @@ const pageTemplatesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -129,6 +139,7 @@ const pageTemplatesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -147,6 +158,7 @@ const pageTemplatesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -165,6 +177,7 @@ const pageTemplatesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const results = await readNativeJson(res, TitleListResponse)
+
       expect(results.map((result) => result.title)).toContain('Runbook For Deploys')
       expect(results.map((result) => result.title)).not.toContain('Runbook Template')
     },
@@ -189,6 +202,7 @@ const pageTemplatesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const defaultResults = await readNativeJson(defaultRes, TitleListResponse)
+
       expect(defaultResults.map((resultPage) => resultPage.title)).toContain('Ordinary Runbook')
       expect(defaultResults.map((resultPage) => resultPage.title)).not.toContain('Runbook Template')
 
@@ -196,6 +210,7 @@ const pageTemplatesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const includedResults = await readNativeJson(includedRes, TitleListResponse)
+
       expect(includedResults.map((resultPage) => resultPage.title)).toContain('Runbook Template')
     },
   ],
@@ -221,6 +236,7 @@ const pageTemplatesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const results = await readNativeJson(res, TitleListResponse)
+
       expect(results.map((result) => result.title)).not.toContain('Overdue Template')
     },
   ],
@@ -238,8 +254,11 @@ const pageTemplatesCases: WikiCase[] = [
       const res = await fetchNativeApi('http://localhost/api/wiki/templates', {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
+
       const results = await readNativeJson(res, TitleListResponse)
+
       expect(results.map((result) => result.title)).toStrictEqual(['Runbook Template'])
     },
   ],
@@ -252,6 +271,7 @@ const pageTemplatesCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(400)
     },
   ],
@@ -265,6 +285,7 @@ const pageTemplatesCases: WikiCase[] = [
         await mcpCall(workspaceId, { name: 'list_wiki_templates' }, authHeaders(token, slug)),
         TitleListResponse,
       )
+
       expect(result.map((resultPage) => resultPage.title)).toStrictEqual(['Runbook Template'])
     },
   ],
@@ -278,6 +299,7 @@ const pageTemplatesCases: WikiCase[] = [
 describe('wiki page templates (PROJ-491)', () => {
   test.for(pageTemplatesCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })
@@ -309,11 +331,14 @@ describe('wiki built-in template seeding on workspace creation (PROJ-491)', () =
     const listRes = await fetchNativeApi('http://localhost/api/wiki/templates', {
       headers: newHeaders,
     })
+
     expect(listRes.status).toBe(200)
+
     const templatesShape = Schema.Array(
       Schema.Struct({ title: Schema.String, type: Schema.optional(Schema.String) }),
     ).pipe(Schema.mutable)
     const templates = await readNativeJson(listRes, templatesShape)
+
     expect(templates.map((template) => template.title).toSorted()).toStrictEqual([
       'ADR Template',
       'Runbook Template',
@@ -330,6 +355,7 @@ describe('wiki built-in template seeding on workspace creation (PROJ-491)', () =
     ).pipe(Schema.mutable)
     const tree = await readNativeJson(treeRes, treeShape)
     const templatesNode = tree.find((node) => node.title === 'Templates')
+
     expect(templatesNode?.children.length).toBe(3)
 
     /*
@@ -340,6 +366,7 @@ describe('wiki built-in template seeding on workspace creation (PROJ-491)', () =
     const parentRes = await fetchNativeApi(`http://localhost/api/wiki/${templatesNode?.slug}`, {
       headers: newHeaders,
     })
+
     expect(parentRes.status).toBe(200)
     await expect(readNativeJson(parentRes, Schema.Struct({ title: Schema.String }))).resolves.toHaveProperty(
       'title',
@@ -373,8 +400,11 @@ describe('wiki built-in template seeding on workspace creation (PROJ-491)', () =
     const searchRes = await fetchNativeApi('http://localhost/api/wiki/search?q=Templates', {
       headers: newHeaders,
     })
+
     expect(searchRes.status).toBe(200)
+
     const results = await readNativeJson(searchRes, TitleListResponse)
+
     expect(results.map((result) => result.title)).toContain('Templates')
   })
 })

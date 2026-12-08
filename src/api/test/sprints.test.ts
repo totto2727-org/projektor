@@ -39,8 +39,11 @@ describe('sprint creation and reads', () => {
     projectFixture: { projectId, slug, token },
   }) => {
     const res = await createSprint({ slug, token }, { projectId, name: 'Sprint 1' })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, IdResponse)
+
     expect(isNonEmptyText(body.id)).toBe(true)
   })
 
@@ -50,8 +53,11 @@ describe('sprint creation and reads', () => {
     const res = await fetchNativeApi(`http://localhost/api/sprints?projectId=${projectId}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, ItemsResponse)
+
     expect(Array.isArray(body.items)).toBe(true)
     expect(body.items).toHaveLength(0)
   })
@@ -68,6 +74,7 @@ describe('sprint creation and reads', () => {
       items: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.items).toHaveLength(1)
     expect(body.items[0].name).toBe('Sprint 1')
     expect(body.items[0].goal).toBe('Ship the feature')
@@ -83,8 +90,11 @@ describe('sprint creation and reads', () => {
     const res = await fetchNativeApi(`http://localhost/api/sprints/${id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const sprint = await readNativeJson(res, Schema.Struct({ name: Schema.String, status: Schema.String }))
+
     expect(sprint.name).toBe('Sprint 2')
     expect(sprint.status).toBe('planned')
   })
@@ -95,9 +105,11 @@ describe('sprint creation and reads', () => {
     const res = await fetchNativeApi(`http://localhost/api/sprints/${await runTestEffect(fixtureUuid)}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(404)
   })
 })
+
 describe('sprint updates and completion', () => {
   beforeEach<SprintTestContext>(seedSprintContext)
 
@@ -112,6 +124,7 @@ describe('sprint updates and completion', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(patchRes.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/sprints/${id}`, {
@@ -121,6 +134,7 @@ describe('sprint updates and completion', () => {
       getRes,
       Schema.Struct({ goal: Schema.String, name: Schema.String, status: Schema.String }),
     )
+
     expect(sprint.name).toBe('Sprint 1')
     expect(sprint.status).toBe('active')
     expect(sprint.goal).toBe('Updated goal')
@@ -143,12 +157,14 @@ describe('sprint updates and completion', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(completeRes.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/sprints/${id}`, {
       headers: authHeaders(token, slug),
     })
     const sprint = await readNativeJson(getRes, Schema.Struct({ status: Schema.String }))
+
     expect(sprint.status).toBe('completed')
   })
 
@@ -162,6 +178,7 @@ describe('sprint updates and completion', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(completeRes.status).toBe(400)
   })
 
@@ -175,14 +192,17 @@ describe('sprint updates and completion', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(deleteRes.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/sprints/${id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(getRes.status).toBe(404)
   })
 })
+
 describe('sprint issue movement', () => {
   beforeEach<SprintTestContext>(seedSprintContext)
 
@@ -200,8 +220,11 @@ describe('sprint issue movement', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(moveRes.status).toBe(200)
+
     const result = await readNativeJson(moveRes, Schema.Struct({ count: Schema.Number, ok: Schema.Boolean }))
+
     expect(result.ok).toBe(true)
     expect(result.count).toBe(2)
 
@@ -213,8 +236,11 @@ describe('sprint issue movement', () => {
       items: Schema.Array(Schema.Struct({ title: Schema.String })).pipe(Schema.mutable),
     })
     const page = await readNativeJson(listRes, pageShape)
+
     expect(page.items).toHaveLength(2)
+
     const titles = page.items.map((item) => item.title).toSorted()
+
     expect(titles).toStrictEqual(['Issue A', 'Issue B'])
   })
 
@@ -232,19 +258,24 @@ describe('sprint issue movement', () => {
       method: 'POST',
     })
     const moved = await readNativeJson(moveRes, Schema.Struct({ count: Schema.Number, ok: Schema.Boolean }))
+
     expect({ status: moveRes.status, moved }).toMatchObject({ status: 200, moved: { count: 1, ok: true } })
 
     const deleteRes = await fetchNativeApi(`http://localhost/api/sprints/${sprintId}`, {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(deleteRes.status).toBe(200)
 
     const issueRes = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(issueRes.status).toBe(200)
+
     const issueData = await readNativeJson(issueRes, IssueSprintResponse)
+
     expect(issueData.id).toBe(issue.id)
     expect(issueData).not.toHaveProperty('sprint_id')
   })
@@ -264,8 +295,11 @@ describe('sprint movement cache and errors', () => {
     const before = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(before.status).toBe(200)
+
     const beforeBody = await readNativeJson(before, IssueSprintResponse)
+
     expect(beforeBody).not.toHaveProperty('sprint_id')
 
     const moveRes = await fetchNativeApi(`http://localhost/api/sprints/${sprintId}/move-issues`, {
@@ -273,13 +307,17 @@ describe('sprint movement cache and errors', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(moveRes.status).toBe(200)
 
     const after = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(after.status).toBe(200)
+
     const afterBody = await readNativeJson(after, Schema.Struct({ sprint_id: Schema.String }))
+
     expect(afterBody.sprint_id).toBe(sprintId)
   })
 
@@ -293,9 +331,11 @@ describe('sprint movement cache and errors', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(404)
   })
 })
+
 /*
  * PROJ-871: moving up to 500 issues used to fire one KV `invalidate` (a subrequest) per
  * issue — 500 subrequests, 10x the free-plan cap. PROJ-863 already narrowed the per-issue
@@ -315,13 +355,18 @@ const warmIssueCache = async function warmIssueCache(
   const warmRes = await fetchNativeApi(`http://localhost/api/issues/${issueId}`, {
     headers: authHeaders(token, slug),
   })
+
   expect(warmRes.status).toBe(200)
+
   const issue = await readNativeJson(warmRes, IssueSprintResponse)
+
   expect(issue).not.toHaveProperty('sprint_id')
   await expect(env.KV.get(`issue:${workspaceId}:${issueId}`)).resolves.not.toBeNull()
 }
+
 describe('covers PROJ-871: moving many issues stays within the KV subrequest budget', () => {
   const prevApiMax = env.RATE_LIMIT_API_MAX
+
   beforeAll(() => {
     env.RATE_LIMIT_API_MAX = '1000'
   })
@@ -358,6 +403,7 @@ describe('covers PROJ-871: moving many issues stays within the KV subrequest bud
     vi.restoreAllMocks()
 
     const result = await readNativeJson(moveRes, Schema.Struct({ count: Schema.Number, ok: Schema.Boolean }))
+
     expect({ status: moveRes.status, result }).toMatchObject({ status: 200, result: { count: 500, ok: true } })
     expect(kvDeletes).toBeLessThanOrEqual(50)
 
@@ -366,13 +412,16 @@ describe('covers PROJ-871: moving many issues stays within the KV subrequest bud
      * new sprint.
      */
     await expect(env.KV.get(`issue:${workspaceId}:${issueIds[0]}`)).resolves.not.toBeNull()
+
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${issueIds[0]}`, {
       headers: authHeaders(token, slug),
     })
     const body = await readNativeJson(getRes, Schema.Struct({ sprint_id: Schema.String }))
+
     expect({ status: getRes.status, sprintId: body.sprint_id }).toStrictEqual({ status: 200, sprintId })
   })
 })
+
 describe('sprint ordering and isolation', () => {
   beforeEach<SprintTestContext>(seedSprintContext)
 
@@ -390,6 +439,7 @@ describe('sprint ordering and isolation', () => {
       items: Schema.Array(Schema.Struct({ name: Schema.String })).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.items).toHaveLength(3)
     expect(body.items[0].name).toBe('First Sprint')
     expect(body.items[2].name).toBe('Third Sprint')
@@ -416,6 +466,7 @@ describe('sprint ordering and isolation', () => {
       headers: authHeaders(token, slug),
     })
     const body = await readNativeJson(res, ItemsResponse)
+
     expect(body.items).toHaveLength(0)
   })
 })

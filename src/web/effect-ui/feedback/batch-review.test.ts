@@ -16,7 +16,7 @@ import { ORIGIN, SCOPE, closeFixtures, fixture } from './test-fixture.ts'
 const ACTION = `/feedback/web/review-selected?${SCOPE}`
 const DETAIL_NEW = `/feedback/web?${SCOPE}&status=new`
 
-const post = (ids: Readonly<string[]>, origin = ORIGIN): RequestInit => {
+const post = (ids: string[], origin = ORIGIN): RequestInit => {
   const body = new URLSearchParams({ status: 'new' })
   ids.forEach((id) => {
     body.append('feedbackIds', id)
@@ -38,12 +38,15 @@ describe('feedback batch review in native HTTP', () => {
     const { request, sqlite, batchCalls } = fixture()
     addFeedback(sqlite)
     const response = await request(ACTION, post(['fresh', 'fresh2']))
+
     expect({ status: response.status, redirect: response.headers.get('location'), batchCalls }).toStrictEqual({
       status: HTTP_SEE_OTHER,
       redirect: DETAIL_NEW,
       batchCalls: ['webBulkReviewFeedback'],
     })
+
     const rows = sqlite.prepare("SELECT id, status FROM feedback WHERE id IN ('fresh', 'fresh2') ORDER BY id").all()
+
     expect(rows).toMatchObject([
       { id: 'fresh', status: 'reviewed' },
       { id: 'fresh2', status: 'reviewed' },
@@ -58,6 +61,7 @@ describe('feedback batch review in native HTTP', () => {
       request(ACTION, post(['fresh', 'hidden'])),
       request(ACTION, post(['fresh', 'actioned'])),
     ])
+
     expect(responses.map(({ status }) => status)).toStrictEqual([HTTP_NOT_FOUND, HTTP_NOT_FOUND, HTTP_CONFLICT])
     expect(batchCalls).toHaveLength(0)
     expect(sqlite.prepare("SELECT status FROM feedback WHERE id = 'fresh'").get()).toMatchObject({ status: 'new' })
@@ -72,6 +76,7 @@ describe('feedback batch review in native HTTP', () => {
       request(ACTION, post(oversized)),
       request(ACTION, post(['fresh'], 'https://another.example')),
     ])
+
     expect(responses.map(({ status }) => status)).toStrictEqual([
       HTTP_BAD_REQUEST,
       HTTP_BAD_REQUEST,
@@ -84,11 +89,14 @@ describe('feedback batch review in native HTTP', () => {
   test('does not resubmit a single selected row when the transport loses a committed result', async () => {
     const { request, sqlite, batchCalls } = fixture('owner', 'lost')
     const result = await request(ACTION, post(['fresh']))
+
     expect({ status: result.status, batchCalls }).toStrictEqual({
       status: HTTP_BAD_GATEWAY,
       batchCalls: ['webBulkReviewFeedback'],
     })
+
     const html = await result.text()
+
     expect(html).toContain('Unable to complete the feedback request.')
     expect(html).not.toContain('fixture: reply lost')
     expect(sqlite.prepare("SELECT status FROM feedback WHERE id = 'fresh'").get()).toMatchObject({ status: 'reviewed' })
@@ -102,11 +110,16 @@ describe('feedback batch review in native HTTP', () => {
     `)
     const response = await request(`/feedback/web?${SCOPE}`)
     const html = await response.text()
+
     expect(response.status).toBe(HTTP_OK)
+
     const sources = /<nav\b[^>]*aria-label="Feedback sources"[^>]*>(?<links>.*?)<\/nav>/su.exec(html)?.groups?.links
+
     expect(sources).toContain('href="/feedback/internal?workspace=alpha&amp;projectId=p1"')
+
     const summary = /<details\b[^>]*\bid="feedback-version-summary"[^>]*>(?<ratings>.*?)<\/details>/su.exec(html)
       ?.groups?.ratings
+
     expect(summary).toContain('100% positive thumbs ratings')
     expect(summary).toContain('4.0 / 5 average rating')
   })

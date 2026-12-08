@@ -96,6 +96,7 @@ const setupFacade = (): FacadeFixture => {
 describe('named Core authorization', () => {
   test('rejects bearer credentials for interactive token and connector controls', async () => {
     const { database, handlers, actor } = setupFacade()
+
     await expect(
       readCoreReply(
         ApiResults.apiCreateToken,
@@ -127,6 +128,7 @@ describe('named Core authorization', () => {
       ApiResults.apiCreateToken,
       humanHandlers.apiCreateToken(human, 'facade-workspace', { name: 'Human credential', scopes: ['read'] }),
     )
+
     expect(created.token).toMatch(/^pk_[a-f0-9]{64}$/u)
     expect(created).toStrictEqual({
       id: created.id,
@@ -134,9 +136,11 @@ describe('named Core authorization', () => {
       scopes: ['read'],
       token: created.token,
     })
+
     const listed = await readCoreReply(ApiResults.apiListTokens, humanHandlers.apiListTokens(human, 'facade-workspace'))
     const listedCreated = listed.find((item) => item.id === created.id)
     assert.isDefined(listedCreated)
+
     expect(listedCreated).toStrictEqual({
       id: created.id,
       name: 'Human credential',
@@ -152,6 +156,7 @@ describe('named Core authorization', () => {
   test('reads workflows and confines token listings to the credential workspace', async () => {
     const { handlers, actor } = setupFacade()
     const workflow = await readCoreReply(ApiResults.apiGetWorkflow, handlers.apiGetWorkflow(actor))
+
     expect(workflow).toHaveProperty('version')
     await expect(
       readCoreReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'another-workspace')),
@@ -161,14 +166,19 @@ describe('named Core authorization', () => {
   test('rechecks workspace membership and bearer scope on each call', async () => {
     const { database, handlers, actor } = setupFacade()
     const playbooks = await readCoreReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))
+
     expect(playbooks.length).toBeGreaterThan(0)
+
     database.sqlite.exec("UPDATE api_tokens SET scopes = '[]' WHERE id = 'facade-token'")
+
     await expect(readCoreReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).rejects.toMatchObject({
       status: 403,
     })
+
     database.sqlite.exec(
       "UPDATE api_tokens SET scopes = '[\"write\"]' WHERE id = 'facade-token'; DELETE FROM workspace_members WHERE workspace_id = 'facade-workspace'",
     )
+
     await expect(
       readCoreReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'facade-workspace')),
     ).rejects.toMatchObject({ status: 403 })
@@ -181,18 +191,27 @@ describe('named Core authorization', () => {
 describe('workflow and maintenance wire schemas', () => {
   test('preserves a supplied maintenance cursor and conditional workflow variants', () => {
     const backfill = { processed: 2, nextCursor: { updatedAt: 9, id: 'page' } }
+
     expect(decodeBackfill(backfill)).toStrictEqual(Result.succeed(backfill))
+
     const unchanged = { unchanged: true, version: 'current' }
+
     expect(decodeWorkflow(unchanged)).toStrictEqual(Result.succeed(unchanged))
+
     const full = { title: 'Workflow', description: 'Rules', content: 'Do work', version: 'current' }
+
     expect(decodeWorkflow(full)).toStrictEqual(Result.succeed(full))
+
     const missingWorkflowTitle = pipe(decodeWorkflow({ version: 'current' }), Result.flip, Result.getOrUndefined)
+
     expect(missingWorkflowTitle?.message).toContain('["title"]')
+
     const incompleteBackfillCursor = pipe(
       decodeBackfill({ ...backfill, nextCursor: { id: 'page' } }),
       Result.flip,
       Result.getOrUndefined,
     )
+
     expect(incompleteBackfillCursor?.message).toContain('["nextCursor"]["updatedAt"]')
   })
 })
@@ -200,6 +219,7 @@ describe('workflow and maintenance wire schemas', () => {
 describe('issue facade dispatch', () => {
   test('dispatches a concrete issue operation with the current actor and workspace only', async () => {
     expect.hasAssertions()
+
     const actor = { requestUrl: 'https://example.test/api/workspaces/team/issues/issue', method: 'GET' }
     const publicIssue = {
       id: 'issue',
@@ -241,9 +261,11 @@ describe('issue facade dispatch', () => {
           input: { id: 'issue' },
           workspaceId: 'workspace',
         })
+
         return runTestEffect(coreReply('getIssue', ApiResults.apiGetIssue, Effect.succeed(publicIssue)))
       },
     })
+
     await expect(
       getIssue({ core, actor, workspaceId: 'workspace', userId: 'presentation-user' }, { id: 'issue' }),
     ).resolves.toStrictEqual(publicIssue)
@@ -265,6 +287,7 @@ describe('domain result projection', () => {
       },
     ]
     const wire = coreReply('fields', ApiResults.apiListCustomFieldDefs, Effect.succeed(fields))
+
     await expect(apiReply(ApiResults.apiListCustomFieldDefs, wire)).resolves.toStrictEqual(fields)
   })
 
@@ -285,12 +308,14 @@ describe('domain result projection', () => {
       reclaimed: [{ ...snapshot, releaseReason: 'expired', live: false }],
     }
     const wire = coreReply('claimFiles', ApiResults.apiClaimFiles, Effect.succeed(result))
+
     await expect(apiReply(ApiResults.apiClaimFiles, wire)).resolves.toStrictEqual(result)
   })
 
   test('retains membership creation timestamps in the workspace catalog', async () => {
     const workspaces = [{ id: 'workspace', name: 'Workspace', slug: 'team', role: 'member', createdAt: 1 }]
     const wire = coreReply('listWorkspaces', ApiResults.apiListWorkspaces, Effect.succeed(workspaces))
+
     await expect(apiReply(ApiResults.apiListWorkspaces, wire)).resolves.toStrictEqual(workspaces)
   })
 
@@ -320,6 +345,7 @@ describe('wiki tree validation', () => {
       },
     ]
     const wire = coreReply('tree', ApiResults.apiGetWikiTree, Effect.succeed(tree))
+
     await expect(apiReply(ApiResults.apiGetWikiTree, wire)).resolves.toStrictEqual(tree)
   })
 
@@ -327,6 +353,7 @@ describe('wiki tree validation', () => {
     const page = { ...rootPage, children: [{ privateDiagnostic: 'not a page' }] }
     const wire = `{"_tag":"Success","success":[${JSON.stringify(page)}]}`
     const operation = apiReply(ApiResults.apiGetWikiTree, Effect.succeed(wire))
+
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
     await expect(operation).rejects.toMatchObject({
       message: 'The Core service returned an invalid response.',
@@ -342,6 +369,7 @@ describe('rPC transport and public errors', () => {
 
   test('preserves the declared public success fields', async () => {
     const client = clientFor(async () => runTestEffect(coreReply('load', PublicIssue, Effect.succeed(issue))))
+
     await expect(apiReply(PublicIssue, client.load())).resolves.toStrictEqual(issue)
   })
 
@@ -349,6 +377,7 @@ describe('rPC transport and public errors', () => {
     const invalidIssue = { ...issue, links: 'private SQL' }
     const client = clientFor(vi.fn().mockResolvedValue(`{"_tag":"Success","success":${JSON.stringify(invalidIssue)}}`))
     const operation = apiReply(PublicIssue, client.load())
+
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
     await expect(operation).rejects.toMatchObject({
       message: 'The Core service returned an invalid response.',
@@ -364,6 +393,7 @@ describe('rPC transport and public errors', () => {
     })
     const client = clientFor(async () => runTestEffect(coreReply('update', PublicIssue, Effect.fail(failure))))
     const operation = apiReply(PublicIssue, client.load())
+
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
     await expect(operation).rejects.toMatchObject({
       status: 409,
@@ -379,6 +409,7 @@ describe('rPC transport and public errors', () => {
   test('sanitizes a transport failure instead of exposing native diagnostics', async () => {
     const client = clientFor(vi.fn().mockRejectedValue(new DOMException('private storage diagnostic', 'NetworkError')))
     const operation = apiReply(PublicIssue, client.load())
+
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
     await expect(operation).rejects.toMatchObject({
       message: 'The Core service is temporarily unavailable.',
@@ -395,6 +426,7 @@ describe('rPC transport and public errors', () => {
       runTestEffect(coreReply('load', PublicIssue, Effect.succeed({ ...issue, id: 'second' }))),
     )
     const concurrent = Promise.all([apiReply(PublicIssue, first.load()), apiReply(PublicIssue, second.load())])
+
     await expect(concurrent).resolves.toStrictEqual([
       { ...issue, id: 'first' },
       { ...issue, id: 'second' },

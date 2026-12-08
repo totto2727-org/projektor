@@ -13,6 +13,7 @@ import { closeShareDatabases, fixture, ISSUE_TOKEN, LOGO_PATH, shareHarness, SHA
 
 describe('native public share rendering', () => {
   const harness = shareHarness()
+
   afterEach(closeShareDatabases)
 
   afterAll(harness.dispose)
@@ -23,6 +24,7 @@ describe('native public share rendering', () => {
     const outgoing = vi.spyOn(globalThis, 'fetch')
     const response = await storage.request(`${SHARE_PATH}?token=wrong`, { headers: { cookie: 'session=ignored' } })
     const html = await response.text()
+
     expect({ status: response.status, lookups: lookup.mock.calls }).toStrictEqual({
       status: HTTP_OK,
       lookups: [[ISSUE_TOKEN]],
@@ -30,6 +32,7 @@ describe('native public share rendering', () => {
     expect(outgoing).not.toHaveBeenCalled()
     expect(html).not.toMatch(/<script\b[^>]*(?:\bsrc\s*=|\btype\s*=\s*["']module["'])/iu)
     expect(html).toMatch(/<title\b[^>]*>Shared Issue - Acme<\/title>/u)
+
     const required = [
       '<h1>Public issue</h1>',
       '<td>Two</td>',
@@ -41,6 +44,7 @@ describe('native public share rendering', () => {
       '<dd>Production</dd>',
       '<a href="/">Sign in to collaborate',
     ]
+
     expect(required.filter((fragment) => !html.includes(fragment))).toStrictEqual([])
   })
 
@@ -48,6 +52,7 @@ describe('native public share rendering', () => {
     const storage = await fixture(harness)
     const response = await storage.request()
     const html = await response.text()
+
     expect(html).not.toContain('privateScript()')
     expect(html).not.toMatch(/href="javascript:/u)
     expect(['Internal secret', 'Private value'].filter((text) => html.includes(text))).toStrictEqual([])
@@ -57,6 +62,7 @@ describe('native public share rendering', () => {
     const storage = await fixture(harness)
     const response = await storage.request()
     const html = await response.text()
+
     expect({
       cache: response.headers.get('cache-control'),
       referrer: response.headers.get('referrer-policy'),
@@ -78,6 +84,7 @@ describe('native public share rendering', () => {
       brand: { ...defaultBrand, name: 'Hosted Projektor' },
     }))
     const html = await response.text()
+
     expect(html).toMatch(/<title\b[^>]*>Shared Issue - Hosted Projektor<\/title>/u)
     expect(html).toContain('<p class="share-empty">No description.</p>')
     expect(html).toMatch(/<link\b(?=[^>]*\brel="icon")(?=[^>]*\bhref="\/favicon\.svg")[^>]*>/u)
@@ -86,6 +93,7 @@ describe('native public share rendering', () => {
   test('renders a missing share page without resolving any bindings', async () => {
     const resolve = vi.fn<() => ShareBindings>()
     const response = await harness.request(resolve, '/share')
+
     expect(response.status).toBe(HTTP_NOT_FOUND)
     await expect(response.text()).resolves.toContain('<h1>Link not found or expired</h1>')
     expect(resolve).not.toHaveBeenCalled()
@@ -94,6 +102,7 @@ describe('native public share rendering', () => {
 
 describe('public shared issue data', () => {
   const harness = shareHarness()
+
   afterEach(closeShareDatabases)
 
   afterAll(harness.dispose)
@@ -104,17 +113,24 @@ describe('public shared issue data', () => {
     const api = makeApiPublicHandlers(Effect.succeed(storage.env))
     const reply = api.apiGetSharedIssue(ISSUE_TOKEN)
     const issue = await runTestEffect(decodeCoreReply(ApiSharedIssue, reply))
+
     expect(issue).toMatchObject({
       body: '',
       project_key: 'DEMO',
       project_name: 'Demo',
       customFields: [{ key: 'env', label: 'Environment', type: 'text', value: 'Production' }],
     })
+
     const omitted = ['status_name', 'status_category', 'assignee_name', 'workspace_id', 'workspace_slug']
+
     expect(omitted.filter((field) => Object.hasOwn(issue, field))).toStrictEqual([])
+
     const response = await storage.request()
+
     expect(response.status).toBe(HTTP_OK)
+
     const html = await response.text()
+
     expect(html).toContain('<p class="share-empty">No description.</p>')
     expect(html).not.toMatch(/In progress|Assignee:/u)
   })

@@ -83,8 +83,11 @@ const expectIndependentReviewPreserved = async function expectIndependentReviewP
   // Later independent review selections survive a no-op category save and reopening.
   await env.DB.prepare("UPDATE attachments SET review_status='fixing' WHERE id=?").bind(testFixture.selected).run()
   const resolvedValue = await testFixture.patch({ category })
+
   expect(resolvedValue.status).toBe(200)
+
   const apiResponse = await testFixture.patch({ category: 'todo' })
+
   expect(apiResponse.status).toBe(200)
   await expect(
     env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(testFixture.selected).first(),
@@ -105,14 +108,18 @@ describe('native custom status category review-target resync', () => {
       const testFixture = await fixture()
       const before = await testFixture.attachments()
       const response = await testFixture.patch({ category, isDefault })
+
       expect({ status: response.status, body: await response.text() }).toMatchObject({ status: 200 })
       await expect(
         env.DB.prepare('SELECT status_category FROM issues WHERE id=?').bind(testFixture.issue.id).first(),
       ).resolves.toStrictEqual({
         status_category: category,
       })
+
       const result = await testFixture.attachments()
+
       expect(result.results).toStrictEqual(expectedRows(before.results, testFixture, expectedReview))
+
       await expectIndependentReviewPreserved(testFixture, category)
     },
   )
@@ -127,6 +134,7 @@ describe('native custom status category review-target resync', () => {
       WHEN OLD.id = '${testFixture.selected}' BEGIN SELECT RAISE(ABORT, 'injected review write failure'); END`).run()
     try {
       const response = await testFixture.patch({ category: 'done', isDefault: true })
+
       expect(response.status).toBe(500)
       await expect(
         env.DB.prepare('SELECT category,is_default FROM task_statuses WHERE id=?').bind(testFixture.status.id).first(),
@@ -141,6 +149,7 @@ describe('native custom status category review-target resync', () => {
       })
 
       const queryResult = await testFixture.attachments()
+
       expect(queryResult.results).toStrictEqual(before.results)
     } finally {
       await env.DB.prepare(`DROP TRIGGER ${trigger}`).run()

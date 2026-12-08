@@ -28,6 +28,7 @@ describe('computed Wiki freshness wire contract (PROJ-489)', () => {
     const now = 1_000_000
     // 10 days ago
     const verifiedAt = now - 10 * 86_400
+
     await expect(publicFreshness({ ...unstampedPage, verifiedAt, verifyInterval: 30, now })).resolves.toStrictEqual({
       state: 'fresh',
     })
@@ -38,6 +39,7 @@ describe('computed Wiki freshness wire contract (PROJ-489)', () => {
     // 40 days ago
     const verifiedAt = now - 40 * 86_400
     const dueAt = verifiedAt + 30 * 86_400
+
     await expect(publicFreshness({ ...unstampedPage, verifiedAt, verifyInterval: 30, now })).resolves.toStrictEqual({
       staleSince: dueAt,
       state: 'stale',
@@ -54,6 +56,7 @@ describe('computed Wiki freshness wire contract (PROJ-489)', () => {
     const now = 1_000_000
     // Verified yesterday
     const verifiedAt = now - 1 * 86_400
+
     await expect(
       publicFreshness({ verifiedAt, verifyInterval: 365, status: 'deprecated', now }),
     ).resolves.toStrictEqual({

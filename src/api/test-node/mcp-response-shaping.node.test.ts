@@ -57,13 +57,17 @@ const omittedIssueFields = [
 describe('covers PROJ-891: serializer (unit)', () => {
   test('full view drops missing values, empty arrays, false defaults and internal ids; parses labels; adds ref/type', () => {
     expect.hasAssertions()
+
     const out = shapeIssue(raw)
+
     expect(out.ref).toBe('PROJ-7')
     expect(out.type).toBe('bug')
     expect(out.labels).toStrictEqual(['a', 'b'])
+
     Iterable.forEach(omittedIssueFields, (field) => {
       expect(out).not.toHaveProperty(field)
     })
+
     expect(out.status).toBe('todo')
     expect(out.priority).toBe('high')
   })
@@ -85,12 +89,14 @@ describe('covers PROJ-891: serializer (unit)', () => {
 
   test('summary falls back to an id and omits absent columns while preserving zero and an empty preview', () => {
     const issue = { id: 'i1', assignee_id: 'u', updated_at: 0, body: '', bodyTruncated: false }
+
     expect(shapeIssue(issue, { view: 'summary' })).toStrictEqual({ id: 'i1', assignee: 'u', updated: 0, body: '' })
   })
 
   test('verbose and explicit fields omit absence without discarding false or empty values', () => {
     const issue = { ...raw, assignee_id: undefined, body: '', completed_at: 0 }
     const verbose = shapeIssue(issue, { verbose: true })
+
     expect(verbose).toMatchObject({ needs_audit: false, body: '', completed_at: 0, links: [] })
     expect(verbose).not.toHaveProperty('assignee_id')
     expect(
@@ -107,6 +113,7 @@ describe('covers PROJ-891: serializer (unit)', () => {
 
   test('fields accepts a comma-separated string and rejects unknown names', () => {
     expect(splitShapeOpts({ fields: 'ref, title' }).fields).toStrictEqual(['ref', 'title'])
+
     const invalidOption: unknown = expect.stringContaining('Invalid option')
     const invalidFields: unknown = expect.objectContaining({
       issues: { fieldErrors: { fields: [invalidOption] }, formErrors: [] },
@@ -116,6 +123,7 @@ describe('covers PROJ-891: serializer (unit)', () => {
       issues: { fieldErrors: { view: [invalidOption] }, formErrors: [] },
       message: 'Validation failed',
     })
+
     expect(() => splitShapeOpts({ fields: 'ref,nope' })).toThrow(invalidFields)
     expect(() => splitShapeOpts({ view: 'tiny' })).toThrow(invalidView)
   })
@@ -124,13 +132,17 @@ describe('covers PROJ-891: serializer (unit)', () => {
     const issue = { ...raw, ref: 'spoofed', type: 'spoofed', updated: 'spoofed', url: 'hidden' }
     Object.defineProperty(issue, 'url', { enumerable: false })
     const fields = ['ref', 'type', 'updated', 'url'] as const
+
     expect(shapeIssue(issue, { fields: [...fields] })).toStrictEqual({ ref: 'PROJ-7', type: 'bug', updated: 2 })
+
     const noSources = { ref: 'spoofed', type: 'spoofed', updated: 'spoofed', title: 'T' }
+
     expect(shapeIssue(noSources, { fields: [...fields, 'title'] })).toStrictEqual({ title: 'T' })
   })
 
   test('full view keeps a custom status_key that differs from the legacy status', () => {
     const base = { title: 'T', status: 'in_progress', project_key: 'P', number: 1 }
+
     expect(shapeIssue({ ...base, status_key: 'qa' })).toHaveProperty('status_key', 'qa')
     expect(shapeIssue({ ...base, status_key: 'in_progress' })).not.toHaveProperty('status_key')
   })
@@ -158,22 +170,26 @@ describe('covers PROJ-891: pagination (unit)', () => {
       },
     )
     const text = JSON.stringify(out)
+
     expect(text.length).toBeLessThanOrEqual(1000)
     expect(JSON.parse(text)).toStrictEqual(out)
     expect(out).toMatchObject({ truncated: true, next: `c${out.items.length - 1}`, total: items.length })
     expect(out.items.length).toBeGreaterThan(0)
     expect(out.items.length).toBeLessThan(50)
+
     expectTypeOf(out.total).toEqualTypeOf<number>()
   })
 
   test('capPage without a cursor drops any stale next and hints at limit; small pages pass through', () => {
     const items = Array.from({ length: 50 }, () => ({ pad: 'x'.repeat(100) }))
     const out = capPage(toPage(items, 'would-skip-items'), { max: 1000 })
+
     expect(out.truncated).toBe(true)
     expect(out.next).toBeUndefined()
     expect(out.hint).toContain('limit')
 
     const small = toPage([{ a: 1 }])
+
     expect(capPage(small)).toBe(small)
   })
 
@@ -185,10 +201,13 @@ describe('covers PROJ-891: pagination (unit)', () => {
       cursorOf: (index) => globalThis.String(items[index].t),
       canCutAt: (kept) => items[kept - 1].t !== items[kept]?.t,
     })
+
     expect(out.truncated).toBe(true)
+
     const lastItem = out.items.at(-1)
     assert.isDefined(lastItem)
     const last = lastItem.t
+
     // Nothing sharing the cursor's second was left behind
     expect(items.slice(out.items.length).every((item) => item.t > last)).toBe(true)
     expect(out.next).toBe(globalThis.String(last))
@@ -202,17 +221,20 @@ describe('covers PROJ-891: pagination (unit)', () => {
       cursorOf: () => '5',
       canCutAt: (kept) => items[kept - 1].t !== items[kept]?.t,
     })
+
     expect(out).toBe(page)
   })
 
   test('capPage leaves an empty page alone', () => {
     const empty = toPage([])
+
     expect(capPage(empty)).toBe(empty)
   })
 
   test('capPage preserves present falsy metadata and omits an unavailable next cursor', () => {
     const item = 'x'.repeat(100)
     const page = { items: [item, item], next: 'stale', hint: false, total: 0 }
+
     expect(capPage(page, { max: 170, cursorOf: () => '' })).toStrictEqual({
       items: [item],
       truncated: true,

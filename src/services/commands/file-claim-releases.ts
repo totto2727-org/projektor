@@ -18,7 +18,7 @@ type ProjectClaim = FileClaim & { projectId: string }
 // Single-param-per-item IN-list chunk size for id-keyed UPDATEs, mirroring services/sql.ts.
 const ID_CHUNK_SIZE = 90
 
-export const chunk = function chunk<T>(items: Readonly<T[]>, size: number): T[][] {
+export const chunk = function chunk<T>(items: T[], size: number): T[][] {
   if (Array.isReadonlyArrayEmpty(items)) {
     return []
   }
@@ -39,7 +39,7 @@ export const chunk = function chunk<T>(items: Readonly<T[]>, size: number): T[][
 export const buildReleaseByIdsStatements = function buildReleaseByIdsStatements(
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  release: { ids: Readonly<string[]>; releasedAt: number; releaseReason: string },
+  release: { ids: string[]; releasedAt: number; releaseReason: string },
 ): D1PreparedStatement[] {
   const { ids, ...changes } = release
   return chunk(ids, ID_CHUNK_SIZE).map((idChunk) => {
@@ -54,7 +54,7 @@ export const buildReleaseByIdsStatements = function buildReleaseByIdsStatements(
   })
 }
 
-const releasedIdsFrom = function releasedIdsFrom(results: Readonly<D1Result<{ id: string }>[]>): Set<string> {
+const releasedIdsFrom = function releasedIdsFrom(results: D1Result<{ id: string }>[]): Set<string> {
   return new Set(results.flatMap((result) => result.results.map((row) => row.id)))
 }
 

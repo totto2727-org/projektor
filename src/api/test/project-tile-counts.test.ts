@@ -43,6 +43,7 @@ describe('listProjectsAcrossWorkspaces: open vs backlog counts (PROJ-849)', () =
 
     const rows = await runTestEffect(listProjectsAcrossWorkspaces(user.id, env.DB))
     const row = rows.find((selectedRow) => selectedRow.id === project.id)
+
     // Backlog, todo, in_progress, triage
     expect(row?.open_issue_count).toBe(4)
     expect(row?.backlog_issue_count).toBe(1)
@@ -70,22 +71,26 @@ describe('update_task_status re-syncs issues.status_category (PROJ-849)', () => 
     const before = await env.DB.prepare('SELECT status_category FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ status_category: string }>()
+
     expect(before?.status_category).toBe('in_progress')
 
     const res = await fetchNativeApi(
       `http://localhost/api/task-statuses/${status.id}`,
       requestOptionsWithBody('PATCH', authHeaders(token, ws.slug), JSON.stringify({ category: 'done' })),
     )
+
     expect(res.status).toBe(200)
 
     const after = await env.DB.prepare('SELECT status_category FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ status_category: string }>()
+
     expect(after?.status_category).toBe('done')
 
     const untouched = await env.DB.prepare('SELECT status_category FROM issues WHERE id = ?')
       .bind(other.id)
       .first<{ status_category: string }>()
+
     expect(untouched?.status_category).toBe('')
   })
 })
@@ -130,6 +135,7 @@ describe('migration 0066: repairs drifted status_category (PROJ-849)', () => {
     const after = await env.DB.prepare('SELECT status_category FROM issues WHERE id = ?')
       .bind(issue.id)
       .first<{ status_category: string }>()
+
     expect(after?.status_category).toBe('done')
   })
 })

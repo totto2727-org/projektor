@@ -90,7 +90,7 @@ export const listMessagesForScope = async function listMessagesForScope(
 
 export const expectClaimNotice = function expectClaimNotice(
   { items }: typeof MessageBodiesResponse.Type,
-  fragments: Readonly<string[]>,
+  fragments: string[],
 ): void {
   expect(items).toHaveLength(SINGLE_CLAIM_NOTICE)
   const [{ body }] = items

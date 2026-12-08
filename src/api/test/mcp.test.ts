@@ -20,6 +20,7 @@ import {
 } from './response-json.ts'
 
 const cacheResult = Schema.Struct({ result: Schema.Struct({ ttlMs: Schema.Number, cacheScope: Schema.String }) })
+
 describe('covers MCP endpoint', () => {
   test('server/discover advertises Effect MCP 2026-07-28 tools and prompts without a session', async () => {
     const { headers, workspaceId } = await seedTestData()
@@ -30,6 +31,7 @@ describe('covers MCP endpoint', () => {
       capabilities: JsonRecordResponse,
     })
     const { result } = await readNativeJson(response, Schema.Struct({ result: discover }))
+
     expect(response.headers.get('Mcp-Session-Id')).toBeNull()
     expect(result.supportedVersions).toStrictEqual(['2026-07-28'])
     expect(result.instructions).toContain('get_workflow')
@@ -41,6 +43,7 @@ describe('covers MCP endpoint', () => {
     const { headers, workspaceId } = await seedTestData()
     const response = await mcpFetch({ workspaceId, headers }, { method: 'tools/list' })
     const { result } = await readNativeJson(response, listResult)
+
     expect(result.tools.length).toBeGreaterThan(0)
   })
 
@@ -48,10 +51,12 @@ describe('covers MCP endpoint', () => {
     const { headers, workspaceId } = await seedTestData()
     const resResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list' })
     const res = await readNativeJson(resResponse, cacheResult)
+
     expect(res.result.ttlMs).toBeGreaterThan(0)
     expect(res.result.cacheScope).toBe('private')
   })
 })
+
 type McpPluginFixture = Readonly<{
   request: Readonly<{ workspaceId: string; headers: Record<string, string> }>
   received: unknown[]
@@ -113,6 +118,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       name: toolName,
       arguments: explicitValues,
     })
+
     expect(toolError(accepted)).toBeUndefined()
     expect(received).toStrictEqual([explicitValues])
 
@@ -121,6 +127,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       // oxlint-disable-next-line unicorn/no-null -- A required nonnullable string must reject explicit JSON null before invoking the plugin.
       arguments: { requiredString: null },
     })
+
     expect(toolError(rejected)?.code).toBe('validation')
     expect(received).toHaveLength(1)
   })
@@ -138,16 +145,20 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       readNativeJson(allowed, listResult),
       readNativeJson(excluded, listResult),
     ])
+
     expect(allowedCatalog.result.tools.map(({ name }) => name)).toContain(toolName)
     expect(excludedCatalog.result.tools.map(({ name }) => name)).not.toContain(toolName)
+
     const direct = await rpc(other.workspaceId, other.headers, {
       name: toolName,
       arguments: { requiredString: 'outsider' },
     })
+
     expect(direct).toMatchObject({ error: { code: -32_602 } })
     expect(received).toStrictEqual([])
   })
 })
+
 describe('covers PROJ-931 — compact MCP responses', () => {
   test('verbose/fields wrong types are rejected with a validation tool error before reaching the service', async () => {
     const issueMcpFixture = await seedProjectFixture({
@@ -159,18 +170,21 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       arguments: { id, verbose: 'yes' },
       name: 'get_issue',
     })
+
     expect(toolError(badVerbose)?.code).toBe('validation')
 
     const badFields = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { fields: 'nope', id },
       name: 'get_issue',
     })
+
     expect(toolError(badFields)?.code).toBe('validation')
 
     const badFieldsList = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { fields: [1, 2] },
       name: 'list_issues',
     })
+
     expect(toolError(badFieldsList)?.code).toBe('validation')
   })
 
@@ -183,14 +197,19 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const res = await fetchNativeApi(`http://localhost/api/issues/batch?ids=${issue.id},${currentIssue.id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const dataShape = Schema.Struct({
       items: TitleListResponse,
     })
     const data = await readNativeJson(res, dataShape)
+
     expect(data.items.map((item) => item.title).toSorted()).toStrictEqual(['REST Batch A', 'REST Batch B'])
   })
+})
 
+describe('covers PROJ-931 — compact MCP responses (continued)', () => {
   test('covers PROJ-931: get_issue MCP bytes drop by at least 40% vs the full pretty shape', async ({ annotate }) => {
     const issueMcpFixture = await seedProjectFixture({
       role: 'owner',
@@ -221,6 +240,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
 
     const reduction = (beforeBytes - afterBytes) / beforeBytes
     await annotate(`PROJ-931 get_issue bytes: before=${beforeBytes} after=${afterBytes}`)
+
     expect(reduction).toBeGreaterThanOrEqual(0.4)
     // Omission must pull its own weight, not hide behind minification alone.
     expect(afterBytes).toBeLessThan(JSON.stringify(fullIssue).length * 0.8)
@@ -241,6 +261,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
         missing: Schema.Array(Schema.String).pipe(Schema.mutable),
       }),
     )
+
     expect(data.items.map((item) => item.id)).toStrictEqual([issue.id])
     expect(data.missing).toStrictEqual([])
   })

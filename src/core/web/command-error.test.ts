@@ -24,6 +24,7 @@ const failure = async function failure(cause: unknown): Promise<{ problem: CoreP
   assert.ok(Result.isFailure(decoded), 'Expected encoded failure')
   return { problem: decoded.failure, encoded }
 }
+
 describe('private Core browser command failure boundary', () => {
   test.each([
     {
@@ -51,6 +52,7 @@ describe('private Core browser command failure boundary', () => {
     'preserves expected domain failure without credential diagnostics: $message',
     async ({ cause, status, message, details: expectedDetails }) => {
       const { problem, encoded } = await failure(cause)
+
       expect(problem).toMatchObject({ message, status })
       expect(problem.occurrenceId).toMatch(/^urn:uuid:/u)
       expect(problem.details).toStrictEqual(expectedDetails)
@@ -64,6 +66,7 @@ describe('private Core browser command failure boundary', () => {
       message: 'private SQL/token/binding',
       details: { token: 'private-secret' },
     })
+
     expect(problem).toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
     expect(problem).not.toHaveProperty('details')
     expect(encoded).not.toContain('private')

@@ -18,27 +18,34 @@ const flowTimestampsOf = async function flowTimestampsOf(
   assert.exists(row)
   return row
 }
+
 describe('get_prioritized_issues MCP tool', () => {
   test('returns [] (not 500) when no open issues exist', async () => {
     const { callPrioritized } = await seedPrioritizedMcpFixture()
     const body = await callPrioritized({ includeNotReady: true })
+
     expect(body.error).toBeUndefined()
+
     const data = parseNativeMcpText(
       readNativeMcpResultText(body.result),
       Schema.Struct({ issues: Schema.Array(Schema.Unknown).pipe(Schema.mutable) }),
     )
+
     expect(Array.isArray(data.issues)).toBe(true)
     expect(data.issues).toHaveLength(0)
   })
 
   test('returns non-empty array with _score fields when open issues exist', async () => {
     expect.hasAssertions()
+
     const { callPrioritized, projectId, userId, workspaceId } = await seedPrioritizedMcpFixture()
     await seedIssue(workspaceId, projectId, userId, { priority: 'high', title: 'High prio' })
     await seedIssue(workspaceId, projectId, userId, { priority: 'low', title: 'Low prio' })
 
     const body = await callPrioritized({ includeNotReady: true })
+
     expect(body.error).toBeUndefined()
+
     const scoreBreakdown = Schema.Struct({
       centrality: Schema.Number,
       priority: Schema.Number,
@@ -49,8 +56,10 @@ describe('get_prioritized_issues MCP tool', () => {
       readNativeMcpResultText(body.result),
       Schema.Struct({ issues: Schema.Array(rankedIssue) }),
     )
+
     expect(data.issues.length).toBeGreaterThan(0)
     expect(data.issues.some((issue) => issue.title === 'High prio')).toBe(true)
+
     Iterable.forEach(data.issues, ({ _score: score, _score_breakdown: breakdown }) => {
       expect(score).toSatisfy(Predicate.isNumber)
       expect(breakdown).toHaveProperty('centrality')
@@ -71,8 +80,11 @@ describe('get_prioritized_issues MCP tool', () => {
     })
 
     const body = await callPrioritized({ includeNotReady: true, limit: 100 })
+
     expect(body.error).toBeUndefined()
+
     const data = parseNativeMcpText(readNativeMcpResultText(body.result), IssueTitlesResponse)
+
     expect(data.issues).toHaveLength(100)
   })
 
@@ -83,14 +95,18 @@ describe('get_prioritized_issues MCP tool', () => {
     await seedIssue(workspaceId, projectId, userId, { status: 'cancelled', title: 'Cancelled' })
 
     const body = await callPrioritized({ includeNotReady: true })
+
     expect(body.error).toBeUndefined()
+
     const data = parseNativeMcpText(readNativeMcpResultText(body.result), IssueTitlesResponse)
     const titles = data.issues.map((issue) => issue.title)
+
     expect(titles).toContain('Open')
     expect(titles).not.toContain('Done')
     expect(titles).not.toContain('Cancelled')
   })
 })
+
 describe('covers MCP endpoint', () => {
   // --- get_prioritized_issues ---
 
@@ -105,12 +121,14 @@ describe('covers MCP endpoint', () => {
       res.result.content[0].text,
       Schema.Struct({ issues: Schema.Array(Schema.Unknown).pipe(Schema.mutable) }),
     )
+
     expect(Array.isArray(data.issues)).toBe(true)
     expect(data.issues).toHaveLength(0)
   })
 
   test('get_prioritized_issues returns issues with _score and _score_breakdown', async () => {
     expect.hasAssertions()
+
     const { headers, projectId, workspaceId } = await seedTestData()
     const { user } = await seedFixture()
     await seedIssue(workspaceId, projectId, user.id, { priority: 'high', title: 'Issue A' })
@@ -122,7 +140,9 @@ describe('covers MCP endpoint', () => {
       headers,
     )
     const data = parseNativeMcpText(res.result.content[0].text, rankedDetails)
+
     expect(data.issues.length).toBeGreaterThan(0)
+
     Iterable.forEach(data.issues, ({ _score: score, _score_breakdown: breakdown }) => {
       expect(score).toSatisfy(Predicate.isNumber)
       expect(breakdown).toHaveProperty('centrality')
@@ -144,6 +164,7 @@ describe('covers MCP endpoint', () => {
     )
     const data = parseNativeMcpText(res.result.content[0].text, rankedIssues)
     const titles = data.issues.map((issue) => issue.title)
+
     expect(titles.indexOf('Urgent')).toBeLessThan(titles.indexOf('None'))
   })
 
@@ -169,11 +190,13 @@ describe('covers MCP endpoint', () => {
     )
     const data = parseNativeMcpText(res.result.content[0].text, IssueTitlesResponse)
     const titles = data.issues.map((issue) => issue.title)
+
     expect(titles).toContain('Open')
     expect(titles).not.toContain('Done')
     expect(titles).not.toContain('Cancelled')
   })
 })
+
 describe('issues API', () => {
   // ─── PROJ-252: flow timestamps (ready_at/claimed_at/done_at) ──────────────
   test('stamps ready_at/claimed_at/done_at once, on first entry, and never clears them', async () => {
@@ -181,6 +204,7 @@ describe('issues API', () => {
     // 4 API requests (seed + 4 patches), under the rate-limit window.
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Flows through' })
     const { id } = issue
+
     await expect(flowTimestampsOf(id)).resolves.toStrictEqual({
       // oxlint-disable-next-line unicorn/no-null -- D1 returns SQL NULL until the first claim.
       claimed_at: null,
@@ -192,6 +216,7 @@ describe('issues API', () => {
 
     await patch(id, { status: 'todo' })
     const afterReady = await flowTimestampsOf(id)
+
     expect({
       hasReadyTime: Predicate.isNumber(afterReady.ready_at),
       claimed_at: afterReady.claimed_at,
@@ -201,6 +226,7 @@ describe('issues API', () => {
 
     await patch(id, { status: 'in_progress' })
     const afterClaimed = await flowTimestampsOf(id)
+
     expect({
       hasClaimTime: Predicate.isNumber(afterClaimed.claimed_at),
       ready_at: afterClaimed.ready_at,
@@ -213,23 +239,30 @@ describe('issues API', () => {
       completionReport: { summary: 'Done', verification: 'pnpm test' },
     })
     const afterDone = await flowTimestampsOf(id)
+
     expect(afterDone.done_at).toSatisfy(Predicate.isNumber)
 
     // Reopening does not clear done_at (unlike completed_at) — it's write-once history.
     await patch(id, { status: 'in_progress' })
     const afterReopen = await flowTimestampsOf(id)
+
     expect(afterReopen).toStrictEqual({
       ready_at: afterReady.ready_at,
       claimed_at: afterClaimed.claimed_at,
       done_at: afterDone.done_at,
     })
   })
+})
+
+describe('issues API (continued)', () => {
+  // ─── PROJ-252: flow timestamps (ready_at/claimed_at/done_at) ──────────────
 
   test('stamps ready_at even when an issue skips straight from backlog to in_progress', async () => {
     const { patch, projectId, userId, workspaceId } = await seedScenarioFixture()
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Fast-tracked' })
     await patch(issue.id, { status: 'in_progress' })
     const stamps = await flowTimestampsOf(issue.id)
+
     expect(stamps.ready_at).toSatisfy(Predicate.isNumber)
     expect(stamps.claimed_at).toSatisfy(Predicate.isNumber)
   })
@@ -243,11 +276,13 @@ describe('issues API', () => {
     const { id } = issue
 
     await patch(id, { status: 'in_progress' })
+
     // oxlint-disable-next-line unicorn/no-null -- Entering in_progress must leave the first-review timestamp SQL NULL.
     await expect(reviewFieldsOf(id)).resolves.toStrictEqual({ in_review_at: null, review_bounce_count: 0 })
 
     await patch(id, { status: 'in_review' })
     const afterReview = await reviewFieldsOf(id)
+
     expect({
       hasReviewTime: Predicate.isNumber(afterReview.in_review_at),
       review_bounce_count: afterReview.review_bounce_count,
@@ -255,10 +290,12 @@ describe('issues API', () => {
 
     await patch(id, { status: 'in_progress' })
     const afterBounce = await reviewFieldsOf(id)
+
     expect(afterBounce).toStrictEqual({ in_review_at: afterReview.in_review_at, review_bounce_count: 1 })
 
     await patch(id, { status: 'in_review' })
     const afterReReview = await reviewFieldsOf(id)
+
     // Write-once: re-entering review does not restamp in_review_at.
     expect(afterReReview).toStrictEqual({ in_review_at: afterReview.in_review_at, review_bounce_count: 1 })
 
@@ -267,6 +304,7 @@ describe('issues API', () => {
       completionReport: { summary: 'Done', verification: 'pnpm test' },
     })
     const afterDone = await reviewFieldsOf(id)
+
     // Going from review straight to done is not a bounce.
     expect(afterDone.review_bounce_count).toBe(1)
   })

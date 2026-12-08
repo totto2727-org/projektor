@@ -35,6 +35,7 @@ describe('wiki attachment picker', () => {
     const host = TestHost.layer()
     // oxlint-disable-next-line rules/no-effect-provide -- Mount the attachment picker in the Effect UI test host for this viewer.
     const program = rendersReadOnlyAttachments().pipe(Effect.scoped, Effect.provide(host))
+
     await expect(runTestEffect(program)).resolves.toBeUndefined()
   })
 })

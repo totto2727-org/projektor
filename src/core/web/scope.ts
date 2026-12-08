@@ -76,8 +76,8 @@ export type ScopeSelection =
 export type RequestScope = Readonly<{
   user: AuthUser
   auth?: AuthInfo
-  workspaces: Readonly<WorkspaceMembership[]>
-  projects: Readonly<ProjectSummary[]>
+  workspaces: AuthSession['workspaces']
+  projects: typeof ProjectCatalogSchema.Type
   selection: ScopeSelection
 }>
 
@@ -157,7 +157,7 @@ export const matchesProject = function matchesProject(project: ProjectSummary, h
 }
 
 export const selectedWorkspace = function selectedWorkspace(
-  workspaces: Readonly<WorkspaceMembership[]>,
+  workspaces: AuthSession['workspaces'],
   hint: string | undefined,
 ): WorkspaceMembership | undefined {
   if (Predicate.isNullish(hint) || String.isEmpty(hint)) {
@@ -171,7 +171,7 @@ export const selectedWorkspace = function selectedWorkspace(
 }
 
 const selectProject = function selectProject(
-  candidates: Readonly<ProjectSummary[]>,
+  candidates: typeof ProjectCatalogSchema.Type,
   projectHint: string | undefined,
   session: AuthSession,
 ): ScopeSelection {
@@ -209,7 +209,7 @@ const selectProject = function selectProject(
  */
 export const resolveScope = function resolveScope(
   session: AuthSession,
-  projects: Readonly<ProjectSummary[]>,
+  projects: typeof ProjectCatalogSchema.Type,
   { url, options }: { url: URL; options?: ScopeOptions },
 ): RequestScope {
   const workspaceHint = options?.workspaceHint ?? queryHint(url, 'workspace')

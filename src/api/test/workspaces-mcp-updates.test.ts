@@ -23,13 +23,16 @@ describe('workspaces MCP', () => {
     )
 
     expect('error' in res).toBe(false)
+
     const data = parseNativeMcpText(res.result.content[0].text, OkResponse)
+
     expect(data.ok).toBe(true)
 
     const getRes = await fetchNativeApi(`http://localhost/api/workspaces/${slug}`, {
       headers: userHeaders,
     })
     const workspace = await readNativeJson(getRes, Schema.Struct({ name: Schema.String }))
+
     expect(workspace.name).toBe('Renamed via MCP')
   })
 
@@ -41,6 +44,7 @@ describe('workspaces MCP', () => {
     const memberHeaders = authHeaders(memberToken, ws.slug)
 
     const res = await mcpCall(ws.id, { arguments: { name: 'Should Fail' }, name: 'update_workspace' }, memberHeaders)
+
     expect(toolError(res)?.code).toBe('forbidden')
   })
 
@@ -49,6 +53,7 @@ describe('workspaces MCP', () => {
   }) => {
     // oxlint-disable-next-line rules/no-empty-object -- This case sends an explicit empty tool argument object to check patch validation.
     const res = await mcpCall(workspaceId, { arguments: {}, name: 'update_workspace' }, userHeaders)
+
     expect(toolError(res)?.code).toBe('validation')
   })
 })

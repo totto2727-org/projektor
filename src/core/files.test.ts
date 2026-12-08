@@ -87,28 +87,38 @@ describe('core narrow same-binding binary transfer', () => {
     const testFixture = await fixture()
     const response = await runTestEffect(handleCoreFileRequest(testFixture.request(), testFixture.env))
     const other = await runTestEffect(handleCoreFileRequest(testFixture.request(), testFixture.env))
+
     expect({ status: response.status, headers: Object.fromEntries(response.headers) }).toMatchObject({
       status: 200,
       headers: { 'content-type': 'image/png', 'x-projektor-filename': 'image.png' },
     })
+
     const { body } = response
     assert.exists(body)
     const reader = body.getReader()
     const result = await reader.read()
+
     expect(result.value).toStrictEqual(testFixture.bytes)
+
     await reader.cancel('client canceled')
+
     expect(testFixture.cancel).toHaveBeenCalledWith('client canceled')
+
     assert.exists(other.body)
     const otherReader = other.body.getReader()
     const otherResult = await otherReader.read()
+
     expect(otherResult.value).toStrictEqual(testFixture.bytes)
+
     await otherReader.cancel()
+
     expect(testFixture.buffer).not.toHaveBeenCalled()
   })
 
   test('authorizes before any R2 read and hides ungranted owners', async () => {
     const testFixture = await fixture()
     const response = await runTestEffect(handleCoreFileRequest(testFixture.request('secret'), testFixture.env))
+
     expect(response.status).toBe(404)
     expect(testFixture.get).not.toHaveBeenCalled()
   })
@@ -117,6 +127,7 @@ describe('core narrow same-binding binary transfer', () => {
     const testFixture = await fixture()
     testFixture.sqlite.exec('DELETE FROM workspace_members')
     const resolvedValue = await runTestEffect(handleCoreFileRequest(testFixture.request(), testFixture.env))
+
     expect(resolvedValue.status).toBe(403)
     expect(testFixture.get).not.toHaveBeenCalled()
   })
@@ -124,6 +135,7 @@ describe('core narrow same-binding binary transfer', () => {
   test('uses R2 metadata rather than a body read for HEAD', async () => {
     const testFixture = await fixture()
     const response = await runTestEffect(handleCoreFileRequest(testFixture.request('a', 'HEAD'), testFixture.env))
+
     expect(response.status).toBe(200)
     expect(response.body).toBeNull()
     expect(testFixture.head).toHaveBeenCalledWith('w/object')
@@ -135,6 +147,7 @@ describe('core narrow same-binding binary transfer', () => {
     const response = await runTestEffect(
       handleCoreFileRequest(new Request('https://core.internal/api/issues'), testFixture.env),
     )
+
     expect(response.status).toBe(404)
     expect(testFixture.get).not.toHaveBeenCalled()
   })

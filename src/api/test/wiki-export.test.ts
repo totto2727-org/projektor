@@ -49,7 +49,9 @@ const createPage = async function createPage(
     headers: authHeaders(token, slug),
     method: 'POST',
   })
+
   expect(res.status).toBe(201)
+
   return res.json()
 }
 
@@ -67,6 +69,7 @@ const uploadAttachment = async function uploadAttachment(
     headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Slug': slug },
     method: 'POST',
   })
+
   expect(res.status).toBe(201)
 }
 
@@ -81,7 +84,9 @@ const exportZip = async function exportZip(
   if (res.status !== 200) {
     return { status: res.status }
   }
+
   expect(res.headers.get('content-type')).toBe('application/zip')
+
   const buf = new Uint8Array(await res.arrayBuffer())
   // oxlint-disable-next-line node/no-sync -- Decode ZIP bytes in memory because the async decoder needs a nested Worker for compressible entries of 512 KiB or more.
   return { status: res.status, entries: unzipSync(buf) }
@@ -111,6 +116,7 @@ const trash = async function trash(
     headers: authHeaders(token, slug),
     method: 'DELETE',
   })
+
   expect(res.status).toBeLessThan(300)
 }
 
@@ -133,15 +139,19 @@ describe('wiki export (PROJ-497) / archive contents', () => {
     await createPage(token, slug, { title: 'Note Two', content: 'Plain body, no frontmatter' })
 
     const { status, entries } = await exportZip(token, slug, 'scope=space')
+
     expect(status).toBe(200)
+
     assert(entries, 'Expected ZIP entries')
     const names = Object.keys(entries).toSorted()
+
     expect(names).toStrictEqual(['pages/note-two.md', 'pages/runbook-one.md'])
 
     expect(entryText(entries, 'pages/runbook-one.md')).toMatch(/type: runbook[\s\S]*Body one/u)
 
     // Page with no frontmatter block gets a minimal one synthesized (title only).
     const noteText = entryText(entries, 'pages/note-two.md')
+
     expect(noteText).toMatch(/^---\ntitle: Note Two\n---\n/u)
     expect(noteText).toContain('Plain body, no frontmatter')
   })
@@ -155,6 +165,7 @@ describe('wiki export (PROJ-497) / archive contents', () => {
 
     const { entries } = await exportZip(token, slug, `scope=space&projectId=${project.id}`)
     assert(entries, 'Expected ZIP entries')
+
     expect(Object.keys(entries)).toStrictEqual(['pages/project-page.md'])
   })
 
@@ -169,6 +180,7 @@ describe('wiki export (PROJ-497) / archive contents', () => {
     const { entries } = await exportZip(token, slug, `scope=subtree&pageId=${root.slug}`)
     assert(entries, 'Expected ZIP entries')
     const names = Object.keys(entries).toSorted()
+
     expect(names).toStrictEqual(['pages/child.md', 'pages/grandchild.md', 'pages/root.md'])
   })
 
@@ -180,6 +192,7 @@ describe('wiki export (PROJ-497) / archive contents', () => {
 
     const { entries } = await exportZip(token, slug, 'scope=space')
     assert(entries, 'Expected ZIP entries')
+
     expect(Object.keys(entries).toSorted()).toStrictEqual([
       'attachments/with-attachment/notes.txt',
       'pages/with-attachment.md',
@@ -201,6 +214,7 @@ describe('wiki export (PROJ-497) / workspace and project access', () => {
 
     const { entries } = await exportZip(token, slug, 'scope=space')
     assert(entries, 'Expected ZIP entries')
+
     expect(Object.keys(entries)).toStrictEqual(['pages/mine.md'])
   })
 
@@ -211,6 +225,7 @@ describe('wiki export (PROJ-497) / workspace and project access', () => {
     const otherPage = await createPage(other.token, other.workspace.slug, { title: 'Theirs', content: 'theirs' })
 
     const { status } = await exportZip(token, slug, `scope=subtree&pageId=${otherPage.id}`)
+
     expect(status).toBe(404)
   })
 
@@ -220,6 +235,7 @@ describe('wiki export (PROJ-497) / workspace and project access', () => {
     const project = await seedProject(member.workspace.id)
 
     const { status } = await exportZip(member.token, member.workspace.slug, `scope=space&projectId=${project.id}`)
+
     expect(status).toBe(404)
   })
 
@@ -236,8 +252,11 @@ describe('wiki export (PROJ-497) / workspace and project access', () => {
       fixture.slug,
       `scope=space&projectId=${fixture.projectId}`,
     )
+
     expect(status).toBe(200)
+
     assert(entries, 'Expected ZIP entries')
+
     expect(Object.keys(entries)).toStrictEqual(['pages/granted.md'])
   })
 })
@@ -249,6 +268,7 @@ describe('wiki export (PROJ-497) / scope and attachment selection', () => {
     const res = await fetchNativeApi('http://localhost/api/wiki/export?scope=bogus', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -265,13 +285,16 @@ describe('wiki export (PROJ-497) / scope and attachment selection', () => {
     await uploadAttachment({ token, slug }, page.id, { filename: '1-notes.txt', content: 'third' })
 
     const { status, entries } = await exportZip(token, slug, 'scope=space')
+
     expect(status).toBe(200)
+
     assert(entries, 'Expected ZIP entries')
     const names = Object.keys(entries)
       .filter((key) => key.startsWith('attachments/'))
       .toSorted()
 
     const contents = names.map((name) => entryText(entries, name)).toSorted()
+
     expect(contents).toStrictEqual(['first', 'second', 'third'])
   })
 
@@ -308,9 +331,12 @@ describe('wiki export (PROJ-497) / scope and attachment selection', () => {
       .run()
 
     const { status, entries } = await exportZip(token, slug, `scope=subtree&pageId=${root.slug}`)
+
     expect(status).toBe(200)
+
     assert(entries, 'Expected ZIP entries')
     const names = Object.keys(entries)
+
     expect(names).toStrictEqual(['pages/root.md'])
   })
 })
@@ -329,6 +355,7 @@ describe('wiki export (PROJ-497) / page count limits', () => {
     await seedManyPages(workspaceId, userId, MAX_EXPORT_PAGES + 1)
 
     const { status } = await exportZip(token, slug, 'scope=space')
+
     expect(status).toBe(400)
   })
 
@@ -353,6 +380,7 @@ describe('wiki export (PROJ-497) / page count limits', () => {
     await env.DB.batch(statements)
 
     const { status } = await exportZip(token, slug, `scope=subtree&pageId=${root.slug}`)
+
     expect(status).toBe(400)
   })
 })
@@ -376,6 +404,7 @@ describe('wiki export (PROJ-497) / trashed pages (PROJ-813)', () => {
 
     const { entries } = await exportZip(token, slug, 'scope=space')
     assert(entries, 'Expected ZIP entries')
+
     expect(Object.keys(entries)).toStrictEqual(['pages/kept.md'])
   })
 
@@ -385,20 +414,26 @@ describe('wiki export (PROJ-497) / trashed pages (PROJ-813)', () => {
     const old = await createPage(token, slug, { title: 'Notes', content: 'old secret' })
     await trash({ slug, token }, old.id)
     const live = await createPage(token, slug, { title: 'Notes', content: 'live body' })
+
     expect(live.slug).toBe(old.slug)
+
     await createPage(token, slug, { title: 'Live Child', content: 'c', parentId: live.id })
 
     const space = await exportZip(token, slug, 'scope=space')
     assert(space.entries, 'Expected ZIP entries')
     const livePath = `pages/${live.slug}.md`
     const expectedNames = ['pages/live-child.md', livePath]
+
     expect(Object.keys(space.entries).toSorted()).toStrictEqual(expectedNames)
+
     const liveBody = entryText(space.entries, livePath)
+
     expect(liveBody).toContain('live body')
     expect(liveBody).not.toContain('old secret')
 
     const sub = await exportZip(token, slug, `scope=subtree&pageId=${live.slug}`)
     assert(sub.entries, 'Expected ZIP entries')
+
     expect({
       status: sub.status,
       names: Object.keys(sub.entries).toSorted(),
@@ -416,10 +451,12 @@ describe('wiki export (PROJ-497) / trashed pages (PROJ-813)', () => {
 
     const { entries } = await exportZip(token, slug, `scope=subtree&pageId=${root.id}`)
     assert(entries, 'Expected ZIP entries')
+
     expect(Object.keys(entries).toSorted()).toStrictEqual(['pages/kept-child.md', 'pages/tree-root.md'])
 
     await trash({ slug, token }, root.id)
     const after = await exportZip(token, slug, `scope=subtree&pageId=${root.id}`)
+
     expect(after.status).toBe(404)
   })
 })

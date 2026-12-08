@@ -193,7 +193,7 @@ const buildUpdateWikiPageReindexStatements = async function buildUpdateWikiPageR
 const writeUpdateWikiPageBatch = async function writeUpdateWikiPageBatch(
   ctx: ServiceCtx,
   { page, isRename, slug }: WikiPageEdit,
-  statements: Readonly<D1PreparedStatement[]>,
+  statements: D1PreparedStatement[],
 ): Promise<void> {
   try {
     await batchGuarded(ctx, page, statements)

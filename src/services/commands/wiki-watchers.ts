@@ -250,7 +250,7 @@ const ACTION_LABEL: Record<'created' | 'updated' | 'deleted', string> = {
  */
 const filterRecipientsWithAccess = async function filterRecipientsWithAccess<
   E extends { userId: string; pageId: string },
->(ctx: ServiceCtx, orm: Orm, entries: Readonly<E[]>): Promise<E[]> {
+>(ctx: ServiceCtx, orm: Orm, entries: E[]): Promise<E[]> {
   const pageIds = [...new Set(entries.map((entry) => entry.pageId))]
   // Trashed pages are included on purpose: "deleted" notifications are sent for them.
   const pages = await selectInChunks(orm, pageIds, (chunk) =>
@@ -290,15 +290,13 @@ const filterRecipientsWithAccess = async function filterRecipientsWithAccess<
 const insertNotifications = async function insertNotifications(
   ctx: ServiceCtx,
   orm: Orm,
-  entries: Readonly<
-    {
-      userId: string
-      pageId: string
-      slug: string
-      title: string
-      action: 'created' | 'updated' | 'deleted'
-    }[]
-  >,
+  entries: {
+    userId: string
+    pageId: string
+    slug: string
+    title: string
+    action: 'created' | 'updated' | 'deleted'
+  }[],
 ): Promise<void> {
   if (Array.isReadonlyArrayEmpty(entries)) {
     return
@@ -390,7 +388,7 @@ export const notifyWikiWatchers = async function notifyWikiWatchers(
  */
 export const notifyCascadeDescendantWatchers = async function notifyCascadeDescendantWatchers(
   ctx: ServiceCtx,
-  descendants: Readonly<{ id: string; slug: string; title: string; isTemplate: boolean }[]>,
+  descendants: { id: string; slug: string; title: string; isTemplate: boolean }[],
   action: 'created' | 'updated' | 'deleted' = 'deleted',
 ): Promise<void> {
   const pages = descendants.filter((page) => !page.isTemplate)

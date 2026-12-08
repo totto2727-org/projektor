@@ -24,7 +24,7 @@ const diffPrefix = (op: DiffOp): string => {
   }
   return op.type === 'remove' ? '-' : ' '
 }
-const buildLcsTable = function buildLcsTable(oldLines: Readonly<string[]>, newLines: Readonly<string[]>): number[][] {
+const buildLcsTable = function buildLcsTable(oldLines: string[], newLines: string[]): number[][] {
   const oldCount = oldLines.length
   const newCount = newLines.length
   const dp: number[][] = globalThis.Array.from({ length: Number.increment(oldCount) }, () =>
@@ -43,11 +43,7 @@ const buildLcsTable = function buildLcsTable(oldLines: Readonly<string[]>, newLi
   return dp
 }
 
-const traceLcsDiffOps = function traceLcsDiffOps(
-  oldLines: Readonly<string[]>,
-  newLines: Readonly<string[]>,
-  dp: Readonly<number[][]>,
-): DiffOp[] {
+const traceLcsDiffOps = function traceLcsDiffOps(oldLines: string[], newLines: string[], dp: number[][]): DiffOp[] {
   return globalThis.Array.from(
     Iterable.unfold<[oldIndex: number, newIndex: number], DiffOp>(
       [FIRST_LINE_INDEX, FIRST_LINE_INDEX],
@@ -73,7 +69,7 @@ const traceLcsDiffOps = function traceLcsDiffOps(
   )
 }
 
-const computeLineDiff = function computeLineDiff(oldLines: Readonly<string[]>, newLines: Readonly<string[]>): DiffOp[] {
+const computeLineDiff = function computeLineDiff(oldLines: string[], newLines: string[]): DiffOp[] {
   if (oldLines.length * newLines.length > MAX_DIFF_CELLS) {
     return [
       ...oldLines.map((line): DiffOp => ({ type: 'remove', line })),

@@ -47,9 +47,7 @@ export interface ChildRollup {
   done: number
   remaining: number
 }
-export const computeChildRollup = function computeChildRollup(
-  rows: Readonly<{ status: string; count: number }[]>,
-): ChildRollup {
+export const computeChildRollup = function computeChildRollup(rows: { status: string; count: number }[]): ChildRollup {
   const emptyChildCount = 0
   const total = Iterable.reduce(rows, emptyChildCount, (count, row) => count + row.count)
   const byStatus = Object.fromEntries(rows.map(({ status, count }) => [status, count]))
@@ -314,7 +312,7 @@ const listConditions = function listConditions(workspaceId: string, options: Iss
 export const getChildRollups = function getChildRollups(
   db: D1Database,
   workspaceId: string,
-  parentIds: Readonly<string[]>,
+  parentIds: string[],
 ): Effect.Effect<ReadonlyMap<string, ChildRollup>, DataQueryError> {
   return queryEffect('getChildRollups', async () => {
     if (Array.isReadonlyArrayEmpty(parentIds)) {
@@ -409,8 +407,8 @@ export const listIssues = function listIssues(
 }
 export interface IssueBatchOptions {
   visibility?: SQL
-  refs?: Readonly<string[]>
-  ids?: Readonly<string[]>
+  refs?: string[]
+  ids?: string[]
   includeBody?: boolean
 }
 

@@ -23,10 +23,13 @@ describe('native session document navigation', () => {
   test('redirects a native login POST back to the same scoped local page', async () => {
     const path = '/issues?workspace=beta&projectId=p#active'
     const response = await sessionNavigation(form({ action: 'login', redirect_url: path }))
+
     expect(response.status).toBe(303)
+
     const location = response.headers.get('location')
     assert.exists(location, 'Expected a redirect location')
     const target = new URL(location, origin)
+
     expect(target.pathname).toBe('/auth/login')
     expect(target.searchParams.get('redirect_url')).toBe(path)
     expect(response.headers.get('cache-control')).toBe('private, no-store')
@@ -34,6 +37,7 @@ describe('native session document navigation', () => {
 
   test('redirects logout only to the same-origin Access document endpoint', async () => {
     const response = await sessionNavigation(form({ action: 'logout', redirect_url: 'https://evil.example' }))
+
     expect(response.status).toBe(303)
     expect(response.headers.get('location')).toBe('/cdn-cgi/access/logout')
   })
@@ -49,14 +53,18 @@ describe('native session document navigation', () => {
     await expect(sessionNavigation(form({ action: 'logout' }, 'https://evil.example'))).rejects.toMatchObject({
       status: 403,
     })
+
     const oversizedPath = `/${'x'.repeat(8192)}`
+
     await expect(sessionNavigation(form({ action: 'login', redirect_url: oversizedPath }))).rejects.toMatchObject({
       status: 400,
     })
     await expect(sessionNavigation(form({ action: 'unknown' }))).rejects.toMatchObject({
       status: 400,
     })
+
     const result = await sessionNavigation(new Request(`${origin}/auth/session`))
+
     expect(result.status).toBe(405)
   })
 })

@@ -150,8 +150,11 @@ describe('covers PROJ-79: token expiry', () => {
     const res = await fetchNativeApi('http://localhost/api/issues', {
       headers: authHeaders(expiredToken, fixture.workspace.slug),
     })
+
     expect(res.status).toBe(401)
+
     const body = await readNativeJson(res, ErrorMessageResponse)
+
     expect(body.error).toMatch(/expired/iu)
   })
 
@@ -165,6 +168,7 @@ describe('covers PROJ-79: token expiry', () => {
     const res = await fetchNativeApi('http://localhost/api/issues', {
       headers: authHeaders(futureToken, fixture.workspace.slug),
     })
+
     expect(res.status).toBe(200)
   })
 
@@ -174,6 +178,7 @@ describe('covers PROJ-79: token expiry', () => {
     const res = await fetchNativeApi('http://localhost/api/issues', {
       headers: authHeaders(fixture.token, fixture.workspace.slug),
     })
+
     expect(res.status).toBe(200)
   })
 })
@@ -198,6 +203,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     ])
 
     const result = await verifyFixtureJwt(jwt, [publicJwk])
+
     expect(publicJwk).toMatchObject({ kty: 'RSA', e: 'AQAB' })
     expect(result).toBeDefined()
     expect(result?.email).toBe(TEST_EMAIL)
@@ -215,6 +221,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     ])
 
     const result = await verifyFixtureJwt(jwt, [publicJwk])
+
     expect(result).toBeUndefined()
   })
 
@@ -229,6 +236,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     ])
 
     const result = await verifyFixtureJwt(jwt, [publicJwk])
+
     expect(result).toBeUndefined()
   })
 
@@ -247,6 +255,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
   test('malformed JWT (wrong number of segments) is rejected', async () => {
     const { publicJwk } = await keys.promise
     const result = await verifyFixtureJwt('only.two', [publicJwk])
+
     expect(result).toBeUndefined()
   })
 

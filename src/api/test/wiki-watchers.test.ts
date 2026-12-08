@@ -33,7 +33,9 @@ const seedWatcherFixture = async function seedWatcherFixture(): Promise<WatcherF
       headers: authHeaders(adminToken, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const page = await readNativeJson(res, IdResponse)
     return page.id
   }
@@ -43,6 +45,7 @@ const seedWatcherFixture = async function seedWatcherFixture(): Promise<WatcherF
       headers: authHeaders(watcherToken, slug),
       method: 'POST',
     })
+
     expect(res.status).toBeLessThan(300)
   }
 
@@ -53,6 +56,7 @@ const seedWatcherFixture = async function seedWatcherFixture(): Promise<WatcherF
       headers: authHeaders(adminToken, slug),
       method: 'PUT',
     })
+
     expect(res.status).toBe(200)
   }
 
@@ -80,6 +84,7 @@ describe('wiki watch notifications respect current access (PROJ-821)', () => {
     await watch(pageId)
 
     await edit(pageId, 'v2')
+
     await expect(notificationCount()).resolves.toBe(1)
 
     await env.DB.prepare('DELETE FROM group_project_grants WHERE group_id = ? AND project_id = ?')
@@ -87,6 +92,7 @@ describe('wiki watch notifications respect current access (PROJ-821)', () => {
       .run()
 
     await edit(pageId, 'v3')
+
     await expect(notificationCount()).resolves.toBe(1)
   })
 
@@ -96,6 +102,7 @@ describe('wiki watch notifications respect current access (PROJ-821)', () => {
     await watch(pageId)
 
     await edit(pageId, 'v2')
+
     await expect(notificationCount()).resolves.toBe(1)
 
     await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
@@ -103,6 +110,7 @@ describe('wiki watch notifications respect current access (PROJ-821)', () => {
       .run()
 
     await edit(pageId, 'v3')
+
     await expect(notificationCount()).resolves.toBe(1)
   })
 
@@ -116,10 +124,12 @@ describe('wiki watch notifications respect current access (PROJ-821)', () => {
       headers: authHeaders(watcherToken, slug),
       method: 'POST',
     })
+
     expect(res.status).toBeLessThan(300)
 
     await resetRateLimits()
     await createPage({ title: 'Child', content: 'c', parentId, projectId: project.id })
+
     await expect(notificationCount()).resolves.toBe(1)
   })
 })

@@ -42,7 +42,9 @@ const seedAdminWikiDraftFixture = async function seedAdminWikiDraftFixture(): Pr
       'http://localhost/api/wiki',
       requestOptionsWithBody('POST', authHeaders(token, slug), JSON.stringify({ content, slug: pageSlug, title })),
     )
+
     expect(res.status).toBe(201)
+
     return readNativeJson(res, IdAndSlugResponse)
   }
 
@@ -51,6 +53,7 @@ const seedAdminWikiDraftFixture = async function seedAdminWikiDraftFixture(): Pr
 
 const expectNoDraft = async function expectNoDraft(url: string, headers: Record<string, string>): Promise<void> {
   const response = await resetRateLimitAndFetch(url, { headers })
+
   expect(response.status).toBe(200)
   await expect(response.json()).resolves.toStrictEqual({ kind: 'missing' })
 }
@@ -74,11 +77,13 @@ const serverDraftsCases: WikiCase[] = [
           JSON.stringify({ title: 'Draft Page', content: 'draft v1' }),
         ),
       )
+
       expect(saveRes.status).toBe(200)
 
       const initialDraft = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
         headers: authHeaders(token, slug),
       })
+
       await expect(initialDraft.json()).resolves.toMatchObject({
         kind: 'found',
         draft: { content: 'draft v1', title: 'Draft Page' },
@@ -96,13 +101,16 @@ const serverDraftsCases: WikiCase[] = [
       const updatedDraft = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
         headers: authHeaders(token, slug),
       })
+
       await expect(updatedDraft.json()).resolves.toMatchObject({ kind: 'found', draft: { content: 'draft v2' } })
 
       const discardRes = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
         headers: authHeaders(token, slug),
         method: 'DELETE',
       })
+
       expect(discardRes.status).toBe(200)
+
       await expectNoDraft(url, headers)
     },
   ],
@@ -128,6 +136,7 @@ const serverDraftsCases: WikiCase[] = [
       const otherGet = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
         headers: authHeaders(otherToken, slug),
       })
+
       await expect(otherGet.json()).resolves.toStrictEqual({ kind: 'missing' })
     },
   ],
@@ -169,6 +178,7 @@ const serverDraftsCases: WikiCase[] = [
           JSON.stringify({ baseRevision, content: 'draft content' }),
         ),
       )
+
       expect(publishRes.status).toBe(200)
       expect(pageBody.updated_at).toBeDefined()
 
@@ -176,10 +186,13 @@ const serverDraftsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'DELETE',
       })
+
       expect(discardRes.status).toBe(200)
+
       const getRes = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
         headers: authHeaders(token, slug),
       })
+
       await expect(getRes.json()).resolves.toStrictEqual({ kind: 'missing' })
     },
   ],
@@ -202,6 +215,7 @@ const serverDraftsCases: WikiCase[] = [
       })
       const revisions = await readNativeJson(revRes, IdListResponse)
       const draftBaseRevisionId = revisions[0]?.id
+
       expect(isNonEmptyText(draftBaseRevisionId)).toBe(true)
 
       // Save a draft frozen at that revision, exactly as the client's autosave would.
@@ -241,6 +255,7 @@ const serverDraftsCases: WikiCase[] = [
           JSON.stringify({ baseRevision, content: 'stale draft content' }),
         ),
       )
+
       expect(publishRes.status).toBe(409)
     },
   ],
@@ -280,11 +295,13 @@ const serverDraftsCases: WikiCase[] = [
           JSON.stringify({ title: 'Draft Delete Child', content: 'draft' }),
         ),
       )
+
       expect([parentDraft.status, childDraft.status]).toStrictEqual([200, 200])
 
       const rows = await env.DB.prepare('SELECT page_id FROM wiki_drafts WHERE workspace_id = ?')
         .bind(workspaceId)
         .all()
+
       expect(rows.results).toHaveLength(2)
 
       const delRes = await req(`http://localhost/api/wiki/${parent.slug}?cascade=true`, {
@@ -298,6 +315,7 @@ const serverDraftsCases: WikiCase[] = [
       const rowsAfterDelete = await env.DB.prepare('SELECT page_id FROM wiki_drafts WHERE workspace_id = ?')
         .bind(workspaceId)
         .all()
+
       expect({ status: delRes.status, drafts: rowsAfterDelete.results.length }).toStrictEqual({
         status: 200,
         drafts: 2,
@@ -311,11 +329,13 @@ const serverDraftsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(purgeRes.status).toBe(200)
 
       const rowsAfterPurge = await env.DB.prepare('SELECT page_id FROM wiki_drafts WHERE workspace_id = ?')
         .bind(workspaceId)
         .all()
+
       expect(rowsAfterPurge.results).toHaveLength(0)
     },
   ],
@@ -328,6 +348,7 @@ const serverDraftsCases: WikiCase[] = [
         `http://localhost/api/wiki/${page.slug}/draft`,
         requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ title: '' })),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -349,15 +370,19 @@ const serverDraftsCases: WikiCase[] = [
           ['content', 'mcp draft content'],
         ]),
       )
+
       expect(isMcpError(saveRes)).toBe(false)
 
       const draft = mcpData(await mcp('get_wiki_draft', { slug: page.slug }), ApiResults.apiGetWikiDraft)
+
       expect(draft).toMatchObject({ kind: 'found', draft: { content: 'mcp draft content' } })
 
       const discardRes = await mcp('discard_wiki_draft', { slug: page.slug })
+
       expect(isMcpError(discardRes)).toBe(false)
 
       const afterDiscard = mcpData(await mcp('get_wiki_draft', { slug: page.slug }), ApiResults.apiGetWikiDraft)
+
       expect(afterDiscard).toStrictEqual({ kind: 'missing' })
     },
   ],
@@ -366,6 +391,7 @@ const serverDraftsCases: WikiCase[] = [
 describe('wiki server-side drafts (PROJ-495)', () => {
   test.for(serverDraftsCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

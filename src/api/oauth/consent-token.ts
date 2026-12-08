@@ -50,7 +50,7 @@ const decodeConsentPayload = Schema.decodeEffect(Schema.fromJsonString(ConsentPa
 
 const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
   const binary = bytes.reduce((text, byte) => text + globalThis.String.fromCodePoint(byte), '')
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '')
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/[=]+$/u, '')
 }
 
 const b64urlDecode = function b64urlDecode(value: string): Uint8Array<ArrayBuffer> {

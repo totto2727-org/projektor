@@ -56,10 +56,12 @@ const hideUnredeemedConsent = async ({ browser }: OAuthTestContext): Promise<voi
     { consent_token: consentTokenFrom(await consentPage.text()), decision: 'approve' },
     jwt,
   )
+
   expect(approved.status).toBe(302)
 
   browser.clientIp = '203.0.113.244'
   const settingsResponse = await settings(browser, { slug: workspace.slug, jwt })
+
   await expect(settingsResponse.json()).resolves.toStrictEqual([])
 
   browser.clientIp = '203.0.113.245'
@@ -67,6 +69,7 @@ const hideUnredeemedConsent = async ({ browser }: OAuthTestContext): Promise<voi
   browser.clientIp = '203.0.113.246'
   const grantsResponse = await settings(browser, { slug: workspace.slug, jwt })
   const grants = await grantsResponse.json<{ expiresAt: number }[]>()
+
   expect(grants).toHaveLength(1)
   expect(grants[0].expiresAt).toBeGreaterThan(currentEpochSeconds())
 }
@@ -78,6 +81,7 @@ const revokeConnectorAccess = async ({ browser }: OAuthTestContext): Promise<voi
   await seedMember(workspace.id, user.id, 'member')
 
   const { tokens } = await connect(browser, { email, workspaceId: workspace.id })
+
   await expect(mcpCall(workspace.id, tokens.access_token, { name: 'list_projects' })).resolves.toHaveProperty(
     'status',
     200,
@@ -89,6 +93,7 @@ const revokeConnectorAccess = async ({ browser }: OAuthTestContext): Promise<voi
   const [grant] = await listed.json<{ id: string }[]>()
 
   const revoked = await settings(browser, { slug: workspace.slug, jwt }, grant.id)
+
   expect(revoked.status).toBe(200)
 
   /*
@@ -99,7 +104,9 @@ const revokeConnectorAccess = async ({ browser }: OAuthTestContext): Promise<voi
     'status',
     401,
   )
+
   const settingsResponse = await settings(browser, { slug: workspace.slug, jwt })
+
   await expect(settingsResponse.json()).resolves.toStrictEqual([])
 }
 
@@ -117,15 +124,19 @@ const isolateWorkspaceGrants = async ({ browser }: OAuthTestContext): Promise<vo
   const jwt = await accessJwt(browser, email)
   const listed = await settings(browser, { slug: second.slug, jwt })
   const [grant] = await listed.json<{ id: string }[]>()
+
   expect(isNonEmptyText(grant.id)).toBe(true)
 
   const settingsResponse = await settings(browser, { slug: first.slug, jwt })
+
   await expect(settingsResponse.json()).resolves.toStrictEqual([])
+
   /*
    * Revoking it from the wrong workspace would disconnect a client this page never
    * showed the user.
    */
   const crossed = await settings(browser, { slug: first.slug, jwt }, grant.id)
+
   expect(crossed.status).toBe(404)
 }
 
@@ -146,6 +157,7 @@ const isolateMemberConnectors = async ({ browser }: OAuthTestContext): Promise<v
    * workspace does not confer visibility into it.
    */
   const settingsResponse = await settings(browser, { slug: workspace.slug, jwt: await accessJwt(browser, other) })
+
   await expect(settingsResponse.json()).resolves.toStrictEqual([])
 }
 
@@ -186,8 +198,11 @@ describe('oauth authorization and grant lifecycle', () => {
 
       browser.clientIp = '203.0.113.240'
       const res = await settings(browser, { slug: workspace.slug, jwt: await accessJwt(browser, email) })
+
       expect(res.status).toBe(200)
+
       const grants = await res.json<{ id: string; client: string; clientId: string; scopes: string[] }[]>()
+
       expect(grants).toHaveLength(1)
       expect(grants[0]).toMatchObject({ clientId, scopes: ['projektor:read'], client: clientId })
       /*
@@ -207,16 +222,19 @@ describe('oauth authorization and grant lifecycle', () => {
      */
     test<OAuthTestContext>('hides a consent the client never came back to redeem', async (context) => {
       expect.hasAssertions()
+
       await hideUnredeemedConsent(context)
     })
 
     test<OAuthTestContext>('withdrawing a connector kills its token on the next request', async (context) => {
       expect.hasAssertions()
+
       await revokeConnectorAccess(context)
     })
 
     test<OAuthTestContext>("keeps grants for another workspace off this workspace's page, and out of its reach", async (context) => {
       expect.hasAssertions()
+
       await isolateWorkspaceGrants(context)
     })
 
@@ -233,6 +251,7 @@ describe('oauth authorization and grant lifecycle', () => {
         const res = await fetchNativeApi(`${HOST}/api/workspaces/${workspace.slug}/connectors`, {
           headers: browserHeaders(browser, { 'X-Workspace-Slug': workspace.slug }),
         })
+
         expect(res.status).toBe(403)
       } finally {
         env.PUBLIC_READ_ONLY = undefined
@@ -241,6 +260,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test<OAuthTestContext>("does not show one member's connectors to another", async (context) => {
       expect.hasAssertions()
+
       await isolateMemberConnectors(context)
     })
   })
@@ -248,6 +268,7 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('the scheduled purge', () => {
     test<OAuthTestContext>('clears dead OAuth records without touching a live grant', async (context) => {
       expect.hasAssertions()
+
       await purgeExpiredRecords(context)
     })
   })

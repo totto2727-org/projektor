@@ -97,9 +97,11 @@ const descriptionOf = (sqlite: SettingsFixture['sqlite'], id: string): unknown =
 describe('native workspace group settings', () => {
   test('renders owner controls and shows only the selected workspace groups', async () => {
     expect.hasAssertions()
+
     const { request, groups } = fixture()
     const response = await request(listPath)
     const html = await response.text()
+
     expect({
       status: response.status,
       cache: response.headers.get('cache-control'),
@@ -107,9 +109,12 @@ describe('native workspace group settings', () => {
     }).toStrictEqual({ status: HTTP_OK, cache: 'private, no-store', referrer: 'same-origin' })
     expect(html).toContain('Operations')
     expect(html).not.toContain('Private group')
+
     await inspectPage(GroupsPage, groups, (root) => {
       expect(Locator.get(root, HtmlLocator.role('heading', { level: 1, name: 'Groups' }))).toBeDefined()
+
       const paths = [CREATE_GROUP_PATH, RENAME_GROUP_PATH, DESCRIBE_GROUP_PATH, DELETE_GROUP_PATH]
+
       expect(paths.map((path) => Locator.all(root, formAt(path)).map(({ attrs }) => attrs?.method))).toStrictEqual([
         ['post'],
         ['post', 'post'],
@@ -124,6 +129,7 @@ describe('native workspace group settings', () => {
     const listing = await request(listPath)
     const html = await listing.text()
     const mutation = await request(RENAME_GROUP_PATH, post({ groupId: 'local', name: 'Forgery' }))
+
     expect([listing.status, mutation.status]).toStrictEqual([HTTP_OK, HTTP_FORBIDDEN])
     expect(html).toContain('Operations')
     expect(html).not.toContain('Unassigned')
@@ -140,6 +146,7 @@ describe('native workspace group settings', () => {
     const listing = await request(listPath)
     const html = await listing.text()
     const statuses = [created, renamed, described, cleared].map((response) => response.status)
+
     expect(statuses).toStrictEqual([HTTP_SEE_OTHER, HTTP_SEE_OTHER, HTTP_SEE_OTHER, HTTP_SEE_OTHER])
     expect({
       redirect: created.headers.get('location'),
@@ -158,6 +165,7 @@ describe('native workspace group settings', () => {
     const foreign = await request(DELETE_GROUP_PATH, post({ ...confirmation, workspaceSlug: 'beta' }))
     const removed = await request(DELETE_GROUP_PATH, post(confirmation))
     const rows = sqlite.prepare('SELECT id FROM user_groups ORDER BY id').all()
+
     expect([unconfirmed.status, crossOrigin.status, foreign.status, removed.status]).toStrictEqual([
       HTTP_BAD_REQUEST,
       HTTP_FORBIDDEN,
@@ -172,6 +180,7 @@ describe('native workspace group settings', () => {
     const { request, sqlite } = fixture()
     sqlite.exec("INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('w2','u1','owner',1)")
     const response = await request(GROUPS_PATH)
+
     expect(response.status).toBe(HTTP_OK)
     await expect(response.text()).resolves.toContain(`href="${listPath}">Alpha</a>`)
   })
@@ -180,12 +189,14 @@ describe('native workspace group settings', () => {
 describe('native group access settings', () => {
   test('lists available workspace members, adds one and removes them again', async () => {
     expect.hasAssertions()
+
     const { request, groups, sqlite } = fixture()
     await inspectPage(GroupsPage, groups, (root) => {
       const groupId = Locator.and(Locator.attr('name', 'groupId'), Locator.attr('value', 'local'))
       const form = Locator.all(root, formAt(ADD_MEMBER_PATH)).find((item) => Locator.query(item, groupId))
       assert.isDefined(form)
       const select = Locator.get(form, Locator.and(Locator.tag('select'), Locator.attr('name', 'userId')))
+
       expect(Locator.all(select, Locator.tag('option')).map((option) => HtmlLocator.value(option))).toStrictEqual([
         '',
         'u1',
@@ -195,6 +206,7 @@ describe('native group access settings', () => {
     const added = await request(ADD_MEMBER_PATH, post(input))
     await inspectPage(GroupsPage, groups, (root) => {
       const removedMember = Locator.inside(formAt(REMOVE_MEMBER_PATH), Locator.attr('value', 'u1'))
+
       expect(Locator.get(root, removedMember)).toBeDefined()
     })
     const denied = await request(REMOVE_MEMBER_PATH, post(input, 'https://other.example'))
@@ -202,6 +214,7 @@ describe('native group access settings', () => {
     const remaining = sqlite
       .prepare("SELECT user_id FROM user_group_members WHERE group_id = 'local' ORDER BY user_id")
       .all()
+
     expect([added.status, denied.status, removed.status]).toStrictEqual([
       HTTP_SEE_OTHER,
       HTTP_FORBIDDEN,
@@ -212,18 +225,21 @@ describe('native group access settings', () => {
 
   test('sets, updates and removes a project grant, rejecting a foreign workspace project', async () => {
     expect.hasAssertions()
+
     const { request, groups, sqlite } = fixture()
     const input = { groupId: 'local', projectId: 'p1' }
     const set = await request(SET_GRANT_PATH, post({ ...input, role: 'viewer' }))
     const update = await request(SET_GRANT_PATH, post({ ...input, role: 'member' }))
     await inspectPage(GroupsPage, groups, (root) => {
       const project = Locator.inside(formAt(REMOVE_GRANT_PATH), Locator.attr('name', 'projectId'))
+
       expect(HtmlLocator.value(Locator.get(root, project))).toBe('p1')
     })
     const foreign = await request(SET_GRANT_PATH, post({ ...input, projectId: 'foreign', role: 'admin' }))
     const before = sqlite.prepare("SELECT project_id, role FROM group_project_grants WHERE group_id = 'local'").all()
     const removed = await request(REMOVE_GRANT_PATH, post(input))
     const after = sqlite.prepare("SELECT project_id FROM group_project_grants WHERE group_id = 'local'").all()
+
     expect([set.status, update.status, foreign.status, removed.status]).toStrictEqual([
       HTTP_SEE_OTHER,
       HTTP_SEE_OTHER,
@@ -240,24 +256,31 @@ describe('native workspace members overview', () => {
 
   test('shows workspace roles and group access with ordinary links for an admin', async () => {
     expect.hasAssertions()
+
     const { request, groups } = fixture()
     const membersUrl = groupsUrl('alpha', 'members')
     const response = await request(membersUrl)
+
     expect({ status: response.status, referrer: response.headers.get('referrer-policy') }).toStrictEqual({
       status: HTTP_OK,
       referrer: 'no-referrer',
     })
+
     const html = await response.text()
+
     expect(html).toContain('Workspace members')
     expect(html).toContain('Groups: Operations')
     expect(html).toContain('All projects')
+
     const membersLink = HtmlLocator.role('link', { name: 'Members' })
     await inspectPage(GroupsPage, groups, (root) => {
       expect(Locator.get(root, membersLink).attrs?.href).toBe(membersUrl)
     })
     await inspectPage(MembersPage, groups, (root) => {
       expect(Locator.get(root, membersLink).attrs).toMatchObject({ href: membersUrl, 'aria-current': 'page' })
+
       const rows = Locator.all(root, HtmlLocator.role('listitem')).map((row) => Locator.textOf(row))
+
       expect(rows).toStrictEqual(
         expect.arrayContaining([
           expect.stringMatching(/member@example.test.*Groups: Operations/u),
@@ -272,6 +295,7 @@ describe('native workspace members overview', () => {
     const response = await request(groupsUrl('alpha', 'members'))
     const html = await response.text()
     const invalid = await request(`${listPath}&view=invalid`)
+
     expect(response.status).toBe(HTTP_OK)
     expect(html).toMatch(/<h1\b[^>]*>Groups<\/h1>/u)
     expect(html).not.toContain('owner@example.test')

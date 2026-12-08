@@ -48,6 +48,7 @@ const requireConsentSecret = async ({
   env.JWT_SECRET = ''
   try {
     const res = await fetchConsentPage(browser, { email, workspaceId })
+
     expect(res.status).toBe(500)
     await expect(res.text()).resolves.toContain('JWT_SECRET')
   } finally {
@@ -165,11 +166,13 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test<ConsentTestContext>('does not name a redirect origin on a page with no form to submit', async (context) => {
       expect.hasAssertions()
+
       await omitUnusedRedirectOrigin(context)
     })
 
     test<ConsentTestContext>('refuses to process consent at all when JWT_SECRET is unset', async (context) => {
       expect.hasAssertions()
+
       await requireConsentSecret(context)
     })
   })
@@ -177,6 +180,7 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('workspace confinement survives a header that says otherwise', () => {
     test<OAuthTestContext>('403s an OAuth token aimed at its own workspace but labelled as another', async (context) => {
       expect.hasAssertions()
+
       await rejectCrossWorkspaceHeaders(context)
     })
   })
@@ -184,11 +188,13 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('existing credentials are untouched by the provider', () => {
     test('a pk_ API token still reaches the MCP endpoint', async () => {
       expect.hasAssertions()
+
       await acceptExistingApiToken()
     })
 
     test<OAuthTestContext>("an unauthenticated MCP request still gets projektor's own 401 challenge", async (context) => {
       expect.hasAssertions()
+
       await challengeAnonymousMcpClient(context)
     })
   })

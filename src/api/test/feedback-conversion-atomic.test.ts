@@ -69,17 +69,23 @@ describe('native D1 atomic feedback conversion', () => {
       runTestEffect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: id })),
       runTestEffect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: id })),
     ])
+
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
+
     const issues = await env.DB.prepare('SELECT id,number FROM issues WHERE project_id=?')
       .bind(testFixture.projectId)
       .all<{ id: string; number: number }>()
+
     expect(issues.results).toMatchObject([{ number: 1 }])
+
     const [issue] = issues.results
     assert.exists(issue)
+
     await expect(
       env.DB.prepare('SELECT linked_issue_id FROM feedback WHERE id=?').bind(id).first('linked_issue_id'),
     ).resolves.toBe(issue.id)
+
     const ftsCount = await env.DB.prepare('SELECT COUNT(*) AS n FROM issues_fts WHERE workspace_id=?')
       .bind(testFixture.workspaceId)
       .first('n')
@@ -88,6 +94,7 @@ describe('native D1 atomic feedback conversion', () => {
     )
       .bind(testFixture.workspaceId)
       .first('n')
+
     expect({ ftsCount, activityCount }).toStrictEqual({ ftsCount: 1, activityCount: 1 })
   })
 
@@ -99,6 +106,7 @@ describe('native D1 atomic feedback conversion', () => {
       WHEN OLD.id='${id}' BEGIN SELECT RAISE(ABORT,'feedback link failure'); END`).run()
     try {
       const conversion = runTestEffect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: id }))
+
       await expect(conversion).rejects.toThrow('feedback link failure')
       await expect(
         env.DB.prepare('SELECT COUNT(*) AS n FROM issues WHERE project_id=?').bind(testFixture.projectId).first('n'),
@@ -117,6 +125,7 @@ describe('native D1 atomic feedback conversion', () => {
       await env.DB.prepare(`DROP TRIGGER ${trigger}`).run()
     }
     const retry = runTestEffect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: id }))
+
     await expect(retry).resolves.toMatchObject({ number: 1 })
   })
 
@@ -137,6 +146,7 @@ describe('native D1 atomic feedback conversion', () => {
       )
     })
     const conversion = bulkConvertToIssue(testFixture.ctx, { projectId: testFixture.projectId, feedbackIds: ids })
+
     await expect(runTestEffect(conversion)).resolves.toMatchObject({
       convertedCount: 500,
       number: 1,

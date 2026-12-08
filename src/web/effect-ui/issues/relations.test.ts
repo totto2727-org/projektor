@@ -40,14 +40,18 @@ describe('native issue relations', () => {
     const { request } = database
     const form = createForm({ type: 'blocked_by', target: ' b-1 ' })
     const created = await request(CREATE_RELATION_PATH, form)
+
     expect([created.status, created.headers.get('location')]).toStrictEqual([HTTP_SEE_OTHER, sourceRelations])
     expect(rows(database)).toStrictEqual([{ source_issue_id: 'issue-b', target_issue_id: 'issue-a', type: 'blocks' }])
+
     const [source, target] = await Promise.all([request(detailPath), request(targetDetail)])
     const sourceHtml = await source.text()
+
     expect(sourceHtml).toContain(`<span>Blocked by</span><a class="underline break-words" href="${targetDetail}">`)
     await expect(target.text()).resolves.toContain(
       `<span>Blocks</span><a class="underline break-words" href="${detailPath}">`,
     )
+
     const linkId = database.sqlite.prepare('SELECT id FROM issue_links').get()?.id
     assert(Predicate.isString(linkId))
     const removed = await request(
@@ -57,6 +61,7 @@ describe('native issue relations', () => {
         linkId,
       }),
     )
+
     expect([removed.status, removed.headers.get('location'), rows(database)]).toStrictEqual([
       HTTP_SEE_OTHER,
       sourceRelations,
@@ -70,17 +75,26 @@ describe('native issue relations', () => {
     const form = createForm({ target: 'B-1', returnTo: 'https://untrusted.example' })
     const first = await request(CREATE_RELATION_PATH, form)
     const duplicate = await request(CREATE_RELATION_PATH, form)
+
     expect([first.status, duplicate.status]).toStrictEqual([HTTP_SEE_OTHER, HTTP_CONFLICT])
+
     const conflict = await duplicate.text()
+
     expect(conflict).toContain('<p role="alert">This link already exists</p>')
+
     expectRecovery(conflict, 'B-1')
     const malformed = createForm({ target: '<invalid>', type: 'script' })
     const failure = await request(CREATE_RELATION_PATH, malformed)
+
     expect(failure.status).toBe(HTTP_BAD_REQUEST)
+
     expectRecovery(await failure.text(), '&lt;invalid&gt;')
+
     expect(rows(database)).toHaveLength(1)
   })
+})
 
+describe('native issue relations (continued)', () => {
   test('scopes visibility and both mutation endpoints to the current issue, workspace, and visible links', async () => {
     const database = fixture()
     const { request, sqlite, insertIssue } = database
@@ -91,11 +105,14 @@ describe('native issue relations', () => {
         ('${unrelatedLink}','workspace-a','issue-b','another-visible','relates_to','user-a',1);
     `)
     const page = await readPage(request(detailPath))
+
     expect(page).toContain('No related issues.')
+
     const hidden = await request(CREATE_RELATION_PATH, createForm({ target: 'H-1' }))
     const otherWorkspace = await request(CREATE_RELATION_PATH, createForm({ target: 'O-1' }))
     const forged = await request(REMOVE_RELATION_PATH, removeForm(unrelatedLink))
     const hiddenRemove = await request(REMOVE_RELATION_PATH, removeForm(hiddenLink))
+
     expect([hidden.status, otherWorkspace.status, forged.status, hiddenRemove.status]).toStrictEqual([
       HTTP_NOT_FOUND,
       HTTP_NOT_FOUND,
@@ -110,9 +127,12 @@ describe('native issue relations', () => {
     const { request, sqlite } = database
     const form = createForm({ target: 'B-1' })
     const foreign = await request(CREATE_RELATION_PATH, { ...form, headers: { origin: 'https://untrusted.example' } })
+
     expect(foreign.status).toBe(HTTP_FORBIDDEN)
+
     sqlite.exec("UPDATE group_project_grants SET role = 'viewer' WHERE project_id = 'project-b'")
     const denied = await request(CREATE_RELATION_PATH, form)
+
     expect(denied.status).toBe(HTTP_FORBIDDEN)
     expect(rows(database)).toStrictEqual([])
   })

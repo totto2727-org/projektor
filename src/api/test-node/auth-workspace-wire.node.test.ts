@@ -105,15 +105,20 @@ describe('authenticated workspace reply', () => {
   test('omits both workspace keys for a personal token without broadening its scope', async () => {
     const fixture = await setup()
     const wire = await fixture.authenticate({ requestUrl: URL, method: 'GET', bearer: PERSONAL_TOKEN })
+
     expect(wire).not.toMatch(/"(?:tokenWorkspaceId|workspaceId)"/u)
+
     const credential = { bearer: PERSONAL_TOKEN }
     const memberWorkspace = await fixture.request(credential, 'other')
+
     expect(memberWorkspace.status).toBe(200)
     await expect(memberWorkspace.json()).resolves.toMatchObject({
       workspace: 'other',
       principal: { auth: { method: 'pat', scopes: ['read'] }, tokenScopes: ['read'] },
     })
+
     const unauthorizedWrite = await fixture.request(credential, 'other', 'POST')
+
     expect(unauthorizedWrite.status).toBe(403)
     await expect(unauthorizedWrite.json()).resolves.toStrictEqual({ error: "Token lacks 'write' scope" })
   })
@@ -121,9 +126,12 @@ describe('authenticated workspace reply', () => {
   test('omits workspace and scope keys for a browser session governed by membership', async () => {
     const fixture = await setup('development')
     const wire = await fixture.authenticate({ requestUrl: URL, method: 'GET' })
+
     expect(wire).toContain('"method":"dev"')
     expect(wire).not.toMatch(/"(?:tokenWorkspaceId|workspaceId|tokenScopes)"/u)
+
     const anotherMemberWorkspace = await fixture.request(undefined, 'other', 'POST')
+
     expect(anotherMemberWorkspace.status).toBe(200)
     await expect(anotherMemberWorkspace.json()).resolves.toMatchObject({
       workspace: 'other',
@@ -137,6 +145,7 @@ describe('authenticated workspace reply', () => {
   ])('preserves $method workspace confinement and read scope across HTTP and Core', async (credential) => {
     const fixture = await setup()
     const allowed = await fixture.request(credential, 'bound')
+
     expect(allowed.status).toBe(200)
     await expect(allowed.json()).resolves.toMatchObject({
       workspace: 'bound',
@@ -146,10 +155,14 @@ describe('authenticated workspace reply', () => {
         tokenScopes: ['read'],
       },
     })
+
     const mismatch = await fixture.request(credential, 'other')
+
     expect(mismatch.status).toBe(403)
     await expect(mismatch.json()).resolves.toStrictEqual({ error: 'Forbidden' })
+
     const unauthorizedWrite = await fixture.request(credential, 'bound', 'POST')
+
     expect(unauthorizedWrite.status).toBe(403)
   })
 })

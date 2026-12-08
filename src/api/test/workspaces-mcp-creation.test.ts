@@ -21,10 +21,12 @@ describe('workspaces MCP', () => {
     )
 
     expect('error' in res).toBe(false)
+
     const created = parseNativeMcpText(
       res.result.content[0].text,
       Schema.Struct({ id: Schema.String, name: Schema.String, slug: Schema.String }),
     )
+
     expect(isNonEmptyText(created.id)).toBe(true)
     expect(created.name).toBe('New Workspace')
     expect(created.slug).toBe('new-ws')
@@ -40,6 +42,7 @@ describe('workspaces MCP', () => {
     )
 
     expect('error' in res).toBe(false)
+
     const created = parseNativeMcpText(res.result.content[0].text, IdResponse)
 
     // Caller should be able to list it via list_workspaces
@@ -49,6 +52,7 @@ describe('workspaces MCP', () => {
       Schema.Array(Schema.Struct({ id: Schema.String, role: Schema.String })).pipe(Schema.mutable),
     )
     const newWs = workspaces.find((workspace) => workspace.id === created.id)
+
     expect(newWs).toBeDefined()
     expect(newWs?.role).toBe('owner')
   })
@@ -66,6 +70,7 @@ describe('workspaces MCP', () => {
       { arguments: { name: 'Second', slug: 'dup-slug' }, name: 'create_workspace' },
       userHeaders,
     )
+
     expect(toolError(res)?.code).toBe('conflict')
     expect(toolError(res)?.message).toBe('Slug already taken')
   })
@@ -74,6 +79,7 @@ describe('workspaces MCP', () => {
     workspaceFixture: { userHeaders, workspaceId },
   }) => {
     const res = await mcpCall(workspaceId, { arguments: { name: 'No Slug' }, name: 'create_workspace' }, userHeaders)
+
     expect(toolError(res)?.code).toBe('validation')
   })
 })

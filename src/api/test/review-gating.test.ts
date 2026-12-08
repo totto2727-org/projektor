@@ -133,6 +133,7 @@ describe('review gating: completion reports (PROJ-254/287/289/292/293/375)', () 
     await seedAgentLease({ token, workspaceId }, issue.id)
 
     const res = await patch({ slug, token }, issue.id, { status: 'in_review' })
+
     expect(res.status).toBe(400)
   })
 
@@ -143,9 +144,12 @@ describe('review gating: completion reports (PROJ-254/287/289/292/293/375)', () 
     await seedAgentLease({ token, workspaceId }, issue.id)
 
     const res = await patch({ slug, token }, issue.id, { status: 'in_review', completionReport: report })
+
     expect(res.status).toBe(200)
     await expect(completionReportAtOf(issue.id)).resolves.toStrictEqual(expect.any(Number))
+
     const result = await commentBodies({ slug, token }, issue.id)
+
     expect(result.some((body) => body.includes('Did the thing'))).toBe(true)
   })
 
@@ -159,8 +163,11 @@ describe('review gating: completion reports (PROJ-254/287/289/292/293/375)', () 
       status: 'in_review',
       completionReport: { ...report, prLink: 'pending combined PR...' },
     })
+
     expect(res.status).toBe(200)
+
     const bodies = await commentBodies({ slug, token }, issue.id)
+
     expect(bodies.some((body) => body.includes('Did the thing'))).toBe(true)
     expect(bodies.some((body) => body.includes('**PR:**'))).toBe(false)
   })
@@ -173,8 +180,11 @@ describe('review gating: completion reports (PROJ-254/287/289/292/293/375)', () 
 
     const prLink = 'https://github.com/TAJD/projektor/pull/99'
     const res = await patch({ slug, token }, issue.id, { status: 'in_review', completionReport: { ...report, prLink } })
+
     expect(res.status).toBe(200)
+
     const result = await commentBodies({ slug, token }, issue.id)
+
     expect(result.some((body) => body.includes(prLink))).toBe(true)
   })
 
@@ -190,8 +200,11 @@ describe('review gating: completion reports (PROJ-254/287/289/292/293/375)', () 
       status: 'in_review',
       completionReport: { ...report, prLink: 'github.com/TAJD/projektor/pull/99' },
     })
+
     expect(res.status).toBe(200)
+
     const result = await commentBodies({ slug, token }, issue.id)
+
     expect(result.some((body) => body.includes('**PR:**'))).toBe(false)
   })
 
@@ -208,6 +221,7 @@ describe('review gating: agent and human completion', () => {
     const { agentSessionId } = await seedAgentLease({ token, workspaceId }, issue.id)
 
     const res = await patch({ slug, token }, issue.id, { status: 'done', agentSessionId, completionReport: report })
+
     expect(res.status).toBe(200)
   })
 
@@ -218,6 +232,7 @@ describe('review gating: agent and human completion', () => {
     const { agentSessionId } = await seedAgentLease({ token, workspaceId }, issue.id)
 
     await patch({ slug, token }, issue.id, { status: 'done', agentSessionId, completionReport: report })
+
     await expect(needsAuditOf(issue.id)).resolves.toBe(true)
   })
 
@@ -235,6 +250,7 @@ describe('review gating: agent and human completion', () => {
         verification: 'https://github.com/TAJD/projektor/pull/93 — CI green',
       },
     })
+
     await expect(needsAuditOf(issue.id)).resolves.toBe(false)
   })
 
@@ -245,6 +261,7 @@ describe('review gating: agent and human completion', () => {
     await seedAgentLease({ token, workspaceId }, issue.id, { live: false })
 
     await patch({ slug, token }, issue.id, { status: 'done', completionReport: report })
+
     await expect(needsAuditOf(issue.id)).resolves.toBe(false)
   })
 
@@ -260,6 +277,7 @@ describe('review gating: agent and human completion', () => {
       agentSessionId: await runTestEffect(fixtureUuid),
       completionReport: report,
     })
+
     await expect(needsAuditOf(issue.id)).resolves.toBe(false)
   })
 
@@ -278,6 +296,7 @@ describe('review gating: agent and human completion', () => {
     })
 
     const res = await patch({ slug, token }, issue.id, { status: 'done', agentSessionId, completionReport: report })
+
     expect(res.status).toBe(200)
     await expect(needsAuditOf(issue.id)).resolves.toBe(true)
   })
@@ -294,6 +313,7 @@ describe('review gating: previous work and custom status', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Plain human close' })
 
     const res = await patch({ slug, token }, issue.id, { status: 'done' })
+
     expect(res.status).toBe(200)
   })
 
@@ -304,8 +324,11 @@ describe('review gating: previous work and custom status', () => {
     await seedAgentLease({ token, workspaceId }, issue.id, { live: false })
 
     const result = await patch({ slug, token }, issue.id, { status: 'done' })
+
     expect(result.status).toBe(400)
+
     const resolvedValue = await patch({ slug, token }, issue.id, { status: 'done', completionReport: report })
+
     expect(resolvedValue.status).toBe(200)
   })
 
@@ -324,8 +347,11 @@ describe('review gating: previous work and custom status', () => {
     })
 
     const response = await patch({ slug, token }, issue.id, { statusId: custom.id })
+
     expect(response.status).toBe(400)
+
     const apiResponse = await patch({ slug, token }, issue.id, { statusId: custom.id, completionReport: report })
+
     expect(apiResponse.status).toBe(200)
   })
 
@@ -352,6 +378,7 @@ describe('review gating: previous work and custom status', () => {
       res,
       Schema.Struct({ error: Schema.optional(Schema.Unknown), result: Schema.optional(Schema.Unknown) }),
     )
+
     expect(body.error).toBeUndefined()
     expect(body.result).toBeDefined()
     await expect(needsAuditOf(issue.id)).resolves.toBe(true)
@@ -374,6 +401,7 @@ describe('review gating: audit filtering and heartbeat', () => {
     const resShape = Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable) })
     const { items } = await readNativeJson(res, resShape)
     const ids = items.map((item) => item.id)
+
     expect(ids).toContain(flagged.id)
     expect(ids).not.toContain(clean.id)
   })
@@ -393,6 +421,7 @@ describe('review gating: audit filtering and heartbeat', () => {
     const resShape = Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable) })
     const { items } = await readNativeJson(res, resShape)
     const ids = items.map((item) => item.id)
+
     expect(ids).toContain(clean.id)
     expect(ids).not.toContain(flagged.id)
   })
@@ -405,9 +434,12 @@ describe('review gating: audit filtering and heartbeat', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Pre-stamp attempt' })
 
     const res = await patch({ slug, token }, issue.id, { title: 'Renamed', completionReport: report })
+
     expect(res.status).toBe(200)
     await expect(completionReportAtOf(issue.id)).resolves.toBeNull()
+
     const result = await commentBodies({ slug, token }, issue.id)
+
     expect(result.some((body) => body.includes('Did the thing'))).toBe(false)
   })
 
@@ -422,6 +454,7 @@ describe('review gating: audit filtering and heartbeat', () => {
     await env.DB.prepare('UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?').bind(backdated, live).run()
 
     const res = await patch({ slug, token }, issue.id, { title: 'Renamed by agent', agentSessionId: live })
+
     expect(res.status).toBe(200)
     await expect(heartbeatOf(live)).resolves.toBeGreaterThan(backdated)
 
@@ -430,6 +463,7 @@ describe('review gating: audit filtering and heartbeat', () => {
     const deadBefore = await heartbeatOf(dead)
 
     const res2 = await patch({ slug, token }, issue2.id, { title: 'Renamed anyway', agentSessionId: dead })
+
     expect(res2.status).toBe(200)
     await expect(heartbeatOf(dead)).resolves.toBe(deadBefore)
   })

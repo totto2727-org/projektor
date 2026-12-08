@@ -11,15 +11,21 @@ import { fetchNativeApi } from './native-fetch.ts'
 describe('handles GET /health', () => {
   test('returns 200 ok', async () => {
     const res = await fetchNativeApi('http://localhost/health')
+
     expect(res.status).toBe(200)
+
     const body = await res.json()
+
     expect(body).toStrictEqual({ ok: true })
   })
 
   test('is also reachable under /api/health (open, no auth)', async () => {
     const res = await fetchNativeApi('http://localhost/api/health')
+
     expect(res.status).toBe(200)
+
     const body = await res.json()
+
     expect(body).toStrictEqual({ ok: true })
   })
 
@@ -34,6 +40,7 @@ describe('handles GET /health', () => {
       Effect.provideService(FetchHttpClient.Fetch, fetchNativeApi),
     )
     const { health, brand } = await runTestEffect(readStatus)
+
     expect(health).toStrictEqual({ ok: true })
     expect(brand.name).not.toBe('')
   })
@@ -44,6 +51,7 @@ describe('auth middleware', () => {
     const res = await fetchNativeApi('http://localhost/api/issues', {
       headers: { 'X-Workspace-Slug': 'anything' },
     })
+
     expect(res.status).toBe(401)
   })
 
@@ -54,6 +62,7 @@ describe('auth middleware', () => {
         'X-Workspace-Slug': 'anything',
       },
     })
+
     expect(res.status).toBe(401)
   })
 })
@@ -68,31 +77,37 @@ describe('auth middleware', () => {
 describe('covers SPA catch-all (ASSETS absent in test env)', () => {
   test('returns 404 for unmatched non-API paths', async () => {
     const res = await fetchNativeApi('http://localhost/some-random-path')
+
     expect(res.status).toBe(404)
   })
 
   test('returns 404 for issue pretty-URL paths (ASSETS absent in test env)', async () => {
     const res = await fetchNativeApi('http://localhost/projects/PROJ/issues/87/some-title')
+
     expect(res.status).toBe(404)
   })
 
   test('does not intercept /api/health — still returns 200', async () => {
     const res = await fetchNativeApi('http://localhost/api/health')
+
     expect(res.status).toBe(200)
   })
 
   test('does not intercept /health — still returns 200', async () => {
     const res = await fetchNativeApi('http://localhost/health')
+
     expect(res.status).toBe(200)
   })
 
   test('returns 404 for /wiki/:slug pretty-URL paths (ASSETS absent in test env)', async () => {
     const res = await fetchNativeApi('http://localhost/wiki/some-page')
+
     expect(res.status).toBe(404)
   })
 
   test('returns 404 for the legacy /wiki?slug= redirect route (ASSETS absent in test env)', async () => {
     const res = await fetchNativeApi('http://localhost/wiki?slug=some-page')
+
     expect(res.status).toBe(404)
   })
 })

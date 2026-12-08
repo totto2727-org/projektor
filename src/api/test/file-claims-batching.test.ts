@@ -193,7 +193,9 @@ describe('claim_files write batching', () => {
 
   test('overrides contended and reclaims stale paths through native REST', async () => {
     const { token, slug, issueId, paths } = await seedClaimBatch('')
+
     expect(paths).toHaveLength(100)
+
     const res = await fetchNativeApi('http://localhost/api/file-claims', {
       body: JSON.stringify({ issueId, paths, force: true }),
       headers: authHeaders(token, slug),
@@ -201,7 +203,9 @@ describe('claim_files write batching', () => {
     })
 
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, ApiResults.apiClaimFiles)
+
     expect({
       created: body.created.length,
       overridden: body.overridden.length,
@@ -211,7 +215,9 @@ describe('claim_files write batching', () => {
 
   test('overrides contended and reclaims stale paths through shared command', async () => {
     const { workspaceId, userId, issueId, paths } = await seedClaimBatch('')
+
     expect(paths).toHaveLength(100)
+
     const tracker = trackD1RoundTrips()
     const body = await runTestEffect(
       claimFiles(createFixtureServiceContext({ workspaceId, userId, role: 'member' }), {
@@ -222,6 +228,7 @@ describe('claim_files write batching', () => {
     )
     const roundTrips = tracker.count()
     tracker.restore()
+
     expect({
       created: body.created.length,
       overridden: body.overridden.length,
@@ -238,6 +245,7 @@ describe('claim_files write batching', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(409)
 
     await expect(rejectedClaimState(issueId)).resolves.toStrictEqual({ fresh: 0, stale: 'expired', conflicts: 10 })
@@ -247,9 +255,12 @@ describe('claim_files write batching', () => {
     const { workspaceId, userId, issueId, paths } = await seedClaimBatch('r')
     const tracker = trackD1RoundTrips()
     const ctx = createFixtureServiceContext({ workspaceId, userId, role: 'member' })
+
     await expect(runTestEffect(claimFiles(ctx, { issueId, paths }))).rejects.toMatchObject({ kind: 'conflict' })
+
     const roundTrips = tracker.count()
     tracker.restore()
+
     expect(roundTrips).toBeGreaterThan(0)
     expect(roundTrips).toBeLessThanOrEqual(10)
 
@@ -266,7 +277,9 @@ describe('release_files write batching', () => {
 
   test('releases 100 claimed paths through native REST', async () => {
     const { token, slug, issueId, paths, claimRes } = await seedReleaseBatch()
+
     expect(claimRes.status).toBe(201)
+
     const res = await fetchNativeApi('http://localhost/api/file-claims/release', {
       body: JSON.stringify({ issueId, paths }),
       headers: authHeaders(token, slug),
@@ -274,17 +287,21 @@ describe('release_files write batching', () => {
     })
 
     expect(res.status).toBe(200)
+
     const bodyShape = Schema.Struct({
       count: Schema.Number,
       released: Schema.Array(Schema.Struct({ path: Schema.String })).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.count).toBe(100)
   })
 
   test('releases 100 claimed paths through shared command', async () => {
     const { workspaceId, userId, issueId, paths, claimRes } = await seedReleaseBatch()
+
     expect(claimRes.status).toBe(201)
+
     const tracker = trackD1RoundTrips()
     const body = await releaseFiles(createFixtureServiceContext({ workspaceId, userId, role: 'member' }), {
       issueId,
@@ -292,6 +309,7 @@ describe('release_files write batching', () => {
     })
     const roundTrips = tracker.count()
     tracker.restore()
+
     expect(body.count).toBe(100)
     expect(roundTrips).toBeGreaterThan(0)
     expect(roundTrips).toBeLessThanOrEqual(8)
@@ -305,6 +323,7 @@ describe('release_files write batching', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(claimRes.status).toBe(201)
 
     simulateConcurrentRelease('src/race-0.ts')
@@ -323,18 +342,24 @@ describe('release_files write batching', () => {
       count: 4,
       includesRacedPath: false,
     })
+
     const raced = await env.DB.prepare('SELECT released_at, release_reason FROM issue_file_claims WHERE path = ?')
       .bind('src/race-0.ts')
       .first()
+
     expect(raced).toStrictEqual({ release_reason: 'expired', released_at: 1 })
+
     const observed = await fetchNativeApi('http://localhost/api/file-claims?includeStale=true', {
       headers: authHeaders(token, slug),
     })
+
     expect(observed.status).toBe(200)
+
     const listedShape = Schema.Struct({
       items: Schema.Array(Schema.Struct({ path: Schema.String })).pipe(Schema.mutable),
     })
     const listed = await readNativeJson(observed, listedShape)
+
     expect(listed.items.filter((claim) => paths.includes(claim.path))).toHaveLength(0)
   })
 })
@@ -347,16 +372,20 @@ describe('claim ordering and override notifications', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const bodyShape = Schema.Struct({
       created: Schema.Array(Schema.Struct({ path: Schema.String })).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.created.map((claim) => claim.path)).toStrictEqual(['src/b.ts', 'src/a.ts'])
   })
 
   test('force-claim notifications stay within the 5,000-char message cap', async () => {
     expect.hasAssertions()
+
     const { token, slug, workspaceId, projectId, userId, issueId } = await seedIssueFixture()
     const holder = await seedIssue(workspaceId, projectId, userId, { title: 'Holder' })
     // 100 paths of ~300 chars: the untruncated path list alone would be ~30,000 chars.
@@ -377,12 +406,15 @@ describe('claim ordering and override notifications', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
 
     const messages = await env.DB.prepare('SELECT scope, body FROM agent_messages WHERE scope IN (?, ?) ORDER BY scope')
       .bind(`issue:${issueId}`, `issue:${holder.id}`)
       .all<{ scope: string; body: string }>()
+
     expect(messages.results).toHaveLength(2)
+
     Iterable.forEach(messages.results, (result) => {
       expect(result.body.length).toBeLessThanOrEqual(5000)
       expect(result.body).toContain(`"${paths[0]}"`)

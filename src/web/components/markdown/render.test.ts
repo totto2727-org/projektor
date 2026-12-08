@@ -11,6 +11,7 @@ describe('untrusted runtime Comark', () => {
     const { html } = await renderMarkdownDocument(
       '## Standard\n\nText[^note] and $x^2$.\n\n[^note]: A footnote\n\n```ts\nconst answer = 42\n```\n\n```mermaid\ngraph TD\n A --> B\n```',
     )
+
     expect(
       [
         'id="standard"',
@@ -30,11 +31,15 @@ describe('untrusted runtime Comark', () => {
 
   test('takes heading ids and ToC from the same compiled document', async () => {
     expect.hasAssertions()
+
     const rendered = await renderMarkdownDocument('## **Overview**\n\n## Overview\n\n### 日本語\n\n## Last')
+
     expect(rendered.toc.map(({ text }) => text)).toStrictEqual(['Overview', 'Overview', '日本語', 'Last'])
+
     Iterable.forEach(rendered.toc, (heading) => {
       expect(rendered.html).toContain(`id="${heading.id}"`)
     })
+
     expect(new Set(rendered.toc.map(({ id }) => id)).size).toBe(4)
   })
 
@@ -47,6 +52,7 @@ describe('untrusted runtime Comark', () => {
         projectId: 'project',
       },
     )
+
     expect(html).toContain('/wiki/caf%C3%A9?workspace=team&amp;projectId=project')
     expect(
       ['safe *label*', 'wiki-link-broken', 'createTitle=Missing&amp;workspace=team&amp;projectId=project'].filter(
@@ -61,18 +67,21 @@ describe('untrusted runtime Comark', () => {
     const { html } = await renderMarkdownDocument(
       '<script>evil()</script><img src="/image" onerror="evil()"><a href="javascript:evil()">bad</a>\n\n<svg onload="evil()"><foreignObject><iframe src="https://evil.invalid"></iframe></foreignObject><path fill="url(https://evil.invalid)" /></svg>\n\n<span style="color:#123456;background-image:url(https://evil.invalid)">safe</span>',
     )
+
     expect(html).not.toMatch(/<script|onerror|onload|javascript:|foreignObject|iframe|background-image|url\(https/u)
     expect(html).not.toContain('evil()')
   })
 
   test('sanitizes malformed Mermaid plugin fallback as well as authored HTML', async () => {
     const { html } = await renderMarkdownDocument('```mermaid\n<script>alert(1)</script>\n```')
+
     expect(html).not.toContain('<script')
     expect(sanitizeMarkdownHtml('<svg><path fill="URL(https://evil.invalid)" /></svg>')).not.toContain('evil.invalid')
   })
 
   test('provides a lazy domain Effect adapter', async () => {
     const rendered = await runTestEffect(renderMarkdownEffect('**Effect**'))
+
     expect(rendered.html).toContain('<strong>Effect</strong>')
   })
 })

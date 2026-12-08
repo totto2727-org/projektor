@@ -14,6 +14,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
     'buckets throughput weekly and excludes issues outside the window',
     async (): Promise<void> => {
       expect.hasAssertions()
+
       const { projectId, slug, stampFlowTimestamps, token, userId, workspaceId } = await seedFlowMetricsFixture()
       const thisWeekIssue = await seedIssue(workspaceId, projectId, userId, { title: 'This week' })
       const lastWeekIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Last week' })
@@ -45,12 +46,16 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${since}&until=${until}`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
       const totalCounted = metrics.throughputOverTime.reduce((sum, bucket) => sum + bucket.count, 0)
+
       expect(totalCounted).toBe(2)
       expect(metrics.throughputOverTime.length).toBeGreaterThan(0)
+
       Iterable.forEach(metrics.throughputOverTime, (bucket) => {
         expect(bucket.bucketStart).toMatch(/^\d{4}-\d{2}-\d{2}$/u)
       })
@@ -88,10 +93,13 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${since}&until=${until}`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
       const totalCounted = metrics.throughputOverTime.reduce((sum, bucket) => sum + bucket.count, 0)
+
       expect(totalCounted).toBe(1)
     },
   ],
@@ -100,17 +108,21 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
     'aligns weekly bucketStart labels to Monday',
     async (): Promise<void> => {
       expect.hasAssertions()
+
       const { projectId, slug, token } = await seedFlowMetricsFixture()
       const res = await fetchNativeApi(
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${currentEpochSeconds() - 4 * 7 * 86_400}`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
       Iterable.forEach(metrics.throughputOverTime, (bucket) => {
         const instant = DateTime.make(`${bucket.bucketStart}T00:00:00Z`)
         const weekday = Option.map(instant, DateTime.getPartUtc('weekDay'))
+
         // 1 === Monday
         expect(weekday).toStrictEqual(Option.some(1))
       })
@@ -147,13 +159,16 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${since}&until=${until}&granularity=day`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(weeklyRes.status).toBe(200)
       expect(dailyRes.status).toBe(200)
+
       const weekly = await readNativeJson(weeklyRes, ApiResults.apiGetFlowMetrics)
       const daily = await readNativeJson(dailyRes, ApiResults.apiGetFlowMetrics)
 
       const weeklyTotal = weekly.throughputOverTime.reduce((sum, bucket) => sum + bucket.count, 0)
       const dailyTotal = daily.throughputOverTime.reduce((sum, bucket) => sum + bucket.count, 0)
+
       expect(dailyTotal).toBe(weeklyTotal)
       expect(dailyTotal).toBe(2)
     },
@@ -183,16 +198,20 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const metrics = await getFlowMetrics()
 
       const total = metrics.throughputOverTime.reduce((sum, bucket) => sum + bucket.count, 0)
+
       expect(total).toBe(1)
 
       const earliestBucket = metrics.throughputOverTime[0]?.bucketStart
+
       expect(earliestBucket).toBeDefined()
+
       const dayIndex = Math.floor(utcMidnightMilliseconds(earliestBucket) / 1000 / DAY)
       const daysSinceMonday = ((dayIndex % 7) + 7 - 4) % 7
       const mondayIndex = dayIndex - daysSinceMonday
       const nowDayIndex = Math.floor(now / DAY)
       const nowDaysSinceMonday = ((nowDayIndex % 7) + 7 - 4) % 7
       const currentMondayIndex = nowDayIndex - nowDaysSinceMonday
+
       expect(mondayIndex).toBe(currentMondayIndex - 5 * 7)
     },
   ],
@@ -208,9 +227,11 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
     },
   ],
 ]
+
 describe('flow metrics (PROJ-252)', () => {
   test.for(scenarios)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

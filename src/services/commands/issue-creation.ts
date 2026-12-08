@@ -141,7 +141,7 @@ type IssueInsertValues = Readonly<{
   // PROJ-921: set when the issue is created straight into a ready status.
   readyAt: number | undefined
   now: number
-  feedbackIds?: Readonly<string[]>
+  feedbackIds?: string[]
 }>
 
 const buildInsertIssueStatement = function buildInsertIssueStatement(
@@ -329,7 +329,7 @@ const buildIssueCreationStatements = Effect.fn('buildIssueCreationStatements')(f
 const createIssueInternal = Effect.fn('createIssueInternal')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-  feedbackIds?: Readonly<string[]>,
+  feedbackIds?: string[],
 ): Effect.fn.Return<CreatedIssue, unknown, SecureRandom.SecureRandom> {
   const data = yield* parseIssueCreation(ctx, raw)
   const { projectId, parentId } = data
@@ -408,7 +408,7 @@ export const createIssue = function createIssue(ctx: ServiceCtx, raw: unknown): 
 export const createIssueFromFeedback = function createIssueFromFeedback(
   ctx: ServiceCtx,
   input: Readonly<{ projectId: string; title: string; body: string; priority: 'medium' }>,
-  feedbackIds: Readonly<string[]>,
+  feedbackIds: string[],
 ): Effect.Effect<CreatedIssue, unknown, SecureRandom.SecureRandom> {
   if (
     !feedbackIds.length ||

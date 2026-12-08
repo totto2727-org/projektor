@@ -166,6 +166,7 @@ describe('covers PROJ-859: prioritization parity with the in-memory algorithm', 
     { includeNotReady: false, includeBacklog: false, allowedReadiness: new Set([true]) },
   ])('matches for 220 issues (%o)', async ({ allowedReadiness, ...opts }) => {
     expect.hasAssertions()
+
     const { ctx } = await seedWorkspaceWithIssues(220)
     const expected = await reference(ctx, opts.includeBacklog)
     const limit = 25
@@ -173,13 +174,16 @@ describe('covers PROJ-859: prioritization parity with the in-memory algorithm', 
     const got = prioritizedResult.parse(await runTestEffect(getPrioritizedIssues(ctx, { limit, ...opts })))
 
     const wanted = expected.filter(({ ready }) => allowedReadiness.has(ready))
+
     expect(got.issues.map((issue) => issue.id)).toStrictEqual(
       wanted.slice(0, limit).map((expectedIssue) => expectedIssue.id),
     )
+
     got.issues.forEach(({ _score: score, needsGrooming }, index) => {
       expect(score).toBeCloseTo(wanted[index].score, 10)
       expect(needsGrooming === true).toBe(!wanted[index].ready)
     })
+
     expect(got.droppedNotReady).toBe(expected.length - wanted.length)
   })
 })
@@ -195,10 +199,12 @@ describe('covers PROJ-859: bounded query count', () => {
     const stored = await env.DB.prepare('SELECT COUNT(*) AS n FROM issues WHERE workspace_id = ? AND dor_ready IS NULL')
       .bind(ctx.workspaceId)
       .first<{ n: number }>()
+
     expect(stored?.n).toBe(0)
 
     const prepares = vi.spyOn(env.DB, 'prepare')
     const res = (await runTestEffect(getPrioritizedIssues(ctx, { limit: 10 }))) as { issues: unknown[] }
+
     expect(res.issues).toHaveLength(10)
     expect(prepares.mock.calls.length).toBeLessThanOrEqual(10)
   })
@@ -215,6 +221,7 @@ describe('covers PROJ-859: bounded query count', () => {
     const after = await env.DB.prepare('SELECT dor_ready, dor_missing FROM issues WHERE id = ?')
       .bind(row.id)
       .first<{ dor_ready: number; dor_missing: string }>()
+
     expect(after).toStrictEqual({ dor_missing: '[]', dor_ready: 1 })
   })
 })
@@ -241,6 +248,7 @@ describe('covers PROJ-920: string flags and limit are coerced like BooleanQueryP
         includeNotReady: '1',
       }),
     )) as { issues: { id: string }[] }
+
     expect(asString.issues.map((issue) => issue.id)).toStrictEqual(asBool.issues.map((issue) => issue.id))
     expect(asString.issues).toHaveLength(3)
   })

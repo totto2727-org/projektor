@@ -20,6 +20,7 @@ describe('native client failure identity at the public HTTP adapter', () => {
       HttpServerResponse.setCookieUnsafe('b', '2'),
     )
     const actual = HttpServerResponse.toWeb(response)
+
     expect(actual.status).toBe(409)
     expect(actual.headers.get('Retry-After')).toBe('7')
     expect([actual.headers.get('Content-Type'), actual.headers.get('X-Prior')]).toStrictEqual([
@@ -37,6 +38,7 @@ describe('native client failure identity at the public HTTP adapter', () => {
       const reply = decodeCoreReply(Schema.String, Effect.succeed(wire))
       const error = await runTestEffect(Effect.flip(reply))
       const response = HttpServerResponse.toWeb(serviceErrToResponse(error))
+
       expect(response.status).toBe(status)
       expect(response.headers.get('Retry-After')).toBe('7')
       await expect(response.json()).resolves.toStrictEqual({ error: 'Public failure' })

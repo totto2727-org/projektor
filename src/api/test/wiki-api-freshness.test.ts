@@ -53,6 +53,7 @@ const freshnessChecksCases: WikiCase[] = [
         freshness: Schema.Struct({ staleSince: Schema.Number, state: Schema.String }),
       })
       const page = await readNativeJson(res, pageShape)
+
       expect(page.freshness.state).toBe('stale')
       expect(page.freshness.staleSince).toBeTypeOf('number')
     },
@@ -72,7 +73,9 @@ const freshnessChecksCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(verifyRes.status).toBe(200)
+
       const freshness = Schema.Struct({ state: Schema.String, staleSince: Schema.optional(Schema.Number) })
       const verified = await readNativeJson(
         verifyRes,
@@ -82,6 +85,7 @@ const freshnessChecksCases: WikiCase[] = [
           verifiedBy: Schema.String,
         }),
       )
+
       expect(verified.verifiedBy).toBe(userEmail)
       // The page was overdue (verified_at 2020-01-01); verifying it now resets the clock.
       expect(verified.freshness).toStrictEqual({ state: 'fresh' })
@@ -94,6 +98,7 @@ const freshnessChecksCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const page = await readNativeJson(pageRes, Schema.Struct({ content: Schema.String, verified_by: Schema.String }))
+
       expect(page.verified_by).toBe(userEmail)
       expect(page.content).toContain(`verified_by: ${userEmail}`)
     },
@@ -123,6 +128,7 @@ const freshnessChecksCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const afterRevisions = await readNativeJson(after, JsonListResponse)
+
       expect(afterRevisions).toHaveLength(beforeRevisions.length + 1)
     },
   ],
@@ -156,6 +162,7 @@ const freshnessChecksCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const page = await readNativeJson(pageRes, Schema.Struct({ content: Schema.String, verified_by: Schema.String }))
+
       expect(page.content).toContain('Brand new paragraph.')
       expect(page.verified_by).toBe(userEmail)
     },
@@ -177,6 +184,7 @@ const freshnessChecksCases: WikiCase[] = [
         headers: authHeaders(roles.viewer.token, roles.workspace.slug),
         method: 'POST',
       })
+
       expect(res.status).toBe(403)
     },
   ],
@@ -201,6 +209,7 @@ const freshnessChecksCases: WikiCase[] = [
         ),
         Schema.Struct({ freshness: Schema.Struct({ state: Schema.String }), verifiedBy: Schema.String }),
       )
+
       expect(result.verifiedBy).toBe(userEmail)
       expect(result.freshness.state).toBe('fresh')
     },
@@ -230,6 +239,7 @@ const freshnessChecksCases: WikiCase[] = [
         }),
       ).pipe(Schema.mutable)
       const results = await readNativeJson(res, resultsShape)
+
       expect(results.map((result) => result.title)).toStrictEqual(['Fresh Deploy Guide', 'Stale Deploy Guide'])
       expect(results[0].freshness?.state).toBe('fresh')
       expect(results[1].freshness?.state).toBe('stale')
@@ -257,6 +267,7 @@ const freshnessChecksCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const results = await readNativeJson(res, TitleListResponse)
+
       expect(results.map((result) => result.title)).toStrictEqual(['Current Onboarding', 'Deprecated Onboarding'])
     },
   ],
@@ -300,6 +311,7 @@ const freshnessChecksCases: WikiCase[] = [
         }),
       ).pipe(Schema.mutable)
       const results = await readNativeJson(res, resultsShape)
+
       expect(results.map((result) => result.title)).toStrictEqual(['Securitypolicykeyword Runbook', 'No Signal Page'])
       expect(results[0].freshness?.state).toBe('unverified')
     },
@@ -340,9 +352,12 @@ const freshnessChecksCases: WikiCase[] = [
       const res = await fetchNativeApi('http://localhost/api/wiki/stale-pages', {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
+
       const results = await readNativeJson(res, TitleListResponse)
       const titles = results.map((result) => result.title).toSorted()
+
       expect(titles).toStrictEqual(['Explicitly Stale Page', 'Never Verified Page', 'Overdue Page'])
     },
   ],
@@ -377,6 +392,7 @@ const freshnessChecksCases: WikiCase[] = [
         await mcpCall(workspaceId, { name: 'list_stale_pages' }, authHeaders(token, slug)),
         TitleListResponse,
       )
+
       expect(result.map((resultPage) => resultPage.title)).toContain('MCP Overdue Page')
       expect(result.map((resultPage) => resultPage.title)).not.toContain('MCP Fresh Page')
     },
@@ -386,6 +402,7 @@ const freshnessChecksCases: WikiCase[] = [
 describe('wiki freshness model (PROJ-489)', () => {
   test.for(freshnessChecksCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

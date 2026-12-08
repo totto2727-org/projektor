@@ -96,6 +96,7 @@ const prepareHistory = async function prepareHistory(db: DatabaseSync, lastName:
   const initialHistory = originals()
   const initialUsers = users()
   const initialAttachments = attachments()
+
   expect(initialAttachments).toMatchObject([{ id: 'attachment', review_status: 'in_review' }])
   expect(initialHistory.at(-1)?.name).toBe(lastName)
   expect(initialHistory.map(({ name }) => name)).not.toContain(pending)
@@ -137,9 +138,11 @@ const prepareHistory = async function prepareHistory(db: DatabaseSync, lastName:
 describe('covers standard database migration adoption', () => {
   test('rejects an unknown Wrangler filename without writing', async () => {
     expect.hasAssertions()
+
     using db = new DatabaseSync(':memory:')
     const fixture = await prepareHistory(db, unknownName)
     const operation = fixture.run()
+
     await expect(operation).rejects.toHaveProperty('_tag', 'MigrationHistoryConflictError')
     await expect(operation).rejects.toMatchObject({ table: 'd1_migrations', unmatched: [unknownName] })
     expect({
@@ -161,9 +164,11 @@ describe('covers standard database migration adoption', () => {
 
   test('adopts Wrangler history and fills the 0068 gap', async () => {
     expect.hasAssertions()
+
     using db = new DatabaseSync(':memory:')
     const fixture = await prepareHistory(db, alreadyApplied)
     const first = await fixture.run()
+
     expect({
       table: first.resolved.table,
       history: fixture.originals(),
@@ -179,8 +184,10 @@ describe('covers standard database migration adoption', () => {
       integrity: [[{ integrity_check: 'ok' }], []],
       draftHeads: ['workspace_id', 'user_id', 'page_id', 'revision'],
     })
+
     const adopted = fixture.ledger()
     const generatedTimestamp: unknown = expect.any(String)
+
     expect(adopted.map(({ name, hash, applied_at }) => ({ name, hash, applied_at }))).toStrictEqual([
       ...fixture.initialHistory.map(({ name, applied_at }) => ({
         name,

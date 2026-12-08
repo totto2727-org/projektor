@@ -40,6 +40,7 @@ describe('pure wiki reads', () => {
   test('preserves list metadata projection, JSON decoding, filters and template exclusion', async () => {
     const { db } = wikiReadFixture()
     const rows = await runTestEffect(wiki.listWikiPages(db, 'wa'))
+
     expect(rows.map((row) => row.id)).toStrictEqual(['root', 'child'])
     expect(rows[0]).toStrictEqual({
       id: 'root',
@@ -68,18 +69,24 @@ describe('pure wiki reads', () => {
     const { db } = wikiReadFixture()
     const visibility = or(isNull(schema.wikiPages.projectId), eq(schema.wikiPages.projectId, 'other'))
     const visiblePages = await runTestEffect(wiki.listWikiPages(db, 'wa', { visibility }))
+
     expect(visiblePages.map((page) => page.id)).toStrictEqual(['root'])
+
     const treeRows = await runTestEffect(
       wiki.listWikiTreeRows(db, 'wa', { projectId: 'pa', includeWorkspacePages: true }),
     )
+
     expect(treeRows.map((page) => page.id)).toStrictEqual(['root', 'child', 'template'])
+
     const projectTree = await runTestEffect(wiki.listWikiTreeRows(db, 'wa', { projectId: 'pa' }))
+
     expect(projectTree.map((row) => row.id)).toStrictEqual(['child'])
   })
 
   test('resolves id before colliding slug and live pages before redirects, excludes trash and foreign targets', async () => {
     const { db } = wikiReadFixture()
     const result = await runTestEffect(wiki.findWikiPage(db, 'wa', 'old-root'))
+
     expect(result?.content).toBe('Root content')
     await expect(runTestEffect(wiki.findWikiPage(db, 'wa', 'cross-tenant'))).resolves.toBeUndefined()
     await expect(runTestEffect(wiki.findWikiPage(db, 'wa', 'trash'))).resolves.toBeUndefined()
@@ -92,9 +99,12 @@ describe('pure wiki reads', () => {
       "UPDATE wiki_pages SET slug='new-root' WHERE id='root'; UPDATE wiki_pages SET slug='root' WHERE id='child';",
     )
     const resolvedValue = await runTestEffect(wiki.findWikiPage(db, 'wa', 'root'))
+
     expect(resolvedValue?.id).toBe('root')
+
     sqlite.exec("UPDATE wiki_pages SET slug='old-root' WHERE id='child';")
     const page = await runTestEffect(wiki.findWikiPage(db, 'wa', 'old-root'))
+
     expect(page?.id).toBe('child')
   })
 })
@@ -117,6 +127,7 @@ describe('wiki absence contracts', () => {
   test('requires a patch base and makes frontmatter removal explicit', () => {
     const remove = { op: 'set_frontmatter', remove: ['type'] }
     const withBase = { ...remove, baseRevision: { kind: 'no-revision' } }
+
     expect(PatchWikiPageInputSchema.safeParse(remove).success).toBe(false)
     expect(PatchWikiPageInputSchema.safeParse(withBase).success).toBe(true)
     expect(PatchWikiPageInputSchema.safeParse({ ...withBase, values: { type: 'guide' } }).success).toBe(false)
@@ -125,6 +136,7 @@ describe('wiki absence contracts', () => {
   test('treats an explicit null verification timestamp like an omitted timestamp', () => {
     const omitted = parseWikiFrontmatter('---\ntype: guide\n---\nBody')
     const explicit = parseWikiFrontmatter('---\ntype: guide\nverified_at: null\n---\nBody')
+
     expect(explicit).toStrictEqual(omitted)
     expect(explicit.verifiedAt).toBeUndefined()
   })
@@ -138,6 +150,7 @@ describe('wiki absence contracts', () => {
       ('historical','wa','wiki_page','child','u','deleted','{"slug":"old-child"}',30)`)
 
     const { changes } = await listValidatedWikiChanges(ctx, { since: 0, limit: 10, watchedOnly: false })
+
     expect(changes.map(({ id, slug }) => [id, slug])).toStrictEqual([
       ['live', 'root'],
       ['historical', 'old-child'],
@@ -152,8 +165,11 @@ describe('wiki absence contracts', () => {
     const { db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
     const start = await apiWiki.backfillWikiLinks(ctx, { pageBudget: 2 })
+
     expect(start.nextCursor).toStrictEqual({ id: 'child', updatedAt: 20 })
+
     const end = await apiWiki.backfillWikiLinks(ctx, { cursor: start.nextCursor, pageBudget: 2 })
+
     expect(end.processed).toBe(1)
     expect(end.nextCursor).toBeUndefined()
   })
@@ -164,6 +180,7 @@ describe('editing wiki frontmatter', () => {
     const body = 'Body'
     const explicitEmpty = '---\n{}\n---\nBody'
     const operation = { remove: ['type'] } satisfies Parameters<typeof setWikiFrontmatterFields>[1]
+
     expect(setWikiFrontmatterFields(body, operation)).toBe(body)
     expect(setWikiFrontmatterFields(explicitEmpty, operation)).toBe(explicitEmpty)
     expect(stripTemplateFlag(explicitEmpty)).toBe(explicitEmpty)
@@ -171,6 +188,7 @@ describe('editing wiki frontmatter', () => {
 
   test('adds into absent frontmatter and drops the block when the last real field is removed', () => {
     const content = setWikiFrontmatterFields('Body', { values: { type: 'guide' } })
+
     expect(parseWikiFrontmatter(content).type).toBe('guide')
     expect(setWikiFrontmatterFields(content, { remove: ['type'] })).toBe('Body')
     expect(stripTemplateFlag('---\ntemplate: true\n---\nBody')).toBe('Body')
@@ -181,10 +199,15 @@ describe('wiki maintenance and history', () => {
   test('preserves maintenance/trash/template filtering and pagination without presentation fields', async () => {
     const { db } = wikiReadFixture()
     const stalePages = await runTestEffect(wiki.listStaleWikiPages(db, 'wa', { now: 100, limit: 10, offset: 0 }))
+
     expect(stalePages.map((page) => page.id)).toStrictEqual(['child'])
+
     const templates = await runTestEffect(wiki.listWikiTemplates(db, 'wa'))
+
     expect(templates.map((template) => template.id)).toStrictEqual(['template'])
+
     const trash = await runTestEffect(wiki.listWikiTrash(db, 'wa', { limit: 10, offset: 0 }))
+
     expect(trash).toStrictEqual([
       {
         deleted_at: 50,
@@ -201,6 +224,7 @@ describe('wiki maintenance and history', () => {
   test('orders same-second revisions by rowid and scopes every revision query to the workspace/page', async () => {
     const { db } = wikiReadFixture()
     const revisions = await runTestEffect(wiki.listWikiRevisions(db, 'wa', 'root'))
+
     expect(revisions.map((revision) => revision.id)).toStrictEqual(['r2', 'r1'])
     await expect(runTestEffect(wiki.getLatestWikiRevisionId(db, 'wa', 'root'))).resolves.toBe('r2')
     await expect(runTestEffect(wiki.getWikiRevision(db, 'wa', { pageId: 'root', id: 'r1' }))).resolves.toStrictEqual({
@@ -215,15 +239,19 @@ describe('wiki maintenance and history', () => {
 
   test('isolates revision history from pages in another workspace', async () => {
     const { db } = wikiReadFixture()
+
     await expect(runTestEffect(wiki.listWikiRevisions(db, 'wa', 'foreign'))).resolves.toStrictEqual([])
     await expect(
       runTestEffect(wiki.getWikiRevision(db, 'wa', { pageId: 'foreign', id: 'rf' })),
     ).resolves.toBeUndefined()
     await expect(runTestEffect(wiki.getLatestWikiRevisionId(db, 'wa', 'foreign'))).resolves.toBeUndefined()
   })
+})
 
+describe('wiki maintenance and history (continued)', () => {
   test('isolates drafts by workspace, user and page', async () => {
     const { db } = wikiReadFixture()
+
     await expect(
       runTestEffect(wiki.getWikiDraft(db, { workspaceId: 'wa', pageId: 'root', userId: 'u' })),
     ).resolves.toStrictEqual({
@@ -247,19 +275,26 @@ describe('wiki maintenance and history', () => {
     )
     const opts = { now: 100, limit: 10, offset: 0, ftsQuery: 'needle*' }
     const rows = await runTestEffect(wiki.searchWiki(db, 'wa', opts))
+
     expect(rows.map((row) => row.id).toSorted()).toStrictEqual(['child', 'root'])
     expect(rows.find((row) => row.id === 'root')?.owners).toStrictEqual(['u'])
+
     const restricted = await runTestEffect(
       wiki.searchWiki(db, 'wa', {
         ...opts,
         visibilitySql: { sql: 'p.project_id IS NULL', params: [] },
       }),
     )
+
     expect(restricted.map((page) => page.id)).toStrictEqual(['root'])
+
     const noMatch = await runTestEffect(wiki.searchWiki(db, 'wa', { ...opts, tags: ['none'] }))
+
     expect(noMatch).toStrictEqual([])
+
     const one = await runTestEffect(wiki.searchWiki(db, 'wa', { ...opts, limit: 1 }))
     const two = await runTestEffect(wiki.searchWiki(db, 'wa', { ...opts, limit: 1, offset: 1 }))
+
     expect([one[0].id, two[0].id]).toStrictEqual(rows.map((row) => row.id))
   })
 
@@ -267,6 +302,7 @@ describe('wiki maintenance and history', () => {
     const { db, sqlite } = wikiReadFixture()
     sqlite.exec('ALTER TABLE wiki_pages RENAME TO unavailable_pages')
     const query = wiki.listWikiPages(db, 'wa')
+
     await expect(runTestEffect(query)).rejects.toBeInstanceOf(DataQueryError)
   })
 })
@@ -277,6 +313,7 @@ describe('wiki API collection projections', () => {
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
     const rows = await runTestEffect(wiki.listWikiPages(db, 'wa'))
     const pages = await runTestEffect(apiWiki.listWikiPages(ctx))
+
     expect(pages.map(({ url, ...fields }) => [url, fields])).toStrictEqual(
       rows.map((row) => [`/wiki/${row.slug}`, row]),
     )
@@ -336,6 +373,7 @@ describe('wiki detail and revision commands', () => {
     const { db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
     const detail = await runTestEffect(wiki.findWikiPage(db, 'wa', 'root'))
+
     await expect(runTestEffect(readWikiPage(ctx, 'root'))).resolves.toStrictEqual({
       ...detail,
       revisionId: 'r2',
@@ -354,6 +392,7 @@ describe('wiki detail and revision commands', () => {
   test('rejects foreign pages and revisions and compares accessible revisions', async () => {
     const { db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
+
     await expect(runTestEffect(readWikiPage(ctx, 'foreign'))).rejects.toMatchObject({
       message: 'Wiki page not found',
     })
@@ -373,6 +412,7 @@ describe('wiki detail and revision commands', () => {
     const { sqlite, db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'viewer' }
     const visiblePages = await runTestEffect(apiWiki.listWikiPages(ctx))
+
     expect(visiblePages.map((page) => page.id)).toStrictEqual(['root'])
     await expect(runTestEffect(readWikiPage(ctx, 'child'))).rejects.toMatchObject({
       message: 'Wiki page not found',
@@ -380,9 +420,11 @@ describe('wiki detail and revision commands', () => {
     await expect(runTestEffect(apiWiki.listWikiPages(ctx, { projectId: 'not-a-uuid' }))).rejects.toMatchObject({
       kind: 'validation',
     })
+
     sqlite.exec(
       "CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED, workspace_id UNINDEXED, title, content, tags); INSERT INTO wiki_fts(page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,'needle',tags FROM wiki_pages;",
     )
+
     await expect(runTestEffect(apiWiki.searchWiki(ctx, { query: 'needle' }))).resolves.toStrictEqual([
       expect.objectContaining({ freshness: undefined, id: 'root', owners: ['u'], tags: ['ops'] }),
     ])
@@ -395,7 +437,9 @@ describe('wiki detail and revision commands', () => {
     expect(wiki.buildUnifiedDiff('one\ntwo\nthree', 'one\nnew\nthree')).toBe(
       '--- base\n+++ current\n@@ -1,3 +1,3 @@\n one\n-two\n+new\n three',
     )
+
     const huge = Array.from({ length: 1001 }, () => 'old').join('\n')
+
     expect(wiki.buildUnifiedDiff(huge, huge.replaceAll('old', 'new'))).toContain('@@ -1,1001 +1,1001 @@')
   })
 })

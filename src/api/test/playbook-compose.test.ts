@@ -49,6 +49,7 @@ describe('compose_playbook', () => {
     const { result } = await readNativeJson(response, ToolsResponse)
     const tool = result.tools.find(({ name }) => name === 'compose_playbook')
     assert.exists(tool)
+
     expect(tool.inputSchema).toMatchObject({
       required: ['name', 'params'],
       properties: {
@@ -59,9 +60,12 @@ describe('compose_playbook', () => {
       },
     })
   })
+})
 
+describe('compose_playbook (continued)', () => {
   test('composes with defaults (bounded, opus, cadence 2), well-formed blockquote, and embeds live data', async () => {
     expect.hasAssertions()
+
     const testFixture = await seedPlaybookFixture()
     const { issueId: epicId, epicNumber, projectId, userId, workspaceId } = testFixture
     await seedIssue(workspaceId, projectId, userId, { parentId: epicId, title: 'Child 1' })
@@ -86,9 +90,12 @@ describe('compose_playbook', () => {
     )
 
     expect({ name: body.name, variant: body.variant }).toStrictEqual({ name: 'epic-goal', variant: 'bounded' })
+
     const contextFragments = ['Ship the widget', `PROJ-${epicNumber}`, 'Self-feed (bounded)']
+
     expect(contextFragments.filter((fragment) => !body.directive.includes(fragment))).toStrictEqual([])
     expect(body.directive).not.toContain('Self-feed (full)')
+
     const directiveFragments = [
       'every 2 completed tickets',
       'adversarial opus review',
@@ -100,7 +107,9 @@ describe('compose_playbook', () => {
       '1 open child ticket(s)',
       'WIP limit is 7',
     ]
+
     expect(directiveFragments.filter((fragment) => !body.directive.includes(fragment))).toStrictEqual([])
+
     /*
      * Every quoted line starts with "> " and there's no run-on "clause>clause"
      * artifact from a malformed line-join
@@ -108,6 +117,7 @@ describe('compose_playbook', () => {
     Iterable.forEach(body.directive.split('\n'), (line) => {
       expect(line).toMatch(/^>(?: |$)/u)
     })
+
     expect(body.directive).not.toMatch(/[^\n]>\s*$/mu)
   })
 
@@ -127,7 +137,9 @@ describe('compose_playbook', () => {
     expect(body.variant).toBe('full')
     expect(body.directive).toContain('Self-feed (full)')
     expect(body.directive).not.toContain('Self-feed (bounded)')
+
     const reviewFragments = ['every 5 completed tickets', 'adversarial sonnet review']
+
     expect(reviewFragments.filter((fragment) => !body.directive.includes(fragment))).toStrictEqual([])
   })
 })
@@ -171,6 +183,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
 
     const res = await compose(testFixture, { epicRef: `SECRET-${otherEpic.number}` })
     const err = toolError(await res.json())
+
     expect(err?.code).toBe('not_found')
     expect(err?.message).toContain('not found')
     expect(err?.message).not.toContain('Confidential epic')
@@ -180,6 +193,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
     const testFixture = await seedPlaybookFixture()
     const res = await compose(testFixture, { epicRef: 'PROJ-999999' })
     const err = toolError(await res.json())
+
     expect(err?.code).toBe('not_found')
     expect(err?.message).toContain('not found')
   })
@@ -188,6 +202,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
     const testFixture = await seedPlaybookFixture()
     // oxlint-disable-next-line rules/no-empty-object -- A valid empty tool argument object exercises missing epicRef validation.
     const res = await compose(testFixture, {})
+
     expect(toolError(await res.json())?.code).toBe('validation')
   })
 
@@ -195,6 +210,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
     const testFixture = await seedPlaybookFixture()
     const { epicNumber } = testFixture
     const res = await compose(testFixture, { epicRef: `PROJ-${epicNumber}`, cadence: -1 })
+
     expect(toolError(await res.json())?.code).toBe('validation')
   })
 
@@ -202,6 +218,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
     const testFixture = await seedPlaybookFixture()
     const { epicNumber } = testFixture
     const res = await compose(testFixture, { epicRef: `PROJ-${epicNumber}`, checkpointInterval: -1 })
+
     expect(toolError(await res.json())).toMatchObject({
       code: 'validation',
       fields: { 'params.checkpointInterval': ['must be >= 1'] },
@@ -213,6 +230,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
     const { epicNumber } = testFixture
     const res = await compose(testFixture, { epicRef: `PROJ-${epicNumber}` }, 'does-not-exist')
     const err = toolError(await res.json())
+
     expect(err?.code).toBe('not_found')
     expect(err?.message).toContain('does-not-exist')
     expect(err?.details?.validNames).toContain('epic-goal')
@@ -231,11 +249,14 @@ describe('handles POST /api/playbooks/:name/compose', () => {
         JSON.stringify({ epicRef: `PROJ-${epicNumber}`, checkpointInterval: 3, name: 'does-not-exist' }),
       ),
     )
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(
       res,
       Schema.Struct({ directive: Schema.String, name: Schema.String, variant: Schema.String }),
     )
+
     expect(body.name).toBe('epic-goal')
     expect(body.directive).toContain('Ship the widget')
     expect(body.directive).toContain('every 3 completed tickets')
@@ -252,6 +273,7 @@ describe('handles POST /api/playbooks/:name/compose', () => {
         JSON.stringify({}),
       ),
     )
+
     /*
      * Specifically 400, not a 4xx range: an unregistered route would 404 and satisfy
      * a range assertion, so the loose form cannot tell "validation rejected this"
@@ -270,6 +292,7 @@ describe('handles POST /api/playbooks/:name/compose', () => {
         JSON.stringify({ epicRef: `PROJ-${epicNumber}`, checkpointInterval }),
       ),
     )
+
     expect(response.status).toBe(400)
   })
 })

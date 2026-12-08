@@ -27,7 +27,9 @@ const createDeletionTarget = async (
     'http://localhost/api/wiki',
     requestOptionsWithBody('POST', headers, JSON.stringify({ content: pageContent, title, projectId })),
   )
+
   expect(res.status).toBe(HTTP_CREATED)
+
   const { id, slug } = await readNativeJson(res, IdAndSlugResponse)
   return { id, slug }
 }
@@ -43,12 +45,15 @@ const expectWikiDeletion = async ({
 }>): Promise<void> => {
   const url = `http://localhost/api/wiki/${page.slug}`
   const deleted = await fetchNativeApi(url, { headers: actorHeaders, method: 'DELETE' })
+
   expect(deleted.status).toBe(status)
 
   const stored = await env.DB.prepare('SELECT id, slug, content, deleted_at FROM wiki_pages WHERE id = ?')
     .bind(page.id)
     .first()
+
   expect(stored).toMatchObject({ ...page, content: pageContent })
+
   if (status === HTTP_OK) {
     await expect(readNativeJson(deleted, ApiResults.apiDeleteWikiPage)).resolves.toMatchObject({
       ok: true,
@@ -72,6 +77,7 @@ describe('wiki role guards', () => {
         JSON.stringify({ content: 'test', title: 'Viewer Page' }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -96,6 +102,7 @@ describe('wiki role guards', () => {
         JSON.stringify({ content: 'hacked' }),
       ),
     )
+
     expect(updateRes.status).toBe(403)
   })
 
@@ -106,6 +113,7 @@ describe('wiki role guards', () => {
     { role: 'viewer', status: HTTP_FORBIDDEN },
   ] as const)('workspace $role gets $status when deleting a workspace page', async ({ role, status }) => {
     expect.hasAssertions()
+
     const roles = await seedWorkspaceRoles()
     const { id, slug } = roles.workspace
     const admin = await seedUser(`admin-${slug}@example.com`)
@@ -130,6 +138,7 @@ describe('wiki deletion with a project-admin grant', () => {
 
     const secondPage = await createDeletionTarget(ownerHeaders, 'Second Project Page', project.id)
     const before = await fetchNativeApi(`http://localhost/api/wiki/${secondPage.slug}`, { headers: actorHeaders })
+
     expect(before.status).toBe(HTTP_OK)
     await expect(readNativeJson(before, ApiResults.apiGetWikiPage)).resolves.toMatchObject({
       id: secondPage.id,
@@ -140,7 +149,9 @@ describe('wiki deletion with a project-admin grant', () => {
       `http://localhost/api/workspaces/${slug}/groups/${groupId}/grants/${project.id}`,
       { headers: ownerHeaders, method: 'DELETE' },
     )
+
     expect(revoked.status).toBe(HTTP_OK)
+
     await expectWikiDeletion({ actorHeaders, page: secondPage, status: HTTP_FORBIDDEN })
   })
 })

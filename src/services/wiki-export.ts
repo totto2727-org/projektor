@@ -104,7 +104,7 @@ export const pagesByIds = async function pagesByIds(ctx: ExportDatabase, ids: st
  */
 export const collectAttachments = async function collectAttachments(
   ctx: ExportDatabase,
-  pages: Readonly<ExportedPage[]>,
+  pages: ExportedPage[],
 ): Promise<{ pageSlug: string; filename: string; r2Key: string; size: number }[]> {
   if (Array.isReadonlyArrayEmpty(pages)) {
     return []

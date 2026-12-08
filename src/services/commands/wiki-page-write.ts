@@ -153,7 +153,7 @@ const isStaleWriteError = function isStaleWriteError(error: unknown): boolean {
 export const batchGuarded = async function batchGuarded(
   ctx: ServiceCtx,
   page: GuardedPage,
-  statements: Readonly<D1PreparedStatement[]>,
+  statements: D1PreparedStatement[],
 ): Promise<void> {
   try {
     await ctx.db.batch([staleWriteGuard(ctx, page), ...statements])

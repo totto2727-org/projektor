@@ -250,6 +250,7 @@ describe('covers PROJ-837: project-scoped service operations reach the access gu
       .filter(([key]) => !(key in ACCESS_GUARD_ALLOWLIST))
       .map(([key]) => key)
       .toSorted()
+
     // Call assertProjectAccess/hasProjectAccess (or a helper that does) for each unguarded service.
     // Document genuinely safe exceptions in access-guard-allowlist.ts.
     expect(unguarded).toStrictEqual([])
@@ -258,6 +259,7 @@ describe('covers PROJ-837: project-scoped service operations reach the access gu
   test('allowlist entries are live: each names a real target that is still unguarded', () => {
     const unguardedTargets = new Set(targets.map(([key]) => key).filter((key) => !guarded.has(key)))
     const stale = Object.keys(ACCESS_GUARD_ALLOWLIST).filter((key) => !unguardedTargets.has(key))
+
     expect(stale, 'Remove these allowlist entries — they no longer need an exception').toStrictEqual([])
   })
 

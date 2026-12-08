@@ -61,7 +61,7 @@ export const isWebEnvironment = function isWebEnvironment(value: unknown): boole
     'BRAND_ACCENT',
     'BRAND_ON_ACCENT',
     'BRAND_LOGO_URL',
-  ] satisfies Readonly<(keyof Env)[]>
+  ] satisfies (keyof Env)[]
   return strings.every(
     (key) => isMissingBinding(Reflect.get(value, key)) || Predicate.isString(Reflect.get(value, key)),
   )

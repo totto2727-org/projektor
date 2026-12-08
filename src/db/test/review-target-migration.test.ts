@@ -27,6 +27,7 @@ describe('covers attachment review target migration', () => {
     `)
       const expected = db.prepare('SELECT attachments.*, NULL AS review_status FROM attachments ORDER BY id').all()
       db.exec(migration)
+
       expect(sqliteRowsFields(db.prepare('SELECT * FROM attachments ORDER BY id').all())).toStrictEqual(
         sqliteRowsFields(expected),
       )

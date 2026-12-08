@@ -110,7 +110,9 @@ const runBudgetedWikiPurge = async function runBudgetedWikiPurge(
     }
     const { env: countedEnv, count } = countSubrequests(env)
     await runTestEffect(purgeAllWorkspacesExpiredWikiPages(countedEnv))
+
     expect(count()).toBeLessThanOrEqual(MAX_SUBREQUESTS_PER_FIRE)
+
     return fire(iterations + 1, await countRemainingPages())
   }
   return fire(0, initialPages)
@@ -175,6 +177,7 @@ describe('scheduled wiki trash purge (PROJ-496)', () => {
 
   test('does not throw when a workspace has no expired trash', async () => {
     await seedFixture({ role: 'admin' })
+
     await expect(runTestEffect(purgeAllWorkspacesExpiredWikiPages(env))).resolves.toBeUndefined()
   })
 })
@@ -414,17 +417,21 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       })
 
       expect(remainingPages).toBe(0)
+
       const leftoverPages = await env.DB.prepare(
         'SELECT COUNT(*) AS n FROM wiki_pages WHERE id IN (SELECT value FROM json_each(?))',
       )
         .bind(JSON.stringify(pageIds))
         .first<{ n: number }>()
+
       expect(leftoverPages).toMatchObject({ n: 0 })
+
       const leftoverAttachments = await env.DB.prepare(
         "SELECT COUNT(*) AS n FROM attachments WHERE entity_type = 'wiki_page' AND entity_id IN (SELECT value FROM json_each(?))",
       )
         .bind(JSON.stringify(pageIds))
         .first<{ n: number }>()
+
       expect(leftoverAttachments).toMatchObject({ n: 0 })
     },
   ],
@@ -487,18 +494,22 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       expect(remainingPages).toBe(0)
       // 500 pages couldn't have drained in a single call
       expect(iterations).toBeGreaterThan(1)
+
       const leftover = await env.DB.prepare(
         'SELECT COUNT(*) AS n FROM wiki_pages WHERE id IN (SELECT value FROM json_each(?))',
       )
         .bind(JSON.stringify(pageIds))
         .first<{ n: number }>()
+
       expect(leftover).toMatchObject({ n: 0 })
     },
   ],
 ]
+
 describe('scheduled wiki trash purge scaling (PROJ-865)', () => {
   test.for(scenarios)('%s', { timeout: 60_000 }, async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

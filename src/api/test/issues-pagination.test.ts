@@ -29,7 +29,9 @@ const readIssuePages = async function readIssuePages(
     const res = await fetchNativeApi(`http://localhost/api/issues?${qs}`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
+
     expect(res.status).toBe(200)
+
     const page = await readNativeJson(res, bodyShape)
     return { page, next: page.nextCursor }
   })
@@ -39,6 +41,7 @@ const readIssuePages = async function readIssuePages(
 describe('covers PROJ-857: issue list cursor', () => {
   test('pages through 35 issues created in the same second with no gaps or duplicates', async () => {
     expect.hasAssertions()
+
     const testFixture = await seedIssueFixture()
     // The fixture issue plus 34 more, all stamped with the same created_at.
     const createdAt = currentEpochSeconds()
@@ -65,10 +68,13 @@ describe('covers PROJ-857: issue list cursor', () => {
 
     const { totals, seen } = await readIssuePages(testFixture)
     const [firstTotal, ...cursorTotals] = totals
+
     expect(firstTotal).toBe(35)
+
     Iterable.forEach(cursorTotals, (total) => {
       expect(total).toBeUndefined()
     })
+
     expect(seen).toHaveLength(35)
     expect(new Set(seen).size).toBe(35)
     expect(totals).toHaveLength(4)
@@ -80,8 +86,11 @@ describe('covers PROJ-857: issue list cursor', () => {
       `http://localhost/api/issues?projectId=${testFixture.projectId}&cursor=${currentEpochSeconds() + 60}`,
       { headers: authHeaders(testFixture.token, testFixture.slug) },
     )
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, ItemsResponse)
+
     expect(body.items).toHaveLength(1)
   })
 })
@@ -112,6 +121,7 @@ describe('covers PROJ-857: hot queries use an index (no table scan, no temp sort
     ],
   ])('%s', async (_name, sql, binds) => {
     const detail = await plan(sql, ...(binds as unknown[]))
+
     expect(detail).not.toMatch(/TEMP B-TREE/u)
     expect(detail).not.toMatch(/SCAN (?:i|issues|p|projects)\b/u)
   })

@@ -43,6 +43,7 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
     await expect(ids(listProjectsAcrossWorkspaces(viewer.id, env.DB))).resolves.toStrictEqual([])
 
     await seedGroupGrant(ws.id, viewer.id, project.id, 'viewer')
+
     await expect(ids(listProjects(ctx))).resolves.toStrictEqual([project.id])
     await expect(ids(listProjectsAcrossWorkspaces(viewer.id, env.DB))).resolves.toStrictEqual([project.id])
   })
@@ -60,14 +61,19 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
     )
       .bind(ws.id, PUBLIC_VIEWERS_GROUP_NAME, pub.id)
       .first<{ id: string }>()
+
     expect(group).not.toBeNull()
 
     await expect(ids(listProjectsAcrossWorkspaces(pub.id, env.DB))).resolves.toStrictEqual([])
+
     await env.DB.prepare("INSERT INTO group_project_grants (group_id, project_id, role) VALUES (?, ?, 'viewer')")
       .bind(group?.id, published.id)
       .run()
+
     await expect(ids(listProjectsAcrossWorkspaces(pub.id, env.DB))).resolves.toStrictEqual([published.id])
+
     const publicViewer = viewerCtx(ws.id, pub.id)
+
     await expect(ids(listProjects(publicViewer))).resolves.toStrictEqual([published.id])
   })
 
@@ -83,11 +89,14 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
       ...viewerCtx(ws.id, pub.id),
       auth: { kind: 'human', method: 'public' },
     }
+
     await expect(runTestEffect(updateIssue(ctx, issue.id, { title: 'defaced' }))).rejects.toThrow(
       /Insufficient permissions/u,
     )
+
     // A signed-in viewer with a member grant can still write (PROJ-311's documented model).
     const grantedViewer = viewerCtx(ws.id, pub.id)
+
     await expect(
       runTestEffect(
         updateIssue({ ...grantedViewer, auth: { kind: 'human', method: 'access' } }, issue.id, {
@@ -115,6 +124,7 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
     )
       .bind(ws.id, pub.id)
       .all<{ id: string }>()
+
     expect(rows.results.map((result) => result.id)).toStrictEqual([existing])
   })
 })

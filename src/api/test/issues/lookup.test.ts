@@ -24,6 +24,7 @@ describe('issues API', () => {
     const res = await fetchNativeApi(`http://localhost/api/issues/${await runTestEffect(fixtureUuid)}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -35,13 +36,17 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(createRes.status).toBe(201)
 
     const getRes = await fetchNativeApi('http://localhost/api/issues/PROJ-1', {
       headers: authHeaders(token, slug),
     })
+
     expect(getRes.status).toBe(200)
+
     const issue = await readNativeJson(getRes, Schema.Struct({ project_key: Schema.String, title: Schema.String }))
+
     expect(issue.title).toBe('Ref issue')
     expect(issue.project_key).toBe('PROJ')
   })
@@ -54,24 +59,31 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(createRes.status).toBe(201)
+
     const created = await readNativeJson(createRes, Schema.Struct({ id: Schema.String, number: Schema.Number }))
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/WEB2-${created.number}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(getRes.status).toBe(200)
+
     const issue = await readNativeJson(getRes, Schema.Struct({ project_key: Schema.String, title: Schema.String }))
+
     expect(issue).toMatchObject({ project_key: 'WEB2', title: 'Digit-key ref issue' })
 
     const commentsRes = await fetchNativeApi(`http://localhost/api/issues/WEB2-${created.number}/comments`, {
       headers: authHeaders(token, slug),
     })
+
     expect(commentsRes.status).toBe(200)
 
     const linksRes = await fetchNativeApi(`http://localhost/api/issues/WEB2-${created.number}/links`, {
       headers: authHeaders(token, slug),
     })
+
     expect(linksRes.status).toBe(200)
   })
 
@@ -80,6 +92,7 @@ describe('issues API', () => {
     const res = await fetchNativeApi(`http://localhost/api/issues/PROJ-${'9'.repeat(400)}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -90,11 +103,15 @@ describe('issues API', () => {
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${created.id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(getRes.status).toBe(200)
+
     const issue = await readNativeJson(getRes, Schema.Struct({ project_key: Schema.String }))
+
     expect(issue.project_key).toBe('PROJ')
   })
 })
+
 describe('issues KV cache', () => {
   /*
    * PROJ-359: ref lookups ("PROJ-42", the primary MCP agent read path) resolve
@@ -127,6 +144,7 @@ describe('issues KV cache', () => {
       },
     })
     const firstIssue = await readNativeJson(first, Schema.Struct({ title: Schema.String }))
+
     expect(firstIssue.title).toBe('Cache me by ref')
 
     // Change the row AND add a child behind the service's back: the row is re-read
@@ -153,10 +171,12 @@ describe('issues KV cache', () => {
       second,
       Schema.Struct({ rollup: Schema.Struct({ total: Schema.Number }), title: Schema.String }),
     )
+
     expect(secondIssue.title).toBe('D1 was read')
     expect(secondIssue.rollup.total).toBe(0)
   })
 })
+
 describe('covers MCP endpoint', () => {
   test('covers MCP and REST cursor field names when another issue page exists (PROJ-891)', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedScenarioFixture()
@@ -188,6 +208,7 @@ describe('covers MCP endpoint', () => {
 
     const res = await callMcpTool(workspaceId, { arguments: { ref: 'PROJ-1' }, name: 'get_issue' }, headers)
     const issue = parseNativeMcpText(res.result.content[0].text, Schema.Struct({ title: Schema.String }))
+
     expect(issue.title).toBe('Ref via MCP')
   })
 
@@ -199,10 +220,12 @@ describe('covers MCP endpoint', () => {
       headers,
     )
     const err = toolError(res)
+
     expect(err?.code).toBe('not_found')
     expect(err?.message).toMatch(/not found/iu)
   })
 })
+
 describe('covers PROJ-931 — compact MCP responses', () => {
   test('get_issues lists a repeated missing ref once', async () => {
     const issueMcpFixture = await seedProjectFixture({
@@ -215,6 +238,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       readNativeMcpResultText(res.result),
       Schema.Struct({ missing: Schema.Array(Schema.String).pipe(Schema.mutable) }),
     )
+
     expect(data.missing).toStrictEqual([ref])
   })
 
@@ -230,15 +254,20 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       name: 'get_issues',
     })
     const parsedResult = parseNativeMcpText(readNativeMcpResultText(without.result), RecordItemsResponse)
+
     expect(parsedResult.items[0]).not.toHaveProperty('body')
+
     const withBody = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { ids: [issue.id], includeBody: true },
       name: 'get_issues',
     })
     const withBodyPayload = parseNativeMcpText(readNativeMcpResultText(withBody.result), RecordItemsResponse)
+
     expect(withBodyPayload.items[0].body).toBe('hello')
   })
+})
 
+describe('covers PROJ-931 — compact MCP responses (continued)', () => {
   test('fields keeps false as false and rejects unknown field names', async () => {
     const issueMcpFixture = await seedProjectFixture({
       role: 'owner',
@@ -250,17 +279,21 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       name: 'get_issue',
     })
     const issue = parseNativeMcpText(readNativeMcpResultText(ok.result), JsonRecordResponse)
+
     expect(issue.needs_audit).toBe(false)
 
     const typo = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { fields: ['titel'], id },
       name: 'get_issue',
     })
+
     expect(toolError(typo)?.code).toBe('validation')
+
     const proto = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { fields: ['constructor'], id },
       name: 'get_issue',
     })
+
     expect(toolError(proto)?.code).toBe('validation')
   })
 
@@ -275,12 +308,15 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       `http://localhost/api/issues/batch?refs=${encodeURIComponent(`${gone}, ${key}-${issue.number}`)}`,
       { headers: authHeaders(token, slug) },
     )
+
     expect(res.status).toBe(200)
+
     const dataShape = Schema.Struct({
       items: IdListResponse,
       missing: Schema.Array(Schema.String).pipe(Schema.mutable),
     })
     const data = await readNativeJson(res, dataShape)
+
     expect(data.items.map((item) => item.id)).toStrictEqual([issue.id])
     expect(data.missing).toStrictEqual([gone])
 
@@ -289,6 +325,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const tooMany = await fetchNativeApi(`http://localhost/api/issues/batch?ids=${ids}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(tooMany.status).toBe(400)
   })
 })

@@ -64,7 +64,7 @@ const feedbackRow = (page: Page, body: string): Locator =>
 
 const sendSelected = async (
   page: Page,
-  { label, action, ids }: Readonly<{ label: string; action: string; ids: Readonly<string[]> }>,
+  { label, action, ids }: Readonly<{ label: string; action: string; ids: string[] }>,
 ): Promise<URLSearchParams> => {
   const form = page.getByRole('form', { name: label })
   await expect(form).toHaveAttribute('action', action)

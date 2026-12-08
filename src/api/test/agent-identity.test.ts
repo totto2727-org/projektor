@@ -81,6 +81,7 @@ const seedAgentIdentity = async (context: AgentIdentityTestContext): Promise<voi
 
 describe('covers PROJ-894: stateless agent identity', () => {
   beforeAll(raiseApiLimit)
+
   beforeEach<AgentIdentityTestContext>(seedAgentIdentity)
 
   afterAll(restoreApiLimit)
@@ -93,6 +94,7 @@ describe('covers PROJ-894: stateless agent identity', () => {
       .bind(id)
       .first<{ auth_method: string; credential_id: string; token_id: string }>()
     const credentialId = await credentialIdOf(token)
+
     // The seedToken helper mints a `tok_` token, which the auth middleware classifies as a PAT.
     expect(row).toStrictEqual({
       auth_method: 'pat',
@@ -108,12 +110,15 @@ describe('covers PROJ-894: stateless agent identity', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Claim me' })
 
     const claim = await call({ bearer: token, workspaceId }, 'claim_issue', { issueId: issue.id })
+
     expect(claim).toMatchObject({ ok: true, value: { agentSessionId: sessionId } })
 
     const beat = await call({ bearer: token, workspaceId }, 'heartbeat_agent')
+
     expect(beat).toMatchObject({ ok: true, value: { id: sessionId } })
 
     const end = await call({ bearer: token, workspaceId }, 'end_agent')
+
     expect(end).toMatchObject({ ok: true, value: { status: 'ended' } })
   })
 
@@ -121,6 +126,7 @@ describe('covers PROJ-894: stateless agent identity', () => {
     projectFixture: { projectId, token, userId, workspaceId },
   }) => {
     expect.hasAssertions()
+
     const firstAgent = await register(workspaceId, token, 'agent-a')
     await register(workspaceId, token, 'agent-b')
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Contended' })
@@ -134,11 +140,13 @@ describe('covers PROJ-894: stateless agent identity', () => {
       async ([tool, idField, args]): Promise<void> => {
         const rpcResult = await call({ bearer: token, workspaceId }, tool, args)
         assert(!rpcResult.ok)
+
         expect(rpcResult.message).toContain(`Pass ${idField} from register_agent`)
       },
     )
 
     const claim = await call({ bearer: token, workspaceId }, 'claim_issue', { issueId: issue.id, agentId: firstAgent })
+
     expect(claim).toMatchObject({ ok: true, value: { agentSessionId: firstAgent } })
   })
 
@@ -151,16 +159,19 @@ describe('covers PROJ-894: stateless agent identity', () => {
 
     const rpcResult = await call({ bearer: other, workspaceId }, 'claim_issue', { issueId: issue.id })
     assert(!rpcResult.ok)
+
     expect(rpcResult.message).toContain('Pass agentId from register_agent')
 
     // A different credential's session is never picked up by mistake.
     const beat = await call({ bearer: other, workspaceId }, 'heartbeat_agent')
+
     expect(beat.ok).toBe(false)
   })
 })
 
 describe('agent identity after session lifecycle changes', () => {
   beforeAll(raiseApiLimit)
+
   beforeEach<AgentIdentityTestContext>(seedAgentIdentity)
 
   afterAll(restoreApiLimit)
@@ -170,10 +181,13 @@ describe('agent identity after session lifecycle changes', () => {
   }) => {
     const first = await register(workspaceId, token, 'first')
     const result = await call({ bearer: token, workspaceId }, 'end_agent')
+
     expect(result.ok).toBe(true)
+
     const second = await register(workspaceId, token, 'second')
 
     const beat = await call({ bearer: token, workspaceId }, 'heartbeat_agent')
+
     expect(beat).toMatchObject({ ok: true, value: { id: second } })
     expect(second).not.toBe(first)
   })
@@ -188,12 +202,15 @@ describe('agent identity after session lifecycle changes', () => {
       .run()
 
     const claim = await call({ bearer: token, workspaceId }, 'claim_issue', { issueId: issue.id })
+
     expect(claim.ok).toBe(false)
 
     const beat = await call({ bearer: token, workspaceId }, 'heartbeat_agent')
+
     expect(beat).toMatchObject({ ok: true, value: { id: sessionId } })
 
     const resolvedValue = await call({ bearer: token, workspaceId }, 'claim_issue', { issueId: issue.id })
+
     expect(resolvedValue.ok).toBe(true)
   })
 
@@ -202,6 +219,7 @@ describe('agent identity after session lifecycle changes', () => {
   }) => {
     const sessionId = await register(workspaceId, token)
     const beat = await call({ bearer: token, workspaceId }, 'heartbeat_agent', { id: sessionId })
+
     expect(beat).toMatchObject({ ok: true, value: { id: sessionId } })
   })
 
@@ -210,10 +228,15 @@ describe('agent identity after session lifecycle changes', () => {
   }) => {
     const sessionId = await register(workspaceId, token)
     const beat = await call({ bearer: token, workspaceId }, 'heartbeat_agent', { agentId: sessionId })
+
     expect(beat.ok).toBe(false)
+
     const end = await call({ bearer: token, workspaceId }, 'end_agent', { agentId: sessionId })
+
     expect(end.ok).toBe(false)
+
     const explicitEnd = await call({ bearer: token, workspaceId }, 'end_agent', { id: sessionId })
+
     expect(explicitEnd).toMatchObject({ ok: true, value: { id: sessionId, status: 'ended' } })
   })
 
@@ -227,6 +250,7 @@ describe('agent identity after session lifecycle changes', () => {
     const live = await register(workspaceId, token, 'restarted')
 
     const beat = await call({ bearer: token, workspaceId }, 'heartbeat_agent')
+
     expect(beat).toMatchObject({ ok: true, value: { id: live } })
   })
 })

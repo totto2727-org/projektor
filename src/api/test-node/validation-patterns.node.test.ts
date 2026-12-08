@@ -15,6 +15,7 @@ describe('public ASCII validation contracts', () => {
     'rejects invalid slug %s with the same diagnostic',
     (slug) => {
       const diagnostic = 'Invalid string: must match pattern /^[a-z0-9-]+$/'
+
       expect(CreateWorkspaceSchema.safeParse({ name: 'Workspace', slug }).error?.issues).toContainEqual(
         expect.objectContaining({ path: ['slug'], message: diagnostic }),
       )
@@ -25,7 +26,9 @@ describe('public ASCII validation contracts', () => {
   test('normalizes an ASCII key and rejects non-ASCII case-folding lookalikes on create and update', () => {
     expect(CreateProjectSchema.parse({ name: 'Project', key: 'aZ9' }).key).toBe('AZ9')
     expect(UpdateProjectSchema.parse({ key: 'm2' }).key).toBe('M2')
+
     const invalidKeys = ['9Z', 'ſp', 'pſ', 'K9', 'pK']
+
     expect(
       invalidKeys.map((key) => CreateProjectSchema.safeParse({ name: 'Project', key }).error?.issues[0]?.message),
     ).toStrictEqual(invalidKeys.map(() => 'Invalid string: must match pattern /^[A-Z][A-Z0-9]*$/i'))

@@ -59,7 +59,7 @@ export const DESTRUCTIVE: MCPToolAnnotations = WRITE({ destructive: true })
  * truth so the annotations test can assert every tool's `destructiveHint`
  * against this exact set.
  */
-export const DESTRUCTIVE_TOOLS: Readonly<string[]> = [
+export const DESTRUCTIVE_TOOLS: string[] = [
   // Tools matching delete_*
   'delete_comment',
   'delete_custom_field_def',
