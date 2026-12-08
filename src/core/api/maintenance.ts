@@ -22,23 +22,40 @@ const WIKI_TRASH_SUBREQUEST_BUDGET = 100
 const WIKI_TRASH_MIN_BUDGET_TO_START_WORKSPACE = 45
 const WikiTrashCursor = Schema.Struct({ workspaceIds: Schema.Array(Schema.Unknown) })
 
-export const runFtsDedupeOnce = async function runFtsDedupeOnce(env: CoreEnvironment): Promise<void> {
-  try {
-    const marker = await env.KV.get(FTS_DEDUPE_ONCE_KV_KEY)
-    if (Predicate.isNotNullish(marker) && String.isNonEmpty(marker)) {
-      return
-    }
-    await env.DB.prepare(`UPDATE OR IGNORE wiki_pages SET search_rowid = (
-      SELECT MAX(rowid) FROM wiki_fts WHERE page_id = wiki_pages.id) WHERE search_rowid IS NULL`).run()
-    const result = await env.DB.prepare(
-      'DELETE FROM wiki_fts WHERE rowid NOT IN (SELECT search_rowid FROM wiki_pages WHERE search_rowid IS NOT NULL)',
-    ).run()
-    await env.KV.put(FTS_DEDUPE_ONCE_KV_KEY, '1')
-    hostDiagnostics.log('one-off wiki_fts dedupe complete (PROJ-816)', { deleted: result.meta.changes })
-  } catch (error) {
-    hostDiagnostics.error('one-off wiki_fts dedupe failed (PROJ-816)', { error })
+export const runFtsDedupeOnce = Effect.fn('runFtsDedupeOnce')(function* (env: CoreEnvironment): Effect.fn.Return<void> {
+  const outcome = yield* Effect.result(
+    Effect.gen(function* () {
+      const marker = yield* Effect.tryPromise({
+        catch: identity,
+        try: async () => env.KV.get(FTS_DEDUPE_ONCE_KV_KEY),
+      })
+      if (Predicate.isNotNullish(marker) && String.isNonEmpty(marker)) {
+        return
+      }
+      yield* Effect.tryPromise({
+        catch: identity,
+        try: async () =>
+          env.DB.prepare(`UPDATE OR IGNORE wiki_pages SET search_rowid = (
+      SELECT MAX(rowid) FROM wiki_fts WHERE page_id = wiki_pages.id) WHERE search_rowid IS NULL`).run(),
+      })
+      const result = yield* Effect.tryPromise({
+        catch: identity,
+        try: async () =>
+          env.DB.prepare(
+            'DELETE FROM wiki_fts WHERE rowid NOT IN (SELECT search_rowid FROM wiki_pages WHERE search_rowid IS NOT NULL)',
+          ).run(),
+      })
+      yield* Effect.tryPromise({
+        catch: identity,
+        try: async () => env.KV.put(FTS_DEDUPE_ONCE_KV_KEY, '1'),
+      })
+      hostDiagnostics.log('one-off wiki_fts dedupe complete (PROJ-816)', { deleted: result.meta.changes })
+    }),
+  )
+  if (Result.isFailure(outcome)) {
+    hostDiagnostics.error('one-off wiki_fts dedupe failed (PROJ-816)', { error: outcome.failure })
   }
-}
+})
 
 const retentionCutoff = function retentionCutoff(raw: string | undefined, defaultDays: number): number {
   const days = Predicate.isString(raw) && String.isNonEmpty(raw.trim()) ? globalThis.Number(raw) : globalThis.Number.NaN
@@ -48,44 +65,54 @@ const retentionCutoff = function retentionCutoff(raw: string | undefined, defaul
   )
 }
 
-const deleteExpiredInChunks = async function deleteExpiredInChunks(
+const deleteExpiredInChunks = Effect.fn('deleteExpiredInChunks')(function* (
   db: D1Database,
   target: RetentionTarget,
   progress: RetentionProgress,
-): Promise<number> {
+): Effect.fn.Return<number, unknown> {
   const { params, table, whereSql } = target
-  const result = await db
-    .prepare(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${whereSql} LIMIT ?)`)
-    .bind(...params, RETENTION_CHUNK_SIZE)
-    .run()
+  const result = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      db
+        .prepare(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${whereSql} LIMIT ?)`)
+        .bind(...params, RETENTION_CHUNK_SIZE)
+        .run(),
+  })
   const { changes } = result.meta
   const totalDeleted = progress.totalDeleted + changes
   if (changes < RETENTION_CHUNK_SIZE || progress.chunksRemaining === RETENTION_CHUNKS_PER_STEP) {
     return totalDeleted
   }
-  return deleteExpiredInChunks(db, target, {
+  return yield* deleteExpiredInChunks(db, target, {
     chunksRemaining: progress.chunksRemaining - RETENTION_CHUNKS_PER_STEP,
     totalDeleted,
   })
-}
+})
 
-const detachExpiredAgentSessions = async function detachExpiredAgentSessions(
+const detachExpiredAgentSessions = Effect.fn('detachExpiredAgentSessions')(function* (
   db: D1Database,
   target: RetentionTarget,
-): Promise<void> {
+): Effect.fn.Return<void, unknown> {
   const expiring = `SELECT id FROM agent_sessions WHERE ${target.whereSql}`
-  await db.batch(
-    [
-      `UPDATE agent_messages SET agent_id = NULL WHERE agent_id IN (${expiring})`,
-      `UPDATE issue_file_claims SET agent_id = NULL WHERE agent_id IN (${expiring})`,
-      `UPDATE claim_conflicts SET rejected_agent_id = NULL WHERE rejected_agent_id IN (${expiring})`,
-      `UPDATE claim_conflicts SET holding_agent_id = NULL WHERE holding_agent_id IN (${expiring})`,
-      `UPDATE wip_cap_denials SET agent_session_id = NULL WHERE agent_session_id IN (${expiring})`,
-    ].map((sql) => db.prepare(sql).bind(...target.params)),
-  )
-}
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      db.batch(
+        [
+          `UPDATE agent_messages SET agent_id = NULL WHERE agent_id IN (${expiring})`,
+          `UPDATE issue_file_claims SET agent_id = NULL WHERE agent_id IN (${expiring})`,
+          `UPDATE claim_conflicts SET rejected_agent_id = NULL WHERE rejected_agent_id IN (${expiring})`,
+          `UPDATE claim_conflicts SET holding_agent_id = NULL WHERE holding_agent_id IN (${expiring})`,
+          `UPDATE wip_cap_denials SET agent_session_id = NULL WHERE agent_session_id IN (${expiring})`,
+        ].map((sql) => db.prepare(sql).bind(...target.params)),
+      ),
+  })
+})
 
-export const purgeExpiredRetentionData = async function purgeExpiredRetentionData(env: CoreEnvironment): Promise<void> {
+export const purgeExpiredRetentionData = Effect.fn('purgeExpiredRetentionData')(function* (
+  env: CoreEnvironment,
+): Effect.fn.Return<void> {
   const failures: string[] = []
   const categories = [
     {
@@ -109,52 +136,64 @@ export const purgeExpiredRetentionData = async function purgeExpiredRetentionDat
       params: [retentionCutoff(env.ACTIVITY_RETENTION_DAYS, DEFAULT_ACTIVITY_RETENTION_DAYS)],
     },
   ]
-  const results = await globalThis.Array.fromAsync(
-    categories.values().map(async (category) => {
-      try {
-        if (category.table === 'agent_sessions') {
-          await detachExpiredAgentSessions(env.DB, category)
-        }
-        const deleted = await deleteExpiredInChunks(env.DB, category, {
-          chunksRemaining: RETENTION_MAX_CHUNKS_PER_CATEGORY,
-          totalDeleted: NO_ROWS_DELETED,
-        })
-        return Option.some([category.name, deleted] as const)
-      } catch (error) {
+  const results = yield* Effect.forEach(categories, (category) =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.result(
+        Effect.gen(function* () {
+          if (category.table === 'agent_sessions') {
+            yield* detachExpiredAgentSessions(env.DB, category)
+          }
+          return yield* deleteExpiredInChunks(env.DB, category, {
+            chunksRemaining: RETENTION_MAX_CHUNKS_PER_CATEGORY,
+            totalDeleted: NO_ROWS_DELETED,
+          })
+        }),
+      )
+      if (Result.isFailure(outcome)) {
         failures.push(category.name)
-        hostDiagnostics.error('scheduled retention purge failed', { category: category.name, error })
-        return Option.none()
+        hostDiagnostics.error('scheduled retention purge failed', {
+          category: category.name,
+          error: outcome.failure,
+        })
+        return Option.none<Readonly<[string, number]>>()
       }
+      return Option.some([category.name, outcome.success] as const)
     }),
   )
   const counts = Object.fromEntries(Array.getSomes(results))
   hostDiagnostics.log('scheduled retention purge complete', { deleted: counts, failed: failures })
-}
+})
 
-export const purgeExpiredOAuthData = async function purgeExpiredOAuthData(env: CoreEnvironment): Promise<void> {
-  try {
-    const [{ OAuthProvider }, { providerOptions }] = await Promise.all([
-      import('@cloudflare/workers-oauth-provider'),
-      import('#contracts/oauth-provider.ts'),
-    ])
-    const oauthProvider = new OAuthProvider(
-      providerOptions<Pick<CoreEnvironment, 'OAUTH_KV'>>({
-        fetch: () => new Response('Not found', { status: 404 }),
-      }),
-    )
-    const result = await purgeOAuthPage(env, oauthProvider)
-    hostDiagnostics.log('scheduled OAuth purge complete', {
-      done: result.done,
-      phase: result.phase,
-      nextPhase: result.nextPhase,
-      kvCalls: result.kvCalls,
-      grantsPurged: result.grantsPurged,
-      tokensPurged: result.tokensPurged,
-    })
-  } catch (error) {
-    hostDiagnostics.error('scheduled OAuth purge failed', { error })
+export const purgeExpiredOAuthData = Effect.fn('purgeExpiredOAuthData')(function* (
+  env: CoreEnvironment,
+): Effect.fn.Return<void> {
+  const outcome = yield* Effect.result(
+    Effect.gen(function* () {
+      const [{ OAuthProvider }, { providerOptions }] = yield* Effect.tryPromise({
+        catch: identity,
+        try: async () =>
+          Promise.all([import('@cloudflare/workers-oauth-provider'), import('#contracts/oauth-provider.ts')]),
+      })
+      const oauthProvider = new OAuthProvider(
+        providerOptions<Pick<CoreEnvironment, 'OAUTH_KV'>>({
+          fetch: () => new Response('Not found', { status: 404 }),
+        }),
+      )
+      const result = yield* purgeOAuthPage(env, oauthProvider)
+      hostDiagnostics.log('scheduled OAuth purge complete', {
+        done: result.done,
+        phase: result.phase,
+        nextPhase: result.nextPhase,
+        kvCalls: result.kvCalls,
+        grantsPurged: result.grantsPurged,
+        tokensPurged: result.tokensPurged,
+      })
+    }),
+  )
+  if (Result.isFailure(outcome)) {
+    hostDiagnostics.error('scheduled OAuth purge failed', { error: outcome.failure })
   }
-}
+})
 
 /**
  * Count database requests as they execute.
@@ -228,8 +267,8 @@ const wrapCallsWithBudget = function wrapCallsWithBudget<T extends object>(targe
   })
 }
 
-const loadCursor = async function loadCursor(kv: KVNamespace): Promise<string[] | undefined> {
-  const raw = await kv.get(WIKI_TRASH_PURGE_CURSOR_KV_KEY)
+const loadCursor = Effect.fn('loadCursor')(function* (kv: KVNamespace): Effect.fn.Return<string[] | undefined> {
+  const raw = yield* Effect.promise(async () => kv.get(WIKI_TRASH_PURGE_CURSOR_KV_KEY))
   if (Predicate.isNullish(raw) || String.isEmpty(raw)) {
     return undefined
   }
@@ -242,7 +281,7 @@ const loadCursor = async function loadCursor(kv: KVNamespace): Promise<string[] 
   } catch {
     return undefined
   }
-}
+})
 
 const drainWikiTrashQueue = Effect.fn('drainWikiTrashQueue')(function* (
   env: CoreEnvironment,
@@ -297,7 +336,7 @@ export const purgeAllWorkspacesExpiredWikiPages = Effect.fn('purgeAllWorkspacesE
 ) {
   const budget: SubrequestBudget = { limit: WIKI_TRASH_SUBREQUEST_BUDGET, used: 0 }
   const kv = wrapCallsWithBudget(env.KV, budget)
-  const cursor = yield* Effect.promise(loadCursor.bind(undefined, kv))
+  const cursor = yield* loadCursor(kv)
   const { results } = yield* Effect.promise(async () =>
     wrapD1WithBudget(env.DB, budget)
       .prepare('SELECT DISTINCT workspace_id AS id FROM wiki_pages WHERE deleted_at IS NOT NULL AND deleted_at < ?')
@@ -327,9 +366,9 @@ export const purgeAllWorkspacesExpiredWikiPages = Effect.fn('purgeAllWorkspacesE
 export const runMaintenance = (env: CoreEnvironment): Effect.Effect<void, unknown> => {
   const jobs = [
     purgeAllWorkspacesExpiredWikiPages(env),
-    Effect.promise(purgeExpiredOAuthData.bind(undefined, env)),
-    Effect.promise(purgeExpiredRetentionData.bind(undefined, env)),
-    Effect.promise(runFtsDedupeOnce.bind(undefined, env)),
+    purgeExpiredOAuthData(env),
+    purgeExpiredRetentionData(env),
+    runFtsDedupeOnce(env),
   ]
   // Report the first failure while allowing every job that has started to finish.
   return Effect.forEach(jobs, Effect.forkDetach({ startImmediately: true })).pipe(

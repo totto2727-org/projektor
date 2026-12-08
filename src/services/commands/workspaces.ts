@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { Predicate, Effect } from 'effect'
+import { Effect, Predicate, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import type { Digest } from 'effect/crypto'
 import { flattenError } from 'zod'
@@ -385,24 +385,28 @@ const deleteWorkspaceData = async function deleteWorkspaceData(ctx: ServiceCtx, 
   }
 }
 
-export const deleteWorkspace = async function deleteWorkspace(
+export const deleteWorkspace = Effect.fn('deleteWorkspace')(function* (
   ctx: ServiceCtx,
   pathSlug: string,
   defaultWorkspaceSlug: string,
-): Promise<{ ok: true }> {
+): Effect.fn.Return<{ ok: true }, unknown> {
   if (ctx.role !== 'owner') {
-    throw new ForbiddenError('Only workspace owners can delete a workspace')
+    return yield* Effect.fail(new ForbiddenError('Only workspace owners can delete a workspace'))
   }
 
   const orm = drizzle(ctx.db, { schema })
-  const ws = await orm
-    .select({ slug: schema.workspaces.slug })
-    .from(schema.workspaces)
-    .where(eq(schema.workspaces.id, ctx.workspaceId))
-    .get()
+  const ws = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ slug: schema.workspaces.slug })
+        .from(schema.workspaces)
+        .where(eq(schema.workspaces.id, ctx.workspaceId))
+        .get(),
+  })
 
   if (!ws) {
-    throw new NotFoundError('Workspace not found')
+    return yield* Effect.fail(new NotFoundError('Workspace not found'))
   }
 
   /*
@@ -411,29 +415,35 @@ export const deleteWorkspace = async function deleteWorkspace(
    * workspace A but whose URL names workspace B would silently delete A instead of B.
    */
   if (ws.slug !== pathSlug) {
-    throw new NotFoundError('Workspace not found')
+    return yield* Effect.fail(new NotFoundError('Workspace not found'))
   }
 
   if (ws.slug === defaultWorkspaceSlug) {
-    throw new ValidationError(validationIssues(['Cannot delete the default workspace']))
+    return yield* Effect.fail(new ValidationError(validationIssues(['Cannot delete the default workspace'])))
   }
 
-  const projectCount = await orm.$count(schema.projects, eq(schema.projects.workspaceId, ctx.workspaceId))
+  const projectCount = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => orm.$count(schema.projects, eq(schema.projects.workspaceId, ctx.workspaceId)),
+  })
 
   if (Predicate.isTruthy(projectCount)) {
-    throw new ConflictError('Delete all projects before deleting the workspace')
+    return yield* Effect.fail(new ConflictError('Delete all projects before deleting the workspace'))
   }
 
-  const logoKey = await getWorkspaceBrandLogoR2Key(ctx.db, ctx.workspaceId)
+  const logoKey = yield* getWorkspaceBrandLogoR2Key(ctx.db, ctx.workspaceId)
   /*
    * PROJ-923: every table hanging off the workspace is cleaned up explicitly — D1
    * doesn't guarantee the FK cascades (PROJ-407), and FTS mirrors / R2 objects have no
    * FK at all. Projects are already gone (checked above), so this is workspace-level
    * data only. Set-based, constant statement count, one atomic batch; R2 after commit.
    */
-  await deleteWorkspaceData(ctx, logoKey ?? '')
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => deleteWorkspaceData(ctx, logoKey ?? ''),
+  })
   return { ok: true }
-}
+})
 
 export const workspaceMcpUrl = (origin: string, workspaceId: string): string => `${origin}/mcp/${workspaceId}`
 

@@ -79,7 +79,7 @@ describe('covers PROJ-923: explicit cleanup on delete', () => {
       id: string
     }
 
-    await deleteWorkspace(ctx, workspace.slug, 'some-other-default')
+    await runTestEffect(deleteWorkspace(ctx, workspace.slug, 'some-other-default'))
 
     const tables = [
       'workspace_members',

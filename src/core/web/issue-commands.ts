@@ -81,9 +81,7 @@ export const makeIssueCommandHandlers = <R>(
         links.deleteLink(ctx, input),
       ),
     webCreateShareToken: (proof: BrowserCommand, issueId: string): CoreReply<R | CorePlatformServices> =>
-      reply({ name: 'webCreateShareToken', schema: ShareTokenSchema }, proof, async (ctx) =>
-        createShareToken(ctx, issueId),
-      ),
+      reply({ name: 'webCreateShareToken', schema: ShareTokenSchema }, proof, (ctx) => createShareToken(ctx, issueId)),
     webCreateLinkAttachment: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
       reply({ name: 'webCreateLinkAttachment', schema: CreatedLinkAttachmentSchema }, proof, (ctx) =>
         files.createLinkAttachment(ctx, input),

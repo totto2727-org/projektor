@@ -62,7 +62,7 @@ export const workspaceOperations = fieldsInOrder([
     const { oauthApi } = await import('#contracts/oauth-provider.ts')
     return oauth.revokeConnectorGrant(oauthApi(env), ctx, grantId)
   }),
-  operation('apiDeleteWorkspace', 'write', workspaces.deleteWorkspace),
+  effectOperation('apiDeleteWorkspace', 'write', workspaces.deleteWorkspace),
   effectOperation('apiGetWorkspaceMcpInfo', 'read', (...args: Parameters<typeof workspaces.getWorkspaceMcpInfo>) =>
     Effect.sync(() => workspaces.getWorkspaceMcpInfo(...args)),
   ),

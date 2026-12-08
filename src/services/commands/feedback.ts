@@ -50,7 +50,7 @@ const readAuthorizedProjectFeedback = function readAuthorizedProjectFeedback<A, 
   })
 }
 
-export const hashFeedbackToken = async function hashFeedbackToken(token: string): Promise<string> {
+export const hashFeedbackToken = function hashFeedbackToken(token: string): Effect.Effect<string> {
   return sha256Hex(token)
 }
 
@@ -88,7 +88,7 @@ export const submitFeedback = Effect.fn('submitFeedback')(function* (
   db: D1Database,
   { token, body, origin }: { token: string; body: unknown; origin?: string },
 ) {
-  const tokenHash = yield* Effect.promise(async () => hashFeedbackToken(token))
+  const tokenHash = yield* hashFeedbackToken(token)
   const source = yield* Effect.promise(async () => resolveFeedbackSource(db, tokenHash))
   const input = parseSubmitFeedbackBody(body)
   const allowedOrigins = yield* Effect.fromResult(readFeedbackOrigins(source.allowed_origins))

@@ -140,7 +140,7 @@ type GlobalReadOperations = 'apiListPlaybooks' | 'apiGetPlaybook' | 'apiGetWorkf
 
 export const globalRead = function globalRead<Name extends GlobalReadOperations, Args extends unknown[], A>(
   name: Name,
-  command: (...args: Args) => A | Promise<A>,
+  command: (...args: Args) => A | Effect.Effect<A, unknown, CorePlatformServices>,
 ): RegistrationEntry<Name, [actor: CoreActor, ...args: Args]> {
   return [
     name,
@@ -155,7 +155,8 @@ export const globalRead = function globalRead<Name extends GlobalReadOperations,
               const env = yield* envSource
               const principal = yield* resolveCorePrincipal(actor, env)
               requireCoreCapability(principal, 'read')
-              return yield* Effect.tryPromise({ try: async () => command(...args), catch: identity })
+              const result = yield* Effect.try({ catch: identity, try: () => command(...args) })
+              return Effect.isEffect(result) ? yield* result : result
             }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
           ),
     },

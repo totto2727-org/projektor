@@ -81,7 +81,7 @@ const authenticateOpaqueToken = Effect.fn('authenticateOpaqueToken')(function* (
   token: string,
   env: CoreEnvironment,
 ): Effect.fn.Return<CorePrincipal, unknown> {
-  const hash = yield* Effect.tryPromise({ try: async () => sha256Hex(token), catch: identity })
+  const hash = yield* sha256Hex(token)
   const row = yield* Effect.tryPromise({
     try: async () =>
       env.DB.prepare(`SELECT at.id, at.workspace_id, at.expires_at, at.scopes, at.last_used_at,

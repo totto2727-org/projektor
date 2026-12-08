@@ -1,6 +1,7 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import { describe, expect, test } from '@effect/vitest'
 import { Data, Iterable, Predicate } from 'effect'
+import type { Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { providerOptions } from '#contracts/oauth-provider.ts'
@@ -93,7 +94,7 @@ interface PurgeFixture {
   put: (key: string, value: unknown) => Map<string, string>
   grant: (id: string, userId?: string, extra?: Record<string, unknown>) => Map<string, string>
   state: () => ReturnType<typeof parseStoredJson>
-  run: () => ReturnType<typeof purgeOAuthPage>
+  run: () => Promise<Effect.Success<ReturnType<typeof purgeOAuthPage>>>
 }
 const fixture = function fixture(): PurgeFixture {
   const storage = memoryNamespace()
@@ -114,7 +115,7 @@ const fixture = function fixture(): PurgeFixture {
     put,
     grant,
     state,
-    run: purgeOAuthPage.bind(undefined, purgeEnv, provider),
+    run: async () => runTestEffect(purgeOAuthPage(purgeEnv, provider)),
   }
 }
 
@@ -181,13 +182,19 @@ describe('official OAuth cleanup durable pagination — native cursors and phase
       await env.OAUTH_KV.put(keys[0], JSON.stringify({ clientId }))
       await seedNativeGrantPages(clientId, userId, keys)
 
-      await expect(purgeOAuthPage(env, provider)).resolves.toMatchObject({ grantsChecked: 200, phase: 'grants' })
+      await expect(runTestEffect(purgeOAuthPage(env, provider))).resolves.toMatchObject({
+        grantsChecked: 200,
+        phase: 'grants',
+      })
 
       const checkpoint = await env.KV.get(OAUTH_PURGE_STATE_KEY, 'json')
       const opaqueCursor: unknown = expect.any(String)
 
       expect(checkpoint).toMatchObject({ cursor: opaqueCursor, phase: 'grants' })
-      await expect(purgeOAuthPage(env, provider)).resolves.toMatchObject({ grantsPurged: 1, nextPhase: 'tokens' })
+      await expect(runTestEffect(purgeOAuthPage(env, provider))).resolves.toMatchObject({
+        grantsPurged: 1,
+        nextPhase: 'tokens',
+      })
 
       const expired = await env.OAUTH_KV.get(`grant:${userId}:201`)
       const live = await env.OAUTH_KV.get(`grant:${userId}:000`)
@@ -195,7 +202,7 @@ describe('official OAuth cleanup durable pagination — native cursors and phase
 
       // oxlint-disable-next-line unicorn/no-null -- Native KV must return null for the revoked grant and retain the live grant JSON string.
       expect({ expired, live }).toStrictEqual({ expired: null, live: storedGrant })
-      await expect(purgeOAuthPage(env, provider)).resolves.toMatchObject({ done: true, phase: 'tokens' })
+      await expect(runTestEffect(purgeOAuthPage(env, provider))).resolves.toMatchObject({ done: true, phase: 'tokens' })
     } finally {
       await runInOrder(keys, async (key): Promise<void> => {
         await env.OAUTH_KV.delete(key)

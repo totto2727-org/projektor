@@ -25,7 +25,7 @@ const workspaceLogoResponse = Effect.fn('workspaceLogoResponse')(function* (
     const uploaded = yield* uploadWorkspaceLogo(ctx, file)
     return Response.json(uploaded, { status: 201 })
   }
-  const object = yield* Effect.tryPromise({ try: async () => getWorkspaceLogoObject(ctx), catch: identity })
+  const object = yield* getWorkspaceLogoObject(ctx)
   if (!object) {
     return yield* Effect.fail(coreFailure(HTTP_NOT_FOUND, 'No logo set'))
   }

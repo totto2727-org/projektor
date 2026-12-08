@@ -72,7 +72,7 @@ const baseFixture = async (
       logoR2Key: LOGO_KEY,
     }),
   )
-  const hash = await sha256Hex(ISSUE_TOKEN)
+  const hash = await runTestEffect(sha256Hex(ISSUE_TOKEN))
   database.sqlite
     .prepare(
       'INSERT INTO share_tokens (id,issue_id,workspace_id,created_by,expires_at,created_at) VALUES (?,?,?,?,?,?)',

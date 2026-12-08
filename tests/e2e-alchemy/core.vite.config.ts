@@ -5,6 +5,7 @@ import { defineConfig } from 'vite-plus'
 import type { UserConfig } from 'vite-plus'
 
 import { sha256Hex } from '#contracts/sha256.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { deployment } from '#worker-graph'
 
 import { coreWorkerOptions } from './api-host.ts'
@@ -27,7 +28,7 @@ export const makeCoreFixtureConfig = async function makeCoreFixtureConfig(
     migrationsResult.map(async ({ name, queries }) => ({
       name,
       queries,
-      hash: await sha256Hex(JSON.stringify(queries)),
+      hash: await runTestEffect(sha256Hex(JSON.stringify(queries))),
     })),
   )
   return {

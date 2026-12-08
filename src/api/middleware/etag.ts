@@ -28,7 +28,7 @@ export const etagMiddleware = <E, R>(
     if (Option.isNone(bytes)) {
       return response
     }
-    const value = yield* Effect.promise(async () => sha256Hex(bytes.value, ETAG_DIGEST_PREFIX_BYTES))
+    const value = yield* sha256Hex(bytes.value, ETAG_DIGEST_PREFIX_BYTES)
     const ifNoneMatch = request.headers.get('If-None-Match') ?? undefined
     // Conditional reads deliberately ignore write preconditions and do not synthesize HEAD validators.
     return ConditionalRequest.apply(

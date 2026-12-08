@@ -59,8 +59,8 @@ const setup = async (environment: CoreEnvironment['ENVIRONMENT'] = 'production')
     INSERT INTO workspace_members (workspace_id,user_id,role,joined_at)
       VALUES ('bound','user','owner',1),('other','user','owner',1);
   `)
-  const personalHash = await sha256Hex(PERSONAL_TOKEN)
-  const workspaceHash = await sha256Hex(WORKSPACE_TOKEN)
+  const personalHash = await runTestEffect(sha256Hex(PERSONAL_TOKEN))
+  const workspaceHash = await runTestEffect(sha256Hex(WORKSPACE_TOKEN))
   database.sqlite
     .prepare(`INSERT INTO api_tokens (id,user_id,workspace_id,token_hash,name,scopes,created_at)
       VALUES ('personal','user',NULL,?,'Personal','["read"]',1),('workspace','user','bound',?,'Workspace','["read"]',1)`)

@@ -100,7 +100,7 @@ describe('stored feedback source origins', () => {
     async (stored) => {
       const { ctx, sqlite } = seed()
       const token = 'malformed-source-token'
-      const hash = await hashFeedbackToken(token)
+      const hash = await runTestEffect(hashFeedbackToken(token))
       sqlite
         .prepare("UPDATE feedback_sources SET token_hash = ?, allowed_origins = ? WHERE id = 'absent'")
         .run(hash, stored)
@@ -125,15 +125,15 @@ describe('stored feedback source origins', () => {
     const absentToken = 'absent-token'
     const emptyToken = 'empty-token'
     const updateSource = sqlite.prepare('UPDATE feedback_sources SET token_hash = ?, allowed_origins = ? WHERE id = ?')
-    updateSource.run(await hashFeedbackToken(allowedToken), JSON.stringify([ORIGIN]), 'absent')
+    updateSource.run(await runTestEffect(hashFeedbackToken(allowedToken)), JSON.stringify([ORIGIN]), 'absent')
     sqlite
       .prepare(
         'INSERT INTO feedback_sources (id,token_hash,workspace_id,project_id,name,created_by,created_at) VALUES (?,?,?,?,?,?,?)',
       )
-      .run('server', await hashFeedbackToken(absentToken), 'w', 'p', 'Server only', 'u', 3)
+      .run('server', await runTestEffect(hashFeedbackToken(absentToken)), 'w', 'p', 'Server only', 'u', 3)
     sqlite
       .prepare("UPDATE feedback_sources SET token_hash = ? WHERE id = 'empty'")
-      .run(await hashFeedbackToken(emptyToken))
+      .run(await runTestEffect(hashFeedbackToken(emptyToken)))
 
     const submit = async (token: string, origin?: string): Promise<typeof ApiSubmittedFeedback.Type> => {
       const submission = submitFeedback(ctx.db, { token, body: { body: 'Simple submission' }, origin })

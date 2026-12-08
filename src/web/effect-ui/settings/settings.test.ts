@@ -119,7 +119,7 @@ const verifyCreatedRow = async (sqlite: Database['sqlite'], secret: string): Pro
       "SELECT name, token_hash, workspace_id, user_id, scopes FROM api_tokens WHERE id <> 'existing' AND workspace_id = 'alpha'",
     )
     .get()
-  const hash = await sha256Hex(secret)
+  const hash = await runTestEffect(sha256Hex(secret))
 
   expect(row).toMatchObject({
     name: tokenName,

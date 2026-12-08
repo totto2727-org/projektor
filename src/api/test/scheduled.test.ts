@@ -308,7 +308,7 @@ describe('scheduled retention purge (PROJ-869)', () => {
     const { expiredNoLeaseId, expiredWithLease, live } = await seedRetentionSessions(workspaceId, issueId)
     const { expiredActivityId, freshActivityId } = await seedRetentionActivity(workspaceId, issueId, userId)
 
-    await purgeExpiredRetentionData(env)
+    await runTestEffect(purgeExpiredRetentionData(env))
 
     await expect(
       env.DB.prepare('SELECT id FROM wiki_notifications WHERE id = ?').bind(expiredNotificationId).first(),
@@ -328,7 +328,7 @@ describe('scheduled retention purge (PROJ-869)', () => {
   })
 
   test('does not throw when there is nothing expired', async () => {
-    await expect(purgeExpiredRetentionData(env)).resolves.toBeUndefined()
+    await expect(runTestEffect(purgeExpiredRetentionData(env))).resolves.toBeUndefined()
   })
 })
 
@@ -551,9 +551,9 @@ describe('scheduled one-off wiki_fts dedupe (PROJ-816)', () => {
 
     const { spyEnv, calls } = observeFtsDedupe()
 
-    await runFtsDedupeOnce(spyEnv)
+    await runTestEffect(runFtsDedupeOnce(spyEnv))
     // Second cron fire: must be a no-op, guarded by the KV flag
-    await runFtsDedupeOnce(spyEnv)
+    await runTestEffect(runFtsDedupeOnce(spyEnv))
 
     expect(MutableRef.get(calls)).toBe(1)
     await expect(env.DB.prepare('SELECT rowid FROM wiki_fts WHERE rowid = 999999999').first()).resolves.toBeNull()

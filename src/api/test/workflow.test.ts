@@ -3,6 +3,7 @@ import { Iterable, Predicate, Schema } from 'effect'
 
 import { hashWorkflowContent } from '#commands/workflow.ts'
 import { ApiResults } from '#contracts/api-results.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { authHeaders, seedFixture, toolError } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi, fetchNativeMcpTool } from './native-fetch.ts'
@@ -185,9 +186,9 @@ describe('workflow version checks', () => {
 describe('workflow content hash and validation', () => {
   test('hashWorkflowContent changes when content changes and is stable for the same content', async () => {
     await seedTestData()
-    const a1 = await hashWorkflowContent('some spec content')
-    const a2 = await hashWorkflowContent('some spec content')
-    const differentHash = await hashWorkflowContent('some different spec content')
+    const a1 = await runTestEffect(hashWorkflowContent('some spec content'))
+    const a2 = await runTestEffect(hashWorkflowContent('some spec content'))
+    const differentHash = await runTestEffect(hashWorkflowContent('some different spec content'))
 
     expect(a1).toBe(a2)
     expect(a1).not.toBe(differentHash)
@@ -208,8 +209,8 @@ describe('workflow content hash and validation', () => {
       }),
     )
 
-    expect(body.version).toBe(
-      await hashWorkflowContent(
+    const expectedVersion = await runTestEffect(
+      hashWorkflowContent(
         stringifyOrderedFields([
           ['title', body.title],
           ['description', body.description],
@@ -217,6 +218,8 @@ describe('workflow content hash and validation', () => {
         ]),
       ),
     )
+
+    expect(body.version).toBe(expectedVersion)
   })
 
   test('ifVersion longer than 64 chars is rejected', async () => {

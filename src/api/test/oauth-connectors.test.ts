@@ -168,7 +168,7 @@ const purgeExpiredRecords = async ({ browser }: OAuthTestContext): Promise<void>
   await seedMember(workspace.id, user.id, 'member')
   const { tokens } = await connect(browser, { email, workspaceId: workspace.id })
 
-  await purgeExpiredOAuthData(env)
+  await runTestEffect(purgeExpiredOAuthData(env))
 
   await expect(mcpCall(workspace.id, tokens.access_token, { name: 'list_projects' })).resolves.toHaveProperty(
     'status',

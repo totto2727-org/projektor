@@ -7,6 +7,7 @@ import { Iterable, Effect, Path } from 'effect'
 
 import { sha256Hex } from '#contracts/sha256.ts'
 import { listMigrationFiles, readMigration } from '#db/test/helpers.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 import { sqliteRowsFields } from '#tests/sqlite-records.ts'
 
@@ -29,7 +30,7 @@ const seedHistory = async function seedHistory(db: DatabaseSync, lastName: strin
   const migrations = await Promise.all(
     files.map(async (name) => {
       const sql = await readMigration(name)
-      return { name, sql, hash: await sha256Hex(sql) }
+      return { name, sql, hash: await runTestEffect(sha256Hex(sql)) }
     }),
   )
   Iterable.forEach(migrations, ({ name, sql, hash }) => {

@@ -3,6 +3,7 @@ import { Schema } from 'effect'
 
 import { hashFeedbackToken } from '#commands/feedback.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { mintSource, postSource } from './feedback-source-fixture.ts'
 import { configureCore, env, getCoreLimiterCalls } from './fixture-api.ts'
@@ -313,7 +314,7 @@ describe('feedback submit (public) — rate limits', () => {
   test('429s once the per-token limit (RATE_LIMIT_FEEDBACK_MAX) is exceeded', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const token = await mintSource(testFixture)
-    const tokenHash = await hashFeedbackToken(token)
+    const tokenHash = await runTestEffect(hashFeedbackToken(token))
     await seedRateLimitAtCap(`feedback:${tokenHash}`)
 
     const res = await fetchNativeApi(

@@ -34,7 +34,7 @@ const fixture = async function fixture(): Promise<
     INSERT INTO workspace_members(workspace_id,user_id,role,joined_at) VALUES('w','u','owner',1),('other','u','owner',1);
   `)
   const bearer = 'pk_api-boundary-regression'
-  const hash = await sha256Hex(bearer)
+  const hash = await runTestEffect(sha256Hex(bearer))
   database.sqlite
     .prepare(`INSERT INTO api_tokens(id,user_id,workspace_id,token_hash,name,scopes,created_at)
     VALUES('token','u','w',?,'Test','["write"]',1)`)

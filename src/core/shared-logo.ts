@@ -48,10 +48,7 @@ export const handleSharedLogoRequest = (
     if (Predicate.isNullish(token)) {
       return yield* Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'Invalid logo address.'))
     }
-    const object = yield* Effect.tryPromise({
-      try: async () => getSharedLogo(env.DB, env.R2, token),
-      catch: identity,
-    })
+    const object = yield* getSharedLogo(env.DB, env.R2, token)
     if (!object) {
       return yield* Effect.fail(coreFailure(HTTP_NOT_FOUND, 'No logo set'))
     }

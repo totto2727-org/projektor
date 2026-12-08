@@ -106,7 +106,7 @@ export const createFeedbackSource = Effect.fn('createFeedbackSource')(function* 
   }
 
   const token = yield* newRawToken
-  const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
+  const tokenHash = yield* sha256Hex(token)
   const id = yield* commandUuid
   const now = currentEpochSeconds()
 
@@ -264,7 +264,7 @@ export const rotateFeedbackSourceToken = Effect.fn('rotateFeedbackSourceToken')(
   })
 
   const token = yield* newRawToken
-  const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
+  const tokenHash = yield* sha256Hex(token)
   yield* Effect.promise(async () =>
     ctx.db
       .prepare('UPDATE feedback_sources SET token_hash = ? WHERE id = ? AND workspace_id = ?')

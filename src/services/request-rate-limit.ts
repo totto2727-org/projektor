@@ -149,8 +149,7 @@ export const checkRateLimit = (
     const token = authHeader?.startsWith(bearerPrefix) === true ? authHeader.slice(bearerPrefix.length) : undefined
     const hasBearer = Predicate.isNotNullish(token)
     const tokenKey = hasBearer
-      ? (oauthGrantKey(token) ??
-        (yield* Effect.promise(async () => sha256Hex(new TextEncoder().encode(token), RATE_LIMIT_DIGEST_PREFIX_BYTES))))
+      ? (oauthGrantKey(token) ?? (yield* sha256Hex(new TextEncoder().encode(token), RATE_LIMIT_DIGEST_PREFIX_BYTES)))
       : undefined
     const key = hasBearer ? `tok:${tokenKey ?? ''}` : `ip:${request.headers.get('CF-Connecting-IP') ?? '127.0.0.1'}`
     const limit = parseRateLimitSetting(

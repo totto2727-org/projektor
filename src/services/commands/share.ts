@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { Effect, Function, Predicate, String } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -20,29 +20,41 @@ import { getWorkspaceBrandForShare, getWorkspaceBrandLogoR2Key } from './workspa
  * @param {ServiceCtx} ctx Authenticated service scope for the workspace.
  * @param {string} issueId Issue selected for sharing.
  */
-const assertIssueShareable = async function assertIssueShareable(ctx: ServiceCtx, issueId: string): Promise<void> {
-  const issue = await ctx.db
-    .prepare('SELECT project_id FROM issues WHERE id = ? AND workspace_id = ?')
-    .bind(issueId, ctx.workspaceId)
-    .first<{ project_id: string }>()
-  if (!issue) {
-    throw new NotFoundError('Issue not found')
-  }
-  await assertProjectAccess(ctx, issue.project_id, {
-    mode: 'edit',
-    notFoundMessage: 'Issue not found',
-    projectLoadedFromWorkspaceRow: true,
+const assertIssueShareable = Effect.fn('assertIssueShareable')(function* (
+  ctx: ServiceCtx,
+  issueId: string,
+): Effect.fn.Return<void, unknown> {
+  const issue = yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      ctx.db
+        .prepare('SELECT project_id FROM issues WHERE id = ? AND workspace_id = ?')
+        .bind(issueId, ctx.workspaceId)
+        .first<{ project_id: string }>(),
   })
-}
+  if (!issue) {
+    yield* Effect.fail(new NotFoundError('Issue not found'))
+    return
+  }
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      assertProjectAccess(ctx, issue.project_id, {
+        mode: 'edit',
+        notFoundMessage: 'Issue not found',
+        projectLoadedFromWorkspaceRow: true,
+      }),
+  })
+})
 
 const SHARE_LINK_LIFETIME_DAYS = 3
 const SHARE_TOKEN_BYTES = 16
 
-export const createShareToken = async function createShareToken(
+export const createShareToken = Effect.fn('createShareToken')(function* (
   ctx: ServiceCtx,
   issueId: string,
-): Promise<{ token: string; url: string }> {
-  await assertIssueShareable(ctx, issueId)
+): Effect.fn.Return<{ token: string; url: string }, unknown> {
+  yield* assertIssueShareable(ctx, issueId)
 
   const now = currentEpochSeconds()
 
@@ -50,16 +62,20 @@ export const createShareToken = async function createShareToken(
   const expiresAt = now + SHARE_LINK_LIFETIME_DAYS * SECONDS_PER_DAY
 
   // Table share_tokens.id stores sha256(token), never the raw token — see PROJ-239
-  const id = await sha256Hex(token)
-  await ctx.db
-    .prepare(
-      'INSERT INTO share_tokens (id, issue_id, workspace_id, created_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    )
-    .bind(id, issueId, ctx.workspaceId, ctx.userId, expiresAt, now)
-    .run()
+  const id = yield* sha256Hex(token)
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      ctx.db
+        .prepare(
+          'INSERT INTO share_tokens (id, issue_id, workspace_id, created_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .bind(id, issueId, ctx.workspaceId, ctx.userId, expiresAt, now)
+        .run(),
+  })
 
   return { token, url: `/share/${token}` }
-}
+})
 
 /**
  * PROJ-794: a share token resolves only while all of these hold, checked on every read
@@ -73,36 +89,42 @@ export const createShareToken = async function createShareToken(
  *
  * @param {D1Database} db Database used for the token, issue and access lookups.
  * @param {string} tokenHash Stored hash of the share token.
- * @returns {Promise<{ issueId: string, workspaceId: string } | undefined>} The issue and workspace IDs for a valid link, or undefined when access fails.
+ * @returns {Effect.Effect<{ issueId: string, workspaceId: string } | undefined, unknown>} The issue and workspace IDs for a valid link, or undefined when access fails.
  */
-const resolveLiveShareToken = async function resolveLiveShareToken(
+const resolveLiveShareToken = Effect.fn('resolveLiveShareToken')(function* (
   db: D1Database,
   tokenHash: string,
-): Promise<{ issueId: string; workspaceId: string } | undefined> {
+): Effect.fn.Return<{ issueId: string; workspaceId: string } | undefined, unknown> {
   const now = currentEpochSeconds()
-  const row = await db
-    .prepare(
-      `SELECT st.issue_id, st.workspace_id, st.created_by, i.project_id
+  const row = yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      db
+        .prepare(
+          `SELECT st.issue_id, st.workspace_id, st.created_by, i.project_id
        FROM share_tokens st
        JOIN issues i ON i.id = st.issue_id AND i.workspace_id = st.workspace_id
        JOIN projects p ON p.id = i.project_id AND p.workspace_id = st.workspace_id
        WHERE st.id = ? AND st.expires_at > ?
          AND p.archived_at IS NULL`,
-    )
-    .bind(tokenHash, now)
-    .first<{ issue_id: string; workspace_id: string; created_by: string; project_id: string }>()
+        )
+        .bind(tokenHash, now)
+        .first<{ issue_id: string; workspace_id: string; created_by: string; project_id: string }>(),
+  })
   if (!row) {
     return undefined
   }
 
-  const allowed = await usersWithProjectReadAccess({ db, workspaceId: row.workspace_id }, row.project_id, [
-    row.created_by,
-  ])
+  const allowed = yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      usersWithProjectReadAccess({ db, workspaceId: row.workspace_id }, row.project_id, [row.created_by]),
+  })
   if (!allowed.has(row.created_by)) {
     return undefined
   }
   return { issueId: row.issue_id, workspaceId: row.workspace_id }
-}
+})
 
 interface SharedIssueRow {
   title: string
@@ -135,24 +157,28 @@ const publicIssueFields = (row: SharedIssueRow): PublicIssueFields => ({
   expires_at: row.expires_at,
 })
 
-export const getSharedIssue = async function getSharedIssue(
+export const getSharedIssue = Effect.fn('getSharedIssue')(function* (
   db: D1Database,
   token: string,
-): Promise<
+): Effect.fn.Return<
   PublicIssueFields & {
     customFields: { key: string; label: string; type: string; value: string }[]
     brand: WorkspaceBrandOverrides
-  }
+  },
+  unknown
 > {
-  const id = await sha256Hex(token)
-  const live = await resolveLiveShareToken(db, id)
+  const id = yield* sha256Hex(token)
+  const live = yield* resolveLiveShareToken(db, id)
   if (!live) {
-    throw new NotFoundError('Share link not found or expired')
+    return yield* Effect.fail(new NotFoundError('Share link not found or expired'))
   }
 
-  const row = await db
-    .prepare(
-      `SELECT
+  const row = yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      db
+        .prepare(
+          `SELECT
         i.title, i.body, i.priority, i.created_at,
         ts.name AS status_name, ts.category AS status_category,
         p.key AS project_key, p.name AS project_name,
@@ -167,25 +193,30 @@ export const getSharedIssue = async function getSharedIssue(
       LEFT JOIN projects p ON p.id = i.project_id
       LEFT JOIN users u ON u.id = i.assignee_id
       WHERE st.id = ?`,
-    )
-    .bind(id)
-    .first<SharedIssueRow>()
+        )
+        .bind(id)
+        .first<SharedIssueRow>(),
+  })
 
   if (!row) {
-    throw new NotFoundError('Share link not found or expired')
+    return yield* Effect.fail(new NotFoundError('Share link not found or expired'))
   }
 
-  const cfRows = await db
-    .prepare(
-      `SELECT cfd.key, cfd.label, cfd.type, cfv.value
+  const cfRows = yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      db
+        .prepare(
+          `SELECT cfd.key, cfd.label, cfd.type, cfv.value
        FROM custom_field_values cfv
        JOIN custom_field_definitions cfd ON cfd.id = cfv.field_id
        WHERE cfv.issue_id = ? AND cfd.is_internal = 0`,
-    )
-    .bind(live.issueId)
-    .all<{ key: string; label: string; type: string; value: string }>()
+        )
+        .bind(live.issueId)
+        .all<{ key: string; label: string; type: string; value: string }>(),
+  })
 
-  const overrides = await getWorkspaceBrandForShare(db, row.workspace_id, row.workspace_slug)
+  const overrides = yield* getWorkspaceBrandForShare(db, row.workspace_id, row.workspace_slug)
   const brand = isNonEmptyText(overrides.logoUrl) ? { ...overrides, logoUrl: `/api/share/${token}/logo` } : overrides
 
   return {
@@ -195,31 +226,38 @@ export const getSharedIssue = async function getSharedIssue(
       ['brand', brand],
     ]),
   }
-}
+})
 
-export const getSharedLogo = async function getSharedLogo(
+export const getSharedLogo = Effect.fn('getSharedLogo')(function* (
   db: D1Database,
   r2: R2Bucket,
   token: string,
-): Promise<R2ObjectBody | undefined> {
-  const live = await resolveLiveShareToken(db, await sha256Hex(token))
+): Effect.fn.Return<R2ObjectBody | undefined, unknown> {
+  const live = yield* resolveLiveShareToken(db, yield* sha256Hex(token))
   if (!live) {
     return live
   }
 
-  const r2Key = await getWorkspaceBrandLogoR2Key(db, live.workspaceId)
+  const r2Key = yield* getWorkspaceBrandLogoR2Key(db, live.workspaceId)
   if (Predicate.isNullish(r2Key) || String.isEmpty(r2Key)) {
     return undefined
   }
 
-  return (await r2.get(r2Key)) ?? undefined
-}
+  return (yield* Effect.tryPromise({ catch: Function.identity, try: async () => r2.get(r2Key) })) ?? undefined
+})
 
-export const revokeShareToken = async function revokeShareToken(ctx: ServiceCtx, issueId: string): Promise<void> {
-  await assertIssueShareable(ctx, issueId)
+export const revokeShareToken = Effect.fn('revokeShareToken')(function* (
+  ctx: ServiceCtx,
+  issueId: string,
+): Effect.fn.Return<void, unknown> {
+  yield* assertIssueShareable(ctx, issueId)
 
-  await ctx.db
-    .prepare('DELETE FROM share_tokens WHERE issue_id = ? AND workspace_id = ?')
-    .bind(issueId, ctx.workspaceId)
-    .run()
-}
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      ctx.db
+        .prepare('DELETE FROM share_tokens WHERE issue_id = ? AND workspace_id = ?')
+        .bind(issueId, ctx.workspaceId)
+        .run(),
+  })
+})

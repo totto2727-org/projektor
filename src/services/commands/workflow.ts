@@ -1,3 +1,4 @@
+import { Effect, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { GetWorkflowSchema } from '#contracts/inputs/workflow.ts'
@@ -21,9 +22,9 @@ const VERSION_HASH_LENGTH = 12
 /**
  * Calculate the stable short version of a workflow payload.
  * @param {string} content The serialized workflow payload.
- * @returns {Promise<string>} The leading hexadecimal digits of its SHA-256 digest.
+ * @returns {Effect.Effect<string, unknown>} The leading hexadecimal digits of its SHA-256 digest.
  */
-export const hashWorkflowContent = async function hashWorkflowContent(content: string): Promise<string> {
+export const hashWorkflowContent = function hashWorkflowContent(content: string): Effect.Effect<string> {
   return sha256Hex(content, VERSION_HASH_LENGTH / HEX_DIGITS_PER_BYTE)
 }
 
@@ -46,33 +47,30 @@ const SERIALIZED_WORKFLOW = JSON.stringify(WORKFLOW_PAYLOAD)
 
 // Hashed lazily once per isolate. Not exported directly — callers (including routes/mcp.ts's
 // `initialize` instructions) go through getWorkflow() below, the one service entry point.
-// A rejected hash is not cached, so a transient failure doesn't stick for the isolate.
-const workflowVersions = new Map<string, Promise<string>>()
+// A failed hash is not cached, so a transient failure doesn't stick for the isolate.
+const workflowVersions = new Map<string, string>()
 
-const getWorkflowVersion = async function getWorkflowVersion(): Promise<string> {
+const getWorkflowVersion = Effect.fn('getWorkflowVersion')(function* (): Effect.fn.Return<string, unknown> {
   const cached = workflowVersions.get(SERIALIZED_WORKFLOW)
-  if (cached) {
+  if (Predicate.isNotNullish(cached)) {
     return cached
   }
-  const version = hashWorkflowContent(SERIALIZED_WORKFLOW)
+  const version = yield* hashWorkflowContent(SERIALIZED_WORKFLOW)
   workflowVersions.set(SERIALIZED_WORKFLOW, version)
-  try {
-    return await version
-  } catch (error) {
-    workflowVersions.delete(SERIALIZED_WORKFLOW)
-    throw error
-  }
-}
+  return version
+})
 
-export const getWorkflow = async function getWorkflow(raw?: unknown): Promise<WorkflowResult> {
+export const getWorkflow = Effect.fn('getWorkflow')(function* (
+  raw?: unknown,
+): Effect.fn.Return<WorkflowResult, unknown> {
   const result = WorkflowRequest.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
-  const version = await getWorkflowVersion()
+  const version = yield* getWorkflowVersion()
   if (result.data?.ifVersion === version) {
     return { unchanged: true, version }
   }
 
   return { ...WORKFLOW_PAYLOAD, version }
-}
+})

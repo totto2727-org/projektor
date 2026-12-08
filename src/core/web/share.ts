@@ -17,7 +17,7 @@ export const makeShareHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, n
       coreReply(
         'webSharedIssue',
         SharedIssue,
-        Effect.tryPromise({ catch: publicDomainFailure, try: async () => getSharedIssue(env.DB, token) }),
+        getSharedIssue(env.DB, token).pipe(Effect.mapError(publicDomainFailure)),
       ),
     ),
 })

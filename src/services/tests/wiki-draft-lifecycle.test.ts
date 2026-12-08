@@ -110,7 +110,7 @@ describe('durable Wiki draft lifecycle preconditions', () => {
     {
       parent: 'workspace',
       remove: async (ctx: ServiceCtx) => {
-        await deleteWorkspace(ctx, 'workspace', 'another-default')
+        await runTestEffect(deleteWorkspace(ctx, 'workspace', 'another-default'))
       },
     },
   ])('explicitly cleans heads on $parent deletion with FK enforcement off', async ({ remove, pageProjectId }) => {

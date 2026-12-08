@@ -20,11 +20,6 @@ import {
 } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-const readBrand = async function readBrand(db: D1Database, workspaceId: string): Promise<WorkspaceBrand | undefined> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based brand and logo operations need the stored workspace brand before their conditional writes or reads.
-  return Effect.runPromise(data.readWorkspaceBrand(db, workspaceId))
-}
-
 const requireStoredBrand = (
   db: D1Database,
   workspaceId: string,
@@ -63,25 +58,21 @@ export const getWorkspaceBrand = Effect.fn('getWorkspaceBrand')(function* (
   return brandOverrides(yield* requireStoredBrand(ctx.db, ctx.workspaceId), workspaceSlug)
 })
 
-export const getWorkspaceBrandForShare = async function getWorkspaceBrandForShare(
+export const getWorkspaceBrandForShare = Effect.fn('getWorkspaceBrandForShare')(function* (
   db: D1Database,
   workspaceId: string,
   workspaceSlug: string,
-): Promise<WorkspaceBrandOverrides> {
-  const brand = await readBrand(db, workspaceId)
-  if (Predicate.isNullish(brand)) {
-    throw new NotFoundError('Workspace not found')
-  }
-  return brandOverrides(brand, workspaceSlug)
-}
+): Effect.fn.Return<WorkspaceBrandOverrides, data.DataQueryError | NotFoundError> {
+  return brandOverrides(yield* requireStoredBrand(db, workspaceId), workspaceSlug)
+})
 
-export const getWorkspaceBrandLogoR2Key = async function getWorkspaceBrandLogoR2Key(
+export const getWorkspaceBrandLogoR2Key = Effect.fn('getWorkspaceBrandLogoR2Key')(function* (
   db: D1Database,
   workspaceId: string,
-): Promise<string | undefined> {
-  const workspaceBrand = await readBrand(db, workspaceId)
+): Effect.fn.Return<string | undefined, data.DataQueryError> {
+  const workspaceBrand = yield* data.readWorkspaceBrand(db, workspaceId)
   return workspaceBrand?.logoR2Key ?? undefined
-}
+})
 
 export const updateWorkspaceBrand = Effect.fn('updateWorkspaceBrand')(function* (
   ctx: ServiceCtx,
@@ -165,12 +156,12 @@ const ownsLogoKey = function ownsLogoKey(workspaceId: string, r2Key: string): bo
   return r2Key.startsWith(`${workspaceId}/brand-logo/`)
 }
 
-export const getWorkspaceLogoObject = async function getWorkspaceLogoObject(
+export const getWorkspaceLogoObject = Effect.fn('getWorkspaceLogoObject')(function* (
   ctx: ServiceCtx,
-): Promise<R2ObjectBody | undefined> {
-  const logoKey = await getWorkspaceBrandLogoR2Key(ctx.db, ctx.workspaceId)
+): Effect.fn.Return<R2ObjectBody | undefined, unknown> {
+  const logoKey = yield* getWorkspaceBrandLogoR2Key(ctx.db, ctx.workspaceId)
   if (!isNonEmptyText(logoKey) || !ownsLogoKey(ctx.workspaceId, logoKey)) {
     return undefined
   }
-  return (await ctx.r2.get(logoKey)) ?? undefined
-}
+  return (yield* Effect.promise(async () => ctx.r2.get(logoKey))) ?? undefined
+})

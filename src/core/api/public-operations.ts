@@ -79,7 +79,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
       coreReply(
         'apiGetSharedIssue',
         ApiSharedIssue,
-        attempt((env) => Effect.tryPromise({ try: async () => getSharedIssue(env.DB, token), catch: identity })),
+        attempt((env) => getSharedIssue(env.DB, token)),
       ),
     apiRealtimeSnapshot: (actor: CoreActor, workspaceId: string): CoreReply<R | CorePlatformServices> =>
       coreReply(

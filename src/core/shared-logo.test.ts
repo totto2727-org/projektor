@@ -3,6 +3,7 @@ import { Effect, Iterable } from 'effect'
 
 import { createShareToken } from '#commands/share.ts'
 import { streamR2Fixture } from '#tests/r2-stream.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -43,9 +44,8 @@ const fixture = async function fixture(): Promise<BinaryFixture> {
     CF_ACCESS_AUDIENCE: '',
     R2: bucket,
   }
-  const { token } = await createShareToken(
-    { db: env.DB, kv: env.KV, r2: env.R2, workspaceId: 'w', userId: 'u', role: 'owner' },
-    'i',
+  const { token } = await runTestEffect(
+    createShareToken({ db: env.DB, kv: env.KV, r2: env.R2, workspaceId: 'w', userId: 'u', role: 'owner' }, 'i'),
   )
   const request = (method = 'GET'): Request<unknown, CfProperties> =>
     new Request(`https://core.internal/share-logo/${token}`, { method })

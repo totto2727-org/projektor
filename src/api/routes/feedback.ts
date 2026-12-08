@@ -42,7 +42,7 @@ const checkFeedbackRateLimit = Effect.fn('projektor.api.feedback.rateLimit')(fun
   const tokenLimit = parseRateLimitSetting(httpContext.env.RATE_LIMIT_FEEDBACK_MAX ?? '30')
   const ipLimit = parseRateLimitSetting(httpContext.env.RATE_LIMIT_FEEDBACK_IP_MAX ?? '100')
   const ip = httpContext.request.headers.get('CF-Connecting-IP') ?? '127.0.0.1'
-  const tokenHash = yield* Effect.tryPromise({ try: async () => sha256Hex(token), catch: (error) => error })
+  const tokenHash = yield* sha256Hex(token)
   // PROJ-867: both counters in parallel; a limiter outage fails open rather than 500ing.
   const counts = yield* Effect.result(
     Effect.all(
