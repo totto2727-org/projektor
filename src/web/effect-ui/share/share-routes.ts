@@ -15,8 +15,8 @@ import {
 } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SharedIssue } from '#contracts/web-schemas/share.ts'
-import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
-import type { MarkdownRenderError } from '@/components/markdown/effect.ts'
+import { renderMarkdownDocument } from '@/components/markdown/render.ts'
+import type { MarkdownRenderError } from '@/components/markdown/render.ts'
 
 import { shareDocument } from './share-document.ts'
 import { layerShareBrand, SharedIssuePage, ShareProblemPage } from './share-page.ts'
@@ -68,7 +68,7 @@ const renderIssuePage = (
       yield* Effect.logError('The public issue view failed to render.', rendered.failures)
       return yield* problemPage(HTTP_INTERNAL_SERVER_ERROR)
     }
-    const body = isNonEmptyText(issue.body) ? yield* renderMarkdownEffect(issue.body) : undefined
+    const body = isNonEmptyText(issue.body) ? yield* renderMarkdownDocument(issue.body) : undefined
     const html = shareDocument(rendered, body)
     if (Predicate.isNullish(html)) {
       yield* Effect.logError('The public issue HTML is missing its description slot.')

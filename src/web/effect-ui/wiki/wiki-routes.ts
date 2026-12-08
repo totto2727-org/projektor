@@ -31,9 +31,8 @@ import {
 } from '#contracts/web-schemas/wiki.ts'
 import { MAX_SLUG_LENGTH } from '#contracts/wiki-limits.ts'
 import type { RequestScope } from '#core/web/scope.ts'
-import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
-import type { MarkdownRenderError } from '@/components/markdown/effect.ts'
-import type { RenderedMarkdown } from '@/components/markdown/render.ts'
+import { renderMarkdownDocument } from '@/components/markdown/render.ts'
+import type { MarkdownRenderError, RenderedMarkdown } from '@/components/markdown/render.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
 import { runBrowserCommand } from '@/server/browser-command.ts'
@@ -120,7 +119,7 @@ const markdownFailure = (error: MarkdownRenderError): Effect.Effect<never, ApiEr
   )
 
 const renderWikiMarkdown = (seed: Seed, source: string): Effect.Effect<RenderedMarkdown, ApiError> =>
-  renderMarkdownEffect(source.replace(FRONTMATTER, ''), {
+  renderMarkdownDocument(source.replace(FRONTMATTER, ''), {
     pages: wikiPages(seed.tree),
     workspaceSlug: seed.workspaceSlug,
     projectId: seed.projectId,

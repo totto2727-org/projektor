@@ -18,7 +18,7 @@ import {
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { matchesProject, queryHint, readProjectHint } from '#core/web/scope.ts'
 import type { RequestScope, WorkspaceMembership } from '#core/web/scope.ts'
-import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
+import { renderMarkdownDocument } from '@/components/markdown/render.ts'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 import { browserRequest } from '@/core.ts'
 import { readReviewQueueQuery, readReviewQueueSearch } from '@/effect-ui/reviews/queue.ts'
@@ -345,7 +345,7 @@ const composeDetail = (props: IssueDetailProps): Effect.Effect<HtmlServer.Render
     }
     const markdowns = yield* Effect.forEach(
       sources,
-      ([id, source]) => Effect.map(renderMarkdownEffect(source), (markdown) => [id, markdown] as const),
+      ([id, source]) => Effect.map(renderMarkdownDocument(source), (markdown) => [id, markdown] as const),
       { concurrency: 4 },
     )
     const slots = new Map(markdowns)

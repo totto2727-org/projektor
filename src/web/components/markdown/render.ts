@@ -1,14 +1,15 @@
 import type { ComarkPlugin } from 'comark'
-import { String, Predicate } from 'effect'
+import { Effect, String, Predicate } from 'effect'
 import type StateInline from 'markdown-it/lib/rules_inline/state_inline.mjs'
 import sanitizeHtml from 'sanitize-html'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 import { compileMarkdown } from './comark.ts'
-import type { MarkdownHeading } from './comark.ts'
+import type { MarkdownHeading, MarkdownRenderError } from './comark.ts'
 import type { MarkdownOptions } from './options.ts'
 
+export { MarkdownRenderError } from './comark.ts'
 export type { MarkdownOptions } from './options.ts'
 export type { MarkdownHeading } from './comark.ts'
 
@@ -260,12 +261,14 @@ const wikiLinks = function wikiLinks(options?: MarkdownOptions): ComarkPlugin {
  *
  * @param {string} markdown The Markdown document to parse and render.
  * @param {MarkdownOptions} options The optional Wiki page catalog and scope used for links.
- * @returns {Promise<RenderedMarkdown>} The sanitized HTML and the flattened table of contents.
+ * @returns {Effect.Effect<RenderedMarkdown, MarkdownRenderError>} The sanitized HTML and the flattened table of contents.
  */
-export const renderMarkdownDocument = async function renderMarkdownDocument(
+export const renderMarkdownDocument = function renderMarkdownDocument(
   markdown: string,
   options?: MarkdownOptions,
-): Promise<RenderedMarkdown> {
-  const { rawHtml, toc } = await compileMarkdown(markdown, wikiLinks(options))
-  return { html: sanitizeMarkdownHtml(rawHtml), toc }
+): Effect.Effect<RenderedMarkdown, MarkdownRenderError> {
+  return Effect.map(compileMarkdown(markdown, wikiLinks(options)), ({ rawHtml, toc }) => ({
+    html: sanitizeMarkdownHtml(rawHtml),
+    toc,
+  }))
 }
