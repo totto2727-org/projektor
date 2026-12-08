@@ -14,8 +14,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
       - uses: totto2727-org/monorepo/.github/actions/setup-nix@main
         with:
           dev-shell: ci
@@ -29,8 +27,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
       - uses: totto2727-org/monorepo/.github/actions/setup-nix@main
         with:
           dev-shell: ci

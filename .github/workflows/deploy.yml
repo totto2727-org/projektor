@@ -26,7 +26,6 @@ jobs:
         with:
           # Deploy the revision that passed CI, not a newer unverified main HEAD.
           ref: ${{ github.event.workflow_run.head_sha }}
-          persist-credentials: false
       - uses: totto2727-org/monorepo/.github/actions/setup-nix@main
         with:
           dev-shell: ci
