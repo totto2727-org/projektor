@@ -37,6 +37,13 @@ const ProjectEditor = Html.component({
         Button(html, { props: { type: 'submit' } }).children('Save description'),
       )
     const archived = Predicate.isNotNullish(project.archivedAt)
+    const archiveNotice = html.p
+      .class('text-sm text-text-muted')
+      .children(
+        archived
+          ? 'Restoring returns this project and its content to shared views.'
+          : 'Archiving hides this project from shared views. Its issues, wiki pages, and attachments are kept.',
+      )
     const archive = html.form
       .attr('method', 'post')
       .attr('action', PROJECT_ARCHIVE_PATH)
@@ -48,7 +55,7 @@ const ProjectEditor = Html.component({
           .attr('value', archived ? 'restore' : 'archive'),
         Button(html, { props: { type: 'submit' } }).children(archived ? 'Unarchive project' : 'Archive project'),
       )
-    return html.details.children(html.summary.children('Edit project'), description, archive)
+    return html.details.children(html.summary.children('Edit project'), archiveNotice, description, archive)
   },
 })
 

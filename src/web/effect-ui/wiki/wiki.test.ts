@@ -59,6 +59,21 @@ describe('native wiki router', () => {
     expect(html).toMatch(/<li><a href="\/wiki\/guide\?[^"]+">Guide<\/a>/u)
   })
 
+  test('omits archived project pages from workspace Wiki browsing and search without hiding workspace pages', async () => {
+    const { db, request } = fixture()
+    db.sqlite.exec(`
+      UPDATE workspace_members SET role = 'admin' WHERE workspace_id = 'workspace';
+      UPDATE projects SET archived_at = 99 WHERE id = 'hidden';
+      UPDATE wiki_pages SET title = 'Archived Guide' WHERE id = 'hidden-page';
+      DELETE FROM wiki_fts;
+      INSERT INTO wiki_fts (page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,content,tags FROM wiki_pages;
+    `)
+    const html = await responseBody(request('/wiki?workspace=team&scope=workspace&q=Guide'))
+    expect(html).toMatch(/<li><a href="\/wiki\/guide\?[^"]+">Guide<\/a>/u)
+    expect(html).not.toContain('Archived Guide')
+    expect(html).not.toContain('hidden-guide')
+  })
+
   test('preserves the page tree hierarchy and marks the current page', async () => {
     const { request } = fixture()
     const html = await responseBody(request('/wiki/child?workspace=team&scope=workspace'))

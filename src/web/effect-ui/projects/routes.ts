@@ -48,7 +48,7 @@ const loadCatalog: Effect.Effect<typeof ProjectCatalogProps.Type, PageFailure, R
           ProjectSummariesSchema,
           services.core.webProjectCatalog(browserRequest(services.request), true),
         )
-      : scope.projects
+      : scope.projects.filter((project) => Predicate.isNullish(project.archived_at))
     const { selection } = scope
     const workspace = selection.kind === 'project' || selection.kind === 'workspace' ? selection.workspace : undefined
     const visible = workspace ? source.filter((project) => project.workspace_id === workspace.id) : source
@@ -124,7 +124,8 @@ const overviewResponse = (
       ProjectOverviewSchema,
       services.core.webProjectOverview(browserRequest(services.request), workspace.id, project.id),
     )
-    const canEdit = workspace.role !== 'viewer' && scope.user.email !== 'public-viewer@projektor.local'
+    const canEdit =
+      (workspace.role === 'owner' || workspace.role === 'admin') && scope.user.email !== 'public-viewer@projektor.local'
     const brand = yield* loadBrand(services.env, scope, services.request)
     const rendered = yield* HtmlServer.renderToHtml(ProjectOverview, {
       overview,

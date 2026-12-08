@@ -31,7 +31,7 @@ const openProjectRoutes = (): ProjectRouter => HttpRouter.toWebHandler(projectRo
 
 type Fixture = (path: string, init?: RequestInit) => Promise<Response>
 const makeRequestFixture =
-  (handler: ProjectRouter['handler']): ((role?: 'owner' | 'viewer') => Fixture) =>
+  (handler: ProjectRouter['handler']): ((role?: 'owner' | 'admin' | 'member' | 'viewer') => Fixture) =>
   (role = 'owner') => {
     const database = featureDatabase()
     database.sqlite.prepare('UPDATE workspace_members SET role = ? WHERE user_id = ?').run(role, 'u1')
@@ -250,6 +250,21 @@ describe('project catalog routes', () => {
     const result = await request('/projects/new', createForm(ORIGIN))
     expect(result.status).toBe(HTTP_FORBIDDEN)
   })
+
+  test('omits archived projects from the default catalog even when selected, unless includeArchived=true', async () => {
+    const request = requestFixture()
+    const archive = await request('/projects/archive', projectForm({ operation: 'archive', projectId: 'other' }))
+    expect(archive.status).toBe(REDIRECT_STATUS)
+    const defaultHtml = await (await request('/')).text()
+    expect(defaultHtml).toContain('Project')
+    expect(defaultHtml).not.toContain('Other')
+    const selectedHtml = await (await request('/?projectId=other&workspace=alpha')).text()
+    expect(selectedHtml).toContain('Project')
+    expect(selectedHtml).not.toContain('Other')
+    const archivedHtml = await (await request('/?includeArchived=true')).text()
+    expect(archivedHtml).toContain('Project')
+    expect(archivedHtml).toContain('Other')
+  })
 })
 
 describe('project overview routes', () => {
@@ -285,14 +300,26 @@ describe('project overview routes', () => {
 
   test('archives and restores a project from a same-origin form', async () => {
     const request = requestFixture()
+    const before = await (await request(overviewPath)).text()
+    expect(before).toContain(
+      'Archiving hides this project from shared views. Its issues, wiki pages, and attachments are kept.',
+    )
     const archive = await request('/projects/archive', projectForm({ operation: 'archive' }))
     expect(archive.status).toBe(REDIRECT_STATUS)
-    const archived = await request(overviewPath)
-    await expect(archived.text()).resolves.toContain('Unarchive project')
+    const archived = await (await request(overviewPath)).text()
+    expect(archived).toContain('Unarchive project')
+    expect(archived).toContain('Restoring returns this project and its content to shared views.')
     const restore = await request('/projects/archive', projectForm({ operation: 'restore' }))
     expect(restore.status).toBe(REDIRECT_STATUS)
     const restored = await request(overviewPath)
     await expect(restored.text()).resolves.toContain('Archive project')
+  })
+
+  test('hides project editing controls for workspace members', async () => {
+    const request = requestFixture('member')
+    const response = await request(overviewPath)
+    expect(response.status).toBe(HTTP_OK)
+    await expect(response.text()).resolves.not.toContain('Edit project')
   })
 
   test('requires an explicit archive operation rather than assuming restore', async () => {

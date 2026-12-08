@@ -1,4 +1,4 @@
-import { isNull, or, sql } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
 import type { QueryWithTypings, SQL } from 'drizzle-orm'
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { Iterable, Effect, Schema, String, Predicate } from 'effect'
@@ -8,7 +8,6 @@ import { readWikiDraftState } from '#commands/wiki-drafts.ts'
 import { wikiRowFreshness as freshness } from '#commands/wiki-freshness.ts'
 import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import type { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 import {
@@ -30,6 +29,7 @@ import * as wikiData from '#services/wiki.ts'
 
 import {
   dataError,
+  listedProjectPredicate,
   requireDataDatabase,
   requireDataProject,
   requireDataWorkspace,
@@ -105,23 +105,22 @@ const readWikiFilters = function readWikiFilters({
 const wikiQueryVisibility = function wikiQueryVisibility(
   scope: RequestScope,
   workspaceId: string,
-): Effect.Effect<
-  { search: QueryWithTypings | undefined; linkedWiki: QueryWithTypings | undefined },
-  ApiError | ScopeError
-> {
-  const fragment = (column: SQL): QueryWithTypings | undefined => {
-    const predicate = visibleProjectPredicate(scope, workspaceId, column)
-    return predicate ? new SQLiteSyncDialect().sqlToQuery(sql`${column} IS NULL OR ${predicate}`) : undefined
-  }
-
-  // Serialize the same app-authored visibility predicate for the shared raw FTS query.
+  projectId: string,
+): Effect.Effect<{ search: QueryWithTypings; linkedWiki: QueryWithTypings | undefined }, ApiError | ScopeError> {
   return Effect.try({
     catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-    try: () =>
-      fieldsInOrder([
-        ['search', fragment(sql`p.project_id`)],
-        ['linkedWiki', fragment(sql`w.project_id`)],
-      ]),
+    try: () => {
+      const search = listedProjectPredicate(scope, workspaceId, {
+        column: sql`p.project_id`,
+        selectedProjectId: projectId,
+      })
+      const linkedWiki = visibleProjectPredicate(scope, workspaceId, sql`w.project_id`)
+      const dialect = new SQLiteSyncDialect()
+      return {
+        search: dialect.sqlToQuery(sql`(p.project_id IS NULL OR ${search})`),
+        linkedWiki: linkedWiki ? dialect.sqlToQuery(sql`(w.project_id IS NULL OR ${linkedWiki})`) : undefined,
+      }
+    },
   })
 }
 
@@ -185,15 +184,16 @@ const wikiPageVisibility = function wikiPageVisibility(
   scope: RequestScope,
   workspaceId: string,
   projectId: string,
-): Effect.Effect<SQL | undefined, ApiError | ScopeError> {
+): Effect.Effect<SQL, ApiError | ScopeError> {
   return Effect.try({
     catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
     try: () => {
       if (projectId) {
         requireDataProject(scope, projectId, workspaceId)
       }
-      const predicate = visibleProjectPredicate(scope, workspaceId, schema.wikiPages.projectId)
-      return predicate ? or(isNull(schema.wikiPages.projectId), predicate) : undefined
+      const column = schema.wikiPages.projectId
+      const predicate = listedProjectPredicate(scope, workspaceId, { column, selectedProjectId: projectId })
+      return sql`(${column} IS NULL OR ${predicate})`
     },
   })
 }
@@ -231,9 +231,14 @@ const searchWikiPages = function searchWikiPages(
 const wikiProjectOptions = function wikiProjectOptions(
   projects: RequestScope['projects'],
   workspaceSlug: string,
+  projectId: string,
 ): Seed['projects'] {
   return projects
-    .filter((project) => project.workspace_slug === workspaceSlug)
+    .filter(
+      (project) =>
+        project.workspace_slug === workspaceSlug &&
+        (Predicate.isNullish(project.archived_at) || project.id === projectId),
+    )
     .map((project) => ({
       id: project.id,
       key: project.key,
@@ -248,9 +253,9 @@ interface WikiReadContext {
   db: ReturnType<typeof requireDataDatabase>
   route: ReturnType<typeof wikiRouteInput>
   projectId: string
-  visibility: SQL | undefined
+  visibility: SQL
   now: number
-  options: { projectId?: string; includeWorkspacePages?: boolean; visibility: SQL | undefined }
+  options: { projectId?: string; includeWorkspacePages?: boolean; visibility: SQL }
   filters: Effect.Success<ReturnType<typeof readWikiFilters>>
 }
 const wikiReadContext = function wikiReadContext(
@@ -299,7 +304,7 @@ export const loadWikiData = function loadWikiData(
       : undefined
     const treeRows = yield* wikiData.listWikiTreeRows(db, workspaceId, options).pipe(Effect.mapError(dataError))
     const ftsQuery = sanitizeFtsQuery(route.searchQuery)
-    const rawVisibility = yield* wikiQueryVisibility(scope, workspaceId)
+    const rawVisibility = yield* wikiQueryVisibility(scope, workspaceId, projectId)
     const { draftResult, ...collections } = yield* Effect.all(
       {
         tree: decodeWikiTree(wikiTree(treeRows)).pipe(Effect.mapError(dataError)),
@@ -359,7 +364,7 @@ export const loadWikiData = function loadWikiData(
       draft: draftResult.state?.kind === 'found' ? draftResult.state.draft : undefined,
       draftRevision: draftResult.state?.revision,
       draftStatus: draftResult.status,
-      projects: wikiProjectOptions(scope.projects, workspaceSlug),
+      projects: wikiProjectOptions(scope.projects, workspaceSlug, projectId),
       workspaceSlug,
       projectId,
       ...route,
