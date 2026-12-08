@@ -1,4 +1,4 @@
-import { Array, Predicate } from 'effect'
+import { Array, Effect, Predicate, identity } from 'effect'
 import { z } from 'zod'
 
 import { effectiveProjectRole, isWorkspaceAdmin } from './access.ts'
@@ -166,21 +166,36 @@ const buildSprintQuery = function buildSprintQuery(
     )
 }
 
-const fetchActivityRows = async function fetchActivityRows(
+const fetchActivityRows = Effect.fn('fetchActivityRows')(function* (
   ctx: ServiceCtx,
   input: z.infer<typeof ListProjectActivitySchema>,
-): Promise<ActivityEvent[]> {
+): Effect.fn.Return<ActivityEvent[], unknown> {
   /*
    * D1 limits compound SELECT to a small number of terms, so we run separate
    * queries per event category and merge/sort in JS.
    */
-  const [issues, comments, statusChanges, wikiPages, sprints] = await Promise.all([
-    buildIssueCreatedQuery(ctx, input).all<StoredActivityEvent>(),
-    buildIssueCommentQuery(ctx, input).all<StoredActivityEvent>(),
-    buildIssueStatusChangeQuery(ctx, input).all<StoredActivityEvent>(),
-    buildWikiPageQuery(ctx, input).all<StoredActivityEvent>(),
-    buildSprintQuery(ctx, input).all<StoredActivityEvent>(),
-  ])
+  const [issues, comments, statusChanges, wikiPages, sprints] = yield* Effect.all(
+    [
+      Effect.tryPromise({
+        catch: identity,
+        try: async () => buildIssueCreatedQuery(ctx, input).all<StoredActivityEvent>(),
+      }),
+      Effect.tryPromise({
+        catch: identity,
+        try: async () => buildIssueCommentQuery(ctx, input).all<StoredActivityEvent>(),
+      }),
+      Effect.tryPromise({
+        catch: identity,
+        try: async () => buildIssueStatusChangeQuery(ctx, input).all<StoredActivityEvent>(),
+      }),
+      Effect.tryPromise({
+        catch: identity,
+        try: async () => buildWikiPageQuery(ctx, input).all<StoredActivityEvent>(),
+      }),
+      Effect.tryPromise({ catch: identity, try: async () => buildSprintQuery(ctx, input).all<StoredActivityEvent>() }),
+    ],
+    { concurrency: 'unbounded' },
+  )
   return [
     ...issues.results,
     ...comments.results,
@@ -188,31 +203,40 @@ const fetchActivityRows = async function fetchActivityRows(
     ...wikiPages.results,
     ...sprints.results,
   ].map((row) => toActivityEvent(row))
-}
+})
 
-export const listProjectActivity = async function listProjectActivity(
+export const listProjectActivity = Effect.fn('listProjectActivity')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<ActivityEvent[]> {
+): Effect.fn.Return<ActivityEvent[], unknown> {
   const parsed = ListProjectActivitySchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(z.flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(parsed.error)))
   }
   const { projectId, limit } = parsed.data
 
-  const project = await ctx.db
-    .prepare('SELECT id FROM projects WHERE id = ? AND workspace_id = ?')
-    .bind(projectId, ctx.workspaceId)
-    .first<{ id: string }>()
+  const project = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      ctx.db
+        .prepare('SELECT id FROM projects WHERE id = ? AND workspace_id = ?')
+        .bind(projectId, ctx.workspaceId)
+        .first<{ id: string }>(),
+  })
   if (!project) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
   // PROJ-311: a non-admin without a grant can't see the project's activity feed.
-  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, projectId))) {
-    throw new NotFoundError('Project not found')
+  if (
+    !isWorkspaceAdmin(ctx.role) &&
+    Predicate.isNullish(
+      yield* Effect.tryPromise({ catch: identity, try: async () => effectiveProjectRole(ctx, projectId) }),
+    )
+  ) {
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  const all = await fetchActivityRows(ctx, parsed.data)
+  const all = yield* fetchActivityRows(ctx, parsed.data)
   all.sort((left, right) => right.created_at - left.created_at)
   return Array.take(all, limit)
-}
+})

@@ -89,15 +89,17 @@ describe('project metadata updates', () => {
   test('preserves project overrides on unrelated updates and clears them only on request', async () => {
     const testFixture = fixture()
     const ctx: ServiceCtx = { ...testFixture.ctx, role: 'owner' }
-    await updateProject(ctx, 'p', { agentWipLimit: 5 })
-    await updateProject(ctx, 'p', { description: 'Notes' })
+    await runTestEffect(updateProject(ctx, 'p', { agentWipLimit: 5 }))
+    await runTestEffect(updateProject(ctx, 'p', { description: 'Notes' }))
 
-    await expect(updateProject(ctx, 'p', { agentWipLimit: 3, clear: ['agentWipLimit'] })).rejects.toMatchObject({
+    await expect(
+      runTestEffect(updateProject(ctx, 'p', { agentWipLimit: 3, clear: ['agentWipLimit'] })),
+    ).rejects.toMatchObject({
       kind: 'validation',
     })
     await expect(runTestEffect(getProject(ctx, 'p'))).resolves.toMatchObject({ agentWipLimit: 5, description: 'Notes' })
 
-    await updateProject(ctx, 'p', { clear: ['agentWipLimit'] })
+    await runTestEffect(updateProject(ctx, 'p', { clear: ['agentWipLimit'] }))
     const project = await runTestEffect(getProject(ctx, 'p'))
 
     expect(project).toMatchObject({ description: 'Notes' })
@@ -107,7 +109,9 @@ describe('project metadata updates', () => {
   test('rejects a PATCH without a change before touching the project or activity', async () => {
     const { ctx, sqlite } = fixture()
 
-    await expect(updateProject({ ...ctx, role: 'owner' }, 'p', { name: undefined })).rejects.toMatchObject({
+    await expect(
+      runTestEffect(updateProject({ ...ctx, role: 'owner' }, 'p', { name: undefined })),
+    ).rejects.toMatchObject({
       kind: 'validation',
     })
 
@@ -131,11 +135,11 @@ describe('project metadata updates', () => {
       WHERE p.id = 'p' AND a.entity_type = 'project' AND a.action = 'updated'
       ORDER BY a.rowid DESC LIMIT 1`)
 
-    await updateProject(owner, 'p', { archived: true })
+    await runTestEffect(updateProject(owner, 'p', { archived: true }))
 
     expect(latest.get()).toMatchObject({ active: 0, timestamp_matches: 1, timestamp_omitted: 0 })
 
-    await updateProject(owner, 'p', { archived: false })
+    await runTestEffect(updateProject(owner, 'p', { archived: false }))
 
     expect(latest.get()).toMatchObject({ active: 1, timestamp_omitted: 1, archive_action: 'false' })
   })
@@ -295,17 +299,21 @@ describe('bounded and atomic shared mutations', () => {
       VALUES ('old','w','old','Old',1${categoryValue}),('target','w','target','Target',0${categoryValue})`)
       const defaultIds = testFixture.sqlite.prepare(`SELECT id FROM ${table} WHERE is_default = 1`)
 
-      await expect(update(testFixture.ctx, 'missing', { isDefault: true })).rejects.toMatchObject({ kind: 'not_found' })
+      await expect(runTestEffect(update(testFixture.ctx, 'missing', { isDefault: true }))).rejects.toMatchObject({
+        kind: 'not_found',
+      })
       expect(defaultIds.all()).toMatchObject([{ id: 'old' }])
 
       testFixture.sqlite.exec(`CREATE TRIGGER fail_default BEFORE UPDATE ON ${table} WHEN NEW.id = 'target'
       BEGIN SELECT RAISE(ABORT, 'injected failure'); END`)
 
-      await expect(update(testFixture.ctx, 'target', { isDefault: true })).rejects.toThrow('injected failure')
+      await expect(runTestEffect(update(testFixture.ctx, 'target', { isDefault: true }))).rejects.toThrow(
+        'injected failure',
+      )
       expect(defaultIds.all()).toMatchObject([{ id: 'old' }])
 
       testFixture.sqlite.exec('DROP TRIGGER fail_default')
-      await update(testFixture.ctx, 'target', { isDefault: true })
+      await runTestEffect(update(testFixture.ctx, 'target', { isDefault: true }))
 
       expect(defaultIds.all()).toMatchObject([{ id: 'target' }])
     },

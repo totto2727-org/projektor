@@ -16,7 +16,7 @@ import { getFlowMetrics } from '#services/flow-metrics.ts'
 import { publicWebFailure } from './authentication.ts'
 import { CommandIdSchema, CommandOkSchema } from './command-contract.ts'
 import type { BrowserCommand } from './command-contract.ts'
-import { browserCommand, browserEffectCommand } from './command.ts'
+import { browserEffectCommand } from './command.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
@@ -116,7 +116,7 @@ export const makePlanningHandlers = <R>(
       coreReply(
         'webDeleteSprint',
         CommandOkSchema,
-        browserCommand(env, proof, async (ctx) => sprints.deleteSprint(ctx, id)),
+        browserEffectCommand(env, proof, (ctx) => sprints.deleteSprint(ctx, id)),
       ),
     ),
   webMoveSprintIssues: (proof: BrowserCommand, input: unknown) =>
@@ -124,7 +124,7 @@ export const makePlanningHandlers = <R>(
       coreReply(
         'webMoveSprintIssues',
         Schema.Struct(moveSprintIssuesResultFields),
-        browserCommand(env, proof, async (ctx) => sprints.moveIssuesToSprint(ctx, input)),
+        browserEffectCommand(env, proof, (ctx) => sprints.moveIssuesToSprint(ctx, input)),
       ),
     ),
 })

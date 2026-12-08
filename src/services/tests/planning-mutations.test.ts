@@ -30,13 +30,15 @@ describe('planning updates and optional metadata', () => {
   test('changes only named sprint fields and keeps an explicit zero date', async () => {
     const ctx = fixture()
 
-    await expect(updateSprint(ctx, 's', { goal: 'Other', clear: ['goal'] })).rejects.toMatchObject({
+    await expect(runTestEffect(updateSprint(ctx, 's', { goal: 'Other', clear: ['goal'] }))).rejects.toMatchObject({
       kind: 'validation',
     })
-    await expect(updateSprint(ctx, 's', { goal: undefined })).rejects.toMatchObject({ kind: 'validation' })
+    await expect(runTestEffect(updateSprint(ctx, 's', { goal: undefined }))).rejects.toMatchObject({
+      kind: 'validation',
+    })
     await expect(runTestEffect(getSprint(ctx, 's'))).resolves.toMatchObject({ goal: 'Goal', startDate: 1, endDate: 2 })
 
-    await updateSprint(ctx, 's', { startDate: 0, clear: ['goal'] })
+    await runTestEffect(updateSprint(ctx, 's', { startDate: 0, clear: ['goal'] }))
     const sprint = await runTestEffect(getSprint(ctx, 's'))
 
     expect(sprint).toMatchObject({ startDate: 0, endDate: 2 })
@@ -49,8 +51,8 @@ describe('planning updates and optional metadata', () => {
 
     await expect(catalog).resolves.toMatchObject([[{ color: 'red', icon: 'check' }], [{ color: 'green' }]])
 
-    await updateTaskType(ctx, 'type', { clear: ['color'] })
-    await updateTaskStatus(ctx, 'status', { name: 'Ready', clear: ['color'] })
+    await runTestEffect(updateTaskType(ctx, 'type', { clear: ['color'] }))
+    await runTestEffect(updateTaskStatus(ctx, 'status', { name: 'Ready', clear: ['color'] }))
 
     const [type] = await runTestEffect(listTaskTypes(ctx))
     const [status] = await runTestEffect(listTaskStatuses(ctx))

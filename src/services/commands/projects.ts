@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { Types } from 'effect'
-import { Predicate, Effect, Iterable, Option } from 'effect'
+import { Effect, Function, Iterable, Option, Predicate } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
@@ -278,18 +278,18 @@ export const createProject = Effect.fn('createProject')(function* (
   ])
 }, Effect.uninterruptible)
 
-export const updateProject = async function updateProject(
+export const updateProject = Effect.fn('updateProject')(function* (
   ctx: ServiceCtx,
   id: string,
   input: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
 
   const parsed = UpdateProjectSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(z.flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(parsed.error)))
   }
 
   const now = currentEpochSeconds()
@@ -298,31 +298,42 @@ export const updateProject = async function updateProject(
   const archivedAt = archived === true ? now : undefined
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.projects.id })
-    .from(schema.projects)
-    .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId)))
-    .get()
+  const existing = yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      orm
+        .select({ id: schema.projects.id })
+        .from(schema.projects)
+        .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
   if (!existing) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  await orm
-    .update(schema.projects)
-    .set({
-      ...fields,
-      agentWipLimit: clear ? sql`NULL` : fields.agentWipLimit,
-      archivedAt: Predicate.isNullish(archived) ? undefined : (archivedAt ?? sql`NULL`),
-      updatedAt: now,
-    })
-    .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId)))
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      orm
+        .update(schema.projects)
+        .set({
+          ...fields,
+          agentWipLimit: clear ? sql`NULL` : fields.agentWipLimit,
+          archivedAt: Predicate.isNullish(archived) ? undefined : (archivedAt ?? sql`NULL`),
+          updatedAt: now,
+        })
+        .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId))),
+  })
 
   const diff = Predicate.isNullish(archivedAt) ? parsed.data : { ...parsed.data, archivedAt }
-  await recordActivity(ctx, { action: 'updated', diff, entityId: id, entityType: 'project' })
-  await invalidateProjectsCache(ctx)
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () => recordActivity(ctx, { action: 'updated', diff, entityId: id, entityType: 'project' }),
+  })
+  yield* Effect.tryPromise({ catch: Function.identity, try: async () => invalidateProjectsCache(ctx) })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 // ?1 = project id, ?2 = workspace id in every statement below.
 const ISSUES_OF_PROJECT = 'SELECT id FROM issues WHERE project_id = ?1 AND workspace_id = ?2'
@@ -385,23 +396,31 @@ const PROJECT_CLEANUP_SQL: string[] = [
   'DELETE FROM projects WHERE id = ?1 AND workspace_id = ?2',
 ]
 
-export const deleteProject = async function deleteProject(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
+export const deleteProject = Effect.fn('deleteProject')(function* (
+  ctx: ServiceCtx,
+  id: string,
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
+    const { formErrors } = z.flattenError(idCheck.error)
+    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
   }
   if (ctx.role !== 'owner') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
 
   const orm = drizzle(ctx.db, { schema })
-  const project = await orm
-    .select({ id: schema.projects.id })
-    .from(schema.projects)
-    .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId)))
-    .get()
+  const project = yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      orm
+        .select({ id: schema.projects.id })
+        .from(schema.projects)
+        .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
   if (!project) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
   /*
@@ -412,28 +431,43 @@ export const deleteProject = async function deleteProject(ctx: ServiceCtx, id: s
    * constant however large the project is; the whole thing is one atomic batch. R2
    * objects are listed first and deleted only after the batch commits.
    */
-  const queryResult = await ctx.db
-    .prepare(
-      `SELECT r2_key AS k FROM attachments
+  const queryResult = yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      ctx.db
+        .prepare(
+          `SELECT r2_key AS k FROM attachments
 				 WHERE workspace_id = ?2 AND kind = 'file' AND r2_key IS NOT NULL AND (
 				   (entity_type = 'issue' AND entity_id IN (${ISSUES_OF_PROJECT}))
 				   OR (entity_type = 'wiki_page' AND entity_id IN (${PAGES_OF_PROJECT})))`,
-    )
-    .bind(id, ctx.workspaceId)
-    .all<{ k: string }>()
+        )
+        .bind(id, ctx.workspaceId)
+        .all<{ k: string }>(),
+  })
   const r2Keys = queryResult.results.map((result) => result.k)
 
-  await ctx.db.batch(
-    PROJECT_CLEANUP_SQL.map((query) =>
-      query.includes('?2') ? ctx.db.prepare(query).bind(id, ctx.workspaceId) : ctx.db.prepare(query).bind(id),
-    ),
-  )
-
-  await deleteR2Keys(ctx.r2, r2Keys, (error) => {
-    hostDiagnostics.error('deleteProject: R2 cleanup failed', { id, err: String(error) })
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      ctx.db.batch(
+        PROJECT_CLEANUP_SQL.map((query) =>
+          query.includes('?2') ? ctx.db.prepare(query).bind(id, ctx.workspaceId) : ctx.db.prepare(query).bind(id),
+        ),
+      ),
   })
 
-  await recordActivity(ctx, { action: 'deleted', entityId: id, entityType: 'project' })
-  await invalidateProjectsCache(ctx)
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      deleteR2Keys(ctx.r2, r2Keys, (failure) => {
+        hostDiagnostics.error('deleteProject: R2 cleanup failed', { id, err: String(failure) })
+      }),
+  })
+
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () => recordActivity(ctx, { action: 'deleted', entityId: id, entityType: 'project' }),
+  })
+  yield* Effect.tryPromise({ catch: Function.identity, try: async () => invalidateProjectsCache(ctx) })
   return { ok: true }
-}
+}, Effect.uninterruptible)

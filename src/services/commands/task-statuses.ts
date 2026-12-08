@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Effect, Predicate } from 'effect'
+import { Effect, Predicate, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
@@ -101,40 +101,44 @@ const buildTaskStatusSetObj = function buildTaskStatusSetObj({
   }
 }
 
-const requireTaskStatusCategory = async function requireTaskStatusCategory(
+const requireTaskStatusCategory = Effect.fn('requireTaskStatusCategory')(function* (
   orm: ReturnType<typeof drizzle<typeof schema>>,
   workspaceId: string,
   id: string,
-): Promise<typeof schema.taskStatuses.$inferSelect.category> {
-  const existing = await orm
-    .select({ category: schema.taskStatuses.category })
-    .from(schema.taskStatuses)
-    .where(and(eq(schema.taskStatuses.id, id), eq(schema.taskStatuses.workspaceId, workspaceId)))
-    .get()
+): Effect.fn.Return<typeof schema.taskStatuses.$inferSelect.category, unknown> {
+  const existing = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ category: schema.taskStatuses.category })
+        .from(schema.taskStatuses)
+        .where(and(eq(schema.taskStatuses.id, id), eq(schema.taskStatuses.workspaceId, workspaceId)))
+        .get(),
+  })
   if (!existing) {
-    throw new NotFoundError('Task status not found')
+    return yield* Effect.fail(new NotFoundError('Task status not found'))
   }
   return existing.category
-}
+})
 
-export const updateTaskStatus = async function updateTaskStatus(
+export const updateTaskStatus = Effect.fn('updateTaskStatus')(function* (
   ctx: ServiceCtx,
   id: string,
   raw: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
   const result = UpdateTaskStatusSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
   }
   const { data } = result
 
   const setObj = buildTaskStatusSetObj(data)
   const orm = drizzle(ctx.db, { schema })
 
-  const existingCategory = await requireTaskStatusCategory(orm, ctx.workspaceId, id)
+  const existingCategory = yield* requireTaskStatusCategory(orm, ctx.workspaceId, id)
 
   /*
    * PROJ-849: a status's category can change after issues already reference it by
@@ -158,60 +162,80 @@ export const updateTaskStatus = async function updateTaskStatus(
       .update(schema.issues)
       .set({ statusCategory: data.category })
       .where(and(eq(schema.issues.statusId, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
-    await ctx.db.batch([
-      ...(data.isDefault === true ? [prepareQuery(ctx.db, clearDefaults.toSQL())] : []),
-      prepareQuery(ctx.db, statusUpdate.toSQL()),
-      prepareQuery(ctx.db, issuesResync.toSQL()),
-      buildCloseIssueReviewTargetsStatement(ctx, { statusId: id }),
-    ])
+    yield* Effect.tryPromise({
+      catch: identity,
+      try: async () =>
+        ctx.db.batch([
+          ...(data.isDefault === true ? [prepareQuery(ctx.db, clearDefaults.toSQL())] : []),
+          prepareQuery(ctx.db, statusUpdate.toSQL()),
+          prepareQuery(ctx.db, issuesResync.toSQL()),
+          buildCloseIssueReviewTargetsStatement(ctx, { statusId: id }),
+        ]),
+    })
   } else if (data.isDefault === true) {
-    await orm.batch([clearDefaults, statusUpdate])
+    yield* Effect.tryPromise({ catch: identity, try: async () => orm.batch([clearDefaults, statusUpdate]) })
   } else {
-    await statusUpdate
+    yield* Effect.tryPromise({ catch: identity, try: async () => statusUpdate })
   }
 
-  await taskStatusesCache.invalidate(ctx)
+  yield* Effect.tryPromise({ catch: identity, try: async () => taskStatusesCache.invalidate(ctx) })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const deleteTaskStatus = async function deleteTaskStatus(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
+export const deleteTaskStatus = Effect.fn('deleteTaskStatus')(function* (
+  ctx: ServiceCtx,
+  id: string,
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
+    const { formErrors } = z.flattenError(idCheck.error)
+    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
   }
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
 
   const orm = drizzle(ctx.db, { schema })
-  const row = await orm
-    .select({ isDefault: schema.taskStatuses.isDefault })
-    .from(schema.taskStatuses)
-    .where(and(eq(schema.taskStatuses.id, id), eq(schema.taskStatuses.workspaceId, ctx.workspaceId)))
-    .get()
+  const row = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ isDefault: schema.taskStatuses.isDefault })
+        .from(schema.taskStatuses)
+        .where(and(eq(schema.taskStatuses.id, id), eq(schema.taskStatuses.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
   if (!row) {
-    throw new NotFoundError('Task status not found')
+    return yield* Effect.fail(new NotFoundError('Task status not found'))
   }
   if (row.isDefault === SQLITE_TRUE) {
-    throw new ConflictError('Cannot delete the default task status')
+    return yield* Effect.fail(new ConflictError('Cannot delete the default task status'))
   }
 
-  const inUse = await orm
-    .select({ id: schema.issues.id })
-    .from(schema.issues)
-    .where(and(eq(schema.issues.statusId, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
-    .get()
+  const inUse = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ id: schema.issues.id })
+        .from(schema.issues)
+        .where(and(eq(schema.issues.statusId, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
   if (inUse) {
-    throw new ConflictError('Task status is in use by one or more issues')
+    return yield* Effect.fail(new ConflictError('Task status is in use by one or more issues'))
   }
 
-  await orm
-    .delete(schema.taskStatuses)
-    .where(and(eq(schema.taskStatuses.id, id), eq(schema.taskStatuses.workspaceId, ctx.workspaceId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .delete(schema.taskStatuses)
+        .where(and(eq(schema.taskStatuses.id, id), eq(schema.taskStatuses.workspaceId, ctx.workspaceId))),
+  })
 
-  await taskStatusesCache.invalidate(ctx)
+  yield* Effect.tryPromise({ catch: identity, try: async () => taskStatusesCache.invalidate(ctx) })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 export const buildDefaultTaskStatusStatements = Effect.fn('buildDefaultTaskStatusStatements')(function* (
   db: D1Database,

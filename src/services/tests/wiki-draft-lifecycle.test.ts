@@ -104,7 +104,7 @@ describe('durable Wiki draft lifecycle preconditions', () => {
       parent: 'project',
       pageProjectId: projectId,
       remove: async (ctx: ServiceCtx) => {
-        await deleteProject(ctx, projectId)
+        await runTestEffect(deleteProject(ctx, projectId))
       },
     },
     {

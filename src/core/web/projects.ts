@@ -27,7 +27,7 @@ import { listWikiPages } from '#services/wiki.ts'
 
 import { loadBrowserScope } from './authentication.ts'
 import type { BrowserCommand } from './command-contract.ts'
-import { browserCommand, browserEffectCommand } from './command.ts'
+import { browserEffectCommand } from './command.ts'
 import { checkedPageRead, requireDataProject, visibleProjectPredicate } from './data-context.ts'
 import { webRead } from './issue-operations.ts'
 import type { RequestScope, WebRequest } from './scope.ts'
@@ -226,7 +226,7 @@ export const makeProjectHandlers = <R>(
       coreReply(
         'webUpdateProject',
         ProjectMutationResultSchema,
-        browserCommand(env, proof, async (ctx) => commands.updateProject(ctx, id, input)),
+        browserEffectCommand(env, proof, (ctx) => commands.updateProject(ctx, id, input)),
       ),
     ),
 })

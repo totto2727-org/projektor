@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Effect, Predicate } from 'effect'
+import { Effect, Predicate, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
@@ -95,84 +95,106 @@ export const createTaskType = Effect.fn('createTaskType')(function* (
   return { id, key, name }
 }, Effect.uninterruptible)
 
-export const updateTaskType = async function updateTaskType(
+export const updateTaskType = Effect.fn('updateTaskType')(function* (
   ctx: ServiceCtx,
   id: string,
   raw: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
   const result = UpdateTaskTypeSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
   }
   const { data } = result
   const setObj = buildTaskTypeUpdateSet(data)
 
   const orm = drizzle(ctx.db, { schema })
 
-  const existing = await orm
-    .select({ id: schema.taskTypes.id })
-    .from(schema.taskTypes)
-    .where(and(eq(schema.taskTypes.id, id), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
-    .get()
+  const existing = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ id: schema.taskTypes.id })
+        .from(schema.taskTypes)
+        .where(and(eq(schema.taskTypes.id, id), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
   if (!existing) {
-    throw new NotFoundError('Task type not found')
+    return yield* Effect.fail(new NotFoundError('Task type not found'))
   }
 
   const update = orm
     .update(schema.taskTypes)
     .set(setObj)
     .where(and(eq(schema.taskTypes.id, id), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
-  const write =
-    data.isDefault === true
-      ? orm.batch([
-          orm.update(schema.taskTypes).set({ isDefault: 0 }).where(eq(schema.taskTypes.workspaceId, ctx.workspaceId)),
-          update,
-        ])
-      : update
-  await write
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      data.isDefault === true
+        ? orm.batch([
+            orm.update(schema.taskTypes).set({ isDefault: 0 }).where(eq(schema.taskTypes.workspaceId, ctx.workspaceId)),
+            update,
+          ])
+        : update,
+  })
 
-  await taskTypesCache.invalidate(ctx)
+  yield* Effect.tryPromise({ catch: identity, try: async () => taskTypesCache.invalidate(ctx) })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const deleteTaskType = async function deleteTaskType(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
+export const deleteTaskType = Effect.fn('deleteTaskType')(function* (
+  ctx: ServiceCtx,
+  id: string,
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
+    const { formErrors } = z.flattenError(idCheck.error)
+    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
   }
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
 
   const orm = drizzle(ctx.db, { schema })
-  const inUse = await orm
-    .select({ id: schema.issues.id })
-    .from(schema.issues)
-    .where(and(eq(schema.issues.typeId, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
-    .get()
+  const inUse = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ id: schema.issues.id })
+        .from(schema.issues)
+        .where(and(eq(schema.issues.typeId, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
   if (inUse) {
-    throw new ConflictError('Task type is in use by one or more issues')
+    return yield* Effect.fail(new ConflictError('Task type is in use by one or more issues'))
   }
 
-  const existing = await orm
-    .select({ id: schema.taskTypes.id })
-    .from(schema.taskTypes)
-    .where(and(eq(schema.taskTypes.id, id), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
-    .get()
+  const existing = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ id: schema.taskTypes.id })
+        .from(schema.taskTypes)
+        .where(and(eq(schema.taskTypes.id, id), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
   if (!existing) {
-    throw new NotFoundError('Task type not found')
+    return yield* Effect.fail(new NotFoundError('Task type not found'))
   }
 
-  await orm
-    .delete(schema.taskTypes)
-    .where(and(eq(schema.taskTypes.id, id), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .delete(schema.taskTypes)
+        .where(and(eq(schema.taskTypes.id, id), eq(schema.taskTypes.workspaceId, ctx.workspaceId))),
+  })
 
-  await taskTypesCache.invalidate(ctx)
+  yield* Effect.tryPromise({ catch: identity, try: async () => taskTypesCache.invalidate(ctx) })
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 export const buildDefaultTaskTypeStatements = Effect.fn('buildDefaultTaskTypeStatements')(function* (
   db: D1Database,

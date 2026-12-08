@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Array, Predicate, Effect } from 'effect'
+import { Array, Effect, Predicate, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
@@ -158,96 +158,125 @@ const requireWritableSprintProject = async function requireWritableSprintProject
   return existing.projectId
 }
 
-export const updateSprint = async function updateSprint(
+export const updateSprint = Effect.fn('updateSprint')(function* (
   ctx: ServiceCtx,
   id: string,
   raw: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   const result = UpdateSprintSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
   }
   const { data } = result
 
   const orm = drizzle(ctx.db, { schema })
-  await requireWritableSprintProject(ctx, orm, id)
+  yield* Effect.tryPromise({ catch: identity, try: async () => requireWritableSprintProject(ctx, orm, id) })
 
   const now = currentEpochSeconds()
   const setData = buildSprintSetData(data, now)
 
-  await orm
-    .update(schema.sprints)
-    .set(setData)
-    .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .update(schema.sprints)
+        .set(setData)
+        .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId))),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const completeSprint = async function completeSprint(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
+export const completeSprint = Effect.fn('completeSprint')(function* (
+  ctx: ServiceCtx,
+  id: string,
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
+    const { formErrors } = z.flattenError(idCheck.error)
+    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
   }
   const orm = drizzle(ctx.db, { schema })
-  const sprint = await orm
-    .select({ status: schema.sprints.status, projectId: schema.sprints.projectId })
-    .from(schema.sprints)
-    .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
-    .get()
+  const sprint = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .select({ status: schema.sprints.status, projectId: schema.sprints.projectId })
+        .from(schema.sprints)
+        .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
+        .get(),
+  })
 
   if (!sprint) {
-    throw new NotFoundError('Sprint not found')
+    return yield* Effect.fail(new NotFoundError('Sprint not found'))
   }
-  await requireSprintProjectWrite(ctx, sprint.projectId)
+  yield* Effect.tryPromise({ catch: identity, try: async () => requireSprintProjectWrite(ctx, sprint.projectId) })
   if (sprint.status !== 'active') {
-    throw new ValidationError(validationIssues(['Only active sprints can be completed']))
+    return yield* Effect.fail(new ValidationError(validationIssues(['Only active sprints can be completed'])))
   }
 
   const now = currentEpochSeconds()
-  await orm
-    .update(schema.sprints)
-    .set({ status: 'completed', updatedAt: now })
-    .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .update(schema.sprints)
+        .set({ status: 'completed', updatedAt: now })
+        .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId))),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const deleteSprint = async function deleteSprint(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
+export const deleteSprint = Effect.fn('deleteSprint')(function* (
+  ctx: ServiceCtx,
+  id: string,
+): Effect.fn.Return<{ ok: boolean }, unknown> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
+    const { formErrors } = z.flattenError(idCheck.error)
+    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
   }
   const orm = drizzle(ctx.db, { schema })
-  await requireWritableSprintProject(ctx, orm, id)
+  yield* Effect.tryPromise({ catch: identity, try: async () => requireWritableSprintProject(ctx, orm, id) })
 
   /*
    * PROJ-863: unassign its issues explicitly — D1 doesn't guarantee FK enforcement
    * (see PROJ-407), so ON DELETE SET NULL alone can leave issues pointing at a
    * sprint that no longer exists.
    */
-  await orm
-    .update(schema.issues)
-    .set({ sprintId: sql`NULL` })
-    .where(and(eq(schema.issues.sprintId, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
-  await orm
-    .delete(schema.sprints)
-    .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm
+        .update(schema.issues)
+        .set({ sprintId: sql`NULL` })
+        .where(and(eq(schema.issues.sprintId, id), eq(schema.issues.workspaceId, ctx.workspaceId))),
+  })
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      orm.delete(schema.sprints).where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId))),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export const moveIssuesToSprint = async function moveIssuesToSprint(
+export const moveIssuesToSprint = Effect.fn('moveIssuesToSprint')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<{ ok: boolean; count: number }> {
+): Effect.fn.Return<{ ok: boolean; count: number }, unknown> {
   const result = MoveIssuesToSprintSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
   }
   const { issueIds, sprintId } = result.data
 
   const orm = drizzle(ctx.db, { schema })
-  const projectId = await requireWritableSprintProject(ctx, orm, sprintId)
+  const projectId = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => requireWritableSprintProject(ctx, orm, sprintId),
+  })
 
   /*
    * PROJ-357: requireSprintProjectWrite only checked the *sprint's* project.
@@ -256,31 +285,39 @@ export const moveIssuesToSprint = async function moveIssuesToSprint(
    * move issues from a project they have no access to (and sprints are
    * project-scoped, so cross-project membership would also be a data bug).
    */
-  const foreignIssues = await selectInChunks(orm, issueIds, (chunk) =>
-    orm
-      .select({ id: schema.issues.id })
-      .from(schema.issues)
-      .where(
-        and(
-          inArray(schema.issues.id, chunk),
-          eq(schema.issues.workspaceId, ctx.workspaceId),
-          ne(schema.issues.projectId, projectId),
-        ),
+  const foreignIssues = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      selectInChunks(orm, issueIds, (chunk) =>
+        orm
+          .select({ id: schema.issues.id })
+          .from(schema.issues)
+          .where(
+            and(
+              inArray(schema.issues.id, chunk),
+              eq(schema.issues.workspaceId, ctx.workspaceId),
+              ne(schema.issues.projectId, projectId),
+            ),
+          ),
       ),
-  )
+  })
   if (Array.isArrayNonEmpty(foreignIssues)) {
-    throw new NotFoundError(`Issue not found: ${foreignIssues[0].id}`)
+    return yield* Effect.fail(new NotFoundError(`Issue not found: ${foreignIssues[0].id}`))
   }
 
   const now = currentEpochSeconds()
   /* Use inChunks because issueIds is a caller-supplied batch, so keep each UPDATE under D1's
    * 100-bound-parameter cap. See services/sql.ts. */
-  await inChunks(issueIds, async (chunk) => {
-    await orm
-      .update(schema.issues)
-      .set({ sprintId, updatedAt: now })
-      .where(and(inArray(schema.issues.id, chunk), eq(schema.issues.workspaceId, ctx.workspaceId)))
-    return []
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      inChunks(issueIds, async (chunk) => {
+        await orm
+          .update(schema.issues)
+          .set({ sprintId, updatedAt: now })
+          .where(and(inArray(schema.issues.id, chunk), eq(schema.issues.workspaceId, ctx.workspaceId)))
+        return []
+      }),
   })
 
   /*
@@ -296,4 +333,4 @@ export const moveIssuesToSprint = async function moveIssuesToSprint(
     ['ok', true],
     ['count', issueIds.length],
   ])
-}
+}, Effect.uninterruptible)

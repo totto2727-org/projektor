@@ -96,8 +96,6 @@ export const makeIssueCommandHandlers = <R>(
         files.setAttachmentReviewStatus(ctx, input),
       ),
     webUpdateSprint: (proof: BrowserCommand, id: string, input: unknown): CoreReply<R | CorePlatformServices> =>
-      reply({ name: 'webUpdateSprint', schema: CommandOkSchema }, proof, async (ctx) =>
-        sprints.updateSprint(ctx, id, input),
-      ),
+      reply({ name: 'webUpdateSprint', schema: CommandOkSchema }, proof, (ctx) => sprints.updateSprint(ctx, id, input)),
   }
 }
