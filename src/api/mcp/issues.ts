@@ -292,7 +292,7 @@ export const issuesTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return updateIssue(ctx, id, fields)
+        return yield* updateIssue(ctx, id, fields)
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
@@ -351,7 +351,7 @@ export const issuesTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return deleteIssue(ctx, id)
+        return yield* deleteIssue(ctx, id)
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {

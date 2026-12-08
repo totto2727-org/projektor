@@ -1,5 +1,5 @@
-import { afterEach, assert, describe, expect, test } from '@effect/vitest'
-import { Iterable } from 'effect'
+import { afterEach, assert, describe, expect, it } from '@effect/vitest'
+import { Effect, Iterable } from 'effect'
 
 import { createShareToken } from '#commands/share.ts'
 import { streamR2Fixture } from '#tests/r2-stream.ts'
@@ -59,68 +59,76 @@ describe('core shared logo binary delivery', () => {
     })
   })
 
-  test('streams the exact body and forwards cancellation without buffering', async () => {
-    const testFixture = await fixture()
-    const response = await handleSharedLogoRequest(testFixture.request(), testFixture.env)
-    const other = await handleSharedLogoRequest(testFixture.request(), testFixture.env)
-    assert.exists(response)
+  it.effect('streams the exact body and forwards cancellation without buffering', () =>
+    Effect.gen(function* () {
+      const testFixture = yield* Effect.promise(fixture)
+      const response = yield* handleSharedLogoRequest(testFixture.request(), testFixture.env)
+      const other = yield* handleSharedLogoRequest(testFixture.request(), testFixture.env)
+      assert.exists(response)
 
-    expect([response.status, response.headers.get('content-type')]).toStrictEqual([200, 'image/png'])
+      expect([response.status, response.headers.get('content-type')]).toStrictEqual([200, 'image/png'])
 
-    const { body } = response
-    assert.exists(body)
-    const reader = body.getReader()
-    const result = await reader.read()
+      const { body } = response
+      assert.exists(body)
+      const reader = body.getReader()
+      const result = yield* Effect.promise(async () => reader.read())
 
-    expect(result.value).toStrictEqual(testFixture.bytes)
+      expect(result.value).toStrictEqual(testFixture.bytes)
 
-    await reader.cancel('disconnected')
+      yield* Effect.promise(async () => reader.cancel('disconnected'))
 
-    expect(testFixture.cancel).toHaveBeenCalledWith('disconnected')
+      expect(testFixture.cancel).toHaveBeenCalledWith('disconnected')
 
-    assert.exists(other?.body)
-    const otherReader = other.body.getReader()
-    const otherResult = await otherReader.read()
+      assert.exists(other?.body)
+      const otherReader = other.body.getReader()
+      const otherResult = yield* Effect.promise(async () => otherReader.read())
 
-    expect(otherResult.value).toStrictEqual(testFixture.bytes)
+      expect(otherResult.value).toStrictEqual(testFixture.bytes)
 
-    await otherReader.cancel()
+      yield* Effect.promise(async () => otherReader.cancel())
 
-    expect(testFixture.buffer).not.toHaveBeenCalled()
-  })
+      expect(testFixture.buffer).not.toHaveBeenCalled()
+    }),
+  )
 
-  test('rechecks the share creator membership before touching storage', async () => {
-    const testFixture = await fixture()
-    testFixture.sqlite.exec('DELETE FROM workspace_members')
-    const resolvedValue = await handleSharedLogoRequest(testFixture.request(), testFixture.env)
+  it.effect('rechecks the share creator membership before touching storage', () =>
+    Effect.gen(function* () {
+      const testFixture = yield* Effect.promise(fixture)
+      testFixture.sqlite.exec('DELETE FROM workspace_members')
+      const resolvedValue = yield* handleSharedLogoRequest(testFixture.request(), testFixture.env)
 
-    expect(resolvedValue?.status).toBe(404)
-    expect(testFixture.get).not.toHaveBeenCalled()
-  })
+      expect(resolvedValue?.status).toBe(404)
+      expect(testFixture.get).not.toHaveBeenCalled()
+    }),
+  )
 
-  test('closes the authorized logo stream on HEAD without buffering it', async () => {
-    const testFixture = await fixture()
-    const response = await handleSharedLogoRequest(testFixture.request('HEAD'), testFixture.env)
+  it.effect('closes the authorized logo stream on HEAD without buffering it', () =>
+    Effect.gen(function* () {
+      const testFixture = yield* Effect.promise(fixture)
+      const response = yield* handleSharedLogoRequest(testFixture.request('HEAD'), testFixture.env)
 
-    expect(response?.status).toBe(200)
-    expect(response?.body).toBeNull()
-    expect(testFixture.cancel).toHaveBeenCalledOnce()
-    expect(testFixture.buffer).not.toHaveBeenCalled()
-  })
+      expect(response?.status).toBe(200)
+      expect(response?.body).toBeNull()
+      expect(testFixture.cancel).toHaveBeenCalledOnce()
+      expect(testFixture.buffer).not.toHaveBeenCalled()
+    }),
+  )
 
-  test('refuses revoked or archived share sources and unsupported methods', async () => {
-    const testFixture = await fixture()
-    testFixture.sqlite.exec('UPDATE projects SET archived_at = 2')
-    const result = await handleSharedLogoRequest(testFixture.request(), testFixture.env)
+  it.effect('refuses revoked or archived share sources and unsupported methods', () =>
+    Effect.gen(function* () {
+      const testFixture = yield* Effect.promise(fixture)
+      testFixture.sqlite.exec('UPDATE projects SET archived_at = 2')
+      const result = yield* handleSharedLogoRequest(testFixture.request(), testFixture.env)
 
-    expect(result?.status).toBe(404)
+      expect(result?.status).toBe(404)
 
-    const resolvedValue = await handleSharedLogoRequest(testFixture.request('POST'), testFixture.env)
+      const resolvedValue = yield* handleSharedLogoRequest(testFixture.request('POST'), testFixture.env)
 
-    expect(resolvedValue?.status).toBe(405)
-    await expect(
-      handleSharedLogoRequest(new Request('https://core.internal/unrelated'), testFixture.env),
-    ).resolves.toBeUndefined()
-    expect(testFixture.get).not.toHaveBeenCalled()
-  })
+      expect(resolvedValue?.status).toBe(405)
+      expect(
+        yield* handleSharedLogoRequest(new Request('https://core.internal/unrelated'), testFixture.env),
+      ).toBeUndefined()
+      expect(testFixture.get).not.toHaveBeenCalled()
+    }),
+  )
 })

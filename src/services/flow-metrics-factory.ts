@@ -1,10 +1,14 @@
 import { and, eq, gte, lte, sql } from 'drizzle-orm'
 import type { SQL, SQLWrapper } from 'drizzle-orm'
 import { Predicate } from 'effect'
+import type { Effect } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { schema } from '#db'
 import type { drizzle } from '#db'
+
+import { queryEffect } from './errors.ts'
+import type { DataQueryError } from './errors.ts'
 
 const NO_FACTORY_EVENTS = 0
 
@@ -140,36 +144,38 @@ const queryEarlierCompletions = function queryEarlierCompletions(
  * independent scalar COUNT(*)s, so they run as subqueries of one statement (anchored on
  * the project row) instead of five round trips that each fetched every matching row.
  */
-export const fetchWindowCounts = async function fetchWindowCounts(
+export const fetchWindowCounts = function fetchWindowCounts(
   orm: ReturnType<typeof drizzle>,
   window: FactoryHealthWindow,
-): Promise<FactoryHealth & { doneBeforeWindow: number }> {
-  const { projectId, workspaceId } = window
-  const count = sql`count(*)`
-  const leaseExpiriesQuery = queryExpiredLeases(orm, window, count)
-  const abandonedClaimsQuery = queryAbandonedClaims(orm, window, count)
-  const gateRejectionsQuery = queryGateRejections(orm, window, count)
-  const wipCapPressureQuery = queryWipCapDenials(orm, window, count)
-  const doneBeforeWindowQuery = queryEarlierCompletions(orm, window, count)
-  const row = await orm
-    .select(
-      fieldsInOrder([
-        ['leaseExpiries', countOf(leaseExpiriesQuery)],
-        ['abandonedClaims', countOf(abandonedClaimsQuery)],
-        ['gateRejections', countOf(gateRejectionsQuery)],
-        ['wipCapPressure', countOf(wipCapPressureQuery)],
-        ['doneBeforeWindow', Predicate.isNullish(doneBeforeWindowQuery) ? sql`0` : countOf(doneBeforeWindowQuery)],
-      ]),
-    )
-    .from(schema.projects)
-    .where(and(eq(schema.projects.id, projectId), eq(schema.projects.workspaceId, workspaceId)))
-    .get()
+): Effect.Effect<FactoryHealth & { doneBeforeWindow: number }, DataQueryError> {
+  return queryEffect('fetchWindowCounts', async () => {
+    const { projectId, workspaceId } = window
+    const count = sql`count(*)`
+    const leaseExpiriesQuery = queryExpiredLeases(orm, window, count)
+    const abandonedClaimsQuery = queryAbandonedClaims(orm, window, count)
+    const gateRejectionsQuery = queryGateRejections(orm, window, count)
+    const wipCapPressureQuery = queryWipCapDenials(orm, window, count)
+    const doneBeforeWindowQuery = queryEarlierCompletions(orm, window, count)
+    const row = await orm
+      .select(
+        fieldsInOrder([
+          ['leaseExpiries', countOf(leaseExpiriesQuery)],
+          ['abandonedClaims', countOf(abandonedClaimsQuery)],
+          ['gateRejections', countOf(gateRejectionsQuery)],
+          ['wipCapPressure', countOf(wipCapPressureQuery)],
+          ['doneBeforeWindow', Predicate.isNullish(doneBeforeWindowQuery) ? sql`0` : countOf(doneBeforeWindowQuery)],
+        ]),
+      )
+      .from(schema.projects)
+      .where(and(eq(schema.projects.id, projectId), eq(schema.projects.workspaceId, workspaceId)))
+      .get()
 
-  return fieldsInOrder([
-    ['leaseExpiries', Number(row?.leaseExpiries ?? NO_FACTORY_EVENTS)],
-    ['abandonedClaims', Number(row?.abandonedClaims ?? NO_FACTORY_EVENTS)],
-    ['gateRejections', Number(row?.gateRejections ?? NO_FACTORY_EVENTS)],
-    ['wipCapPressure', Number(row?.wipCapPressure ?? NO_FACTORY_EVENTS)],
-    ['doneBeforeWindow', Number(row?.doneBeforeWindow ?? NO_FACTORY_EVENTS)],
-  ])
+    return fieldsInOrder([
+      ['leaseExpiries', Number(row?.leaseExpiries ?? NO_FACTORY_EVENTS)],
+      ['abandonedClaims', Number(row?.abandonedClaims ?? NO_FACTORY_EVENTS)],
+      ['gateRejections', Number(row?.gateRejections ?? NO_FACTORY_EVENTS)],
+      ['wipCapPressure', Number(row?.wipCapPressure ?? NO_FACTORY_EVENTS)],
+      ['doneBeforeWindow', Number(row?.doneBeforeWindow ?? NO_FACTORY_EVENTS)],
+    ])
+  })
 }

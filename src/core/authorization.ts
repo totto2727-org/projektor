@@ -58,55 +58,72 @@ const RoleSchema = Schema.Literals(['owner', 'admin', 'member', 'viewer'])
 const decodeActor = Schema.decodeUnknownResult(CoreActor)
 const decodeRole = Schema.decodeUnknownResult(RoleSchema)
 
-const observeTokenAudit = async (write: Promise<D1Result>): Promise<D1Result | undefined> => {
-  try {
-    return await write
-  } catch (error) {
-    hostDiagnostics.error('[core]', {
-      operation: 'tokenAudit',
-      occurrenceId: newCoreOccurrenceId(),
-      cause: error,
-    })
-    return undefined
-  }
+const reportTokenAuditFailure = (cause: unknown): void => {
+  hostDiagnostics.error('[core]', {
+    operation: 'tokenAudit',
+    occurrenceId: newCoreOccurrenceId(),
+    cause,
+  })
 }
 
-const authenticateOpaqueToken = async function authenticateOpaqueToken(
+const observeTokenAudit = (write: () => Promise<D1Result>): Effect.Effect<D1Result | undefined> =>
+  Effect.tryPromise({ try: write, catch: identity }).pipe(
+    Effect.match({
+      onSuccess: identity,
+      onFailure: (error): D1Result | undefined => {
+        reportTokenAuditFailure(error)
+        return undefined
+      },
+    }),
+  )
+
+const authenticateOpaqueToken = Effect.fn('authenticateOpaqueToken')(function* (
   token: string,
   env: CoreEnvironment,
-): Promise<CorePrincipal> {
-  const hash = await sha256Hex(token)
-  const row = await env.DB.prepare(`SELECT at.id, at.workspace_id, at.expires_at, at.scopes, at.last_used_at,
+): Effect.fn.Return<CorePrincipal, unknown> {
+  const hash = yield* Effect.tryPromise({ try: async () => sha256Hex(token), catch: identity })
+  const row = yield* Effect.tryPromise({
+    try: async () =>
+      env.DB.prepare(`SELECT at.id, at.workspace_id, at.expires_at, at.scopes, at.last_used_at,
     u.id AS user_id, u.email, u.name FROM api_tokens at LEFT JOIN users u ON u.id = at.user_id
     WHERE at.token_hash = ?`)
-    .bind(hash)
-    .first<{
-      id: string
-      workspace_id: string | null
-      expires_at: number | null
-      scopes: string | null
-      last_used_at: number | null
-      user_id: string | null
-      email: string | null
-      name: string | null
-    }>()
+        .bind(hash)
+        .first<{
+          id: string
+          workspace_id: string | null
+          expires_at: number | null
+          scopes: string | null
+          last_used_at: number | null
+          user_id: string | null
+          email: string | null
+          name: string | null
+        }>(),
+    catch: identity,
+  })
   if (!isNonEmptyText(row?.user_id) || !isNonEmptyText(row.email) || Predicate.isNullish(row.name)) {
-    throw coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized')
+    return yield* Effect.fail(coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized'))
   }
   if (Predicate.isNotNullish(row.expires_at) && row.expires_at < currentEpochMilliseconds() / MILLISECONDS_PER_SECOND) {
-    throw coreFailure(HTTP_UNAUTHORIZED, 'Token expired')
+    return yield* Effect.fail(coreFailure(HTTP_UNAUTHORIZED, 'Token expired'))
   }
   const scopes = parseScopes(row.scopes)
   const now = currentEpochSeconds()
   const lastUsedAt = row.last_used_at
   if (Predicate.isNullish(lastUsedAt) || !lastUsedAt || now - lastUsedAt >= TOKEN_USAGE_WRITE_INTERVAL_SECONDS) {
-    const audit = observeTokenAudit(
-      env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?').bind(now, hash).run(),
-    )
+    const runAudit = async (): Promise<D1Result> =>
+      env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?').bind(now, hash).run()
     if (env.invocation) {
-      env.invocation.waitUntil(audit)
+      env.invocation.waitUntil(
+        (async () => {
+          try {
+            await runAudit()
+          } catch (error) {
+            reportTokenAuditFailure(error)
+          }
+        })(),
+      )
     } else {
-      await audit
+      yield* observeTokenAudit(runAudit)
     }
   }
   const workspaceId = row.workspace_id
@@ -122,21 +139,23 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
     ...(Predicate.isNotNullish(workspaceId) ? { tokenWorkspaceId: workspaceId } : undefined),
     tokenScopes: scopes,
   }
-}
+})
 
 const browserAuthFailure = (failure: unknown): unknown =>
   failure instanceof BrowserAuthenticationError ? coreFailureFromStatus(failure) : failure
 
-const authenticateVerifiedGrant = async function authenticateVerifiedGrant(
+const authenticateVerifiedGrant = Effect.fn('authenticateVerifiedGrant')(function* (
   env: CoreEnvironment,
   grant: typeof VerifiedApiOauthGrant.Type,
   actor: CoreActor,
-): Promise<CorePrincipal> {
-  const user = await env.DB.prepare('SELECT id, email, name FROM users WHERE id = ?')
-    .bind(grant.userId)
-    .first<AuthUser>()
+): Effect.fn.Return<CorePrincipal, unknown> {
+  const user = yield* Effect.tryPromise({
+    try: async () =>
+      env.DB.prepare('SELECT id, email, name FROM users WHERE id = ?').bind(grant.userId).first<AuthUser>(),
+    catch: identity,
+  })
   if (!user || user.email !== grant.email) {
-    throw coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized')
+    return yield* Effect.fail(coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized'))
   }
   const scopes = grant.scopes.map(capabilityForOAuthScope).filter((scope) => Predicate.isNotNullish(scope))
   const parts = actor.bearer?.split(':')
@@ -157,7 +176,7 @@ const authenticateVerifiedGrant = async function authenticateVerifiedGrant(
     ['tokenWorkspaceId', grant.workspaceId],
     ['tokenScopes', scopes],
   ])
-}
+})
 
 const resolveUnauthenticatedPrincipal = Effect.fn('resolveUnauthenticatedPrincipal')(function* (
   env: CoreEnvironment,
@@ -171,10 +190,7 @@ const resolveUnauthenticatedPrincipal = Effect.fn('resolveUnauthenticatedPrincip
     }
   }
   if (['true', '1', 'yes'].includes(env.PUBLIC_READ_ONLY?.trim().toLowerCase() ?? '')) {
-    const user = yield* Effect.tryPromise({
-      try: async () => upsertUserByEmail(PUBLIC_VIEWER_EMAIL, env.DB, env.KV),
-      catch: identity,
-    })
+    const user = yield* upsertUserByEmail(PUBLIC_VIEWER_EMAIL, env.DB, env.KV)
     yield* provisionPublicViewer(env, user)
     return fieldsInOrder([
       ['user', user],
@@ -207,11 +223,7 @@ export const resolveCorePrincipal = function resolveCorePrincipal(
 
     // Provider admission precedes opaque bearer lookup, as it does in the public API.
     if (actor.verifiedOauthGrant) {
-      const grant = actor.verifiedOauthGrant
-      return yield* Effect.tryPromise({
-        try: async () => authenticateVerifiedGrant(env, grant, actor),
-        catch: identity,
-      })
+      return yield* authenticateVerifiedGrant(env, actor.verifiedOauthGrant, actor)
     }
 
     if (Predicate.isNotNullish(actor.accessJwt)) {
@@ -219,8 +231,7 @@ export const resolveCorePrincipal = function resolveCorePrincipal(
     }
 
     if (Predicate.isNotNullish(actor.bearer)) {
-      const token = actor.bearer
-      return yield* Effect.tryPromise({ try: async () => authenticateOpaqueToken(token, env), catch: identity })
+      return yield* authenticateOpaqueToken(actor.bearer, env)
     }
 
     return yield* resolveUnauthenticatedPrincipal(env, url)

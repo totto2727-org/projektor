@@ -6,6 +6,7 @@ import { defaultBrand } from '#contracts/deployment-brand.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds, SECONDS_PER_DAY } from '#contracts/time.ts'
 import { handleSharedLogoRequest } from '#core/shared-logo.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -105,7 +106,7 @@ export const fixture = async (harness: ReturnType<typeof shareHarness>, title = 
   const core = {
     ...env.CORE,
     fetch: vi.fn<ShareBindings['core']['fetch']>(
-      async (request) => (await handleSharedLogoRequest(request, env)) ?? Response.error(),
+      async (request) => (await runTestEffect(handleSharedLogoRequest(request, env))) ?? Response.error(),
     ),
   }
   const request = async (path?: string, init?: RequestInit): Promise<Response> =>

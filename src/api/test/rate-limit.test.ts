@@ -205,7 +205,7 @@ describe('covers PROJ-432: the D1 fallback counter costs one round trip', () => 
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5)
     try {
       const fixtureId = await runTestEffect(fixtureUuid)
-      await bumpRateCounter(d1Only(proxy), `ip:batch-${fixtureId.slice(0, 8)}`, WINDOW_SECS)
+      await runTestEffect(bumpRateCounter(d1Only(proxy), `ip:batch-${fixtureId.slice(0, 8)}`, WINDOW_SECS))
     } finally {
       randomSpy.mockRestore()
     }
@@ -216,10 +216,11 @@ describe('covers PROJ-432: the D1 fallback counter costs one round trip', () => 
   test('still counts correctly through the batch', async () => {
     const fixtureId = await runTestEffect(fixtureUuid)
     const key = `ip:batch-count-${fixtureId.slice(0, 8)}`
+    const targetEnv = d1Only(env.DB)
 
-    await expect(bumpRateCounter(d1Only(env.DB), key, WINDOW_SECS)).resolves.toBe(1)
-    await expect(bumpRateCounter(d1Only(env.DB), key, WINDOW_SECS)).resolves.toBe(2)
-    await expect(bumpRateCounter(d1Only(env.DB), key, WINDOW_SECS)).resolves.toBe(3)
+    await expect(runTestEffect(bumpRateCounter(targetEnv, key, WINDOW_SECS))).resolves.toBe(1)
+    await expect(runTestEffect(bumpRateCounter(targetEnv, key, WINDOW_SECS))).resolves.toBe(2)
+    await expect(runTestEffect(bumpRateCounter(targetEnv, key, WINDOW_SECS))).resolves.toBe(3)
   })
 })
 

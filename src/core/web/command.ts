@@ -44,10 +44,7 @@ export const browserEffectCommand = function browserEffectCommand<A, R>(
     if (!isInteractiveBrowserSession(auth)) {
       return yield* coreFailure(HTTP_FORBIDDEN, 'An interactive browser session is required.')
     }
-    const limited = yield* Effect.tryPromise({
-      catch: publicDomainFailure,
-      try: async () => checkRateLimit(request, env),
-    })
+    const limited = yield* checkRateLimit(request, env)
     if (limited) {
       return yield* coreFailure(HTTP_TOO_MANY_REQUESTS, 'Too many requests', { retryAfter: limited.retryAfter })
     }

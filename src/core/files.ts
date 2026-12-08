@@ -74,22 +74,23 @@ export const readFileForm = function readFileForm(
   })
 }
 
-export const logoResponse = async function logoResponse(
+export const logoResponse = (
   request: Request,
   object: R2ObjectBody,
   cacheControl: string,
-): Promise<Response> {
-  if (request.method === 'HEAD') {
-    await object.body.cancel()
-  }
-  return new Response(request.method === 'HEAD' ? undefined : object.body, {
-    headers: {
-      'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream',
-      'cache-control': cacheControl,
-      'x-content-type-options': 'nosniff',
-    },
+): Effect.Effect<Response, unknown> =>
+  Effect.gen(function* () {
+    if (request.method === 'HEAD') {
+      yield* Effect.tryPromise({ try: async () => object.body.cancel(), catch: identity })
+    }
+    return new Response(request.method === 'HEAD' ? undefined : object.body, {
+      headers: {
+        'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream',
+        'cache-control': cacheControl,
+        'x-content-type-options': 'nosniff',
+      },
+    })
   })
-}
 
 const uploadAttachmentResponse = Effect.fn('uploadAttachmentResponse')(function* (
   ctx: ServiceCtx,
@@ -114,27 +115,28 @@ const uploadAttachmentResponse = Effect.fn('uploadAttachmentResponse')(function*
   })
 })
 
-const downloadAttachmentResponse = async function downloadAttachmentResponse(
+const downloadAttachmentResponse = (
   request: Request,
   env: CoreEnvironment,
   metadata: Awaited<ReturnType<typeof getAttachmentForDownload>>,
-): Promise<Response> {
-  const headers = {
-    'content-type': metadata.contentType,
-    'x-projektor-filename': encodeURIComponent(metadata.filename),
-    'cache-control': 'private, no-store',
-  }
-  if (request.method === 'HEAD') {
-    const object = await env.R2.head(metadata.r2Key)
-    return object ? new Response(undefined, { headers }) : new Response(undefined, { status: 404 })
-  }
-  const object = await env.R2.get(metadata.r2Key)
-  if (!object) {
-    throw coreFailure(HTTP_NOT_FOUND, 'Object missing from storage')
-  }
-  // The native binding transports the R2 stream with cancellation and backpressure intact.
-  return new Response(object.body, { headers })
-}
+): Effect.Effect<Response, unknown> =>
+  Effect.gen(function* () {
+    const headers = {
+      'content-type': metadata.contentType,
+      'x-projektor-filename': encodeURIComponent(metadata.filename),
+      'cache-control': 'private, no-store',
+    }
+    if (request.method === 'HEAD') {
+      const object = yield* Effect.tryPromise({ try: async () => env.R2.head(metadata.r2Key), catch: identity })
+      return object ? new Response(undefined, { headers }) : new Response(undefined, { status: 404 })
+    }
+    const object = yield* Effect.tryPromise({ try: async () => env.R2.get(metadata.r2Key), catch: identity })
+    if (!object) {
+      return yield* Effect.fail(coreFailure(HTTP_NOT_FOUND, 'Object missing from storage'))
+    }
+    // The native binding transports the R2 stream with cancellation and backpressure intact.
+    return new Response(object.body, { headers })
+  })
 
 const fileTransferErrorResponse = function fileTransferErrorResponse(error: unknown): Response {
   const selected = publicDomainFailure(error)
@@ -196,9 +198,6 @@ export const handleCoreFileRequest = function handleCoreFileRequest(
       try: async () => getAttachmentForDownload(ctx, attachmentId.success),
       catch: identity,
     })
-    return yield* Effect.tryPromise({
-      try: async () => downloadAttachmentResponse(request, env, metadata),
-      catch: identity,
-    })
+    return yield* downloadAttachmentResponse(request, env, metadata)
   }).pipe(Effect.catchDefect(Effect.fail), Effect.match({ onSuccess: identity, onFailure: fileTransferErrorResponse }))
 }

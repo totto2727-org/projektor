@@ -56,7 +56,7 @@ export const customFieldsTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return updateCustomFieldDef(ctx, id, fields)
+        return yield* updateCustomFieldDef(ctx, id, fields)
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
@@ -79,7 +79,7 @@ export const customFieldsTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return deleteCustomFieldDef(ctx, id)
+        return yield* deleteCustomFieldDef(ctx, id)
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {

@@ -29,10 +29,7 @@ const workspaceLogoResponse = Effect.fn('workspaceLogoResponse')(function* (
   if (!object) {
     return yield* Effect.fail(coreFailure(HTTP_NOT_FOUND, 'No logo set'))
   }
-  return yield* Effect.tryPromise({
-    try: async () => logoResponse(request, object, 'public, max-age=300'),
-    catch: identity,
-  })
+  return yield* logoResponse(request, object, 'public, max-age=300')
 })
 
 const apiBinaryErrorResponse = function apiBinaryErrorResponse(error: unknown): Response {

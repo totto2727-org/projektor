@@ -161,7 +161,7 @@ export const workspacesTools: MCPTool[] = [
       "Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are omitted.",
     handler(_input, ctx) {
       return Effect.gen(function* () {
-        return getWorkspaceBrand(ctx, yield* currentWorkspaceSlug(ctx))
+        return yield* getWorkspaceBrand(ctx, yield* currentWorkspaceSlug(ctx))
       })
     },
     inputSchema: objectInputSchema(),
@@ -173,7 +173,7 @@ export const workspacesTools: MCPTool[] = [
       "Update the current workspace's white-label branding overrides. Admin+ only. List fields in clear to restore their deployment defaults. Leave a field out to keep it unchanged.",
     handler(input, ctx) {
       return Effect.gen(function* () {
-        return updateWorkspaceBrand(ctx, yield* currentWorkspaceSlug(ctx), input)
+        return yield* updateWorkspaceBrand(ctx, yield* currentWorkspaceSlug(ctx), input)
       })
     },
     inputSchema: objectInputSchema({

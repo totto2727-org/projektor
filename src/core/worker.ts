@@ -60,7 +60,7 @@ export const makeCoreHandlersWithEnvironment = (environment: CoreEnvironmentSour
             const request = yield* WorkerRequest
             const response =
               (yield* handleApiBinaryRequest(request, env)) ??
-              (yield* Effect.promise(async () => handleSharedLogoRequest(request, env))) ??
+              (yield* handleSharedLogoRequest(request, env)) ??
               (yield* handleCoreFileRequest(request, env))
             return HttpServerResponse.fromWeb(response)
           }),

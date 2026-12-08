@@ -46,7 +46,7 @@ export const taskStatusesTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return updateTaskStatus(ctx, id, fields)
+        return yield* updateTaskStatus(ctx, id, fields)
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
@@ -79,7 +79,7 @@ export const taskStatusesTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return deleteTaskStatus(ctx, id)
+        return yield* deleteTaskStatus(ctx, id)
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {

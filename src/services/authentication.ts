@@ -164,17 +164,16 @@ const certsCache = {
 }
 
 const FORCE_REFRESH_COOLDOWN_MS = SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND
-const readCachedAuthValue = async function readCachedAuthValue<T>(
-  read: () => Promise<T>,
-  failureMessage: string,
-): Promise<T | undefined> {
-  try {
-    return await read()
-  } catch (error) {
-    hostDiagnostics.error(failureMessage, error)
-    return undefined
-  }
-}
+const readCachedAuthValue = <T>(read: () => Promise<T>, failureMessage: string): Effect.Effect<T | undefined> =>
+  Effect.tryPromise({ try: read, catch: Function.identity }).pipe(
+    Effect.match({
+      onSuccess: Function.identity,
+      onFailure: (error): T | undefined => {
+        hostDiagnostics.error(failureMessage, error)
+        return undefined
+      },
+    }),
+  )
 
 const fetchAndCacheCfAccessKeys = Effect.fn('fetchAndCacheCfAccessKeys')(function* (
   env: BrowserAuthEnvironment,
@@ -224,11 +223,9 @@ const getCfAccessKeys = Effect.fn('getCfAccessKeys')(function* (
   if (localKeys) {
     return localKeys
   }
-  const keys = yield* Effect.promise(async () =>
-    readCachedAuthValue(
-      async () => env.KV.get<JsonWebKey[]>(CERTS_CACHE_KEY, 'json'),
-      '[auth] failed to read cf-access-certs from KV, fetching fresh:',
-    ),
+  const keys = yield* readCachedAuthValue(
+    async () => env.KV.get<JsonWebKey[]>(CERTS_CACHE_KEY, 'json'),
+    '[auth] failed to read cf-access-certs from KV, fetching fresh:',
   )
   if (keys) {
     certsCache.keys.set(CERTS_CACHE_KEY, keys)
@@ -244,19 +241,19 @@ const USER_LOCAL_TTL_MS = 300_000
  * @param {string} email Email from the authenticated identity strategy.
  * @param {D1Database} db Database that stores user records.
  * @param {KVNamespace} [kv] Optional cache shared across Worker instances.
- * @returns {Promise<AuthUser>} The user record associated with the email.
+ * @returns {Effect.Effect<AuthUser, unknown, SecureRandom.SecureRandom>} The user record associated with the email.
  */
-export const upsertUserByEmail = async function upsertUserByEmail(
+export const upsertUserByEmail = Effect.fn('upsertUserByEmail')(function* (
   email: string,
   db: D1Database,
   kv?: KVNamespace,
-): Promise<AuthUser> {
+): Effect.fn.Return<AuthUser, unknown, SecureRandom.SecureRandom> {
   const local = inMemoryUserCache.get(email)
   if (local && local.expiresAt > currentEpochMilliseconds()) {
     return local.user
   }
   if (kv) {
-    const user = await readCachedAuthValue(
+    const user = yield* readCachedAuthValue(
       async () => kv.get<AuthUser>(`user-by-email:${email}`, 'json'),
       `[auth] failed to read user-by-email:${email} from KV, continuing:`,
     )
@@ -265,25 +262,39 @@ export const upsertUserByEmail = async function upsertUserByEmail(
       return user
     }
   }
-  await db
-    .prepare(`INSERT INTO users (id,email,name,created_at) VALUES (?,?,?,?)
+  const userId = yield* SecureRandom.SecureRandom.use((service) => service.uuidV4())
+  yield* Effect.tryPromise({
+    try: async () =>
+      db
+        .prepare(`INSERT INTO users (id,email,name,created_at) VALUES (?,?,?,?)
     ON CONFLICT(email) DO UPDATE SET name = excluded.name`)
-    .bind(SecureRandom.uuidV4Unsafe(), email, email.split('@')[0], currentEpochSeconds())
-    .run()
-  const user = await db.prepare('SELECT id, email, name FROM users WHERE email = ?').bind(email).first<AuthUser>()
+        .bind(userId, email, email.split('@')[0], currentEpochSeconds())
+        .run(),
+    catch: Function.identity,
+  })
+  const user = yield* Effect.tryPromise({
+    try: async () => db.prepare('SELECT id, email, name FROM users WHERE email = ?').bind(email).first<AuthUser>(),
+    catch: Function.identity,
+  })
   if (!user) {
-    throw new Cause.NoSuchElementError('Failed to upsert user')
+    return yield* Effect.fail(new Cause.NoSuchElementError('Failed to upsert user'))
   }
   if (kv) {
-    try {
-      await kv.put(`user-by-email:${email}`, JSON.stringify(user), { expirationTtl: 300 })
-    } catch (error) {
-      hostDiagnostics.error(`[auth] failed to cache user-by-email:${email} in KV, continuing without it:`, error)
-    }
+    yield* Effect.tryPromise({
+      try: async () => kv.put(`user-by-email:${email}`, JSON.stringify(user), { expirationTtl: 300 }),
+      catch: Function.identity,
+    }).pipe(
+      Effect.match({
+        onSuccess: Function.constVoid,
+        onFailure: (error) => {
+          hostDiagnostics.error(`[auth] failed to cache user-by-email:${email} in KV, continuing without it:`, error)
+        },
+      }),
+    )
   }
   inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })
   return user
-}
+})
 export type BrowserAuthServices = HttpClient.HttpClient | Signature.Signature | SecureRandom.SecureRandom
 
 const provisionBrowserPrincipal = Effect.fn('provisionBrowserPrincipal')(function* (
@@ -291,10 +302,7 @@ const provisionBrowserPrincipal = Effect.fn('provisionBrowserPrincipal')(functio
   email: string,
   method: 'access' | 'dev',
 ): Effect.fn.Return<BrowserPrincipal, unknown, SecureRandom.SecureRandom> {
-  const user = yield* Effect.tryPromise({
-    try: async () => upsertUserByEmail(email, env.DB, method === 'access' ? env.KV : undefined),
-    catch: Function.identity,
-  })
+  const user = yield* upsertUserByEmail(email, env.DB, method === 'access' ? env.KV : undefined)
   yield* ensureUserProvisioned(env, user)
   return { user, auth: { kind: 'human', method } }
 }, Effect.uninterruptible)

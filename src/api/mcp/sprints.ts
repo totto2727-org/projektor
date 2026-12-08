@@ -37,7 +37,7 @@ export const sprintsTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return getSprint(ctx, id)
+        return yield* getSprint(ctx, id)
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
@@ -69,7 +69,7 @@ export const sprintsTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return updateSprint(ctx, id, fields)
+        return yield* updateSprint(ctx, id, fields)
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
@@ -98,7 +98,7 @@ export const sprintsTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return completeSprint(ctx, id)
+        return yield* completeSprint(ctx, id)
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {
@@ -115,7 +115,7 @@ export const sprintsTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return deleteSprint(ctx, id)
+        return yield* deleteSprint(ctx, id)
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {

@@ -35,7 +35,7 @@ export const issueLinksTools: MCPTool[] = [
         if (!Predicate.isString(id) || String.isEmpty(id)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
         }
-        return deleteLink(ctx, { id })
+        return yield* deleteLink(ctx, { id })
       })
     },
     inputSchema: requiredObjectInputSchema(['id'], {

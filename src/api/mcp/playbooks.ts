@@ -33,7 +33,7 @@ export const playbooksTools: MCPTool[] = [
         if (!isNonEmptyText(name)) {
           return yield* Effect.fail(new ValidationError(validationIssues(['name is required'])))
         }
-        return getPlaybook(ctx, name)
+        return yield* getPlaybook(ctx, name)
       })
     },
     inputSchema: {

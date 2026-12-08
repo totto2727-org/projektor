@@ -1,12 +1,10 @@
-import { Predicate } from 'effect'
-import type { Effect } from 'effect'
+import { Effect, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
-import { queryEffect } from './errors.ts'
-import type { DataQueryError } from './errors.ts'
+import { DataQueryError } from './errors.ts'
 import { buildCfdOverTime } from './flow-metrics-cfd.ts'
 import {
   buildAgingWip,
@@ -55,7 +53,7 @@ export interface FlowMetrics {
   arrivalVsCompletionOverTime: ReturnType<typeof buildArrivalVsCompletion>
   flowEfficiency: Distribution
   agingWip: ReturnType<typeof buildAgingWip>
-  factoryHealth: Omit<Awaited<ReturnType<typeof fetchWindowCounts>>, 'doneBeforeWindow'>
+  factoryHealth: Omit<Effect.Success<ReturnType<typeof fetchWindowCounts>>, 'doneBeforeWindow'>
 }
 
 interface IssueActivity {
@@ -77,7 +75,11 @@ interface FlowSeries {
 type MetricWindows = ReturnType<typeof resolveFlowMetricWindows>
 type FlowWindowQueries = ReturnType<typeof assembleFlowWindowQueries>
 
-type FlowWindowData = Awaited<ReturnType<typeof Promise.all<FlowWindowQueries>>>
+type UnwrapEffectTuple<T extends Effect.Effect<unknown, unknown, unknown>[]> = {
+  [K in keyof T]: Effect.Success<T[K]>
+}
+
+type FlowWindowData = UnwrapEffectTuple<FlowWindowQueries>
 
 const collectIssueActivity = function collectIssueActivity(
   loaded: FlowIssueRow[],
@@ -195,7 +197,7 @@ const summarizeFlowMetrics = function summarizeFlowMetrics(
   ])
 }
 
-const readFlowMetrics = async function readFlowMetrics({
+const readFlowMetrics = Effect.fn('readFlowMetrics')(function* ({
   db,
   now: fixedNow,
   range,
@@ -205,15 +207,15 @@ const readFlowMetrics = async function readFlowMetrics({
   now?: number
   range: FlowMetricsRange
   workspaceId: string
-}): Promise<FlowMetrics> {
+}): Effect.fn.Return<FlowMetrics, DataQueryError> {
   const now = fixedNow ?? currentEpochSeconds()
   const { projectId, since, until, granularity } = range
   const orm = drizzle(db, { schema })
   const windows = resolveFlowMetricWindows({ since, until }, now)
   const issueWindow = createFlowIssueWindow({ now, projectId, since, until, workspaceId })
-  const loaded = await selectFlowIssues(orm, issueWindow)
+  const loaded = yield* selectFlowIssues(orm, issueWindow)
   const activity = collectIssueActivity(loaded, issueWindow, { since, until })
-  const details = await Promise.all(
+  const details = yield* Effect.all(
     assembleFlowWindowQueries(orm, {
       issueWindow,
       projectId,
@@ -223,9 +225,10 @@ const readFlowMetrics = async function readFlowMetrics({
       until,
       workspaceId,
     }),
+    { concurrency: 'unbounded' },
   )
   return summarizeFlowMetrics(activity, details, { granularity, loaded, now, windows })
-}
+})
 
 /**
  * Read flow metrics when the caller executes the Effect. The caller validates the range and authorizes project access.
@@ -243,5 +246,7 @@ export const getFlowMetrics = function getFlowMetrics(
   range: FlowMetricsRange,
   now?: number,
 ): Effect.Effect<FlowMetrics, DataQueryError> {
-  return queryEffect('getFlowMetrics', readFlowMetrics.bind(undefined, { db, now, range, workspaceId }))
+  return readFlowMetrics({ db, now, range, workspaceId }).pipe(
+    Effect.mapError((failure) => new DataQueryError({ cause: failure.cause, operation: 'getFlowMetrics' })),
+  )
 }

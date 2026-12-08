@@ -1,11 +1,14 @@
 import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
+import type { Effect } from 'effect'
 import { Data, Iterable, Predicate } from 'effect'
 
 import { SECONDS_PER_DAY } from '#contracts/time.ts'
 import { schema } from '#db'
 import type { drizzle } from '#db'
 
+import { queryEffect } from './errors.ts'
+import type { DataQueryError } from './errors.ts'
 import { MIN_DURATION_SECONDS } from './flow-metrics-distributions.ts'
 import type { FlowIssueRow } from './flow-metrics-distributions.ts'
 import { fetchWindowCounts } from './flow-metrics-factory.ts'
@@ -47,17 +50,19 @@ class MissingFlowIssueScope extends Data.TaggedError('MissingFlowIssueScope')<Re
  * write time (comments.ts) — not the deprecated agent_sessions.kind. Rows written before
  * that column existed have author_kind NULL and are excluded rather than guessed.
  */
-export const fetchHumanCommentCounts = async function fetchHumanCommentCounts(
+export const fetchHumanCommentCounts = function fetchHumanCommentCounts(
   orm: ReturnType<typeof drizzle>,
   issueScope: SQL,
-): Promise<Map<string, number>> {
-  const rows = await orm
-    .select({ issueId: schema.issueComments.issueId, n: sql`count(*)` })
-    .from(schema.issueComments)
-    .innerJoin(schema.issues, eq(schema.issueComments.issueId, schema.issues.id))
-    .where(and(issueScope, eq(schema.issueComments.authorKind, 'human')))
-    .groupBy(schema.issueComments.issueId)
-  return new Map(rows.map((row) => [row.issueId, Number(row.n)]))
+): Effect.Effect<Map<string, number>, DataQueryError> {
+  return queryEffect('fetchHumanCommentCounts', async () => {
+    const rows = await orm
+      .select({ issueId: schema.issueComments.issueId, n: sql`count(*)` })
+      .from(schema.issueComments)
+      .innerJoin(schema.issues, eq(schema.issueComments.issueId, schema.issues.id))
+      .where(and(issueScope, eq(schema.issueComments.authorKind, 'human')))
+      .groupBy(schema.issueComments.issueId)
+    return new Map(rows.map((row) => [row.issueId, Number(row.n)]))
+  })
 }
 
 /*
@@ -68,31 +73,33 @@ export const fetchHumanCommentCounts = async function fetchHumanCommentCounts(
  * PROJ-866/F-P2: issue_leases.workspace_id is filtered too, so the lease side of the
  * join is tenant-scoped like every other cross-tenant read and can use its indexes.
  */
-export const fetchLeaseHeldSeconds = async function fetchLeaseHeldSeconds(
+export const fetchLeaseHeldSeconds = function fetchLeaseHeldSeconds(
   orm: ReturnType<typeof drizzle>,
   workspaceId: string,
   issueScope: SQL,
-): Promise<Map<string, number>> {
-  const rows = await orm
-    .select({
-      issueId: schema.issueLeases.issueId,
-      claimedAt: schema.issueLeases.claimedAt,
-      releasedAt: schema.issueLeases.releasedAt,
-      doneAt: schema.issues.doneAt,
+): Effect.Effect<Map<string, number>, DataQueryError> {
+  return queryEffect('fetchLeaseHeldSeconds', async () => {
+    const rows = await orm
+      .select({
+        issueId: schema.issueLeases.issueId,
+        claimedAt: schema.issueLeases.claimedAt,
+        releasedAt: schema.issueLeases.releasedAt,
+        doneAt: schema.issues.doneAt,
+      })
+      .from(schema.issueLeases)
+      .innerJoin(schema.issues, eq(schema.issueLeases.issueId, schema.issues.id))
+      .where(and(eq(schema.issueLeases.workspaceId, workspaceId), issueScope))
+    const held = new Map<string, number>()
+    Iterable.forEach(rows, (row) => {
+      const end = row.releasedAt ?? row.doneAt
+      if (Predicate.isNullish(end)) {
+        return
+      }
+      const seconds = Math.max(MIN_DURATION_SECONDS, end - row.claimedAt)
+      held.set(row.issueId, (held.get(row.issueId) ?? MIN_DURATION_SECONDS) + seconds)
     })
-    .from(schema.issueLeases)
-    .innerJoin(schema.issues, eq(schema.issueLeases.issueId, schema.issues.id))
-    .where(and(eq(schema.issueLeases.workspaceId, workspaceId), issueScope))
-  const held = new Map<string, number>()
-  Iterable.forEach(rows, (row) => {
-    const end = row.releasedAt ?? row.doneAt
-    if (Predicate.isNullish(end)) {
-      return
-    }
-    const seconds = Math.max(MIN_DURATION_SECONDS, end - row.claimedAt)
-    held.set(row.issueId, (held.get(row.issueId) ?? MIN_DURATION_SECONDS) + seconds)
+    return held
   })
-  return held
 }
 
 export { fetchWindowCounts } from './flow-metrics-factory.ts'
@@ -145,36 +152,38 @@ export const createFlowIssueWindow = function createFlowIssueWindow({
   return { createdUntil, doneBefore, inSqlWindow, projectScope, windowOrOpenIssue }
 }
 
-export const selectFlowIssues = async function selectFlowIssues(
+export const selectFlowIssues = function selectFlowIssues(
   orm: ReturnType<typeof drizzle>,
   { projectScope, windowOrOpenIssue }: FlowIssueWindow,
-): Promise<FlowIssueRow[]> {
-  const rows = await orm
-    .select({
-      id: schema.issues.id,
-      createdAt: schema.issues.createdAt,
-      readyAt: schema.issues.readyAt,
-      claimedAt: schema.issues.claimedAt,
-      doneAt: schema.issues.doneAt,
-      inReviewAt: schema.issues.inReviewAt,
-      reviewBounceCount: schema.issues.reviewBounceCount,
-      status: schema.issues.status,
-      typeKey: schema.taskTypes.key,
-    })
-    .from(schema.issues)
-    .leftJoin(schema.taskTypes, eq(schema.issues.typeId, schema.taskTypes.id))
-    .where(and(projectScope, windowOrOpenIssue))
-  return rows.map((row) => ({
-    id: row.id,
-    createdAt: row.createdAt,
-    readyAt: row.readyAt ?? undefined,
-    claimedAt: row.claimedAt ?? undefined,
-    doneAt: row.doneAt ?? undefined,
-    inReviewAt: row.inReviewAt ?? undefined,
-    reviewBounceCount: row.reviewBounceCount,
-    status: row.status,
-    typeKey: row.typeKey ?? undefined,
-  }))
+): Effect.Effect<FlowIssueRow[], DataQueryError> {
+  return queryEffect('selectFlowIssues', async () => {
+    const rows = await orm
+      .select({
+        id: schema.issues.id,
+        createdAt: schema.issues.createdAt,
+        readyAt: schema.issues.readyAt,
+        claimedAt: schema.issues.claimedAt,
+        doneAt: schema.issues.doneAt,
+        inReviewAt: schema.issues.inReviewAt,
+        reviewBounceCount: schema.issues.reviewBounceCount,
+        status: schema.issues.status,
+        typeKey: schema.taskTypes.key,
+      })
+      .from(schema.issues)
+      .leftJoin(schema.taskTypes, eq(schema.issues.typeId, schema.taskTypes.id))
+      .where(and(projectScope, windowOrOpenIssue))
+    return rows.map((row) => ({
+      id: row.id,
+      createdAt: row.createdAt,
+      readyAt: row.readyAt ?? undefined,
+      claimedAt: row.claimedAt ?? undefined,
+      doneAt: row.doneAt ?? undefined,
+      inReviewAt: row.inReviewAt ?? undefined,
+      reviewBounceCount: row.reviewBounceCount,
+      status: row.status,
+      typeKey: row.typeKey ?? undefined,
+    }))
+  })
 }
 
 const createDoneIssueScope = function createDoneIssueScope(
@@ -207,9 +216,9 @@ export const assembleFlowWindowQueries = function assembleFlowWindowQueries(
     workspaceId,
   }: FlowWindowQueryOptions,
 ): [
-  Promise<Map<string, number>>,
-  Promise<Map<string, number>>,
-  Promise<BugTypeMarker | undefined>,
+  Effect.Effect<Map<string, number>, DataQueryError>,
+  Effect.Effect<Map<string, number>, DataQueryError>,
+  Effect.Effect<BugTypeMarker | undefined, DataQueryError>,
   ReturnType<typeof fetchWindowCounts>,
 ] {
   const doneInWindowScope = createDoneIssueScope(projectScope, { since, until })
@@ -230,7 +239,9 @@ export const assembleFlowWindowQueries = function assembleFlowWindowQueries(
      * with no indication anything's wrong. Surface whether the type exists at all so the
      * frontend can show a distinguishable "not tracked" state instead of a silent 0%.
      */
-    orm.select({ id: schema.taskTypes.id }).from(schema.taskTypes).where(bugTypeFilter).get(),
+    queryEffect('selectBugTaskType', async () =>
+      orm.select({ id: schema.taskTypes.id }).from(schema.taskTypes).where(bugTypeFilter).get(),
+    ),
     /*
      * PROJ-334: same window as the throughput/CFD/etc. buckets below — the "selected
      * window" the tile row is scoped to.
