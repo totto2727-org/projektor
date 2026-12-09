@@ -18,11 +18,9 @@ describe('shared free-text boundaries', () => {
     expect([acceptsWeb(body), acceptsWeb(over)]).toStrictEqual([true, false])
 
     const issue = { projectId: 'project-a', title: 'Boundary', body }
+    const acceptsIssue = Schema.is(CreateIssueSchema)
 
-    expect([
-      CreateIssueSchema.safeParse(issue).success,
-      CreateIssueSchema.safeParse({ ...issue, body: over }).success,
-    ]).toStrictEqual([true, false])
+    expect([acceptsIssue(issue), acceptsIssue({ ...issue, body: over })]).toStrictEqual([true, false])
   })
 
   test('keeps full-length Wiki content and rejects the next code point in both contracts', () => {
@@ -30,10 +28,12 @@ describe('shared free-text boundaries', () => {
     const over = `${content}界`
     const acceptsWeb = Schema.is(WikiContentText)
 
+    const acceptsWiki = Schema.is(CreatePageSchema)
+
     expect([acceptsWeb(content), acceptsWeb(over)]).toStrictEqual([true, false])
     expect([
-      CreatePageSchema.safeParse({ title: 'Boundary', content }).success,
-      CreatePageSchema.safeParse({ title: 'Boundary', content: over }).success,
+      acceptsWiki({ title: 'Boundary', content }),
+      acceptsWiki({ title: 'Boundary', content: over }),
     ]).toStrictEqual([true, false])
   })
 

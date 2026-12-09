@@ -1,11 +1,11 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
-import { Effect, Array, Iterable, Number, Option, Predicate, String } from 'effect'
+import { Array, Effect, Iterable, Number, Option, Predicate, Schema, String } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { z } from 'zod'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
+import { decodeStrictEffectWith } from '#contracts/inputs/common.ts'
 import { CreateIssueSchema } from '#contracts/inputs/issues.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -123,7 +123,9 @@ const resolveCreateTypeId = async function resolveCreateTypeId(
   return def?.id
 }
 
-type CreateIssueData = z.infer<typeof CreateIssueSchema>
+type CreateIssueData = typeof CreateIssueSchema.Type
+
+const decodeCreateIssue = Schema.decodeUnknownResult(CreateIssueSchema, { onExcessProperty: 'error' })
 
 type IssueInsertValues = Readonly<{
   id: string
@@ -258,15 +260,12 @@ const parseIssueCreation = Effect.fn('parseIssueCreation')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<CreateIssueData, unknown> {
-  const result = CreateIssueSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const projectId = yield* resolveProjectKey(ctx, result.data.projectId)
-  const parentId = isNonEmptyText(result.data.parentId)
-    ? yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found')
-    : result.data.parentId
-  const data = { ...result.data, projectId, parentId }
+  const parsed = yield* decodeStrictEffectWith(decodeCreateIssue, raw)
+  const projectId = yield* resolveProjectKey(ctx, parsed.projectId)
+  const parentId = isNonEmptyText(parsed.parentId)
+    ? yield* resolveIssueReference(ctx, parsed.parentId, 'Issue not found')
+    : parsed.parentId
+  const data = { ...parsed, projectId, parentId }
   return data
 })
 
@@ -363,7 +362,7 @@ const createIssueInternal = Effect.fn('createIssueInternal')(function* (
     resolvedStatusCategory,
     priority,
     assigneeId,
-    labels: labels ?? [],
+    labels: labels ? [...labels] : [],
     parentId,
     resolvedTypeId,
     readyAt: isOpenPastBacklog(resolvedStatusKey, resolvedStatusCategory) ? nowTs : undefined,

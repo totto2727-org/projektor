@@ -1,8 +1,8 @@
 import { and, eq, gt, isNull } from 'drizzle-orm'
-import { Effect, Predicate, String, identity } from 'effect'
+import { Effect, Predicate, Schema, String, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ClaimIssueSchema, ReleaseIssueSchema } from '#contracts/inputs/issue-leases.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
@@ -227,20 +227,18 @@ const recordWipDenial = Effect.fn('recordWipDenial')(function* (
  * @param {unknown} raw The input containing the issue ID and optional agent session ID.
  * @returns {Effect.Effect<IssueLease, unknown>} The newly claimed lease.
  */
+const decodeClaimIssue = Schema.decodeUnknownResult(ClaimIssueSchema)
+const decodeReleaseIssue = Schema.decodeUnknownResult(ReleaseIssueSchema)
+
 export const claimIssue = Effect.fn('claimIssue')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<IssueLease, unknown, SecureRandom.SecureRandom> {
-  const result = ClaimIssueSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { issueId } = result.data
+  const data = yield* decodeEffectWith(decodeClaimIssue, raw)
+  const { issueId } = data
   const projectId = yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
   // PROJ-894: an omitted agentId resolves to the credential's single live session.
-  const agentId = yield* Effect.promise(async () =>
-    resolveAgentSessionId(ctx, result.data.agentId, { idField: 'agentId' }),
-  )
+  const agentId = yield* Effect.promise(async () => resolveAgentSessionId(ctx, data.agentId, { idField: 'agentId' }))
 
   const orm = drizzle(ctx.db, { schema })
   /*
@@ -321,11 +319,7 @@ export const releaseIssue = Effect.fn('releaseIssue')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const result = ReleaseIssueSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { issueId, agentId } = result.data
+  const { issueId, agentId } = yield* decodeEffectWith(decodeReleaseIssue, raw)
   const projectId = yield* Effect.tryPromise({
     catch: identity,
     try: async () => assertIssueAccess(ctx, issueId, 'edit'),

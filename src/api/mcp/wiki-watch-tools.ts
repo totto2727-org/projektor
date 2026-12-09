@@ -1,22 +1,38 @@
-import { Effect, Number, Predicate, String } from 'effect'
+import { Effect, Number, Predicate, Schema, String } from 'effect'
 
 import * as wikiWatchersService from '#api/services/wiki-watchers.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { EMPTY_OBJECT_INPUT_SCHEMA, EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import {
+  ListWikiChangesInputSchema,
+  ListWikiNotificationsInputSchema,
+  MarkWikiNotificationsReadFields,
+  WatchWikiPageInputSchema,
+} from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
-import {
-  objectInputSchema,
-  requiredObjectInputSchema,
-  describedInputProperty,
-  requireStringArgument,
-} from './input-schema.ts'
 import { capPage, toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
 
-const DEFAULT_WIKI_NOTIFICATIONS_LIMIT = 50
-const DEFAULT_WIKI_NOTIFICATIONS_OFFSET = 0
-const DEFAULT_WIKI_CHANGES_LIMIT = 100
+const WikiSlugInput = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug' }),
+})
+const WatchWikiPageMcpSchema = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug' }),
+  ...WatchWikiPageInputSchema.fields,
+})
+const ListWikiChangesMcpSchema = Schema.Struct({
+  since: Schema.optionalKey(ListWikiChangesInputSchema.fields.since),
+  cursor: Schema.optionalKey(
+    Schema.String.annotate({ description: "Pass the previous page's `next` unchanged (replaces `since`)" }),
+  ),
+  limit: ListWikiChangesInputSchema.fields.limit,
+  projectId: ListWikiChangesInputSchema.fields.projectId,
+  watchedOnly: ListWikiChangesInputSchema.fields.watchedOnly,
+})
+
+const decodeWikiSlug = Schema.decodeUnknownResult(WikiSlugInput)
 
 export const wikiWatchTools: MCPTool[] = [
   {
@@ -31,26 +47,25 @@ export const wikiWatchTools: MCPTool[] = [
       'Template pages (frontmatter template: true) never generate notifications even if ' +
       'watched directly or via a subtree.',
     handler(input, ctx) {
-      const { slug, ...rest } = input
-      return wikiWatchersService.watchWikiPage(ctx, requireStringArgument(slug, 'slug'), rest)
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        const { slug: _slug, ...rest } = input
+        return yield* wikiWatchersService.watchWikiPage(ctx, slug, rest)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], {
-      slug: describedInputProperty('string', 'Page ID or slug'),
-      subtree: {
-        type: 'boolean',
-        default: false,
-        description: "Also watch this page's current and future descendant pages",
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(WatchWikiPageMcpSchema).schema,
     name: 'watch_wiki_page',
   },
   {
     annotations: PLAIN_WRITE,
     description: 'Stop watching a wiki page by id or slug (a no-op if not currently watched).',
     handler(input, ctx) {
-      return wikiWatchersService.unwatchWikiPage(ctx, requireStringArgument(input.slug, 'slug'))
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiWatchersService.unwatchWikiPage(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiSlugInput).schema,
     name: 'unwatch_wiki_page',
   },
   {
@@ -59,7 +74,7 @@ export const wikiWatchTools: MCPTool[] = [
     handler(_input, ctx) {
       return wikiWatchersService.listWikiWatches(ctx)
     },
-    inputSchema: objectInputSchema(),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'list_wiki_watches',
   },
   {
@@ -72,11 +87,7 @@ export const wikiWatchTools: MCPTool[] = [
     handler(input, ctx) {
       return wikiWatchersService.listWikiNotifications(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      unreadOnly: { type: 'boolean', default: false },
-      limit: { type: 'number', default: DEFAULT_WIKI_NOTIFICATIONS_LIMIT },
-      offset: { type: 'number', default: DEFAULT_WIKI_NOTIFICATIONS_OFFSET },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListWikiNotificationsInputSchema).schema,
     name: 'list_wiki_notifications',
   },
   {
@@ -85,10 +96,7 @@ export const wikiWatchTools: MCPTool[] = [
     handler(input, ctx) {
       return wikiWatchersService.markWikiNotificationsRead(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      ids: { type: 'array', items: { type: 'string' }, description: 'Notification IDs to mark read' },
-      all: { type: 'boolean', default: false, description: "Mark all of the caller's notifications read" },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(MarkWikiNotificationsReadFields).schema,
     name: 'mark_wiki_notifications_read',
   },
   {
@@ -135,17 +143,7 @@ export const wikiWatchTools: MCPTool[] = [
         )
       })
     },
-    inputSchema: objectInputSchema({
-      since: describedInputProperty('number', 'Unix seconds; only changes strictly after this are returned'),
-      cursor: describedInputProperty('string', "Pass the previous page's `next` unchanged (replaces `since`)"),
-      limit: { type: 'number', default: DEFAULT_WIKI_CHANGES_LIMIT },
-      projectId: describedInputProperty('string', 'Restrict to changes on pages in this project'),
-      watchedOnly: {
-        type: 'boolean',
-        default: false,
-        description: 'Restrict to pages the caller is watching (directly or via subtree)',
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListWikiChangesMcpSchema).schema,
     name: 'list_wiki_changes',
   },
 ]

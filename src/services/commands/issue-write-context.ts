@@ -2,7 +2,6 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
 import { Array, Effect, Iterable, Option, Predicate } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import type { z } from 'zod'
 
 import type { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -116,7 +115,7 @@ export const isOpenPastBacklog = function isOpenPastBacklog(key: string, categor
   return !isDoneState(category, key)
 }
 
-export type UpdateIssueData = z.infer<typeof UpdateIssueSchema>
+export type UpdateIssueData = typeof UpdateIssueSchema.Type
 
 export type CompletionReport = Readonly<NonNullable<UpdateIssueData['completionReport']>>
 
@@ -160,7 +159,7 @@ export const applySimpleFields = function applySimpleFields(setValues: SetValues
     setValues.assigneeId = data.assigneeId
   }
   if (Predicate.isNotNullish(data.labels)) {
-    setValues.labels = data.labels
+    setValues.labels = [...data.labels]
   }
   if (data.clear?.includes('parentId') === true) {
     setValues.parentId = sql`NULL`

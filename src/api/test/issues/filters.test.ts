@@ -153,7 +153,7 @@ describe('issues MCP — list_issues filter parity (PROJ-243)', () => {
     const properties = listIssuesTool?.inputSchema.properties
     assert.isDefined(properties)
     const advertised = Object.keys(properties)
-    Iterable.forEach(Object.keys(ListIssuesSchema.shape), (key) => {
+    Iterable.forEach(Object.keys(ListIssuesSchema.fields), (key) => {
       expect(advertised).toContain(key)
     })
   })

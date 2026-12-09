@@ -1,7 +1,7 @@
-import { Predicate, Effect, Function, Result, String } from 'effect'
+import { Effect, Function, Predicate, Result, Schema, String } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import {
   CreateFeedbackSourceSchema,
   GetFeedbackSourceSchema,
@@ -18,7 +18,7 @@ import * as feedbackQueries from '#services/feedback.ts'
 
 import { assertProjectAccess, isWorkspaceAdmin, requireProjectInWorkspace } from './access.ts'
 import { commandUuid } from './command-uuid.ts'
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
+import { ConflictError, ForbiddenError, NotFoundError } from './errors.ts'
 import { readFeedbackOrigins } from './feedback-source-origins.ts'
 import type { ServiceCtx } from './types.ts'
 
@@ -90,15 +90,18 @@ const requireSource = async function requireSource(
   return row
 }
 
+const decodeCreateFeedbackSource = Schema.decodeUnknownResult(CreateFeedbackSourceSchema)
+const decodeListFeedbackSources = Schema.decodeUnknownResult(ListFeedbackSourcesSchema)
+const decodeGetFeedbackSource = Schema.decodeUnknownResult(GetFeedbackSourceSchema)
+const decodeUpdateFeedbackSource = Schema.decodeUnknownResult(UpdateFeedbackSourceSchema)
+const decodeRotateFeedbackSource = Schema.decodeUnknownResult(RotateFeedbackSourceSchema)
+const decodeRevokeFeedbackSource = Schema.decodeUnknownResult(RevokeFeedbackSourceSchema)
+
 export const createFeedbackSource = Effect.fn('createFeedbackSource')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ id: string; token: string }, unknown, SecureRandom.SecureRandom> {
-  const parsed = CreateFeedbackSourceSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId, name, description, allowedOrigins } = parsed.data
+  const { projectId, name, description, allowedOrigins } = yield* decodeEffectWith(decodeCreateFeedbackSource, input)
 
   yield* Effect.tryPromise({ try: async () => requireProjectInWorkspace(ctx, projectId), catch: Function.identity })
   if (!isWorkspaceAdmin(ctx.role)) {
@@ -149,11 +152,7 @@ export const listFeedbackSources = Effect.fn('listFeedbackSources')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<FeedbackSourceView[], unknown> {
-  const parsed = ListFeedbackSourcesSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId } = parsed.data
+  const { projectId } = yield* decodeEffectWith(decodeListFeedbackSources, input)
 
   yield* Effect.tryPromise({ try: async () => requireProjectInWorkspace(ctx, projectId), catch: Function.identity })
   if (!isWorkspaceAdmin(ctx.role)) {
@@ -169,12 +168,9 @@ export const getFeedbackSource = Effect.fn('getFeedbackSource')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<FeedbackSourceDetailView, unknown> {
-  const parsed = GetFeedbackSourceSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
+  const { sourceId } = yield* decodeEffectWith(decodeGetFeedbackSource, input)
 
-  const row = yield* feedbackQueries.findFeedbackSourceById(ctx.db, ctx.workspaceId, parsed.data.sourceId)
+  const row = yield* feedbackQueries.findFeedbackSourceById(ctx.db, ctx.workspaceId, sourceId)
   if (!row) {
     return yield* Effect.fail(new NotFoundError('Feedback source not found'))
   }
@@ -214,11 +210,10 @@ export const updateFeedbackSource = Effect.fn('updateFeedbackSource')(function* 
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ ok: true }, unknown> {
-  const parsed = UpdateFeedbackSourceSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { sourceId, projectId, name, description, clearDescription, isActive } = parsed.data
+  const { sourceId, projectId, name, description, clearDescription, isActive } = yield* decodeEffectWith(
+    decodeUpdateFeedbackSource,
+    input,
+  )
 
   yield* Effect.tryPromise({
     catch: Function.identity,
@@ -259,11 +254,7 @@ export const rotateFeedbackSourceToken = Effect.fn('rotateFeedbackSourceToken')(
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ token: string }, unknown, SecureRandom.SecureRandom> {
-  const parsed = RotateFeedbackSourceSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { sourceId, projectId } = parsed.data
+  const { sourceId, projectId } = yield* decodeEffectWith(decodeRotateFeedbackSource, input)
 
   yield* Effect.tryPromise({
     try: async () => requireActiveSourceAdmin(ctx, sourceId, projectId),
@@ -286,11 +277,7 @@ export const revokeFeedbackSource = Effect.fn('revokeFeedbackSource')(function* 
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ ok: true }, unknown> {
-  const parsed = RevokeFeedbackSourceSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { sourceId, projectId } = parsed.data
+  const { sourceId, projectId } = yield* decodeEffectWith(decodeRevokeFeedbackSource, input)
 
   yield* Effect.tryPromise({ catch: Function.identity, try: async () => requireSource(ctx, sourceId, projectId) })
   if (!isWorkspaceAdmin(ctx.role)) {

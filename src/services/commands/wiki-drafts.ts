@@ -1,8 +1,8 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import { Result, Effect, Array, Predicate } from 'effect'
+import { Array, Effect, Predicate, Result, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeStrictEffectWith, decodeStrictWith } from '#contracts/inputs/common.ts'
 import {
   SaveWikiDraftInputSchema,
   VersionedWikiDraftInputSchema,
@@ -21,7 +21,7 @@ import { drizzle, schema } from '#db'
 import { getWikiDraft as getStoredWikiDraft } from '#services/wiki.ts'
 import type { WikiDraft } from '#services/wiki.ts'
 
-import { ConflictError, ValidationError, validationIssues } from './errors.ts'
+import { ConflictError } from './errors.ts'
 import { inChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { requireAdvanced } from './wiki-draft-head.ts'
@@ -45,7 +45,7 @@ interface SavedDraft extends ChangedDraft {
 interface ReservedDraft {
   pageId: string
   revision: DraftRevision
-  input: ReturnType<typeof VersionedWikiDraftInputSchema.parse>
+  input: typeof VersionedWikiDraftInputSchema.Type
 }
 
 interface PublishedDraft {
@@ -102,20 +102,22 @@ const advanceHead = function advanceHead(
     .bind(revision, ...key, expected.revisionId)
 }
 
+const decodeSaveWikiDraft = Schema.decodeUnknownResult(SaveWikiDraftInputSchema, { onExcessProperty: 'error' })
+const decodeVersionedWikiDraft = Schema.decodeUnknownResult(VersionedWikiDraftInputSchema, {
+  onExcessProperty: 'error',
+})
+
 export const saveWikiDraft = Effect.fn('saveWikiDraft')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
 ): Effect.fn.Return<SavedDraft, unknown, SecureRandom.SecureRandom> {
-  const parsed = SaveWikiDraftInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
+  const data = yield* decodeStrictEffectWith(decodeSaveWikiDraft, input)
   const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
-  const head = yield* newDraftHeadAdvance(parsed.data.draftPrecondition)
+  const head = yield* newDraftHeadAdvance(data.draftPrecondition)
   const { revision } = head
   const now = currentEpochSeconds()
-  const { baseRevisionId } = parsed.data
+  const { baseRevisionId } = data
   const baseRevisionParam = Predicate.isNullish(baseRevisionId) ? [] : [baseRevisionId]
   const statements = [
     advanceHead(ctx, page.id, head),
@@ -130,8 +132,8 @@ export const saveWikiDraft = Effect.fn('saveWikiDraft')(function* (
         ctx.workspaceId,
         ctx.userId,
         page.id,
-        parsed.data.title,
-        parsed.data.content,
+        data.title,
+        data.content,
         ...baseRevisionParam,
         now,
         ctx.workspaceId,
@@ -166,15 +168,11 @@ const discardResolvedDraft = Effect.fn('discardResolvedDraft')(function* (
   return { ok: true as const, revision }
 })
 
-const DiscardDraftInput = WikiDraftRevisionInputSchema.optional()
+const DiscardDraftInput = Schema.UndefinedOr(WikiDraftRevisionInputSchema)
+const decodeDiscardDraft = Schema.decodeUnknownResult(DiscardDraftInput, { onExcessProperty: 'error' })
 
 const expectedDraftRevision = function expectedDraftRevision(input: unknown): PageRevision | undefined {
-  const parsed = DiscardDraftInput.safeParse(input)
-  if (!parsed.success) {
-    const { formErrors, fieldErrors } = flattenError(parsed.error)
-    throw new ValidationError(validationIssues(formErrors, fieldErrors))
-  }
-  return parsed.data?.draftPrecondition
+  return decodeStrictWith(decodeDiscardDraft, input)?.draftPrecondition
 }
 
 export const discardWikiDraft = Effect.fn('discardWikiDraft')(function* (
@@ -196,16 +194,13 @@ export const beginWikiDraftPublish = Effect.fn('beginWikiDraftPublish')(function
   idOrSlug: string,
   input: unknown,
 ): Effect.fn.Return<ReservedDraft, unknown, SecureRandom.SecureRandom> {
-  const parsed = VersionedWikiDraftInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
+  const data = yield* decodeStrictEffectWith(decodeVersionedWikiDraft, input)
   const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
-  const head = yield* newDraftHeadAdvance(parsed.data.draftPrecondition)
+  const head = yield* newDraftHeadAdvance(data.draftPrecondition)
   const { revision } = head
   const result = yield* Effect.promise(async () => advanceHead(ctx, page.id, head).all())
   requireAdvanced(result, revision)
-  return { pageId: page.id, revision, input: parsed.data }
+  return { pageId: page.id, revision, input: data }
 }, Effect.uninterruptible)
 
 export const finishWikiDraftPublish = Effect.fn('finishWikiDraftPublish')(function* (

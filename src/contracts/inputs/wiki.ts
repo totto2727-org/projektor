@@ -1,26 +1,34 @@
-import { Array, Predicate } from 'effect'
-import { z } from 'zod'
+import { Array, Effect, Predicate, Schema, SchemaTransformation } from 'effect'
 
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { WikiContentText, WikiTitleText } from '#contracts/free-text.ts'
+import { MAX_SLUG_LENGTH, MAX_WIKI_TAG_COUNT } from '#contracts/wiki-limits.ts'
+
 import {
-  MAX_PAGE_CONTENT_LENGTH,
-  MAX_PAGE_TITLE_LENGTH,
-  MAX_SLUG_LENGTH,
-  MAX_WIKI_TAG_COUNT,
-  MAX_WIKI_TYPE_LENGTH,
-} from '#contracts/wiki-limits.ts'
+  BooleanQuerySchema,
+  IntQuerySchema,
+  NonNegativeInt,
+  PATH_SLUG_ERROR,
+  PathSlugPattern,
+  UuidSchema,
+  fieldIssue,
+  structInOrder,
+} from './common.ts'
+import {
+  NoRevisionSchema,
+  PageRevisionSchema,
+  RevisionSummary,
+  VerifyIntervalDays,
+  WikiOwners,
+  WikiStatus,
+  WikiTags,
+  WikiType,
+  WikiVerifier,
+} from './wiki-patch.ts'
 
-import { objectInOrder, BooleanQueryParam, PATH_SLUG_ERROR, PathSlugPattern } from './common.ts'
+export { PageRevisionSchema, PatchWikiPageInputSchema, PatchWikiPageMcpSchema } from './wiki-patch.ts'
+export type { PatchWikiPageInput } from './wiki-patch.ts'
 
-const MAX_REVISION_SUMMARY_LENGTH = 2000
-const MAX_TAG_LENGTH = 50
-const MAX_VERIFIER_LENGTH = 200
-const MAX_OWNER_LENGTH = 200
-const MAX_OWNER_COUNT = 50
-const MAX_VERIFY_INTERVAL_DAYS = 3650
-const MAX_PATCH_HEADING_LENGTH = 500
 const MAX_EXPORT_PAGE_IDENTIFIER_LENGTH = 200
-
 const MIN_PAGE_SIZE = 1
 const DEFAULT_OFFSET = 0
 const DEFAULT_SEARCH_PAGE_SIZE = 10
@@ -40,435 +48,408 @@ const MAX_CHANGES_PAGE_SIZE = 500
  * slugs everywhere except this schema; forbidding "/" here keeps it that way rather
  * than making every matcher (worker.ts, WikiPage.tsx, wiki-links.ts) multi-segment.
  */
-export const SlugSchema = z.string().nonempty().max(MAX_SLUG_LENGTH).regex(PathSlugPattern, PATH_SLUG_ERROR)
+export const SlugSchema = Schema.NonEmptyString.check(
+  Schema.isMaxLength(MAX_SLUG_LENGTH),
+  Schema.isPattern(PathSlugPattern, { message: PATH_SLUG_ERROR }),
+)
 
-export const CreatePageSchema = objectInOrder([
-  ['title', z.string().nonempty().max(MAX_PAGE_TITLE_LENGTH)],
-  ['content', z.string().max(MAX_PAGE_CONTENT_LENGTH).optional()],
-  ['parentId', z.uuid().optional()],
-  ['projectId', z.uuid().optional()],
-  ['slug', SlugSchema.optional()],
+const TemplateSlug = Schema.NonEmptyString.check(Schema.isMaxLength(MAX_SLUG_LENGTH))
+const NonNegativeIntQuery = IntQuerySchema.check(Schema.isGreaterThanOrEqualTo(DEFAULT_OFFSET))
+
+const CreatePageBase = structInOrder([
+  ['title', WikiTitleText],
+  [
+    'content',
+    Schema.optionalKey(
+      WikiContentText.annotate({
+        description:
+          'Markdown content, optionally starting with a YAML frontmatter block. Mutually exclusive with templateSlug.',
+      }),
+    ),
+  ],
+  ['parentId', Schema.optionalKey(UuidSchema.annotate({ description: 'Parent page ID for nested pages' }))],
+  ['projectId', Schema.optionalKey(UuidSchema.annotate({ description: 'Project ID to scope this page to' }))],
+  [
+    'slug',
+    Schema.optionalKey(
+      SlugSchema.annotate({ description: 'URL-safe identifier; auto-generated from title if omitted' }),
+    ),
+  ],
   /*
    * PROJ-491 (R9): seeds this page's initial content from an existing template page
-   * (services/wiki.ts#createWikiPage) — must resolve to a page carrying frontmatter
-   * `template: true`, or the write is rejected rather than silently falling back to
-   * blank content. Mutually exclusive with `content`: which one should win is
-   * ambiguous, so both together is a validation error, not a silent precedence rule.
+   * (services/wiki.ts#createWikiPage) — mutually exclusive with `content`.
    */
-  ['templateSlug', z.string().nonempty().max(MAX_SLUG_LENGTH).optional()],
-]).refine((draft) => Predicate.isNullish(draft.content) || Predicate.isNullish(draft.templateSlug), {
-  message: 'content and templateSlug cannot both be provided',
-  path: ['templateSlug'],
-})
-
-const NoRevisionSchema = z.strictObject({ kind: z.literal('no-revision') })
-const PageRevisionSchema = z.discriminatedUnion('kind', [
-  NoRevisionSchema,
-  z.strictObject({ kind: z.literal('matches'), revisionId: z.string().nonempty() }),
-])
-const ParentMoveSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('root') }),
-  z.strictObject({ kind: z.literal('page'), parentId: z.uuid() }),
+  [
+    'templateSlug',
+    Schema.optionalKey(
+      TemplateSlug.annotate({
+        description:
+          "Seed this page's content from the template page at this slug/id (see list_wiki_templates). Mutually exclusive with content.",
+      }),
+    ),
+  ],
 ])
 
-export type ParentMove = z.infer<typeof ParentMoveSchema>
-export type PageRevision = z.infer<typeof PageRevisionSchema>
+export const CreatePageSchema = CreatePageBase.check(
+  Schema.makeFilter((draft) =>
+    Predicate.isNullish(draft.content) || Predicate.isNullish(draft.templateSlug)
+      ? undefined
+      : fieldIssue('templateSlug', 'content and templateSlug cannot both be provided'),
+  ),
+)
+
+export const ParentMoveSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('root') }),
+  Schema.Struct({ kind: Schema.Literal('page'), parentId: UuidSchema }),
+])
+
+export type ParentMove = typeof ParentMoveSchema.Type
+export type PageRevision = typeof PageRevisionSchema.Type
 
 export const wikiRevisionAt = (revisionId: string | undefined): PageRevision =>
   Predicate.isNullish(revisionId) ? { kind: 'no-revision' } : { kind: 'matches', revisionId }
 
-export const UpdatePageSchema = objectInOrder([
-  ['title', z.string().nonempty().max(MAX_PAGE_TITLE_LENGTH).optional()],
-  ['content', z.string().max(MAX_PAGE_CONTENT_LENGTH).optional()],
-  ['parent', ParentMoveSchema.optional()],
-  /*
-   * PROJ-483: renaming a page's slug leaves a wiki_redirects entry for the old
-   * slug so existing links/bookmarks keep resolving (services/wiki.ts).
-   */
-  ['slug', SlugSchema.optional()],
-  // Omit the guard for an unchecked update, or explicitly check that the page has no revisions.
-  ['baseRevision', PageRevisionSchema.optional()],
-  /*
-   * PROJ-484: optional edit message/changelog note, stored on the revision
-   * created for this write (only recorded when `content` changes).
-   */
-  ['summary', z.string().max(MAX_REVISION_SUMMARY_LENGTH).optional()],
+export const UpdatePageFields = structInOrder([
+  ['title', Schema.optionalKey(WikiTitleText)],
+  [
+    'content',
+    Schema.optionalKey(
+      WikiContentText.annotate({
+        description: 'Markdown content, optionally starting with a YAML frontmatter block',
+      }),
+    ),
+  ],
+  [
+    'parent',
+    Schema.optionalKey(
+      ParentMoveSchema.annotate({
+        description: 'Use {kind:"root"} to move to the top level or {kind:"page", parentId} to move under a page.',
+      }),
+    ),
+  ],
+  ['slug', Schema.optionalKey(SlugSchema)],
+  [
+    'baseRevision',
+    Schema.optionalKey(
+      PageRevisionSchema.annotate({
+        description:
+          'Pass {kind:"matches", revisionId} using get_wiki_page, or {kind:"no-revision"} if the page has no revision yet.',
+      }),
+    ),
+  ],
+  [
+    'summary',
+    Schema.optionalKey(
+      RevisionSummary.annotate({
+        description: 'Optional edit message/changelog note, recorded on the created revision',
+      }),
+    ),
+  ],
 ])
-  .strict()
-  .refine(
-    (draft) =>
-      Predicate.isNotNullish(draft.title) ||
-      Predicate.isNotNullish(draft.content) ||
-      Predicate.isNotNullish(draft.parent) ||
-      Predicate.isNotNullish(draft.slug),
-    {
-      message: 'At least one of title, content, parent, or slug must be provided',
-    },
-  )
 
-/*
- * PROJ-488 (R6): the optional YAML frontmatter block parsed out of a page's `content`
- * (services/wiki-frontmatter.ts). `.strict()` — an unrecognized key (a typo like
- * `stauts:`) is a validation error rather than a silently-ignored no-op, matching the
- * ticket's "invalid frontmatter -> structured error, never silently ignored or dropped".
- * This value is real and worth keeping even as the schema grows (R7/R9 extend the key
- * set below rather than opening it up to arbitrary keys).
- *
- * PROJ-513: `type` is freeform text per the PRD ("well-known" values are suggestions,
- * not a closed set — WIKI_WELL_KNOWN_TYPES below is what the MCP tool descriptions hint
- * as options, and what the web sidebar's filter dropdown mirrors).
- * `status` stays a closed enum: the PRD gives it as an exhaustive lifecycle, not examples.
- */
+export const UpdatePageSchema = UpdatePageFields.check(
+  Schema.makeFilter((draft) =>
+    Predicate.isNotNullish(draft.title) ||
+    Predicate.isNotNullish(draft.content) ||
+    Predicate.isNotNullish(draft.parent) ||
+    Predicate.isNotNullish(draft.slug)
+      ? undefined
+      : 'At least one of title, content, parent, or slug must be provided',
+  ),
+)
+
 export const WIKI_WELL_KNOWN_TYPES = ['runbook', 'adr', 'spec', 'note'] as const
 
-export const WikiFrontmatterSchema = objectInOrder([
-  ['type', z.string().nonempty().max(MAX_WIKI_TYPE_LENGTH).optional()],
-  ['tags', z.array(z.string().nonempty().max(MAX_TAG_LENGTH)).max(MAX_WIKI_TAG_COUNT).optional()],
-  ['status', z.enum(['draft', 'current', 'stale', 'deprecated']).optional()],
-  /*
-   * Normalized to unix seconds by services/wiki-frontmatter.ts before this schema
-   * runs (YAML dates parse to JS Date instances; ISO strings are also accepted).
-   */
-  ['verified_at', z.number().int().nonnegative().optional()],
-  ['verified_by', z.string().nonempty().max(MAX_VERIFIER_LENGTH).optional()],
-  ['owners', z.array(z.string().nonempty().max(MAX_OWNER_LENGTH)).max(MAX_OWNER_COUNT).optional()],
-  /*
-   * Days between required re-verifications (R7/PROJ-489 consumes this; R6 only
-   * stores it). Capped at 10 years to catch an obviously-wrong unit (e.g. seconds).
-   */
-  ['verify_interval', z.number().int().positive().max(MAX_VERIFY_INTERVAL_DAYS).optional()],
-  /*
-   * PROJ-491 (R9): marks this page as a reusable template, conventionally living
-   * under a workspace "Templates" page. Denormalized into wiki_pages.is_template
-   * (services/wiki.ts) so search/staleness queries can filter it out without
-   * parsing content, and create_wiki_page's templateSlug can validate the target.
-   */
-  ['template', z.boolean().optional()],
-]).strict()
+export const WikiFrontmatterSchema = structInOrder([
+  ['type', Schema.optionalKey(WikiType)],
+  ['tags', Schema.optionalKey(WikiTags)],
+  ['status', Schema.optionalKey(WikiStatus)],
+  ['verified_at', Schema.optionalKey(NonNegativeInt)],
+  ['verified_by', Schema.optionalKey(WikiVerifier)],
+  ['owners', Schema.optionalKey(WikiOwners)],
+  ['verify_interval', Schema.optionalKey(VerifyIntervalDays)],
+  ['template', Schema.optionalKey(Schema.Boolean)],
+])
 
-export type WikiFrontmatterInput = z.infer<typeof WikiFrontmatterSchema>
+export type WikiFrontmatterInput = typeof WikiFrontmatterSchema.Type
 
-/*
- * PROJ-488: comma-separated (`?tags=a,b`) over REST query strings, or a plain array
- * when called via MCP (JSON body) — both normalize to the same string[].
- */
-const TagsFilterSchema = z.preprocess((input) => {
-  if (Predicate.isString(input)) {
-    return input
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter(Boolean)
-  }
-  return input
-}, z.array(z.string()).max(MAX_WIKI_TAG_COUNT).optional())
+const StringArray = Schema.Array(Schema.String)
+type StringList = typeof StringArray.Type
+const MaxTagsArray = StringArray.check(Schema.isMaxLength(MAX_WIKI_TAG_COUNT))
 
-// PROJ-513: freeform, matching WikiFrontmatterSchema.type — any string filters, since
-// `type` isn't a closed set.
-const WikiTypeFilterSchema = z.string().nonempty().max(MAX_WIKI_TYPE_LENGTH).optional()
-const WikiStatusFilterSchema = z.enum(['draft', 'current', 'stale', 'deprecated']).optional()
+const TagsFilterSchema = Schema.Union([Schema.String, StringArray])
+  .pipe(
+    Schema.decodeTo(
+      MaxTagsArray,
+      SchemaTransformation.transform<StringList, string | StringList>({
+        decode: (input) =>
+          (Predicate.isString(input) ? input.split(',') : input).map((tag) => tag.trim()).filter(Boolean),
+        encode: (tags) => tags,
+      }),
+    ),
+  )
+  .annotate({
+    description: 'Filter to pages carrying at least one of these frontmatter tags (array, or a comma-separated string)',
+  })
 
-const IncludeWorkspacePagesSchema = BooleanQueryParam.optional().default(false)
+const IncludeWorkspacePagesSchema = BooleanQuerySchema.annotate({
+  description:
+    'When projectId is set, also include workspace-level pages (project_id IS NULL) alongside the project pages (default false)',
+}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)))
 
-export const ListPagesInputSchema = objectInOrder([
-  ['parentId', z.string().optional()],
-  ['projectId', z.uuid().optional()],
-  // PROJ-488: any-of match — a page matches if it carries at least one of the given tags.
-  ['tags', TagsFilterSchema],
-  ['type', WikiTypeFilterSchema],
-  ['status', WikiStatusFilterSchema],
-  /*
-   * PROJ-525: default false — templates are excluded from ordinary browsing, matching
-   * search_wiki/listStaleWikiPages. The template-picker's own use case (listWikiTemplates)
-   * is a separate function, unaffected by this flag; this is for a caller of
-   * listWikiPages itself that specifically wants templates included.
-   */
-  ['includeTemplates', z.boolean().optional().default(false)],
-  ['includeWorkspacePages', IncludeWorkspacePagesSchema],
-]).default({ includeTemplates: false, includeWorkspacePages: false })
+const DefaultIncludeTemplates = Schema.Boolean.annotate({
+  description:
+    'Include template pages in the results (default false, matching search_wiki/' +
+    'list_stale_pages). Use list_wiki_templates for the template-picker use case instead.',
+}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)))
 
-export const WikiTreeInputSchema = objectInOrder([
-  ['projectId', z.uuid().optional()],
-  ['includeWorkspacePages', IncludeWorkspacePagesSchema],
-]).optional()
-
-export const SearchWikiInputSchema = objectInOrder([
-  ['query', z.string()],
+export const ListPagesInputSchema = structInOrder([
+  ['parentId', Schema.optionalKey(Schema.String.annotate({ description: 'Filter to children of this page ID' }))],
   [
-    'limit',
-    z.coerce.number().int().min(MIN_PAGE_SIZE).max(MAX_SEARCH_PAGE_SIZE).optional().default(DEFAULT_SEARCH_PAGE_SIZE),
+    'projectId',
+    Schema.optionalKey(UuidSchema.annotate({ description: 'Filter to pages belonging to this project ID' })),
   ],
-  ['offset', z.coerce.number().int().nonnegative().optional().default(DEFAULT_OFFSET)],
-  ['projectId', z.uuid().optional()],
-  // Unix seconds — only pages updated at/after this time are returned.
-  ['updatedSince', z.coerce.number().int().nonnegative().optional()],
-  /*
-   * PROJ-488: type/tags/status are now implemented filters (denormalized wiki_pages
-   * columns, joined against the FTS match) — see services/wiki.ts#searchWiki.
-   */
-  ['type', WikiTypeFilterSchema],
-  ['tags', TagsFilterSchema],
-  ['status', WikiStatusFilterSchema],
+  ['tags', Schema.optionalKey(TagsFilterSchema)],
+  ['type', Schema.optionalKey(WikiType)],
+  [
+    'status',
+    Schema.optionalKey(WikiStatus.annotate({ description: 'Filter to pages whose frontmatter `status` matches' })),
+  ],
+  ['includeTemplates', DefaultIncludeTemplates],
   ['includeWorkspacePages', IncludeWorkspacePagesSchema],
 ])
 
-// PROJ-492 (R10): `against` is either another revision id or the literal string
-// "current" (default) meaning the page's live content.
-export const WikiRevisionDiffInputSchema = z.object({
-  against: z.string().nonempty().optional().default('current'),
+export const WikiTreeInputSchema = structInOrder([
+  [
+    'projectId',
+    Schema.optionalKey(UuidSchema.annotate({ description: 'Filter to pages belonging to this project ID' })),
+  ],
+  ['includeWorkspacePages', IncludeWorkspacePagesSchema],
+])
+
+const SearchWikiLimit = IntQuerySchema.check(
+  Schema.isGreaterThanOrEqualTo(MIN_PAGE_SIZE),
+  Schema.isLessThanOrEqualTo(MAX_SEARCH_PAGE_SIZE),
+).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_SEARCH_PAGE_SIZE)))
+
+const DefaultOffset = NonNegativeIntQuery.pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_OFFSET)))
+
+export const SearchWikiInputSchema = structInOrder([
+  ['query', Schema.String],
+  ['limit', SearchWikiLimit],
+  ['offset', DefaultOffset],
+  ['projectId', Schema.optionalKey(UuidSchema.annotate({ description: 'Restrict search to this project ID' }))],
+  [
+    'updatedSince',
+    Schema.optionalKey(
+      NonNegativeIntQuery.annotate({ description: 'Unix seconds — only return pages updated at or after this time' }),
+    ),
+  ],
+  ['type', Schema.optionalKey(WikiType)],
+  ['tags', Schema.optionalKey(TagsFilterSchema)],
+  [
+    'status',
+    Schema.optionalKey(WikiStatus.annotate({ description: 'Filter to pages whose frontmatter `status` matches' })),
+  ],
+  ['includeWorkspacePages', IncludeWorkspacePagesSchema],
+])
+
+const DefaultAgainst = Schema.NonEmptyString.annotate({
+  description: 'Another revision id, or "current" (default)',
+}).pipe(Schema.withDecodingDefaultKey(Effect.succeed('current')))
+
+export const WikiRevisionDiffInputSchema = Schema.Struct({
+  against: DefaultAgainst,
 })
 
-export const DeleteWikiPageOptionsSchema = z
-  .object({
-    /*
-     * Default (false): children are promoted to the deleted page's parent. true: the
-     * deleted page's entire subtree is removed too.
-     */
-    cascade: z.boolean().optional(),
-  })
-  .optional()
-
-// PROJ-485: broken-link reporting, optionally scoped to a project.
-export const ListBrokenWikiLinksInputSchema = z.object({
-  projectId: z.uuid().optional(),
+export const DeleteWikiPageOptionsSchema = Schema.Struct({
+  cascade: Schema.optionalKey(
+    Schema.Boolean.annotate({ description: 'Delete all descendant pages too, instead of promoting them' }),
+  ),
 })
 
-/*
- * PROJ-815: a page-id/updated_at cursor — pages are walked in (updatedAt, id) order, so
- * resuming means "everything strictly after this pair". Both fields must travel together
- * (updatedAt alone is ambiguous when several pages share a second).
- */
-export const BackfillWikiLinksCursorSchema = objectInOrder([
-  ['updatedAt', z.coerce.number().int().nonnegative()],
-  ['id', z.string().nonempty()],
+export const ListBrokenWikiLinksInputSchema = Schema.Struct({
+  projectId: Schema.optionalKey(UuidSchema.annotate({ description: 'Restrict to links from pages in this project' })),
+})
+
+export const BackfillWikiLinksCursorSchema = structInOrder([
+  ['updatedAt', NonNegativeIntQuery],
+  ['id', Schema.NonEmptyString],
 ])
 
-/*
- * PROJ-815: incremental/resumable backfill. `pageBudget` bounds how many pages one call
- * processes (and therefore its D1 call count — see backfillWikiLinks); `cursor` resumes a
- * previous call; `updatedSince` limits the scope to pages touched at/after that time
- * (e.g. "just what changed since the last run").
- */
-export const BackfillWikiLinksInputSchema = z
-  .object({
-    cursor: BackfillWikiLinksCursorSchema.optional(),
-    pageBudget: z.coerce
-      .number()
-      .int()
-      .min(MIN_PAGE_SIZE)
-      .max(MAX_BACKFILL_PAGE_BUDGET)
-      .optional()
-      .default(DEFAULT_BACKFILL_PAGE_BUDGET),
-    updatedSince: z.coerce.number().int().nonnegative().optional(),
-  })
-  .default({ pageBudget: DEFAULT_BACKFILL_PAGE_BUDGET })
+const BackfillPageBudget = IntQuerySchema.check(
+  Schema.isGreaterThanOrEqualTo(MIN_PAGE_SIZE),
+  Schema.isLessThanOrEqualTo(MAX_BACKFILL_PAGE_BUDGET),
+)
+  .annotate({ description: 'Max pages to process in this call (1-500, default 200)' })
+  .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_BACKFILL_PAGE_BUDGET)))
 
-/*
- * PROJ-489 (R7): the maintenance queue of computed-stale/unverified/explicitly stale-or-
- * deprecated pages (services/wiki.ts#listStaleWikiPages).
- */
-export const ListStaleWikiPagesInputSchema = objectInOrder([
-  ['projectId', z.uuid().optional()],
+export const BackfillWikiLinksInputSchema = Schema.Struct({
+  cursor: Schema.optionalKey(
+    BackfillWikiLinksCursorSchema.annotate({ description: "Resume point from a previous call's nextCursor" }),
+  ),
+  pageBudget: BackfillPageBudget,
+  updatedSince: Schema.optionalKey(
+    NonNegativeIntQuery.annotate({
+      description: 'Only process pages updated at/after this unix-seconds timestamp',
+    }),
+  ),
+})
+
+const MaintenanceLimit = IntQuerySchema.check(
+  Schema.isGreaterThanOrEqualTo(MIN_PAGE_SIZE),
+  Schema.isLessThanOrEqualTo(MAX_MAINTENANCE_PAGE_SIZE),
+).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_MAINTENANCE_PAGE_SIZE)))
+
+export const ListStaleWikiPagesInputSchema = structInOrder([
   [
-    'limit',
-    z.coerce
-      .number()
-      .int()
-      .min(MIN_PAGE_SIZE)
-      .max(MAX_MAINTENANCE_PAGE_SIZE)
-      .optional()
-      .default(DEFAULT_MAINTENANCE_PAGE_SIZE),
+    'projectId',
+    Schema.optionalKey(UuidSchema.annotate({ description: 'Restrict to pages belonging to this project ID' })),
   ],
-  ['offset', z.coerce.number().int().nonnegative().optional().default(DEFAULT_OFFSET)],
+  ['limit', MaintenanceLimit],
+  ['offset', DefaultOffset],
   ['includeWorkspacePages', IncludeWorkspacePagesSchema],
-]).default({ limit: DEFAULT_MAINTENANCE_PAGE_SIZE, offset: DEFAULT_OFFSET, includeWorkspacePages: false })
-
-// Section-addressed writes always declare what they read, including an unrevised page.
-const PatchBaseFields = {
-  baseRevision: PageRevisionSchema,
-  summary: z.string().max(MAX_REVISION_SUMMARY_LENGTH).optional(),
-}
-
-const WikiFrontmatterPatchValuesSchema = objectInOrder([
-  ['type', z.string().nonempty().max(MAX_WIKI_TYPE_LENGTH).optional()],
-  ['tags', z.array(z.string().nonempty().max(MAX_TAG_LENGTH)).max(MAX_WIKI_TAG_COUNT).optional()],
-  ['status', z.enum(['draft', 'current', 'stale', 'deprecated']).optional()],
-  ['verified_at', z.union([z.number(), z.string()]).optional()],
-  ['verified_by', z.string().nonempty().max(MAX_VERIFIER_LENGTH).optional()],
-  ['owners', z.array(z.string().nonempty().max(MAX_OWNER_LENGTH)).max(MAX_OWNER_COUNT).optional()],
-  ['verify_interval', z.number().int().positive().max(MAX_VERIFY_INTERVAL_DAYS).optional()],
-  ['template', z.boolean().optional()],
-]).strict()
-
-const FrontmatterFieldSchema = WikiFrontmatterPatchValuesSchema.keyof()
-
-const AppendSectionFields = fieldsInOrder([
-  ['op', z.literal('append_to_section')],
-  ['heading', z.string().nonempty().max(MAX_PATCH_HEADING_LENGTH)],
-  ['text', z.string().nonempty().max(MAX_PAGE_CONTENT_LENGTH)],
 ])
 
-const ReplaceSectionFields = fieldsInOrder([
-  ['op', z.literal('replace_section')],
-  ['heading', z.string().nonempty().max(MAX_PATCH_HEADING_LENGTH)],
-  ['text', z.string().max(MAX_PAGE_CONTENT_LENGTH)],
+export const ListWikiTemplatesInputSchema = Schema.Struct({
+  projectId: Schema.optionalKey(
+    UuidSchema.annotate({ description: 'Restrict to templates belonging to this project ID' }),
+  ),
+})
+
+export const WatchWikiPageInputSchema = Schema.Struct({
+  subtree: Schema.optionalKey(
+    Schema.Boolean.annotate({ description: "Also watch this page's current and future descendant pages" }),
+  ),
+})
+
+const NotificationsLimit = IntQuerySchema.check(
+  Schema.isGreaterThanOrEqualTo(MIN_PAGE_SIZE),
+  Schema.isLessThanOrEqualTo(MAX_NOTIFICATIONS_PAGE_SIZE),
+).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_NOTIFICATIONS_PAGE_SIZE)))
+
+const DefaultUnreadOnly = BooleanQuerySchema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)))
+
+export const ListWikiNotificationsInputSchema = structInOrder([
+  ['unreadOnly', DefaultUnreadOnly],
+  ['limit', NotificationsLimit],
+  ['offset', DefaultOffset],
 ])
 
-const InsertAfterHeadingFields = fieldsInOrder([
-  ['op', z.literal('insert_after_heading')],
-  ['heading', z.string().nonempty().max(MAX_PATCH_HEADING_LENGTH)],
-  ['text', z.string().nonempty().max(MAX_PAGE_CONTENT_LENGTH)],
+const MarkReadIds = StringArray.check(Schema.isMaxLength(MAX_MARK_READ_IDS)).annotate({
+  description: 'Notification IDs to mark read',
+})
+const DefaultMarkAll = Schema.Boolean.annotate({
+  description: "Mark all of the caller's notifications read",
+}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)))
+
+export const MarkWikiNotificationsReadFields = structInOrder([
+  ['ids', Schema.optionalKey(MarkReadIds)],
+  ['all', DefaultMarkAll],
 ])
 
-export const PatchWikiPageInputSchema = z
-  .discriminatedUnion('op', [
-    z.object({
-      ...AppendSectionFields,
-      ...PatchBaseFields,
-    }),
-    z.object({
-      ...ReplaceSectionFields,
-      ...PatchBaseFields,
-    }),
-    z.object({
-      ...InsertAfterHeadingFields,
-      ...PatchBaseFields,
-    }),
-    z.object({
-      op: z.literal('append_to_page'),
-      text: z.string().nonempty().max(MAX_PAGE_CONTENT_LENGTH),
-      ...PatchBaseFields,
-    }),
-    z.object({
-      op: z.literal('set_frontmatter'),
-      values: WikiFrontmatterPatchValuesSchema.optional(),
-      remove: z.array(FrontmatterFieldSchema).max(FrontmatterFieldSchema.options.length).optional(),
-      ...PatchBaseFields,
-    }),
-  ])
-  .superRefine((patch, context) => {
-    if (patch.op !== 'set_frontmatter') {
-      return
-    }
-    const keys = patch.values ? Object.keys(patch.values) : []
-    const remove = patch.remove ?? []
-    if (Array.isArrayEmpty(keys) && Array.isArrayEmpty(remove)) {
-      context.addIssue({ code: 'custom', message: 'Provide at least one frontmatter field to set or remove' })
-    }
-    if (remove.some((key) => keys.includes(key))) {
-      context.addIssue({ code: 'custom', message: 'A frontmatter field cannot be set and removed together' })
-    }
-  })
+const MarkReadResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('all') }),
+  Schema.Struct({ kind: Schema.Literal('ids'), ids: Schema.NonEmptyArray(Schema.String) }),
+])
 
-export type PatchWikiPageInput = z.infer<typeof PatchWikiPageInputSchema>
+type MarkReadFieldsType = typeof MarkWikiNotificationsReadFields.Type
+type MarkReadResultType = typeof MarkReadResult.Type
 
-/*
- * PROJ-491 (R9): the template picker (services/wiki.ts#listWikiTemplates). Templates are
- * primarily workspace-global by convention, but a project-scoped template is allowed
- * (same project-visibility rule as any other project-scoped page) — projectId narrows to
- * one project's templates rather than restricting the picker to workspace-only pages.
- */
-export const ListWikiTemplatesInputSchema = z.object({ projectId: z.uuid().optional() }).optional()
+const MarkWikiNotificationsReadChecked = MarkWikiNotificationsReadFields.check(
+  Schema.makeFilter((input) =>
+    input.all || (Predicate.isNotNullish(input.ids) && Array.isReadonlyArrayNonEmpty(input.ids))
+      ? undefined
+      : 'Either `all: true` or a non-empty `ids` array must be provided',
+  ),
+)
 
-// PROJ-493 (R11): watch a page, or its whole current+future subtree.
-export const WatchWikiPageInputSchema = z.object({ subtree: z.boolean().optional() }).optional()
+export const MarkWikiNotificationsReadInputSchema = MarkWikiNotificationsReadChecked.pipe(
+  Schema.decodeTo(
+    MarkReadResult,
+    SchemaTransformation.transform<MarkReadResultType, MarkReadFieldsType>({
+      decode: (input): MarkReadResultType => {
+        if (input.all) {
+          return { kind: 'all' }
+        }
+        const ids = input.ids ?? []
+        const [first, ...rest] = ids
+        return { kind: 'ids', ids: [first, ...rest] }
+      },
+      encode: (result): MarkReadFieldsType => (result.kind === 'all' ? { all: true } : { all: false, ids: result.ids }),
+    }),
+  ),
+)
 
-export const ListWikiNotificationsInputSchema = objectInOrder([
-  ['unreadOnly', BooleanQueryParam.optional().default(false)],
+const ChangesLimit = IntQuerySchema.check(
+  Schema.isGreaterThanOrEqualTo(MIN_PAGE_SIZE),
+  Schema.isLessThanOrEqualTo(MAX_CHANGES_PAGE_SIZE),
+).pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_CHANGES_PAGE_SIZE)))
+
+const DefaultWatchedOnly = BooleanQuerySchema.annotate({
+  description: 'Restrict to pages the caller is watching (directly or via subtree)',
+}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)))
+
+export const ListWikiChangesInputSchema = structInOrder([
   [
-    'limit',
-    z.coerce
-      .number()
-      .int()
-      .min(MIN_PAGE_SIZE)
-      .max(MAX_NOTIFICATIONS_PAGE_SIZE)
-      .optional()
-      .default(DEFAULT_NOTIFICATIONS_PAGE_SIZE),
+    'since',
+    NonNegativeIntQuery.annotate({ description: 'Unix seconds; only changes strictly after this are returned' }),
   ],
-  ['offset', z.coerce.number().int().nonnegative().optional().default(DEFAULT_OFFSET)],
-])
-
-export const MarkWikiNotificationsReadInputSchema = objectInOrder([
-  ['ids', z.array(z.string()).max(MAX_MARK_READ_IDS).optional()],
-  ['all', z.boolean().optional().default(false)],
-])
-  .optional()
-  .transform((input, context) => {
-    if (input?.all === true) {
-      return { kind: 'all' as const }
-    }
-    const ids = input?.ids
-    if (Predicate.isNotNullish(ids) && Array.isArrayNonEmpty(ids)) {
-      return { kind: 'ids' as const, ids }
-    }
-    context.addIssue({ code: 'custom', message: 'Either `all: true` or a non-empty `ids` array must be provided' })
-    return z.NEVER
-  })
-
-/*
- * PROJ-493 (R11): list_wiki_changes — cheap delta polling for agents. `since` is
- * EXCLUSIVE (changes strictly after that unix-second timestamp); poll again with the
- * response's own `nextSince` value, not a locally-computed timestamp, to avoid missing
- * or double-delivering changes that land on the same second as the cutoff. Defaults to
- * every wiki page the caller can currently see (matching list_wiki_pages/search_wiki
- * visibility) rather than only watched pages — see services/wiki-watchers.ts for why.
- * Pass watchedOnly=true to narrow to pages the caller is (directly or via subtree)
- * watching.
- */
-export const ListWikiChangesInputSchema = objectInOrder([
-  ['since', z.coerce.number().int().nonnegative()],
+  ['limit', ChangesLimit],
   [
-    'limit',
-    z.coerce.number().int().min(MIN_PAGE_SIZE).max(MAX_CHANGES_PAGE_SIZE).optional().default(DEFAULT_CHANGES_PAGE_SIZE),
+    'projectId',
+    Schema.optionalKey(UuidSchema.annotate({ description: 'Restrict to changes on pages in this project' })),
   ],
-  ['projectId', z.uuid().optional()],
-  ['watchedOnly', BooleanQueryParam.optional().default(false)],
+  ['watchedOnly', DefaultWatchedOnly],
 ])
 
-/*
- * PROJ-497 (R15): per-space or per-subtree markdown export. `scope: "space"` exports
- * every page in the given project (or, when `projectId` is omitted, every workspace-
- * level page); `scope: "subtree"` exports the given page plus its full descendant
- * chain. `pageId` accepts a slug or id, matching every other single-page endpoint.
- */
-export const ExportWikiInputSchema = z.discriminatedUnion('scope', [
-  objectInOrder([
-    ['scope', z.literal('space')],
-    ['projectId', z.uuid().optional()],
+const ExportPageId = Schema.NonEmptyString.check(Schema.isMaxLength(MAX_EXPORT_PAGE_IDENTIFIER_LENGTH))
+
+export const ExportWikiInputSchema = Schema.Union([
+  structInOrder([
+    ['scope', Schema.Literal('space')],
+    ['projectId', Schema.optionalKey(UuidSchema)],
   ]),
-  objectInOrder([
-    ['scope', z.literal('subtree')],
-    ['pageId', z.string().nonempty().max(MAX_EXPORT_PAGE_IDENTIFIER_LENGTH)],
+  structInOrder([
+    ['scope', Schema.Literal('subtree')],
+    ['pageId', ExportPageId],
   ]),
 ])
 
-// A draft is a complete snapshot. An omitted baseRevisionId records an unrevised page.
-const DraftHeadSchema = z.discriminatedUnion('kind', [
+const DraftHeadSchema = Schema.Union([
   NoRevisionSchema,
-  z.strictObject({ kind: z.literal('matches'), revisionId: z.uuid() }),
+  Schema.Struct({ kind: Schema.Literal('matches'), revisionId: UuidSchema }),
 ])
-export const SaveWikiDraftInputSchema = objectInOrder([
-  ['title', z.string().nonempty().max(MAX_PAGE_TITLE_LENGTH)],
-  ['content', z.string().max(MAX_PAGE_CONTENT_LENGTH)],
-  ['baseRevisionId', z.string().nonempty().optional()],
-  ['draftPrecondition', DraftHeadSchema.optional()],
-]).strict()
 
-export const WikiDraftRevisionInputSchema = z.strictObject({ draftPrecondition: DraftHeadSchema })
-export const VersionedWikiDraftInputSchema = SaveWikiDraftInputSchema.required({ draftPrecondition: true })
-
-// PROJ-496 (R14): trash listing (services/wiki.ts#listWikiTrash) — same shape/limits as
-// ListStaleWikiPagesInputSchema.
-export const ListWikiTrashInputSchema = objectInOrder([
-  ['projectId', z.uuid().optional()],
+export const SaveWikiDraftInputSchema = structInOrder([
+  ['title', WikiTitleText],
+  ['content', WikiContentText],
   [
-    'limit',
-    z.coerce
-      .number()
-      .int()
-      .min(MIN_PAGE_SIZE)
-      .max(MAX_MAINTENANCE_PAGE_SIZE)
-      .optional()
-      .default(DEFAULT_MAINTENANCE_PAGE_SIZE),
+    'baseRevisionId',
+    Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          "The page's latest revision ID when this draft was started. Omit if the page had no revisions yet.",
+      }),
+    ),
   ],
-  ['offset', z.coerce.number().int().nonnegative().optional().default(DEFAULT_OFFSET)],
-]).default({ limit: DEFAULT_MAINTENANCE_PAGE_SIZE, offset: DEFAULT_OFFSET })
+  ['draftPrecondition', Schema.optionalKey(DraftHeadSchema)],
+])
+
+export const WikiDraftRevisionInputSchema = Schema.Struct({ draftPrecondition: DraftHeadSchema })
+
+export const VersionedWikiDraftInputSchema = structInOrder([
+  ['title', WikiTitleText],
+  ['content', WikiContentText],
+  ['baseRevisionId', Schema.optionalKey(Schema.NonEmptyString)],
+  ['draftPrecondition', DraftHeadSchema],
+])
+
+export const ListWikiTrashInputSchema = structInOrder([
+  [
+    'projectId',
+    Schema.optionalKey(UuidSchema.annotate({ description: 'Restrict to trashed pages belonging to this project ID' })),
+  ],
+  ['limit', MaintenanceLimit],
+  ['offset', DefaultOffset],
+])

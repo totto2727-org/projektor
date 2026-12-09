@@ -1,9 +1,9 @@
-import { Array, Effect, Iterable, Number, Option, Predicate, identity } from 'effect'
+import { Array, Effect, Iterable, Number, Option, Predicate, Schema, identity } from 'effect'
 import { Zip, ZipDeflate } from 'fflate'
 import { stringify as stringifyYaml } from 'yaml'
-import { flattenError } from 'zod'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ExportWikiInputSchema } from '#contracts/inputs/wiki.ts'
 import { childPageLookup, collectAttachments, pagesByIds, pagesInSpace, findExportRoot } from '#services/wiki-export.ts'
 import type { ExportedPage } from '#services/wiki-export.ts'
@@ -212,15 +212,13 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
   })
 }
 
+const decodeExportWiki = Schema.decodeUnknownResult(ExportWikiInputSchema)
+
 export const exportWiki = Effect.fn('exportWiki')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ filename: string; stream: ReadableStream<Uint8Array> }, unknown> {
-  const parsed = ExportWikiInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { data } = parsed
+  const data = yield* decodeEffectWith(decodeExportWiki, input)
 
   if (data.scope === 'space') {
     yield* Effect.tryPromise({ catch: identity, try: async () => requireSpaceVisible(ctx, data.projectId) })

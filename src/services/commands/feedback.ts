@@ -1,7 +1,7 @@
-import { String, Array, Iterable, Predicate, Effect, Function, Number } from 'effect'
+import { Array, Effect, Function, Iterable, Number, Predicate, Schema, String } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import {
   BulkFeedbackIdsSchema,
   ConvertFeedbackSchema,
@@ -12,7 +12,7 @@ import { sha256Hex } from '#contracts/sha256.ts'
 import * as feedbackQueries from '#services/feedback.ts'
 
 import { canWriteProject, requireProjectAccess, requireProjectInWorkspace } from './access.ts'
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
+import { ConflictError, ForbiddenError, NotFoundError } from './errors.ts'
 import { readFeedbackOrigins } from './feedback-source-origins.ts'
 import { insertFeedbackRow, parseSubmitFeedbackBody } from './feedback-submission.ts'
 import type { FeedbackSubmissionSource } from './feedback-submission.ts'
@@ -128,15 +128,16 @@ export const feedbackView = (row: feedbackQueries.FeedbackJoinRow): FeedbackView
   createdAt: row.created_at,
 })
 
+const decodeListFeedback = Schema.decodeUnknownResult(ListFeedbackSchema)
+const decodeUpdateFeedback = Schema.decodeUnknownResult(UpdateFeedbackSchema)
+const decodeConvertFeedback = Schema.decodeUnknownResult(ConvertFeedbackSchema)
+const decodeBulkFeedbackIds = Schema.decodeUnknownResult(BulkFeedbackIdsSchema)
+
 export const listFeedback = Effect.fn('listFeedback')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<FeedbackView[], unknown> {
-  const parsed = ListFeedbackSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId, status, sourceId } = parsed.data
+  const { projectId, status, sourceId } = yield* decodeEffectWith(decodeListFeedback, input)
 
   const results = yield* readAuthorizedProjectFeedback(ctx, projectId, () =>
     feedbackQueries.listFeedback(ctx.db, ctx.workspaceId, { projectId, status, sourceId }),
@@ -173,11 +174,7 @@ export const updateFeedbackStatus = Effect.fn('updateFeedbackStatus')(function* 
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ ok: true }, unknown> {
-  const parsed = UpdateFeedbackSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId, feedbackId, status } = parsed.data
+  const { projectId, feedbackId, status } = yield* decodeEffectWith(decodeUpdateFeedback, input)
 
   yield* Effect.tryPromise({
     catch: Function.identity,
@@ -223,11 +220,7 @@ export const convertFeedbackToIssue = Effect.fn('convertFeedbackToIssue')(functi
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ id: string; number?: number }, unknown, SecureRandom.SecureRandom> {
-  const parsed = ConvertFeedbackSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId, feedbackId } = parsed.data
+  const { projectId, feedbackId } = yield* decodeEffectWith(decodeConvertFeedback, input)
 
   const resolvedProjectId = yield* Effect.tryPromise({
     try: async () => requireWritableFeedbackProject(ctx, feedbackId, projectId),
@@ -276,11 +269,8 @@ export const bulkMarkReviewed = Effect.fn('bulkMarkReviewed')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ updated: number }, unknown> {
-  const parsed = BulkFeedbackIdsSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId, feedbackIds } = parsed.data
+  const { projectId, feedbackIds: rawFeedbackIds } = yield* decodeEffectWith(decodeBulkFeedbackIds, input)
+  const feedbackIds = [...rawFeedbackIds]
 
   yield* Effect.tryPromise({ catch: Function.identity, try: async () => requireProjectWriteAccess(ctx, projectId) })
 
@@ -307,11 +297,8 @@ export const bulkConvertToIssue = Effect.fn('bulkConvertToIssue')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ id: string; number?: number; convertedCount: number }, unknown, SecureRandom.SecureRandom> {
-  const parsed = BulkFeedbackIdsSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId, feedbackIds } = parsed.data
+  const { projectId, feedbackIds: rawFeedbackIds } = yield* decodeEffectWith(decodeBulkFeedbackIds, input)
+  const feedbackIds = [...rawFeedbackIds]
 
   yield* Effect.tryPromise({
     try: async () => requireProjectWriteAccess(ctx, projectId),

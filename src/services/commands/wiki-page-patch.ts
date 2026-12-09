@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm'
-import { Result, Effect, Number } from 'effect'
+import { Effect, Number, Result, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { PatchWikiPageInputSchema } from '#contracts/inputs/wiki.ts'
 import type { PatchWikiPageInput } from '#contracts/inputs/wiki.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
@@ -12,7 +12,7 @@ import { drizzle, schema } from '#db'
 import * as wikiData from '#services/wiki.ts'
 
 import { recordActivity } from './activity.ts'
-import { ConflictError, ValidationError } from './errors.ts'
+import { ConflictError } from './errors.ts'
 import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { parseWikiFrontmatter, setWikiFrontmatterFields } from './wiki-frontmatter.ts'
@@ -168,16 +168,14 @@ const patchWikiPageOnce = Effect.fn('patchWikiPageOnce')(function* (
   return { ok: true, url: wikiPagePath(page.slug) }
 })
 
+const decodePatchWikiPage = Schema.decodeUnknownResult(PatchWikiPageInputSchema)
+
 export const patchWikiPage = Effect.fn('patchWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
 ): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
-  const parsed = PatchWikiPageInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { data } = parsed
+  const data = yield* decodeEffectWith(decodePatchWikiPage, input)
   const retryable = data.op === 'append_to_page' || data.op === 'set_frontmatter'
 
   const applyPatch = Effect.fn('applyPatch')(function* (

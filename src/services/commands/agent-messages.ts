@@ -1,16 +1,16 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
-import { Array, Effect, Number, Predicate, identity } from 'effect'
+import { Array, Effect, Number, Predicate, Schema, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
 import { ListMessagesSchema, PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochMilliseconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { assertIssueAccess } from './access.ts'
 import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-identity.ts'
-import { ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
+import { ForbiddenError, NotFoundError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
 const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
@@ -93,15 +93,14 @@ interface MessagePage {
   nextCursor?: string
 }
 
+const decodePostMessage = Schema.decodeUnknownResult(PostMessageSchema)
+const decodeListMessages = Schema.decodeUnknownResult(ListMessagesSchema)
+
 export const postMessage = Effect.fn('postMessage')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<AgentMessage, unknown, SecureRandom.SecureRandom> {
-  const result = PostMessageSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { scope, agentId, body } = result.data
+  const { scope, agentId, body } = yield* decodeEffectWith(decodePostMessage, raw)
 
   const orm = drizzle(ctx.db, { schema })
 
@@ -163,11 +162,7 @@ export const listMessages = Effect.fn('listMessages')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<MessagePage, unknown> {
-  const result = ListMessagesSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { scope, cursor, limit } = result.data
+  const { scope, cursor, limit } = yield* decodeEffectWith(decodeListMessages, raw)
   if (scope.startsWith('issue:')) {
     yield* Effect.tryPromise({
       catch: identity,

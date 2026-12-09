@@ -1,8 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import { Array, Effect, Iterable, Predicate, String, identity } from 'effect'
-import { flattenError } from 'zod'
+import { Array, Effect, Iterable, Predicate, Schema, String, identity } from 'effect'
 
+import { decodeEffectWith, decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
 import {
   ListPagesInputSchema,
   ListStaleWikiPagesInputSchema,
@@ -20,7 +20,7 @@ import { drizzle, schema } from '#db'
 import * as wikiData from '#services/wiki.ts'
 
 import { hasProjectAccess, visibleProjectOrWorkspacePredicate, visibleProjectSqlFragment } from './access.ts'
-import { NotFoundError, ValidationError } from './errors.ts'
+import { NotFoundError } from './errors.ts'
 import { sanitizeFtsQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { wikiRowFreshness } from './wiki-freshness.ts'
@@ -67,16 +67,21 @@ export const wikiReadVisibility = function wikiReadVisibility(ctx: ServiceCtx): 
   return visibleProjectOrWorkspacePredicate(ctx, schema.wikiPages.projectId)
 }
 
+const decodeListPages = Schema.decodeUnknownResult(ListPagesInputSchema)
+const decodeSearchWiki = Schema.decodeUnknownResult(SearchWikiInputSchema)
+const decodeListStaleWikiPages = Schema.decodeUnknownResult(ListStaleWikiPagesInputSchema)
+const decodeListWikiTemplates = Schema.decodeUnknownResult(ListWikiTemplatesInputSchema)
+const decodeWikiTree = Schema.decodeUnknownResult(WikiTreeInputSchema)
+const decodeWikiRevisionDiff = Schema.decodeUnknownResult(WikiRevisionDiffInputSchema)
+
 export const listWikiPages = Effect.fn('listWikiPages')(function* (
   ctx: ServiceCtx,
   input?: unknown,
 ): Effect.fn.Return<WikiPageListItem[], unknown> {
-  const parsed = ListPagesInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
+  const { tags, ...rest } = yield* decodeOptionalEffectWith(decodeListPages, input)
   const rows = yield* wikiData.listWikiPages(ctx.db, ctx.workspaceId, {
-    ...parsed.data,
+    ...rest,
+    ...(tags ? { tags: [...tags] } : undefined),
     visibility: wikiReadVisibility(ctx),
   })
   return rows.map((row) => withWikiPageUrl(row))
@@ -95,11 +100,8 @@ export const searchWiki = Effect.fn('searchWiki')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<WikiSearchItem[], unknown> {
-  const parsed = SearchWikiInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { query, projectId, includeWorkspacePages } = parsed.data
+  const { tags, ...data } = yield* decodeEffectWith(decodeSearchWiki, input)
+  const { query, projectId, includeWorkspacePages } = data
   const ftsQuery = sanitizeFtsQuery(query)
   if (!ftsQuery) {
     return []
@@ -115,7 +117,8 @@ export const searchWiki = Effect.fn('searchWiki')(function* (
   const visible = Predicate.isNullish(restrictedProject) ? visibleProjectSqlFragment(ctx, 'p.project_id') : undefined
   const { db, workspaceId } = ctx
   const options = {
-    ...parsed.data,
+    ...data,
+    ...(tags ? { tags: [...tags] } : undefined),
     ftsQuery,
     now,
     visibilitySql: visible
@@ -197,11 +200,8 @@ export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
   ctx: ServiceCtx,
   input?: unknown,
 ): Effect.fn.Return<StaleWikiPageItem[], unknown> {
-  const parsed = ListStaleWikiPagesInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId, includeWorkspacePages } = parsed.data
+  const data = yield* decodeOptionalEffectWith(decodeListStaleWikiPages, input)
+  const { projectId, includeWorkspacePages } = data
 
   // PROJ-311: same as searchWiki — querying a project the caller can't see returns nothing.
   const restrictedProject = restrictedWikiProject(projectId, includeWorkspacePages)
@@ -214,7 +214,7 @@ export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
 
   const now = currentEpochSeconds()
   const rows = yield* wikiData.listStaleWikiPages(ctx.db, ctx.workspaceId, {
-    ...parsed.data,
+    ...data,
     now,
     visibility: Predicate.isNullish(restrictedProject) ? wikiReadVisibility(ctx) : undefined,
   })
@@ -230,11 +230,8 @@ export const listWikiTemplates = Effect.fn('listWikiTemplates')(function* (
   ctx: ServiceCtx,
   input?: unknown,
 ): Effect.fn.Return<WikiTemplateItem[], unknown> {
-  const parsed = ListWikiTemplatesInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const projectId = parsed.data?.projectId
+  const data = yield* decodeOptionalEffectWith(decodeListWikiTemplates, input)
+  const { projectId } = data
 
   /*
    * PROJ-311: same as searchWiki/listStaleWikiPages — a project the caller can't
@@ -249,7 +246,7 @@ export const listWikiTemplates = Effect.fn('listWikiTemplates')(function* (
   }
 
   const rows = yield* wikiData.listWikiTemplates(ctx.db, ctx.workspaceId, {
-    ...parsed.data,
+    ...data,
     visibility: Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) ? undefined : wikiReadVisibility(ctx),
   })
   return rows.map((row) => withWikiPageUrl(row))
@@ -259,12 +256,9 @@ export const getWikiTree = Effect.fn('getWikiTree')(function* (
   ctx: ServiceCtx,
   input?: unknown,
 ): Effect.fn.Return<TreeNode[], unknown> {
-  const parsed = WikiTreeInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
+  const data = yield* decodeOptionalEffectWith(decodeWikiTree, input)
   const rows = yield* wikiData.listWikiTreeRows(ctx.db, ctx.workspaceId, {
-    ...parsed.data,
+    ...data,
     visibility: wikiReadVisibility(ctx),
   })
   const map = new Map<string, { node: TreeNode; parentId: string | undefined }>()
@@ -350,11 +344,7 @@ export const getWikiRevisionDiff = Effect.fn('getWikiRevisionDiff')(function* (
   revisionId: string,
   input: unknown,
 ): Effect.fn.Return<{ from: string; to: string; diff: string }, unknown> {
-  const parsed = WikiRevisionDiffInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { against } = parsed.data
+  const { against } = yield* decodeOptionalEffectWith(decodeWikiRevisionDiff, input)
 
   const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
   yield* Effect.promise(async () => assertWikiPageVisible(ctx, page.projectId))

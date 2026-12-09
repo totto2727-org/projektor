@@ -1,9 +1,9 @@
 import { and, eq, sql } from 'drizzle-orm'
-import { Effect, Array, Option, Predicate, Schema } from 'effect'
+import { Array, Effect, Option, Predicate, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { z } from 'zod'
 
 import { IssueCommentText } from '#contracts/free-text.ts'
+import { decodeStrictEffectWith } from '#contracts/inputs/common.ts'
 import { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
 import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -354,18 +354,17 @@ const invalidateUpdateCaches = async function invalidateUpdateCaches(
   }
 }
 
+const decodeUpdateIssue = Schema.decodeUnknownResult(UpdateIssueSchema, { onExcessProperty: 'error' })
+
 const parseIssueUpdate = Effect.fn('parseIssueUpdate')(function* (
   ctx: ServiceCtx,
   id: string,
   raw: unknown,
 ): Effect.fn.Return<UpdateIssueData, unknown> {
-  const result = UpdateIssueSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const data = isNonEmptyText(result.data.parentId)
-    ? { ...result.data, parentId: yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found') }
-    : result.data
+  const parsed = yield* decodeStrictEffectWith(decodeUpdateIssue, raw)
+  const data = isNonEmptyText(parsed.parentId)
+    ? { ...parsed, parentId: yield* resolveIssueReference(ctx, parsed.parentId, 'Issue not found') }
+    : parsed
 
   const { parentId } = data
   if (isNonEmptyText(parentId)) {

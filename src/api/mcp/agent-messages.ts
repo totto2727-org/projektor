@@ -1,7 +1,9 @@
+import { Schema } from 'effect'
+
 import { listMessages, postMessage } from '#api/services/agent-messages.ts'
+import { ListMessagesSchema, PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
-import { requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 
 export const agentMessagesTools: MCPTool[] = [
@@ -11,14 +13,7 @@ export const agentMessagesTools: MCPTool[] = [
     handler(input, ctx) {
       return postMessage(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['scope', 'body'], {
-      scope: describedInputProperty(
-        'string',
-        'Channel scope: "workspace" for the workspace-wide channel, or "issue:<uuid>" for an issue channel',
-      ),
-      agentId: describedInputProperty('string', 'Agent session UUID posting the message (optional)'),
-      body: describedInputProperty('string', 'Message body (1–5000 characters)'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(PostMessageSchema).schema,
     name: 'post_message',
   },
   {
@@ -27,11 +22,7 @@ export const agentMessagesTools: MCPTool[] = [
     handler(input, ctx) {
       return listMessages(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['scope'], {
-      scope: describedInputProperty('string', 'Channel scope: "workspace" or "issue:<uuid>"'),
-      cursor: describedInputProperty('string', "Pass the previous page's `nextCursor` unchanged, if present"),
-      limit: describedInputProperty('number', 'Max messages to return (1–100, default 50)'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListMessagesSchema).schema,
     name: 'list_messages',
   },
 ]

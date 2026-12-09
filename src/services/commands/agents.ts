@@ -1,7 +1,6 @@
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
-import { Array, Effect, Predicate, identity } from 'effect'
+import { Array, Effect, Predicate, Schema, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import {
@@ -11,6 +10,7 @@ import {
   RegisterAgentSchema,
   StartWorkSchema,
 } from '#contracts/inputs/agents.ts'
+import { decodeEffectWith, decodeStrictEffectWith } from '#contracts/inputs/common.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { agentSessionHeartbeatCutoff, currentEpochSeconds } from '#contracts/time.ts'
@@ -19,7 +19,7 @@ import { drizzle, schema } from '#db'
 import { assertIssueAccess, visibleProjectPredicate } from './access.ts'
 import { agentSessionCredential, assertAgentSessionAccess, resolveAgentSessionId } from './agent-identity.ts'
 import { postMessage } from './agent-messages.ts'
-import { NotFoundError, ValidationError } from './errors.ts'
+import { NotFoundError } from './errors.ts'
 import { claimFiles, releaseClaimsForAgent } from './file-claims.ts'
 import { claimIssue, releaseLeasesForAgent } from './issue-leases.ts'
 import { updateIssue } from './issues.ts'
@@ -65,15 +65,17 @@ const isApiTokenMethod = function isApiTokenMethod(method: string): boolean {
   return method === 'pk' || method === 'pat'
 }
 
+const decodeRegisterAgent = Schema.decodeUnknownResult(RegisterAgentSchema, { onExcessProperty: 'error' })
+const decodeAgentSessionId = Schema.decodeUnknownResult(AgentSessionIdSchema, { onExcessProperty: 'error' })
+const decodeStartWork = Schema.decodeUnknownResult(StartWorkSchema, { onExcessProperty: 'error' })
+const decodeFinishWork = Schema.decodeUnknownResult(FinishWorkSchema, { onExcessProperty: 'error' })
+const decodeListActiveAgents = Schema.decodeUnknownResult(ListActiveAgentsSchema)
+
 export const registerAgent = Effect.fn('registerAgent')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<AgentSession, unknown, SecureRandom.SecureRandom> {
-  const result = RegisterAgentSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { issueId, name } = result.data
+  const { issueId, name } = yield* decodeStrictEffectWith(decodeRegisterAgent, raw)
 
   const orm = drizzle(ctx.db, { schema })
 
@@ -117,14 +119,11 @@ export const endAgent = Effect.fn('endAgent')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<AgentSession, unknown> {
-  const result = AgentSessionIdSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
+  const data = yield* decodeStrictEffectWith(decodeAgentSessionId, raw)
   const id = yield* Effect.tryPromise({
     catch: identity,
     try: async () =>
-      resolveAgentSessionId(ctx, result.data.id, {
+      resolveAgentSessionId(ctx, data.id, {
         idField: 'id',
         includeStale: true,
         allowAdministrativeOverride: true,
@@ -194,11 +193,7 @@ export const startWork = Effect.fn('startWork')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<StartedWork, unknown, SecureRandom.SecureRandom> {
-  const result = StartWorkSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { issue: issueId, paths, name } = result.data
+  const { issue: issueId, paths, name } = yield* decodeStrictEffectWith(decodeStartWork, raw)
 
   const session = yield* registerAgent(ctx, { name, issueId })
 
@@ -206,7 +201,7 @@ export const startWork = Effect.fn('startWork')(function* (
     const lease = yield* claimIssue(ctx, { issueId, agentId: session.id })
 
     const { created: claimedFiles } =
-      paths && Array.isArrayNonEmpty(paths)
+      paths && Array.isReadonlyArrayNonEmpty(paths)
         ? yield* claimFiles(ctx, { issueId, agentId: session.id, paths })
         : { created: [] }
 
@@ -239,17 +234,14 @@ export const heartbeatAgent = Effect.fn('heartbeatAgent')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<AgentSession, unknown> {
-  const result = AgentSessionIdSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
+  const data = yield* decodeStrictEffectWith(decodeAgentSessionId, raw)
   /*
    * PROJ-894: heartbeat resolves against still-active sessions (not only live ones) —
    * this call is what revives a session that just went stale.
    */
   const id = yield* Effect.tryPromise({
     catch: identity,
-    try: async () => resolveAgentSessionId(ctx, result.data.id, { idField: 'id', includeStale: true }),
+    try: async () => resolveAgentSessionId(ctx, data.id, { idField: 'id', includeStale: true }),
   })
 
   const orm = drizzle(ctx.db, { schema })
@@ -309,11 +301,7 @@ export const finishWork = Effect.fn('finishWork')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<AgentSession, unknown, SecureRandom.SecureRandom> {
-  const result = FinishWorkSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const { sessionId, issue: issueId, completionReport, status } = result.data
+  const { sessionId, issue: issueId, completionReport, status } = yield* decodeStrictEffectWith(decodeFinishWork, raw)
   yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
   yield* Effect.promise(async () => assertAgentSessionAccess(ctx, sessionId))
 
@@ -352,14 +340,9 @@ export const listActiveAgents = Effect.fn('listActiveAgents')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<{ items: ActiveAgent[] }, unknown, SecureRandom.SecureRandom> {
-  const result = ListActiveAgentsSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { issueId, includeStale } = result.data
-  const projectId = isNonEmptyText(result.data.projectId)
-    ? yield* resolveVisibleProject(ctx, result.data.projectId)
-    : undefined
+  const data = yield* decodeEffectWith(decodeListActiveAgents, raw)
+  const { issueId, includeStale } = data
+  const projectId = isNonEmptyText(data.projectId) ? yield* resolveVisibleProject(ctx, data.projectId) : undefined
 
   const orm = drizzle(ctx.db, { schema })
   const cutoff = agentSessionHeartbeatCutoff()

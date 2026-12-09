@@ -1,16 +1,16 @@
-import { Effect } from 'effect'
-import { flattenError } from 'zod'
-import type { output } from 'zod'
+import { Effect, Schema } from 'effect'
 
+import { decodeWith } from '#contracts/inputs/common.ts'
 import { SubmitFeedbackSchema } from '#contracts/inputs/feedback.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle } from '#db'
 import { feedback } from '#db/schema/feedback.ts'
 
 import { commandUuid } from './command-uuid.ts'
-import { ValidationError } from './errors.ts'
 
-type FeedbackSubmission = output<typeof SubmitFeedbackSchema>
+type FeedbackSubmission = typeof SubmitFeedbackSchema.Type
+
+const decodeSubmitFeedback = Schema.decodeUnknownResult(SubmitFeedbackSchema)
 
 export interface FeedbackSubmissionSource {
   id: string
@@ -19,11 +19,7 @@ export interface FeedbackSubmissionSource {
 }
 
 export const parseSubmitFeedbackBody = function parseSubmitFeedbackBody(rawBody: unknown): FeedbackSubmission {
-  const parsed = SubmitFeedbackSchema.safeParse(rawBody)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  return parsed.data
+  return decodeWith(decodeSubmitFeedback, rawBody)
 }
 
 export const insertFeedbackRow = Effect.fn('insertFeedbackRow')(function* (

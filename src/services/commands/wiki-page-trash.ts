@@ -1,16 +1,14 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import { Effect, Array } from 'effect'
+import { Array, Effect, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
-import { IdSchema } from '#contracts/inputs/common.ts'
+import { decodeEffectWith, decodeEntityId, decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
 import { DeleteWikiPageOptionsSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { recordActivity } from './activity.ts'
-import { ValidationError, validationIssues } from './errors.ts'
 import { inChunks, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { countBacklinkSources } from './wiki-links.ts'
@@ -199,21 +197,16 @@ const trashSingleWikiPage = Effect.fn('trashSingleWikiPage')(function* (
   ])
 })
 
+const decodeDeleteWikiPageOptions = Schema.decodeUnknownResult(DeleteWikiPageOptionsSchema)
+
 export const deleteWikiPage = Effect.fn('deleteWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   options?: unknown,
 ): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown, SecureRandom.SecureRandom> {
-  const idCheck = IdSchema.safeParse(idOrSlug)
-  if (!idCheck.success) {
-    const { formErrors } = flattenError(idCheck.error)
-    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
-  }
-  const parsedOptions = DeleteWikiPageOptionsSchema.safeParse(options ?? undefined)
-  if (!parsedOptions.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsedOptions.error)))
-  }
-  const cascade = parsedOptions.data?.cascade === true
+  yield* decodeEffectWith(decodeEntityId, idOrSlug)
+  const parsedOptions = yield* decodeOptionalEffectWith(decodeDeleteWikiPageOptions, options)
+  const cascade = parsedOptions.cascade === true
 
   const orm = drizzle(ctx.db, { schema })
   const resolved = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))

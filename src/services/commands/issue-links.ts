@@ -1,8 +1,8 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import { Effect, Predicate, identity } from 'effect'
+import { Effect, Predicate, Schema, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { z } from 'zod'
 
+import { decodeStrictEffectWith } from '#contracts/inputs/common.ts'
 import { CreateIssueLinkSchema, DeleteIssueLinkSchema, ListIssueLinksSchema } from '#contracts/inputs/issues.ts'
 import type { LinkTypeStoredEnum } from '#contracts/inputs/issues.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -40,14 +40,19 @@ const requireIssueProjectWrite = async function requireIssueProjectWrite(
 
 const endpointColumns = { id: schema.issues.id, projectId: schema.issues.projectId }
 
-type StoredLinkType = z.infer<typeof LinkTypeStoredEnum>
+type StoredLinkType = typeof LinkTypeStoredEnum.Type
+
+const decodeCreateIssueLink = Schema.decodeUnknownResult(CreateIssueLinkSchema, { onExcessProperty: 'error' })
+const decodeDeleteIssueLink = Schema.decodeUnknownResult(DeleteIssueLinkSchema, { onExcessProperty: 'error' })
+const decodeListIssueLinks = Schema.decodeUnknownResult(ListIssueLinksSchema, { onExcessProperty: 'error' })
+
 // Normalise the (source, target, type) triple to its canonical stored form.
 // 'blocked_by' (A blocked_by B) becomes 'blocks' (B blocks A).
 // 'relates_to' and 'duplicates' are symmetric: canonicalise by lexicographic order.
 const canonicalize = function canonicalize(
   source: string,
   target: string,
-  type: z.infer<typeof CreateIssueLinkSchema>['type'],
+  type: (typeof CreateIssueLinkSchema.Type)['type'],
 ): { source: string; target: string; type: StoredLinkType } {
   if (source === target) {
     throw new ValidationError(validationIssues(['An issue cannot link to itself']))
@@ -96,14 +101,11 @@ export const createLink = Effect.fn('createLink')(function* (
   if (ctx.role === 'viewer') {
     throw new ForbiddenError('Insufficient permissions')
   }
-  const result = CreateIssueLinkSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const sourceIssueId = yield* resolveIssueReference(ctx, result.data.sourceIssueId, 'Source issue not found')
-  const targetIssueId = yield* resolveIssueReference(ctx, result.data.targetIssueId, 'Target issue not found')
+  const data = yield* decodeStrictEffectWith(decodeCreateIssueLink, raw)
+  const sourceIssueId = yield* resolveIssueReference(ctx, data.sourceIssueId, 'Source issue not found')
+  const targetIssueId = yield* resolveIssueReference(ctx, data.targetIssueId, 'Target issue not found')
 
-  const canon = canonicalize(sourceIssueId, targetIssueId, result.data.type)
+  const canon = canonicalize(sourceIssueId, targetIssueId, data.type)
   const orm = drizzle(ctx.db, { schema })
 
   yield* Effect.promise(async () => requireWritableLinkEndpoints(ctx, orm, canon))
@@ -157,11 +159,7 @@ export const deleteLink = Effect.fn('deleteLink')(function* (
   if (ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
-  const result = DeleteIssueLinkSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
-  }
-  const { id } = result.data
+  const { id } = yield* decodeStrictEffectWith(decodeDeleteIssueLink, raw)
 
   const orm = drizzle(ctx.db, { schema })
   const existing = yield* Effect.tryPromise({
@@ -225,11 +223,8 @@ export const deleteLink = Effect.fn('deleteLink')(function* (
 }, Effect.uninterruptible)
 
 export const listLinksForIssue = Effect.fn('listLinksForIssue')(function* (ctx: ServiceCtx, raw: unknown) {
-  const result = ListIssueLinksSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
-  }
-  const issueId = yield* resolveIssueReference(ctx, result.data.issueId, 'Issue not found')
+  const { issueId: rawIssueId } = yield* decodeStrictEffectWith(decodeListIssueLinks, raw)
+  const issueId = yield* resolveIssueReference(ctx, rawIssueId, 'Issue not found')
 
   const orm = drizzle(ctx.db, { schema })
 

@@ -126,7 +126,7 @@ export const decodeWith = function decodeWith<A>(decoder: InputDecoder<A>, input
 }
 
 export const decodeStrictWith = function decodeStrictWith<A>(decoder: InputDecoder<A>, input: unknown): A {
-  return Result.getOrThrowWith(decoder(input), ValidationError.fromSchemaError)
+  return Result.getOrThrowWith(decoder(omitUndefinedKeys(input)), ValidationError.fromSchemaError)
 }
 
 export const decodeEffectWith = function decodeEffectWith<A>(
@@ -143,8 +143,15 @@ export const decodeStrictEffectWith = function decodeStrictEffectWith<A>(
   decoder: InputDecoder<A>,
   input: unknown,
 ): Effect.Effect<A, ValidationError> {
-  const decoded = decoder(input)
+  const decoded = decoder(omitUndefinedKeys(input))
   return Result.isSuccess(decoded)
     ? Effect.succeed(decoded.success)
     : Effect.fail(ValidationError.fromSchemaError(decoded.failure))
+}
+
+export const decodeOptionalEffectWith = function decodeOptionalEffectWith<A>(
+  decoder: InputDecoder<A>,
+  input: unknown,
+): Effect.Effect<A, ValidationError> {
+  return decodeEffectWith(decoder, Predicate.isNullish(input) ? fieldsInOrder([]) : input)
 }

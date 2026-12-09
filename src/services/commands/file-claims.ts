@@ -1,9 +1,9 @@
 import { and, eq, isNull } from 'drizzle-orm'
-import { Array, Effect, Iterable, Predicate, String, identity } from 'effect'
+import { Array, Effect, Iterable, Predicate, Schema, String, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
 import { MAX_MESSAGE_LENGTH } from '#contracts/inputs/agent-messages.ts'
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ClaimFilesSchema, ListFileClaimsSchema, ReleaseFilesSchema } from '#contracts/inputs/file-claims.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
@@ -14,7 +14,7 @@ import type { ActiveClaim, FileClaim, ReleasedClaim } from '#services/file-claim
 import { assertIssueAccess } from './access.ts'
 import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-identity.ts'
 import { buildPostMessageStatements } from './agent-messages.ts'
-import { ConflictError, ValidationError } from './errors.ts'
+import { ConflictError } from './errors.ts'
 import { buildReleaseByIdsStatements, chunk, releaseValidatedFiles } from './file-claim-releases.ts'
 import { resolveVisibleProject } from './projects.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
@@ -307,21 +307,22 @@ const createClaimRows = Effect.fn('createClaimRows')(function* (
   )
 })
 
+const decodeClaimFiles = Schema.decodeUnknownResult(ClaimFilesSchema)
+const decodeListFileClaims = Schema.decodeUnknownResult(ListFileClaimsSchema)
+const decodeReleaseFiles = Schema.decodeUnknownResult(ReleaseFilesSchema)
+
 export const claimFiles = Effect.fn('claimFiles')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<FileClaimResult, unknown, SecureRandom.SecureRandom> {
-  const result = ClaimFilesSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { issueId, agentId, force } = result.data
+  const data = yield* decodeEffectWith(decodeClaimFiles, raw)
+  const { issueId, agentId, force } = data
   /*
    * A path listed twice would insert two active claims on it in one batch, which the
    * active-claim unique index rejects (rolling the whole batch back). Claim it once,
    * keeping the caller's order.
    */
-  const paths = [...new Set(result.data.paths)]
+  const paths = [...new Set(data.paths)]
 
   const orm = drizzle(ctx.db, { schema })
 
@@ -427,14 +428,9 @@ export const buildReleaseClaimsForClosedIssueStatement = function buildReleaseCl
 }
 
 export const listFileClaims = Effect.fn('listFileClaims')(function* (ctx: ServiceCtx, raw: unknown) {
-  const result = ListFileClaimsSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { issueId, path, includeStale } = result.data
-  const projectId = isNonEmptyText(result.data.projectId)
-    ? yield* resolveVisibleProject(ctx, result.data.projectId)
-    : undefined
+  const data = yield* decodeEffectWith(decodeListFileClaims, raw)
+  const { issueId, path, includeStale } = data
+  const projectId = isNonEmptyText(data.projectId) ? yield* resolveVisibleProject(ctx, data.projectId) : undefined
   return yield* Effect.promise(async () => listFileClaimsQuery(ctx, { issueId, path, includeStale, projectId }))
 })
 
@@ -442,9 +438,9 @@ export const releaseFiles = Effect.fn('releaseFiles')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<Awaited<ReturnType<typeof releaseValidatedFiles>>, unknown> {
-  const result = ReleaseFilesSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  return yield* Effect.tryPromise({ catch: identity, try: async () => releaseValidatedFiles(ctx, result.data) })
+  const data = yield* decodeEffectWith(decodeReleaseFiles, raw)
+  return yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => releaseValidatedFiles(ctx, { ...data, paths: [...data.paths] }),
+  })
 })

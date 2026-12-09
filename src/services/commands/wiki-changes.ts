@@ -302,7 +302,7 @@ const trimTrailingPartialSecond = function trimTrailingPartialSecond<T extends {
  */
 export const listValidatedWikiChanges = async function listValidatedWikiChanges(
   ctx: ServiceCtx,
-  input: ReturnType<typeof ListWikiChangesInputSchema.parse>,
+  input: typeof ListWikiChangesInputSchema.Type,
 ): Promise<{
   changes: WikiChangeEvent[]
   nextSince: number

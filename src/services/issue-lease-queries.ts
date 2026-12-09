@@ -1,16 +1,17 @@
 import { and, eq, gt, isNull } from 'drizzle-orm'
-import { Effect, String, Predicate } from 'effect'
+import { Effect, Predicate, Schema, String } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ListIssueLeasesSchema } from '#contracts/inputs/issue-leases.ts'
 import { agentSessionHeartbeatCutoff } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { visibleProjectPredicate } from './commands/access.ts'
-import { ValidationError } from './commands/errors.ts'
 import { resolveVisibleProject } from './commands/projects.ts'
 import type { ServiceCtx } from './commands/types.ts'
+
+const decodeListIssueLeases = Schema.decodeUnknownResult(ListIssueLeasesSchema)
 
 export {
   AGENT_SESSION_HEARTBEAT_TTL_SECONDS as SESSION_TTL_SECONDS,
@@ -50,14 +51,11 @@ export const listIssueLeases = Effect.fn('listIssueLeases')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<{ items: ListedIssueLease[] }, unknown, SecureRandom.SecureRandom> {
-  const result = ListIssueLeasesSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { issueId, agentId, includeStale } = result.data
+  const data = yield* decodeEffectWith(decodeListIssueLeases, raw)
+  const { issueId, agentId, includeStale } = data
   const projectId =
-    Predicate.isNotNullish(result.data.projectId) && String.isNonEmpty(result.data.projectId)
-      ? yield* resolveVisibleProject(ctx, result.data.projectId)
+    Predicate.isNotNullish(data.projectId) && String.isNonEmpty(data.projectId)
+      ? yield* resolveVisibleProject(ctx, data.projectId)
       : undefined
 
   const orm = drizzle(ctx.db, { schema })

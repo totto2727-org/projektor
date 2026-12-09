@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm'
-import { Array, Effect, Iterable, Number, Predicate, identity } from 'effect'
+import { Array, Effect, Iterable, Number, Predicate, Schema, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeEffectWith, decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
 import {
   ListWikiChangesInputSchema,
   ListWikiNotificationsInputSchema,
@@ -25,7 +25,7 @@ import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
 import { drizzle, schema } from '#db'
 
 import { assertProjectAccess, usersWithProjectReadAccess } from './access.ts'
-import { NotFoundError, ValidationError } from './errors.ts'
+import { NotFoundError } from './errors.ts'
 import { inChunks, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { listValidatedWikiChanges } from './wiki-changes.ts'
@@ -117,12 +117,14 @@ const resolveWatchTarget = async function resolveWatchTarget(
   return page
 }
 
+const decodeWatchWikiPage = Schema.decodeUnknownResult(WatchWikiPageInputSchema)
+const decodeListWikiNotifications = Schema.decodeUnknownResult(ListWikiNotificationsInputSchema)
+const decodeMarkWikiNotificationsRead = Schema.decodeUnknownResult(MarkWikiNotificationsReadInputSchema)
+const decodeListWikiChanges = Schema.decodeUnknownResult(ListWikiChangesInputSchema)
+
 export const watchWikiPage = Effect.fn('watchWikiPage')(function* (ctx: ServiceCtx, idOrSlug: string, input: unknown) {
-  const parsed = WatchWikiPageInputSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const subtree = parsed.data?.subtree === true
+  const parsed = yield* decodeOptionalEffectWith(decodeWatchWikiPage, input)
+  const subtree = parsed.subtree === true
   const page = yield* Effect.promise(async () => resolveWatchTarget(ctx, idOrSlug))
 
   const orm = drizzle(ctx.db, { schema })
@@ -478,11 +480,7 @@ export const listWikiNotifications = Effect.fn('listWikiNotifications')(function
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<WikiNotificationResult[], unknown> {
-  const parsed = ListWikiNotificationsInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { unreadOnly, limit, offset } = parsed.data
+  const { unreadOnly, limit, offset } = yield* decodeEffectWith(decodeListWikiNotifications, input)
 
   const orm = drizzle(ctx.db, { schema })
   const conditions = [
@@ -528,11 +526,7 @@ export const markWikiNotificationsRead = Effect.fn('markWikiNotificationsRead')(
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const parsed = MarkWikiNotificationsReadInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const selection = parsed.data
+  const selection = yield* decodeOptionalEffectWith(decodeMarkWikiNotificationsRead, input)
 
   const orm = drizzle(ctx.db, { schema })
   const now = currentEpochSeconds()
@@ -544,7 +538,7 @@ export const markWikiNotificationsRead = Effect.fn('markWikiNotificationsRead')(
     catch: identity,
     try: async () =>
       selection.kind === 'ids'
-        ? inChunks(selection.ids, async (chunk) => {
+        ? inChunks([...selection.ids], async (chunk) => {
             await orm
               .update(schema.wikiNotifications)
               .set({ readAt: now })
@@ -564,10 +558,7 @@ export const listWikiChanges = Effect.fn('listWikiChanges')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<Awaited<ReturnType<typeof listValidatedWikiChanges>>, unknown> {
-  const parsed = ListWikiChangesInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  return yield* Effect.tryPromise({ catch: identity, try: async () => listValidatedWikiChanges(ctx, parsed.data) })
+  const data = yield* decodeEffectWith(decodeListWikiChanges, input)
+  return yield* Effect.tryPromise({ catch: identity, try: async () => listValidatedWikiChanges(ctx, data) })
 })
 export type { WikiChangeEvent } from './wiki-changes.ts'

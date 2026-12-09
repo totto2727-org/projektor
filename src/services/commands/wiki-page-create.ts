@@ -1,7 +1,7 @@
-import { Effect, String, Predicate } from 'effect'
+import { Effect, Predicate, Result, Schema, String } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { CreatePageSchema, SlugSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -76,19 +76,23 @@ const RANDOM_SLUG_SUFFIX_LENGTH = 8
  * opaque slug rather than hard-failing creation, since the title itself (unconstrained
  * by SlugSchema) remains the actual display name.
  */
+const decodeSlug = Schema.decodeUnknownResult(SlugSchema)
+const decodeCreatePage = Schema.decodeUnknownResult(CreatePageSchema)
+
 const deriveSlugFromTitle = Effect.fn('deriveSlugFromTitle')(function* (
   title: string,
 ): Effect.fn.Return<string, unknown, SecureRandom.SecureRandom> {
-  const derivedSlug = SlugSchema.safeParse(slugify(title))
-  if (!derivedSlug.success) {
+  const derivedSlug = decodeSlug(slugify(title))
+  if (Result.isFailure(derivedSlug)) {
     return `page-${(yield* wikiWriteUuid).slice(PREFIX_START_INDEX, RANDOM_SLUG_SUFFIX_LENGTH)}`
   }
   /*
    * PROJ-811/812: a title that derives a reserved or id-shaped slug gets a suffix
    * instead (a page titled "Search" becomes search-page), so it stays loadable.
    */
-  const needsSuffix = RESERVED_WIKI_SLUGS.has(derivedSlug.data) || isIdShapedSlug(derivedSlug.data)
-  return needsSuffix ? `${derivedSlug.data}-page` : derivedSlug.data
+  const slug = derivedSlug.success
+  const needsSuffix = RESERVED_WIKI_SLUGS.has(slug) || isIdShapedSlug(slug)
+  return needsSuffix ? `${slug}-page` : slug
 })
 
 const buildCreateWikiPageInsertStatement = function buildCreateWikiPageInsertStatement(
@@ -260,18 +264,15 @@ export const createWikiPage = Effect.fn('createWikiPage')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<CreatedWikiPage, unknown, SecureRandom.SecureRandom> {
-  const parsed = CreatePageSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { title, projectId, parentId, slug: customSlug, templateSlug } = parsed.data
+  const data = yield* decodeEffectWith(decodeCreatePage, input)
+  const { title, projectId, parentId, slug: customSlug, templateSlug } = data
 
   const content = yield* Effect.promise(async () =>
     prepareWikiPageContent(ctx, {
       parentId,
       projectId,
       templateSlug,
-      content: parsed.data.content,
+      content: data.content,
     }),
   )
 

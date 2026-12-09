@@ -1,27 +1,44 @@
-import { Effect, Predicate } from 'effect'
+import { Effect, Predicate, Schema } from 'effect'
 
 import * as wikiService from '#api/services/wiki.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import { ListPagesInputSchema, SearchWikiInputSchema } from '#contracts/inputs/wiki.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { READ } from './annotations.ts'
-import {
-  fieldsInOrder,
-  objectInputSchema,
-  requiredObjectInputSchema,
-  describedInputProperty,
-  requireStringArgument,
-  optionalStringArgument,
-} from './input-schema.ts'
 import { capPage, toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
-import { TYPE_FILTER_DESCRIPTION, INCLUDE_WORKSPACE_PAGES_PROPERTY } from './wiki-tool-fields.ts'
-import { outlineOf, sectionOf, WIKI_DEFAULT_MAX_CHARS, WIKI_MAX_CHARS, windowText } from './windowing.ts'
+import { WIKI_DEFAULT_MAX_CHARS, WIKI_MAX_CHARS, outlineOf, sectionOf, windowText } from './windowing.ts'
 
 const DEFAULT_WIKI_SEARCH_LIMIT = 10
 const DEFAULT_WIKI_SEARCH_OFFSET = 0
 const CURSOR_OFFSET_STEP = 1
 const MIN_WIKI_WINDOW_CHARS = 1
+
+const SearchWikiMcpSchema = Schema.Struct({
+  ...SearchWikiInputSchema.fields,
+  cursor: Schema.optionalKey(
+    Schema.String.annotate({ description: "Pass the previous page's `next` unchanged (replaces offset)" }),
+  ),
+})
+
+const WikiMaxChars = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(MIN_WIKI_WINDOW_CHARS),
+  Schema.isLessThanOrEqualTo(WIKI_MAX_CHARS),
+).annotate({ description: `Max characters of content per call (1-${WIKI_MAX_CHARS})` })
+
+const GetWikiPageMcpSchema = Schema.Struct({
+  slug: EntityIdSchema,
+  maxChars: Schema.optionalKey(WikiMaxChars),
+  cursor: Schema.optionalKey(Schema.String.annotate({ description: "Pass the previous window's `next` unchanged" })),
+  section: Schema.optionalKey(
+    Schema.String.annotate({ description: "Return only this section (a heading's text or slug, from `outline`)" }),
+  ),
+})
+
+const decodeGetWikiPage = Schema.decodeUnknownResult(GetWikiPageMcpSchema)
 
 export const wikiReadTools: MCPTool[] = [
   {
@@ -32,30 +49,7 @@ export const wikiReadTools: MCPTool[] = [
     handler(input, ctx) {
       return wikiService.listWikiPages(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      parentId: describedInputProperty('string', 'Filter to children of this page ID'),
-      projectId: describedInputProperty('string', 'Filter to pages belonging to this project ID'),
-      type: describedInputProperty('string', TYPE_FILTER_DESCRIPTION),
-      status: {
-        type: 'string',
-        enum: ['draft', 'current', 'stale', 'deprecated'],
-        description: 'Filter to pages whose frontmatter `status` matches',
-      },
-      tags: {
-        type: ['array', 'string'],
-        items: { type: 'string' },
-        description:
-          'Filter to pages carrying at least one of these frontmatter tags (array, or a comma-separated string)',
-      },
-      includeTemplates: {
-        type: 'boolean',
-        default: false,
-        description:
-          'Include template pages in the results (default false, matching search_wiki/' +
-          'list_stale_pages). Use list_wiki_templates for the template-picker use case instead.',
-      },
-      includeWorkspacePages: INCLUDE_WORKSPACE_PAGES_PROPERTY,
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListPagesInputSchema).schema,
     name: 'list_wiki_pages',
   },
   {
@@ -89,27 +83,7 @@ export const wikiReadTools: MCPTool[] = [
         return capPage(page, { cursorOf: (index) => globalThis.String(offset + index + CURSOR_OFFSET_STEP) })
       })
     },
-    inputSchema: requiredObjectInputSchema(['query'], {
-      query: { type: 'string' },
-      limit: { type: 'number', default: DEFAULT_WIKI_SEARCH_LIMIT },
-      offset: { type: 'number', default: DEFAULT_WIKI_SEARCH_OFFSET },
-      cursor: describedInputProperty('string', "Pass the previous page's `next` unchanged (replaces offset)"),
-      projectId: describedInputProperty('string', 'Restrict search to this project ID'),
-      updatedSince: describedInputProperty('number', 'Unix seconds — only return pages updated at or after this time'),
-      type: describedInputProperty('string', TYPE_FILTER_DESCRIPTION),
-      tags: {
-        type: ['array', 'string'],
-        items: { type: 'string' },
-        description:
-          'Filter to pages carrying at least one of these frontmatter tags (array, or a comma-separated string)',
-      },
-      status: {
-        type: 'string',
-        enum: ['draft', 'current', 'stale', 'deprecated'],
-        description: 'Filter to pages whose frontmatter `status` matches',
-      },
-      includeWorkspacePages: INCLUDE_WORKSPACE_PAGES_PROPERTY,
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(SearchWikiMcpSchema).schema,
     name: 'search_wiki',
   },
   {
@@ -126,19 +100,8 @@ export const wikiReadTools: MCPTool[] = [
       'See /projektor/agents/response-conventions/.',
     handler(input, ctx) {
       return Effect.gen(function* () {
-        const slug = requireStringArgument(input.slug, 'slug')
-        const cursor = optionalStringArgument(input.cursor, 'cursor')
-        const section = optionalStringArgument(input.section, 'section')
-        const max = input.maxChars ?? WIKI_DEFAULT_MAX_CHARS
-        if (!Predicate.isNumber(max) || !Number.isInteger(max) || max < MIN_WIKI_WINDOW_CHARS || max > WIKI_MAX_CHARS) {
-          return yield* Effect.fail(
-            new ValidationError(
-              validationIssues([], {
-                maxChars: [`must be an integer from ${MIN_WIKI_WINDOW_CHARS} to ${WIKI_MAX_CHARS}`],
-              }),
-            ),
-          )
-        }
+        const { slug, cursor, section, maxChars } = yield* decodeEffectWith(decodeGetWikiPage, input)
+        const max = maxChars ?? WIKI_DEFAULT_MAX_CHARS
         const page = yield* wikiService.getWikiPage(ctx, slug)
         const { content: full, ...rest } = page
         const outline = outlineOf(full)
@@ -176,16 +139,7 @@ export const wikiReadTools: MCPTool[] = [
         }
       })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], {
-      slug: { type: 'string' },
-      maxChars: {
-        type: 'number',
-        default: WIKI_DEFAULT_MAX_CHARS,
-        description: `Max characters of content per call (1-${WIKI_MAX_CHARS})`,
-      },
-      cursor: describedInputProperty('string', "Pass the previous window's `next` unchanged"),
-      section: describedInputProperty('string', "Return only this section (a heading's text or slug, from `outline`)"),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(GetWikiPageMcpSchema).schema,
     name: 'get_wiki_page',
   },
 ]

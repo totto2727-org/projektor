@@ -1,5 +1,6 @@
 import { onTestFinished, describe, expect, test } from '@effect/vitest'
 import { eq, isNull, or } from 'drizzle-orm'
+import { Result, Schema } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { listValidatedWikiChanges } from '#commands/wiki-changes.ts'
@@ -109,28 +110,36 @@ describe('pure wiki reads', () => {
   })
 })
 
+const decodeUpdatePageStrict = Schema.decodeUnknownResult(UpdatePageSchema, { onExcessProperty: 'error' })
+const decodeVersionedDraftStrict = Schema.decodeUnknownResult(VersionedWikiDraftInputSchema, {
+  onExcessProperty: 'error',
+})
+const decodePatchPage = Schema.decodeUnknownResult(PatchWikiPageInputSchema)
+
 describe('wiki absence contracts', () => {
   test('distinguishes omitted changes from explicit root moves and unrevised-page checks', () => {
-    expect(UpdatePageSchema.safeParse({ content: 'unchecked' }).success).toBe(true)
+    expect(Result.isSuccess(decodeUpdatePageStrict({ content: 'unchecked' }))).toBe(true)
     expect(
-      UpdatePageSchema.safeParse({ parent: { kind: 'root' }, baseRevision: { kind: 'no-revision' } }).success,
+      Result.isSuccess(decodeUpdatePageStrict({ parent: { kind: 'root' }, baseRevision: { kind: 'no-revision' } })),
     ).toBe(true)
-    expect(UpdatePageSchema.safeParse({ content: 'unchecked', baseRevision: { kind: 'unknown' } }).success).toBe(false)
-    expect(UpdatePageSchema.safeParse({ content: 'bad', baseRevisionId: 'obsolete' }).success).toBe(false)
-    expect(UpdatePageSchema.safeParse({ content: 'bad', parent: { kind: 'page' } }).success).toBe(false)
+    expect(Result.isSuccess(decodeUpdatePageStrict({ content: 'unchecked', baseRevision: { kind: 'unknown' } }))).toBe(
+      false,
+    )
+    expect(Result.isSuccess(decodeUpdatePageStrict({ content: 'bad', baseRevisionId: 'obsolete' }))).toBe(false)
+    expect(Result.isSuccess(decodeUpdatePageStrict({ content: 'bad', parent: { kind: 'page' } }))).toBe(false)
   })
 
   test('requires a draft revision precondition for browser saves', () => {
-    expect(VersionedWikiDraftInputSchema.safeParse({ title: 'Draft', content: 'draft' }).success).toBe(false)
+    expect(Result.isSuccess(decodeVersionedDraftStrict({ title: 'Draft', content: 'draft' }))).toBe(false)
   })
 
   test('requires a patch base and makes frontmatter removal explicit', () => {
     const remove = { op: 'set_frontmatter', remove: ['type'] }
     const withBase = { ...remove, baseRevision: { kind: 'no-revision' } }
 
-    expect(PatchWikiPageInputSchema.safeParse(remove).success).toBe(false)
-    expect(PatchWikiPageInputSchema.safeParse(withBase).success).toBe(true)
-    expect(PatchWikiPageInputSchema.safeParse({ ...withBase, values: { type: 'guide' } }).success).toBe(false)
+    expect(Result.isSuccess(decodePatchPage(remove))).toBe(false)
+    expect(Result.isSuccess(decodePatchPage(withBase))).toBe(true)
+    expect(Result.isSuccess(decodePatchPage({ ...withBase, values: { type: 'guide' } }))).toBe(false)
   })
 
   test('treats an explicit null verification timestamp like an omitted timestamp', () => {

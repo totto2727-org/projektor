@@ -1,5 +1,5 @@
 import type { Types } from 'effect'
-import { DateTime, Effect, Schema } from 'effect'
+import { DateTime, Effect, Result, Schema } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import * as drafts from '#commands/wiki-drafts.ts'
@@ -203,6 +203,11 @@ const readWikiCommandHandlers = function readWikiCommandHandlers<R>(
   }
 }
 
+const decodeVersionedWikiDraft = Schema.decodeUnknownResult(VersionedWikiDraftInputSchema, {
+  onExcessProperty: 'error',
+})
+const decodeWikiDraftRevision = Schema.decodeUnknownResult(WikiDraftRevisionInputSchema, { onExcessProperty: 'error' })
+
 const mutationWikiCommandHandlers = function mutationWikiCommandHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): Types.Simplify<
@@ -225,18 +230,18 @@ const mutationWikiCommandHandlers = function mutationWikiCommandHandlers<R>(
     webUpdateWikiPage: mutation('webUpdateWikiPage', Ok, wiki.updateWikiPage),
     webPublishWikiPage: mutation('webPublishWikiPage', Published, publishWikiPage),
     webSaveWikiDraft: mutation('webSaveWikiDraft', SavedDraft, (ctx, slug: string, input: unknown) => {
-      const parsed = VersionedWikiDraftInputSchema.safeParse(input)
-      if (!parsed.success) {
+      const parsed = decodeVersionedWikiDraft(input)
+      if (Result.isFailure(parsed)) {
         return Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.'))
       }
-      return drafts.saveWikiDraft(ctx, slug, parsed.data)
+      return drafts.saveWikiDraft(ctx, slug, parsed.success)
     }),
     webDiscardWikiDraft: mutation('webDiscardWikiDraft', DraftRevision, (ctx, slug: string, input: unknown) => {
-      const parsed = WikiDraftRevisionInputSchema.safeParse(input)
-      if (!parsed.success) {
+      const parsed = decodeWikiDraftRevision(input)
+      if (Result.isFailure(parsed)) {
         return Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.'))
       }
-      return drafts.discardWikiDraft(ctx, slug, parsed.data)
+      return drafts.discardWikiDraft(ctx, slug, parsed.success)
     }),
     webVerifyWikiPage: mutation('webVerifyWikiPage', Verified, wiki.verifyWikiPage),
     webDeleteWikiPage: mutation('webDeleteWikiPage', Deleted, wiki.deleteWikiPage),

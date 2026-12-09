@@ -1,8 +1,7 @@
-import { Array, Effect, Predicate, String } from 'effect'
+import { Array, Effect, Predicate, Result, Schema, String } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { z } from 'zod'
 
-import { BooleanQueryParam } from '#contracts/inputs/common.ts'
+import { BooleanQuerySchema, decodeStrictEffectWith } from '#contracts/inputs/common.ts'
 import { GetIssueSchema, ListIssuesSchema, SearchIssuesInputSchema } from '#contracts/inputs/issues.ts'
 import { DEFAULT_PRIORITIZED_ISSUE_LIMIT, MAX_PRIORITIZED_ISSUE_LIMIT } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -42,23 +41,25 @@ type ListedIssuesPage = IssuePageWithUrls<Effect.Success<ReturnType<typeof issue
 
 export type BatchIssuesPage = IssuePageWithUrls<Effect.Success<ReturnType<typeof issueQueries.getIssuesBatch>>>
 
+const decodeListIssues = Schema.decodeUnknownResult(ListIssuesSchema, { onExcessProperty: 'error' })
+const decodeGetIssue = Schema.decodeUnknownResult(GetIssueSchema, { onExcessProperty: 'error' })
+const decodeSearchIssues = Schema.decodeUnknownResult(SearchIssuesInputSchema, { onExcessProperty: 'error' })
+const decodeBooleanQuery = Schema.decodeUnknownResult(BooleanQuerySchema)
+
 export const listIssues = Effect.fn('listIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<ListedIssuesPage, unknown, SecureRandom.SecureRandom> {
-  const result = ListIssuesSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
+  const parsed = yield* decodeStrictEffectWith(decodeListIssues, raw)
   const filters = {
-    ...result.data,
-    projectId: isNonEmptyText(result.data.projectId)
-      ? yield* resolveVisibleProject(ctx, result.data.projectId)
-      : result.data.projectId,
-    parentId: isNonEmptyText(result.data.parentId)
-      ? yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found')
-      : result.data.parentId,
-    assignee: result.data.assignee === 'me' ? ctx.userId : result.data.assignee,
+    ...parsed,
+    projectId: isNonEmptyText(parsed.projectId)
+      ? yield* resolveVisibleProject(ctx, parsed.projectId)
+      : parsed.projectId,
+    parentId: isNonEmptyText(parsed.parentId)
+      ? yield* resolveIssueReference(ctx, parsed.parentId, 'Issue not found')
+      : parsed.parentId,
+    assignee: parsed.assignee === 'me' ? ctx.userId : parsed.assignee,
   }
   const field = isNonEmptyText(filters.cfKey)
     ? yield* issueQueries.findIssueCustomField(ctx.db, ctx.workspaceId, filters.cfKey)
@@ -132,11 +133,7 @@ export const getIssue = Effect.fn('getIssue')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<IssueDetail, unknown> {
-  const result = GetIssueSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const { id, ref } = result.data
+  const { id, ref } = yield* decodeStrictEffectWith(decodeGetIssue, raw)
 
   if (
     (Predicate.isNullish(id) || String.isEmpty(id)) &&
@@ -174,20 +171,22 @@ interface PrioritizedFilters {
 }
 
 const prioritizedFlag = function prioritizedFlag(value: unknown, fallback: boolean): boolean {
-  const parsed = BooleanQueryParam.safeParse(value)
-  return parsed.success ? parsed.data : fallback
+  const parsed = decodeBooleanQuery(value)
+  return Result.isSuccess(parsed) ? parsed.success : fallback
 }
 
-const prioritizedInputSchema = z.object({
-  limit: z.unknown().optional(),
-  includeBacklog: z.unknown().optional(),
-  excludeClaimed: z.unknown().optional(),
-  includeNotReady: z.unknown().optional(),
-  projectId: z.unknown().optional(),
+const prioritizedInputSchema = Schema.Struct({
+  limit: Schema.optionalKey(Schema.Unknown),
+  includeBacklog: Schema.optionalKey(Schema.Unknown),
+  excludeClaimed: Schema.optionalKey(Schema.Unknown),
+  includeNotReady: Schema.optionalKey(Schema.Unknown),
+  projectId: Schema.optionalKey(Schema.Unknown),
 })
+const decodePrioritizedInput = Schema.decodeUnknownResult(prioritizedInputSchema)
 
 const parsePrioritizedFilters = function parsePrioritizedFilters(raw: unknown): PrioritizedFilters {
-  const input = Predicate.isObject(raw) ? prioritizedInputSchema.parse(raw) : undefined
+  const decoded = Predicate.isObject(raw) ? decodePrioritizedInput(raw) : undefined
+  const input = decoded && Result.isSuccess(decoded) ? decoded.success : undefined
   /*
    * PROJ-920: MCP clients may send "5" / "false" (the arg validator allows what the
    * services coerce), so parse like BooleanQueryParam / z.coerce rather than comparing
@@ -365,7 +364,8 @@ interface ScoredIssue extends Omit<PrioritizedIssueFields, 'status_id' | 'status
   _score_breakdown: { centrality: number; priority: number; story_points: number }
 }
 
-const missingCriteriaSchema = z.array(z.string())
+const missingCriteriaSchema = Schema.fromJsonString(Schema.Array(Schema.String))
+const decodeMissingCriteria = Schema.decodeResult(missingCriteriaSchema)
 
 const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow): ScoredIssue {
   const issue = {
@@ -391,7 +391,7 @@ const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow): Sco
     ...issue,
     ...fieldsInOrder([
       ['needsGrooming', true as const],
-      ['missingCriteria', missingCriteriaSchema.parse(JSON.parse(row.dor_missing ?? '[]'))],
+      ['missingCriteria', [...Result.getOrThrow(decodeMissingCriteria(row.dor_missing ?? '[]'))]],
     ]),
   }
 }
@@ -458,14 +458,11 @@ export const searchIssues = Effect.fn('searchIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<IssueSearchRow[], unknown, SecureRandom.SecureRandom> {
-  const result = SearchIssuesInputSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const { query, limit } = result.data
-  const projectId = isNonEmptyText(result.data.projectId)
-    ? yield* resolveVisibleProject(ctx, result.data.projectId)
-    : result.data.projectId
+  const parsed = yield* decodeStrictEffectWith(decodeSearchIssues, raw)
+  const { query, limit } = parsed
+  const projectId = isNonEmptyText(parsed.projectId)
+    ? yield* resolveVisibleProject(ctx, parsed.projectId)
+    : parsed.projectId
 
   return yield* searchIssueRows(ctx.db, ctx.workspaceId, {
     query,

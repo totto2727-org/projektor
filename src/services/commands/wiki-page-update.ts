@@ -1,8 +1,8 @@
 import { and, eq } from 'drizzle-orm'
-import { Effect, Array, Predicate } from 'effect'
+import { Array, Effect, Predicate, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeStrictEffectWith } from '#contracts/inputs/common.ts'
 import { UpdatePageSchema, wikiRevisionAt } from '#contracts/inputs/wiki.ts'
 import type { ParentMove } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -13,7 +13,7 @@ import { drizzle, schema } from '#db'
 import { isUniqueConstraintError } from '#services/errors.ts'
 
 import { recordActivity } from './activity.ts'
-import { ConflictError, NotFoundError, ValidationError } from './errors.ts'
+import { ConflictError, NotFoundError } from './errors.ts'
 import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { computeFreshness } from './wiki-freshness.ts'
@@ -286,18 +286,17 @@ const appendWikiIncomingLinkUpdates = async function appendWikiIncomingLinkUpdat
   }
 }
 
+const decodeUpdatePage = Schema.decodeUnknownResult(UpdatePageSchema, { onExcessProperty: 'error' })
+
 export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
 ): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
-  const parsed = UpdatePageSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { title, content, parent, slug, summary } = parsed.data
+  const data = yield* decodeStrictEffectWith(decodeUpdatePage, input)
+  const { title, content, parent, slug, summary } = data
   const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
-  const { now, orm } = yield* Effect.promise(async () => authorizeWikiPageUpdate(ctx, page, parsed.data))
+  const { now, orm } = yield* Effect.promise(async () => authorizeWikiPageUpdate(ctx, page, data))
 
   /*
    * PROJ-488 (R6): parse+validate frontmatter up front (before any write) when content

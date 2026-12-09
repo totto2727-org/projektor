@@ -1,10 +1,10 @@
 import { sql } from 'drizzle-orm'
-import { Array, Effect, Option, Predicate, identity } from 'effect'
+import { Array, Effect, Option, Predicate, Schema, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
 import { BYTES_PER_GIBIBYTE, BYTES_PER_MEBIBYTE, MAX_UPLOAD_SIZE } from '#contracts/file-limits.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
+import { decodeEffectWith, decodeStrictEffectWith } from '#contracts/inputs/common.ts'
 import {
   CreateLinkAttachmentSchema,
   DeleteAttachmentSchema,
@@ -22,13 +22,7 @@ import * as attachmentData from '#services/files.ts'
 
 import { assertIssueAccess, canWriteProject, requireProjectAccess, visibleProjectSqlFragment } from './access.ts'
 import { commandUuid } from './command-uuid.ts'
-import {
-  ForbiddenError,
-  NotFoundError,
-  PayloadTooLargeError,
-  UnsupportedMediaTypeError,
-  ValidationError,
-} from './errors.ts'
+import { ForbiddenError, NotFoundError, PayloadTooLargeError, UnsupportedMediaTypeError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 import { readWikiPage } from './wiki-page-read.ts'
 
@@ -156,15 +150,20 @@ const toDto = function toDto({ wikiPage, ...metadata }: attachmentData.Attachmen
     : { ...metadata, wikiPage: { id: wikiPage.id, title: wikiPage.title, url: wikiPagePath(wikiPage.slug) } }
 }
 
+const decodeListAttachments = Schema.decodeUnknownResult(ListAttachmentsSchema)
+const decodeSetAttachmentReviewStatus = Schema.decodeUnknownResult(SetAttachmentReviewStatusSchema, {
+  onExcessProperty: 'error',
+})
+const decodeCreateLinkAttachment = Schema.decodeUnknownResult(CreateLinkAttachmentSchema)
+const decodeRecordFileUpload = Schema.decodeUnknownResult(RecordFileUploadSchema)
+const decodeDeleteAttachment = Schema.decodeUnknownResult(DeleteAttachmentSchema)
+const decodeGetAttachment = Schema.decodeUnknownResult(GetAttachmentSchema)
+
 export const listAttachments = Effect.fn('listAttachments')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<AttachmentDto[], unknown> {
-  const parsed = ListAttachmentsSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { entityType, entityId } = parsed.data
+  const { entityType, entityId } = yield* decodeEffectWith(decodeListAttachments, input)
 
   /*
    * PROJ-311/PROJ-407: only join in wiki page details the caller is actually allowed to
@@ -193,11 +192,7 @@ export const setAttachmentReviewStatus = Effect.fn('setAttachmentReviewStatus')(
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ ok: true }, unknown> {
-  const parsed = SetAttachmentReviewStatusSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { issueId, attachmentId, action } = parsed.data
+  const { issueId, attachmentId, action } = yield* decodeStrictEffectWith(decodeSetAttachmentReviewStatus, input)
   yield* Effect.tryPromise({ catch: identity, try: async () => assertIssueAccess(ctx, issueId, 'edit') })
   const status = action.kind === 'set' ? action.status : sql`NULL`
   const updated = yield* Effect.tryPromise({
@@ -224,11 +219,7 @@ export const createLinkAttachment = Effect.fn('createLinkAttachment')(function* 
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ id: string; kind: 'wiki_ref' | 'url' }, unknown, SecureRandom.SecureRandom> {
-  const parsed = CreateLinkAttachmentSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { data } = parsed
+  const data = yield* decodeEffectWith(decodeCreateLinkAttachment, input)
 
   yield* Effect.promise(async () => assertEntityWritable(ctx, data.entityType, data.entityId))
 
@@ -332,11 +323,10 @@ export const recordUpload = Effect.fn('recordUpload')(function* (
   input: unknown,
   quotaBytes = DEFAULT_STORAGE_QUOTA_BYTES,
 ): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
-  const parsed = RecordFileUploadSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { entityType, entityId, filename, contentType, size, r2Key } = parsed.data
+  const { entityType, entityId, filename, contentType, size, r2Key } = yield* decodeEffectWith(
+    decodeRecordFileUpload,
+    input,
+  )
 
   yield* Effect.promise(async () => assertEntityWritable(ctx, entityType, entityId))
 
@@ -500,10 +490,7 @@ export const deleteAttachment = Effect.fn('deleteAttachment')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ r2Key: string }, unknown> {
-  const parsed = DeleteAttachmentSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
+  const { id } = yield* decodeEffectWith(decodeDeleteAttachment, input)
 
   const owner = ownerVisibleFilter(ctx)
 
@@ -515,7 +502,7 @@ export const deleteAttachment = Effect.fn('deleteAttachment')(function* (
           `SELECT a.r2_key, a.entity_type, a.entity_id FROM attachments a
 	     WHERE a.id = ? AND a.workspace_id = ? ${owner ? `AND ${owner.sql}` : ''}`,
         )
-        .bind(parsed.data.id, ctx.workspaceId, ...(owner ? owner.params : []))
+        .bind(id, ctx.workspaceId, ...(owner ? owner.params : []))
         .first<{ r2_key: string; entity_type: 'issue' | 'wiki_page'; entity_id: string }>(),
   })
 
@@ -533,10 +520,7 @@ export const deleteAttachment = Effect.fn('deleteAttachment')(function* (
   yield* Effect.tryPromise({
     catch: identity,
     try: async () =>
-      ctx.db
-        .prepare('DELETE FROM attachments WHERE id = ? AND workspace_id = ?')
-        .bind(parsed.data.id, ctx.workspaceId)
-        .run(),
+      ctx.db.prepare('DELETE FROM attachments WHERE id = ? AND workspace_id = ?').bind(id, ctx.workspaceId).run(),
   })
 
   return { r2Key: row.r2_key }
@@ -567,13 +551,10 @@ export const getAttachment = Effect.fn('getAttachment')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<AttachmentDto, unknown> {
-  const parsed = GetAttachmentSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
+  const { id } = yield* decodeEffectWith(decodeGetAttachment, input)
 
   const visibility = attachmentVisibility(ctx)
-  const row = yield* attachmentData.findAttachment(ctx.db, ctx.workspaceId, { id: parsed.data.id, ...visibility })
+  const row = yield* attachmentData.findAttachment(ctx.db, ctx.workspaceId, { id, ...visibility })
 
   if (Option.isNone(row)) {
     throw new NotFoundError('Not found')

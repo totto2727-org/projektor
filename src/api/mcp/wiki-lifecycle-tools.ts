@@ -1,17 +1,28 @@
+import { Effect, Schema } from 'effect'
+
 import * as wikiDraftsService from '#api/services/wiki-drafts.ts'
 import * as wikiService from '#api/services/wiki.ts'
+import { EMPTY_OBJECT_INPUT_SCHEMA, EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import { ListWikiTrashInputSchema, SaveWikiDraftInputSchema } from '#contracts/inputs/wiki.ts'
 
 import { DESTRUCTIVE, PLAIN_WRITE, READ } from './annotations.ts'
-import {
-  objectInputSchema,
-  requiredObjectInputSchema,
-  describedInputProperty,
-  requireStringArgument,
-} from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 
-const DEFAULT_WIKI_TRASH_LIMIT = 50
-const DEFAULT_WIKI_TRASH_OFFSET = 0
+const WikiSlugInput = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug' }),
+})
+const SaveWikiDraftMcpSchema = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug' }),
+  title: SaveWikiDraftInputSchema.fields.title,
+  content: SaveWikiDraftInputSchema.fields.content,
+  baseRevisionId: SaveWikiDraftInputSchema.fields.baseRevisionId,
+})
+const TrashedPageIdInput = Schema.Struct({
+  id: EntityIdSchema.annotate({ description: 'Trashed page ID' }),
+})
+
+const decodeWikiSlug = Schema.decodeUnknownResult(WikiSlugInput)
+const decodeTrashedPageId = Schema.decodeUnknownResult(TrashedPageIdInput)
 
 export const wikiLifecycleTools: MCPTool[] = [
   {
@@ -24,9 +35,12 @@ export const wikiLifecycleTools: MCPTool[] = [
       'If the draft omits `baseRevisionId`, pass `baseRevision: {kind:"no-revision"}`. ' +
       'Updates reject a stale base. Section patches check only the target section for conflicts.',
     handler(input, ctx) {
-      return wikiDraftsService.getWikiDraft(ctx, requireStringArgument(input.slug, 'slug'))
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiDraftsService.getWikiDraft(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiSlugInput).schema,
     name: 'get_wiki_draft',
   },
   {
@@ -38,18 +52,13 @@ export const wikiLifecycleTools: MCPTool[] = [
       'debounce their own call frequency (e.g. ~1s after the last edit) — this tool does ' +
       'no server-side throttling.',
     handler(input, ctx) {
-      const { slug, ...rest } = input
-      return wikiDraftsService.saveWikiDraft(ctx, requireStringArgument(slug, 'slug'), rest)
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        const { slug: _slug, ...rest } = input
+        return yield* wikiDraftsService.saveWikiDraft(ctx, slug, rest)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug', 'title', 'content'], {
-      slug: describedInputProperty('string', 'Page ID or slug'),
-      title: { type: 'string' },
-      content: { type: 'string' },
-      baseRevisionId: describedInputProperty(
-        'string',
-        "The page's latest revision ID when this draft was started. Omit if the page had no revisions yet.",
-      ),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(SaveWikiDraftMcpSchema).schema,
     name: 'save_wiki_draft',
   },
   {
@@ -59,9 +68,12 @@ export const wikiLifecycleTools: MCPTool[] = [
       'is none). Call this after a successful publish, or whenever the user explicitly ' +
       'discards unsaved changes.',
     handler(input, ctx) {
-      return wikiDraftsService.discardWikiDraft(ctx, requireStringArgument(input.slug, 'slug'))
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiDraftsService.discardWikiDraft(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiSlugInput).schema,
     name: 'discard_wiki_draft',
   },
   {
@@ -75,11 +87,7 @@ export const wikiLifecycleTools: MCPTool[] = [
     handler(input, ctx) {
       return wikiService.listWikiTrash(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty('string', 'Restrict to trashed pages belonging to this project ID'),
-      limit: { type: 'number', default: DEFAULT_WIKI_TRASH_LIMIT },
-      offset: { type: 'number', default: DEFAULT_WIKI_TRASH_OFFSET },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListWikiTrashInputSchema).schema,
     name: 'list_wiki_trash',
   },
   {
@@ -96,9 +104,12 @@ export const wikiLifecycleTools: MCPTool[] = [
       "restored page's parent may itself still be trashed; if so the page appears as a " +
       'root until the parent is also restored.',
     handler(input, ctx) {
-      return wikiService.undeleteWikiPage(ctx, requireStringArgument(input.id, 'id'))
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeTrashedPageId, input)
+        return yield* wikiService.undeleteWikiPage(ctx, id)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Trashed page ID') }),
+    inputSchema: Schema.toJsonSchemaDocument(TrashedPageIdInput).schema,
     name: 'undelete_wiki_page',
   },
   {
@@ -113,7 +124,7 @@ export const wikiLifecycleTools: MCPTool[] = [
     handler(_input, ctx) {
       return wikiService.purgeExpiredWikiPages(ctx)
     },
-    inputSchema: objectInputSchema(),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'purge_wiki_trash',
   },
 ]

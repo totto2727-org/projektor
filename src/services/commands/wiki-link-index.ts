@@ -1,13 +1,13 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import { Array, Effect, Iterable, Number, Predicate, identity } from 'effect'
-import { flattenError } from 'zod'
+import { Array, Effect, Iterable, Number, Predicate, Schema, identity } from 'effect'
 
+import { decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
 import { BackfillWikiLinksInputSchema } from '#contracts/inputs/wiki.ts'
 import { drizzle, schema } from '#db'
 
 import { isWorkspaceAdmin } from './access.ts'
-import { ForbiddenError, ValidationError } from './errors.ts'
+import { ForbiddenError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 import {
   buildLinkWriteStatements,
@@ -119,6 +119,8 @@ const healPendingTitleFolds = async function healPendingTitleFolds(ctx: ServiceC
  * @param {unknown} [input] The cursor, page budget and optional update-time filter.
  * @returns {Effect.Effect<BackfillWikiLinksResult, unknown>} The processed page count and next cursor, when available.
  */
+const decodeBackfillWikiLinks = Schema.decodeUnknownResult(BackfillWikiLinksInputSchema)
+
 export const backfillWikiLinks = Effect.fn('backfillWikiLinks')(function* (
   ctx: ServiceCtx,
   input?: unknown,
@@ -126,11 +128,7 @@ export const backfillWikiLinks = Effect.fn('backfillWikiLinks')(function* (
   if (!isWorkspaceAdmin(ctx.role)) {
     return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
-  const parsed = BackfillWikiLinksInputSchema.safeParse(input ?? undefined)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { cursor, pageBudget, updatedSince } = parsed.data
+  const { cursor, pageBudget, updatedSince } = yield* decodeOptionalEffectWith(decodeBackfillWikiLinks, input)
   // PROJ-818: drain unhealed folds (bounded) so this backfill resolves against them.
   yield* Effect.tryPromise({ catch: identity, try: async () => healPendingTitleFolds(ctx, MAX_TITLE_HEAL_ROUNDS) })
 

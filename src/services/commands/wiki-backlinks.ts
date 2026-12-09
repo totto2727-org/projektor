@@ -1,7 +1,7 @@
 import { and, countDistinct, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
-import { Array, Effect, Predicate, String, identity } from 'effect'
-import { flattenError } from 'zod'
+import { Array, Effect, Predicate, Schema, String, identity } from 'effect'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ListBrokenWikiLinksInputSchema } from '#contracts/inputs/wiki.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
 import { drizzle, schema } from '#db'
@@ -12,7 +12,6 @@ import {
   visibleProjectOrWorkspacePredicate,
   visibleProjectPredicate,
 } from './access.ts'
-import { ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 import { linkTargetSet } from './wiki-link-index.ts'
 
@@ -179,15 +178,13 @@ export interface BrokenWikiLink {
  * @param {unknown} input The request containing an optional source project filter.
  * @returns {Effect.Effect<BrokenWikiLink[], unknown>} The visible links whose targets are missing, trashed or hidden.
  */
+const decodeListBrokenWikiLinks = Schema.decodeUnknownResult(ListBrokenWikiLinksInputSchema)
+
 export const listBrokenWikiLinks = Effect.fn('listBrokenWikiLinks')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<BrokenWikiLink[], unknown> {
-  const parsed = ListBrokenWikiLinksInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId } = parsed.data
+  const { projectId } = yield* decodeEffectWith(decodeListBrokenWikiLinks, input)
 
   const orm = drizzle(ctx.db, { schema })
   /*

@@ -10,16 +10,24 @@ import { CreateWorkspaceSchema } from '#contracts/inputs/workspaces.ts'
 const decodeCreateWorkspace = Schema.decodeUnknownResult(CreateWorkspaceSchema)
 const decodeCreateProject = Schema.decodeUnknownResult(CreateProjectSchema)
 const decodeUpdateProject = Schema.decodeUnknownResult(UpdateProjectSchema)
+const decodeIssueListCursor = Schema.decodeUnknownResult(IssueListCursorSchema)
+const decodeListIssues = Schema.decodeUnknownResult(ListIssuesSchema)
+const decodeSlug = Schema.decodeUnknownResult(SlugSchema)
 
 const fieldErrorsOf = (decoded: Result.Result<unknown, Schema.SchemaError>): Record<string, string[]> | undefined => {
   assert(Result.isFailure(decoded))
   return ValidationError.fromSchemaError(decoded.failure).issues.fieldErrors
 }
 
+const formErrorsOf = (decoded: Result.Result<unknown, Schema.SchemaError>): string[] => {
+  assert(Result.isFailure(decoded))
+  return ValidationError.fromSchemaError(decoded.failure).issues.formErrors
+}
+
 describe('public ASCII validation contracts', () => {
   test('accepts the same workspace and wiki slugs', () => {
     expect(Result.isSuccess(decodeCreateWorkspace({ name: 'Workspace', slug: 'abc-09' }))).toBe(true)
-    expect(SlugSchema.parse('abc-09')).toBe('abc-09')
+    expect(Result.getOrThrow(decodeSlug('abc-09'))).toBe('abc-09')
   })
 
   test.each(['Upper', 'with space', '全角', 'wiki/slug', 'a📚b'])(
@@ -28,7 +36,7 @@ describe('public ASCII validation contracts', () => {
       const diagnostic = 'Invalid string: must match pattern /^[a-z0-9-]+$/'
 
       expect(fieldErrorsOf(decodeCreateWorkspace({ name: 'Workspace', slug }))?.slug).toContain(diagnostic)
-      expect(SlugSchema.safeParse(slug).error?.issues).toContainEqual(expect.objectContaining({ message: diagnostic }))
+      expect(formErrorsOf(decodeSlug(slug))).toContain(diagnostic)
     },
   )
 
@@ -45,9 +53,9 @@ describe('public ASCII validation contracts', () => {
   })
 
   test('retains numeric and composite cursors and rejects non-ASCII digits', () => {
-    expect(IssueListCursorSchema.parse(123)).toStrictEqual({ createdAt: 123 })
-    expect(IssueListCursorSchema.parse('123:a-B9')).toStrictEqual({ createdAt: 123, id: 'a-B9' })
-    expect(ListIssuesSchema.safeParse({ cursor: '１２３:a-B9' }).error?.issues[0]?.path).toStrictEqual(['cursor'])
-    expect(ListIssuesSchema.safeParse({ cursor: '123/a-B9' }).success).toBe(false)
+    expect(Result.getOrThrow(decodeIssueListCursor(123))).toStrictEqual({ createdAt: 123 })
+    expect(Result.getOrThrow(decodeIssueListCursor('123:a-B9'))).toStrictEqual({ createdAt: 123, id: 'a-B9' })
+    expect(fieldErrorsOf(decodeListIssues({ cursor: '１２３:a-B9' }))).toHaveProperty('cursor')
+    expect(Result.isSuccess(decodeListIssues({ cursor: '123/a-B9' }))).toBe(false)
   })
 })

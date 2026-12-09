@@ -1,3 +1,5 @@
+import { Schema } from 'effect'
+
 import {
   createFeedbackSource,
   getFeedbackSource,
@@ -8,21 +10,19 @@ import {
 } from '#api/services/feedback-sources.ts'
 import { convertFeedbackToIssue, listFeedback, updateFeedbackStatus } from '#api/services/feedback.ts'
 import {
-  MAX_SOURCE_NAME_LENGTH,
-  MAX_SOURCE_DESCRIPTION_LENGTH,
-  MAX_ALLOWED_ORIGIN_LENGTH,
-} from '#contracts/feedback-limits.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+  ConvertFeedbackSchema,
+  CreateFeedbackSourceSchema,
+  GetFeedbackSourceSchema,
+  ListFeedbackSchema,
+  ListFeedbackSourcesSchema,
+  RevokeFeedbackSourceSchema,
+  RotateFeedbackSourceSchema,
+  UpdateFeedbackSchema,
+  UpdateFeedbackSourceSchema,
+} from '#contracts/inputs/feedback.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, PLAIN_WRITE, READ } from './annotations.ts'
-import { requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
-
-const MIN_SOURCE_NAME_LENGTH = 1
-const ALLOWED_ORIGIN_ITEM_SCHEMA = fieldsInOrder([
-  ['type', 'string'],
-  ['maxLength', MAX_ALLOWED_ORIGIN_LENGTH],
-])
 
 export const feedbackTools: MCPTool[] = [
   {
@@ -39,16 +39,7 @@ export const feedbackTools: MCPTool[] = [
     handler(input, ctx) {
       return createFeedbackSource(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['projectId', 'name'], {
-      projectId: describedInputProperty('string', 'UUID of the project this source belongs to'),
-      name: { type: 'string', minLength: MIN_SOURCE_NAME_LENGTH, maxLength: MAX_SOURCE_NAME_LENGTH },
-      description: { type: 'string', maxLength: MAX_SOURCE_DESCRIPTION_LENGTH },
-      allowedOrigins: {
-        type: 'array',
-        items: ALLOWED_ORIGIN_ITEM_SCHEMA,
-        description: 'Allowed CORS origins for browser submission; omit for no restriction',
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(CreateFeedbackSourceSchema).schema,
     name: 'create_feedback_source',
   },
   {
@@ -60,7 +51,7 @@ export const feedbackTools: MCPTool[] = [
     handler(input, ctx) {
       return listFeedbackSources(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['projectId'], { projectId: { type: 'string' } }),
+    inputSchema: Schema.toJsonSchemaDocument(ListFeedbackSourcesSchema).schema,
     name: 'list_feedback_sources',
   },
   {
@@ -71,7 +62,7 @@ export const feedbackTools: MCPTool[] = [
     handler(input, ctx) {
       return getFeedbackSource(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['sourceId'], { sourceId: { type: 'string' } }),
+    inputSchema: Schema.toJsonSchemaDocument(GetFeedbackSourceSchema).schema,
     name: 'get_feedback_source',
   },
   {
@@ -84,13 +75,7 @@ export const feedbackTools: MCPTool[] = [
     handler(input, ctx) {
       return updateFeedbackSource(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['sourceId'], {
-      sourceId: { type: 'string' },
-      name: { type: 'string', minLength: MIN_SOURCE_NAME_LENGTH, maxLength: MAX_SOURCE_NAME_LENGTH },
-      description: { type: 'string', maxLength: MAX_SOURCE_DESCRIPTION_LENGTH },
-      clearDescription: { type: 'boolean', const: true },
-      isActive: { type: 'boolean' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateFeedbackSourceSchema).schema,
     name: 'update_feedback_source',
   },
   {
@@ -103,7 +88,7 @@ export const feedbackTools: MCPTool[] = [
     handler(input, ctx) {
       return rotateFeedbackSourceToken(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['sourceId'], { sourceId: { type: 'string' } }),
+    inputSchema: Schema.toJsonSchemaDocument(RotateFeedbackSourceSchema).schema,
     name: 'rotate_feedback_source_token',
   },
   {
@@ -115,7 +100,7 @@ export const feedbackTools: MCPTool[] = [
     handler(input, ctx) {
       return revokeFeedbackSource(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['sourceId'], { sourceId: { type: 'string' } }),
+    inputSchema: Schema.toJsonSchemaDocument(RevokeFeedbackSourceSchema).schema,
     name: 'revoke_feedback_source',
   },
   {
@@ -129,11 +114,7 @@ export const feedbackTools: MCPTool[] = [
     handler(input, ctx) {
       return listFeedback(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['projectId'], {
-      projectId: { type: 'string' },
-      status: { type: 'string', enum: ['new', 'reviewed', 'actioned'] },
-      sourceId: { type: 'string' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListFeedbackSchema).schema,
     name: 'list_feedback',
   },
   {
@@ -142,10 +123,7 @@ export const feedbackTools: MCPTool[] = [
     handler(input, ctx) {
       return updateFeedbackStatus(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['feedbackId', 'status'], {
-      feedbackId: { type: 'string' },
-      status: { type: 'string', enum: ['new', 'reviewed', 'actioned'] },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateFeedbackSchema).schema,
     name: 'update_feedback_status',
   },
   {
@@ -158,7 +136,7 @@ export const feedbackTools: MCPTool[] = [
     handler(input, ctx) {
       return convertFeedbackToIssue(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['feedbackId'], { feedbackId: { type: 'string' } }),
+    inputSchema: Schema.toJsonSchemaDocument(ConvertFeedbackSchema).schema,
     name: 'convert_feedback_to_issue',
   },
 ]

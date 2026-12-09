@@ -1,8 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { Array, Effect, Predicate, String, identity } from 'effect'
-import { flattenError } from 'zod'
+import { Array, Effect, Predicate, Schema, String, identity } from 'effect'
 
-import { IdSchema } from '#contracts/inputs/common.ts'
+import { decodeEffectWith, decodeEntityId, decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
 import { ListWikiTrashInputSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -237,15 +236,13 @@ const restoreWikiPageSubtree = async function restoreWikiPageSubtree(
   ])
 }
 
+const decodeListWikiTrash = Schema.decodeUnknownResult(ListWikiTrashInputSchema)
+
 export const undeleteWikiPage = Effect.fn('undeleteWikiPage')(function* (
   ctx: ServiceCtx,
   id: string,
 ): Effect.fn.Return<RestoredWikiPage, unknown> {
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    const { formErrors } = flattenError(idCheck.error)
-    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
-  }
+  yield* decodeEffectWith(decodeEntityId, id)
 
   const orm = drizzle(ctx.db, { schema })
   return yield* Effect.tryPromise({ catch: identity, try: async () => restoreWikiPageSubtree(ctx, orm, id) })
@@ -262,11 +259,8 @@ export const listWikiTrash = Effect.fn('listWikiTrash')(function* (
   ctx: ServiceCtx,
   input?: unknown,
 ): Effect.fn.Return<WikiTrashItem[], unknown> {
-  const parsed = ListWikiTrashInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId } = parsed.data
+  const data = yield* decodeOptionalEffectWith(decodeListWikiTrash, input)
+  const { projectId } = data
 
   if (
     Predicate.isNotNullish(projectId) &&
@@ -277,7 +271,7 @@ export const listWikiTrash = Effect.fn('listWikiTrash')(function* (
   }
 
   const rows = yield* wikiData.listWikiTrash(ctx.db, ctx.workspaceId, {
-    ...parsed.data,
+    ...data,
     visibility: Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) ? undefined : wikiReadVisibility(ctx),
   })
   return rows.map((row) =>

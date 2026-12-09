@@ -1,10 +1,10 @@
-import { DateTime, Array, Iterable, Predicate } from 'effect'
+import { Array, DateTime, Iterable, Predicate, Schema } from 'effect'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
-import { flattenError } from 'zod'
 
 import { nativeErrorMessageOr } from '#contracts/error-message.ts'
+import { decodeStrictWith } from '#contracts/inputs/common.ts'
 import { WikiFrontmatterSchema } from '#contracts/inputs/wiki.ts'
-import type { PatchWikiPageInput } from '#contracts/inputs/wiki.ts'
+import type { PatchWikiPageInput, WikiFrontmatterInput } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { MILLISECONDS_PER_SECOND, parseDateMilliseconds } from '#contracts/time.ts'
 
@@ -110,16 +110,16 @@ const requireFrontmatterMapping = function requireFrontmatterMapping(
   return raw
 }
 
-const toFrontmatterMeta = function toFrontmatterMeta(
-  data?: ReturnType<typeof WikiFrontmatterSchema.parse>,
-): WikiFrontmatterMeta {
+const decodeWikiFrontmatter = Schema.decodeUnknownResult(WikiFrontmatterSchema, { onExcessProperty: 'error' })
+
+const toFrontmatterMeta = function toFrontmatterMeta(data?: WikiFrontmatterInput): WikiFrontmatterMeta {
   return fieldsInOrder([
     ['type', data?.type],
-    ['tags', data?.tags ?? []],
+    ['tags', data?.tags ? [...data.tags] : []],
     ['status', data?.status],
     ['verifiedAt', data?.verified_at],
     ['verifiedBy', data?.verified_by],
-    ['owners', data?.owners ?? []],
+    ['owners', data?.owners ? [...data.owners] : []],
     ['verifyInterval', data?.verify_interval],
     ['isTemplate', data?.template ?? false],
   ])
@@ -137,12 +137,7 @@ export const parseWikiFrontmatter = function parseWikiFrontmatter(content: strin
   }
 
   const normalized = normalizeFrontmatterRecord(raw)
-  const parsed = WikiFrontmatterSchema.safeParse(normalized)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-
-  return toFrontmatterMeta(parsed.data)
+  return toFrontmatterMeta(decodeStrictWith(decodeWikiFrontmatter, normalized))
 }
 
 /*

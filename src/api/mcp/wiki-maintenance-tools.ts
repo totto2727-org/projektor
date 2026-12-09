@@ -1,20 +1,38 @@
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import * as wikiService from '#api/services/wiki.ts'
+import { EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import {
+  BackfillWikiLinksInputSchema,
+  ListBrokenWikiLinksInputSchema,
+  ListStaleWikiPagesInputSchema,
+  ListWikiTemplatesInputSchema,
+  WikiRevisionDiffInputSchema,
+  WikiTreeInputSchema,
+} from '#contracts/inputs/wiki.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
-import {
-  objectInputSchema,
-  requiredObjectInputSchema,
-  describedInputProperty,
-  requireStringArgument,
-} from './input-schema.ts'
 import { toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
-import { INCLUDE_WORKSPACE_PAGES_PROPERTY } from './wiki-tool-fields.ts'
 
-const DEFAULT_WIKI_MAINTENANCE_LIMIT = 50
-const DEFAULT_WIKI_MAINTENANCE_OFFSET = 0
+const BacklinksSlugInput = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug to find backlinks for' }),
+})
+const WikiSlugInput = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug' }),
+})
+const WikiRevisionInput = Schema.Struct({
+  slug: EntityIdSchema,
+  revisionId: EntityIdSchema,
+})
+const WikiRevisionDiffMcpInput = Schema.Struct({
+  slug: EntityIdSchema,
+  revisionId: EntityIdSchema,
+  against: WikiRevisionDiffInputSchema.fields.against,
+})
+
+const decodeWikiSlug = Schema.decodeUnknownResult(WikiSlugInput)
+const decodeWikiRevision = Schema.decodeUnknownResult(WikiRevisionInput)
 
 export const wikiMaintenanceTools: MCPTool[] = [
   {
@@ -27,10 +45,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
         return toPage(yield* wikiService.getWikiTree(ctx, input))
       })
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty('string', 'Filter to pages belonging to this project ID'),
-      includeWorkspacePages: INCLUDE_WORKSPACE_PAGES_PROPERTY,
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiTreeInputSchema).schema,
     name: 'wiki_tree',
   },
   {
@@ -40,11 +55,12 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'URL (id-backed, so renames never break a backlink). Each result includes a snippet of ' +
       "the citing text when it can still be located in the source page's current content.",
     handler(input, ctx) {
-      return wikiService.getWikiBacklinks(ctx, requireStringArgument(input.slug, 'slug'))
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiService.getWikiBacklinks(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], {
-      slug: describedInputProperty('string', 'Page ID or slug to find backlinks for'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(BacklinksSlugInput).schema,
     name: 'get_backlinks',
   },
   {
@@ -58,9 +74,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
     handler(input, ctx) {
       return wikiService.listBrokenWikiLinks(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty('string', 'Restrict to links from pages in this project'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListBrokenWikiLinksInputSchema).schema,
     name: 'list_broken_wiki_links',
   },
   {
@@ -72,44 +86,33 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'as `cursor` to continue; call repeatedly until `nextCursor` is absent. `updatedSince` ' +
       '(unix seconds) limits the scope to pages touched at/after that time. Owner/admin only.',
     handler(input, ctx) {
-      return Effect.gen(function* () {
-        const result = yield* wikiService.backfillWikiLinks(ctx, input)
-        return result
-      })
+      return wikiService.backfillWikiLinks(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      cursor: {
-        type: 'object',
-        description: "Resume point from a previous call's nextCursor",
-        required: ['updatedAt', 'id'],
-        properties: { updatedAt: { type: 'number' }, id: { type: 'string' } },
-      },
-      pageBudget: describedInputProperty('number', 'Max pages to process in this call (1-500, default 200)'),
-      updatedSince: describedInputProperty('number', 'Only process pages updated at/after this unix-seconds timestamp'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(BackfillWikiLinksInputSchema).schema,
     name: 'backfill_wiki_links',
   },
   {
     annotations: READ,
     description: 'List revision history for a wiki page',
     handler(input, ctx) {
-      return wikiService.listWikiRevisions(ctx, requireStringArgument(input.slug, 'slug'))
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiService.listWikiRevisions(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], { slug: { type: 'string' } }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiSlugInput).schema,
     name: 'list_wiki_revisions',
   },
   {
     annotations: READ,
     description: 'Get the content of a specific wiki revision by its ID',
     handler(input, ctx) {
-      const slug = requireStringArgument(input.slug, 'slug')
-      const revisionId = requireStringArgument(input.revisionId, 'revisionId')
-      return wikiService.getWikiRevision(ctx, slug, revisionId)
+      return Effect.gen(function* () {
+        const { slug, revisionId } = yield* decodeEffectWith(decodeWikiRevision, input)
+        return yield* wikiService.getWikiRevision(ctx, slug, revisionId)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug', 'revisionId'], {
-      slug: { type: 'string' },
-      revisionId: { type: 'string' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiRevisionInput).schema,
     name: 'get_wiki_revision',
   },
   {
@@ -121,15 +124,12 @@ export const wikiMaintenanceTools: MCPTool[] = [
       "update_wiki_page/patch_wiki_page's conflict responses (--- base / +++ current, " +
       '@@ hunk headers).',
     handler(input, ctx) {
-      const slug = requireStringArgument(input.slug, 'slug')
-      const revisionId = requireStringArgument(input.revisionId, 'revisionId')
-      return wikiService.getWikiRevisionDiff(ctx, slug, revisionId, { against: input.against })
+      return Effect.gen(function* () {
+        const { slug, revisionId } = yield* decodeEffectWith(decodeWikiRevision, input)
+        return yield* wikiService.getWikiRevisionDiff(ctx, slug, revisionId, { against: input.against })
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug', 'revisionId'], {
-      slug: { type: 'string' },
-      revisionId: { type: 'string' },
-      against: describedInputProperty('string', 'Another revision id, or "current" (default)'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiRevisionDiffMcpInput).schema,
     name: 'get_wiki_revision_diff',
   },
   {
@@ -141,11 +141,12 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'other content edit — including its conflict check, so a concurrent edit racing the ' +
       'stamp is rejected rather than reverted. Not allowed for viewers.',
     handler(input, ctx) {
-      return wikiService.verifyWikiPage(ctx, requireStringArgument(input.slug, 'slug'))
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiService.verifyWikiPage(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], {
-      slug: describedInputProperty('string', 'Page ID or slug'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiSlugInput).schema,
     name: 'verify_wiki_page',
   },
   {
@@ -158,12 +159,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
     handler(input, ctx) {
       return wikiService.listStaleWikiPages(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty('string', 'Restrict to pages belonging to this project ID'),
-      limit: { type: 'number', default: DEFAULT_WIKI_MAINTENANCE_LIMIT },
-      offset: { type: 'number', default: DEFAULT_WIKI_MAINTENANCE_OFFSET },
-      includeWorkspacePages: INCLUDE_WORKSPACE_PAGES_PROPERTY,
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListStaleWikiPagesInputSchema).schema,
     name: 'list_stale_pages',
   },
   {
@@ -177,9 +173,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
     handler(input, ctx) {
       return wikiService.listWikiTemplates(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty('string', 'Restrict to templates belonging to this project ID'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListWikiTemplatesInputSchema).schema,
     name: 'list_wiki_templates',
   },
 ]

@@ -1,54 +1,68 @@
-import { z } from 'zod'
+import { Schema } from 'effect'
 
 import { REVIEW_STATUSES } from '#contracts/review-targets.ts'
 
-import { objectInOrder } from './common.ts'
+import { NonNegativeInt, structInOrder } from './common.ts'
 
 const MAX_LINK_LABEL_LENGTH = 200
 
-export const EntityTypeSchema = z.enum(['issue', 'wiki_page'])
+const ValidUrl = Schema.String.check(Schema.makeFilter((value) => (URL.canParse(value) ? undefined : 'Invalid URL')))
+const LinkLabelText = Schema.String.check(Schema.isMaxLength(MAX_LINK_LABEL_LENGTH))
+const TrimmedLinkLabel = Schema.Trim.pipe(Schema.decodeTo(LinkLabelText))
 
-export const ListAttachmentsSchema = objectInOrder([
+export const EntityTypeSchema = Schema.Literals(['issue', 'wiki_page'])
+
+export const ListAttachmentsSchema = structInOrder([
   ['entityType', EntityTypeSchema],
-  ['entityId', z.string().nonempty()],
+  ['entityId', Schema.NonEmptyString],
 ])
 
-export const CreateLinkAttachmentSchema = z.discriminatedUnion('kind', [
-  objectInOrder([
-    ['kind', z.literal('wiki_ref')],
-    ['entityType', EntityTypeSchema],
-    ['entityId', z.string().nonempty()],
-    ['wikiPageId', z.string().nonempty()],
-  ]),
-  objectInOrder([
-    ['kind', z.literal('url')],
-    ['entityType', EntityTypeSchema],
-    ['entityId', z.string().nonempty()],
-    ['url', z.url()],
-    ['label', z.string().trim().max(MAX_LINK_LABEL_LENGTH).optional()],
-  ]),
-])
-
-export const RecordFileUploadSchema = objectInOrder([
+const WikiRefAttachmentSchema = structInOrder([
+  ['kind', Schema.Literal('wiki_ref')],
   ['entityType', EntityTypeSchema],
-  ['entityId', z.string().nonempty()],
-  ['filename', z.string().nonempty()],
-  ['contentType', z.string()],
-  ['size', z.number().int().nonnegative()],
-  ['r2Key', z.string().nonempty()],
+  ['entityId', Schema.NonEmptyString],
+  ['wikiPageId', Schema.NonEmptyString],
 ])
 
-export const GetAttachmentSchema = z.object({ id: z.string().nonempty() })
-
-export const DeleteAttachmentSchema = z.object({ id: z.string().nonempty() })
-
-const AttachmentReviewAction = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('set'), status: z.enum(REVIEW_STATUSES) }),
-  z.strictObject({ kind: z.literal('clear') }),
+const UrlAttachmentSchema = structInOrder([
+  ['kind', Schema.Literal('url')],
+  ['entityType', EntityTypeSchema],
+  ['entityId', Schema.NonEmptyString],
+  ['url', ValidUrl],
+  ['label', Schema.optionalKey(TrimmedLinkLabel)],
 ])
 
-export const SetAttachmentReviewStatusSchema = objectInOrder([
-  ['issueId', z.string().nonempty()],
-  ['attachmentId', z.string().nonempty()],
+export const CreateLinkAttachmentSchema = Schema.Union([WikiRefAttachmentSchema, UrlAttachmentSchema])
+
+export const CreateLinkAttachmentMcpSchema = structInOrder([
+  ['kind', Schema.Literals(['wiki_ref', 'url'])],
+  ['entityType', EntityTypeSchema],
+  ['entityId', Schema.NonEmptyString],
+  ['wikiPageId', Schema.optionalKey(Schema.String.annotate({ description: "Required when kind is 'wiki_ref'" }))],
+  ['url', Schema.optionalKey(Schema.String.annotate({ description: "Required when kind is 'url'" }))],
+  ['label', Schema.optionalKey(Schema.String.annotate({ description: "Optional display label when kind is 'url'" }))],
+])
+
+export const RecordFileUploadSchema = structInOrder([
+  ['entityType', EntityTypeSchema],
+  ['entityId', Schema.NonEmptyString],
+  ['filename', Schema.NonEmptyString],
+  ['contentType', Schema.String],
+  ['size', NonNegativeInt],
+  ['r2Key', Schema.NonEmptyString],
+])
+
+export const GetAttachmentSchema = Schema.Struct({ id: Schema.NonEmptyString })
+
+export const DeleteAttachmentSchema = Schema.Struct({ id: Schema.NonEmptyString })
+
+const AttachmentReviewAction = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('set'), status: Schema.Literals(REVIEW_STATUSES) }),
+  Schema.Struct({ kind: Schema.Literal('clear') }),
+])
+
+export const SetAttachmentReviewStatusSchema = structInOrder([
+  ['issueId', Schema.NonEmptyString],
+  ['attachmentId', Schema.NonEmptyString],
   ['action', AttachmentReviewAction],
 ])

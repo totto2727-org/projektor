@@ -10,7 +10,7 @@ import { LinkTypeInputEnum } from '#contracts/inputs/issues.ts'
 
 const IssueLinkBody = Schema.Struct({
   targetIssueId: Schema.String,
-  type: Schema.Literals(LinkTypeInputEnum.options),
+  type: LinkTypeInputEnum,
 })
 
 /*

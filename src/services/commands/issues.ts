@@ -1,10 +1,9 @@
 import { and, eq, or, sql } from 'drizzle-orm'
-import { Effect, Iterable } from 'effect'
+import { Effect, Iterable, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { z } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
-import { IdSchema } from '#contracts/inputs/common.ts'
+import { decodeEffectWith, decodeEntityId, decodeStrictEffectWith } from '#contracts/inputs/common.ts'
 import { GetIssuesBatchSchema } from '#contracts/inputs/issues.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { drizzle, schema } from '#db'
@@ -97,10 +96,7 @@ const readIssueForDeletion = Effect.fn('readIssueForDeletion')(function* (
   rawId: string,
 ): Effect.fn.Return<IssueDeletionTarget, unknown> {
   const id = yield* resolveIssueReference(ctx, rawId, 'Issue not found')
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
-  }
+  yield* decodeEffectWith(decodeEntityId, id)
   const existing = yield* Effect.promise(async () =>
     orm
       .select({ parentId: schema.issues.parentId, projectId: schema.issues.projectId })
@@ -269,21 +265,23 @@ export { updateIssue } from './issue-update.ts'
  * items (customFields, no rollup/links) rather than getIssue's full shape, since loading
  * rollup/links per issue here would be an N+1 the batch is meant to avoid.
  */
+const decodeGetIssuesBatch = Schema.decodeUnknownResult(GetIssuesBatchSchema, { onExcessProperty: 'error' })
+
 export const getIssuesBatch = Effect.fn('getIssuesBatch')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<BatchIssuesPage, unknown> {
-  const result = GetIssuesBatchSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  Iterable.forEach(result.data.refs ?? [], (ref) => {
+  const data = yield* decodeStrictEffectWith(decodeGetIssuesBatch, raw)
+  Iterable.forEach(data.refs ?? [], (ref) => {
     if (!ISSUE_REF_PATTERN.test(ref)) {
       throw new ValidationError(validationIssues([`Invalid ref: ${ref} (expected KEY-NUMBER)`]))
     }
   })
+  const { refs, ids, includeBody } = data
   const page = yield* issueQueries.getIssuesBatch(ctx.db, ctx.workspaceId, {
-    ...result.data,
+    includeBody,
+    ...(refs ? { refs: [...refs] } : undefined),
+    ...(ids ? { ids: [...ids] } : undefined),
     visibility: visibleProjectPredicate(ctx, schema.issues.projectId),
   })
   return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
