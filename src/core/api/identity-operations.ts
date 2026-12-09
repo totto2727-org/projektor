@@ -60,10 +60,14 @@ const resolveUser = function resolveUser(
   return resolveCorePrincipal(actor, env).pipe(Effect.tap((principal) => requireCoreCapability(principal, capability)))
 }
 
-const requireInteractive = function requireInteractive(auth: { method: string; kind: string }): void {
+const requireInteractive = function requireInteractive(auth: {
+  method: string
+  kind: string
+}): Effect.Effect<void, ReturnType<typeof coreFailure>> {
   if (auth.kind !== 'human' || (auth.method !== 'access' && auth.method !== 'dev')) {
-    throw coreFailure(HTTP_FORBIDDEN, 'Personal credentials require a signed-in browser session')
+    return Effect.fail(coreFailure(HTTP_FORBIDDEN, 'Personal credentials require a signed-in browser session'))
   }
+  return Effect.void
 }
 
 const resolveWorkspace = Effect.fn('resolveWorkspace')(function* (
@@ -96,7 +100,7 @@ const mintPersonalToken = Effect.fn('mintPersonalToken')(function* (
   input: unknown,
 ) {
   const principal = yield* resolveUser(actor, env, 'write')
-  requireInteractive(principal.auth)
+  yield* requireInteractive(principal.auth)
   return yield* createUserToken({ db: env.DB, userId: principal.user.id }, input)
 })
 
@@ -125,7 +129,7 @@ const revokePersonalToken = Effect.fn('revokePersonalToken')(function* (
   id: string,
 ): Effect.fn.Return<Awaited<ReturnType<typeof deleteUserToken>>, unknown, CorePlatformServices> {
   const principal = yield* resolveUser(actor, env, 'write')
-  requireInteractive(principal.auth)
+  yield* requireInteractive(principal.auth)
   return yield* Effect.tryPromise({
     try: async () => deleteUserToken({ db: env.DB, userId: principal.user.id }, id),
     catch: identity,
