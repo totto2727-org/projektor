@@ -66,6 +66,7 @@ export const StringArrayJsonSchema = Schema.fromJsonString(Schema.Array(Schema.S
 const decodeStringArrayJsonRaw = Schema.decodeEffect(StringArrayJsonSchema)
 const decodeWorkspaceBrandRaw = Schema.decodeEffect(WorkspaceBrandJsonSchema)
 const isWorkspaceRole = Schema.is(WorkspaceRoleSchema)
+const isProjectRole = Schema.is(ProjectRoleSchema)
 const isStatusCategory = Schema.is(StatusCategorySchema)
 const isSprintStatus = Schema.is(SprintStatusSchema)
 
@@ -92,6 +93,11 @@ export const decodeWorkspaceRole = (operation: string, raw: string): Effect.Effe
   isWorkspaceRole(raw)
     ? Effect.succeed(raw)
     : Effect.fail(new DataQueryError({ cause: { expected: 'WorkspaceRole', value: raw }, operation }))
+
+export const decodeProjectRole = (operation: string, raw: string): Effect.Effect<ProjectRole, DataQueryError> =>
+  isProjectRole(raw)
+    ? Effect.succeed(raw)
+    : Effect.fail(new DataQueryError({ cause: { expected: 'ProjectRole', value: raw }, operation }))
 
 export const decodeStatusCategory = (operation: string, raw: string): Effect.Effect<StatusCategory, DataQueryError> =>
   isStatusCategory(raw)

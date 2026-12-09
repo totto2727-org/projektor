@@ -4,6 +4,11 @@ import { Effect, Layer } from 'effect'
 
 import { DataQueryError } from '#services/errors.ts'
 
+// oxlint-disable-next-line unicorn/no-null -- SQLite and Cloudflare D1 require SQL NULL bindings for absent nullable parameters.
+export const SQL_NULL = null
+
+export const sqlNullable = <T>(value: T | null | undefined): T | null => value ?? SQL_NULL
+
 export const d1QueryExecutorLayer = (db: D1Database): Layer.Layer<QueryEffect.QueryExecutor> =>
   Layer.succeed(
     QueryEffect.QueryExecutor,

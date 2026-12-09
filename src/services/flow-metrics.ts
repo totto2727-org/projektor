@@ -2,7 +2,6 @@ import { Effect, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
 
 import { DataQueryError } from './errors.ts'
 import { buildCfdOverTime } from './flow-metrics-cfd.ts'
@@ -210,13 +209,12 @@ const readFlowMetrics = Effect.fn('readFlowMetrics')(function* ({
 }): Effect.fn.Return<FlowMetrics, DataQueryError> {
   const now = fixedNow ?? currentEpochSeconds()
   const { projectId, since, until, granularity } = range
-  const orm = drizzle(db, { schema })
   const windows = resolveFlowMetricWindows({ since, until }, now)
   const issueWindow = createFlowIssueWindow({ now, projectId, since, until, workspaceId })
-  const loaded = yield* selectFlowIssues(orm, issueWindow)
+  const loaded = yield* selectFlowIssues(db, issueWindow)
   const activity = collectIssueActivity(loaded, issueWindow, { since, until })
   const details = yield* Effect.all(
-    assembleFlowWindowQueries(orm, {
+    assembleFlowWindowQueries(db, {
       issueWindow,
       projectId,
       since,
