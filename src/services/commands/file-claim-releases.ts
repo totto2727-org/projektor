@@ -1,30 +1,19 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm'
-import { String, Array, Iterable, Predicate } from 'effect'
+import { Array, Iterable, Predicate, String } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
 import { readFileClaim } from '#services/file-claim-queries.ts'
 import type { FileClaim, ReleasedClaim } from '#services/file-claim-queries.ts'
 
 import { assertIssueAccess, assertProjectAccess } from './access.ts'
 import { assertAgentSessionAccess } from './agent-identity.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
-import { prepareQuery, selectInChunks } from './sql.ts'
+import findClaimsToReleaseByPathsAndIssueQuery from './sql/find-claims-to-release-by-paths-and-issue.sql'
+import findClaimsToReleaseByPathsQuery from './sql/find-claims-to-release-by-paths.sql'
 import type { ServiceCtx } from './types.ts'
 
 type ProjectClaim = FileClaim & { projectId: string }
 
-const FILE_CLAIM_COLUMNS = {
-  id: schema.issueFileClaims.id,
-  workspaceId: schema.issueFileClaims.workspaceId,
-  issueId: schema.issueFileClaims.issueId,
-  agentId: schema.issueFileClaims.agentId,
-  path: schema.issueFileClaims.path,
-  claimedAt: schema.issueFileClaims.claimedAt,
-}
-
-// Single-param-per-item IN-list chunk size for id-keyed UPDATEs, mirroring services/sql.ts.
 const ID_CHUNK_SIZE = 90
 
 export const chunk = function chunk<T>(items: T[], size: number): T[][] {
@@ -38,28 +27,18 @@ export const chunk = function chunk<T>(items: T[], size: number): T[][] {
   })
 }
 
-/*
- * Builds (without executing) the UPDATEs that release a set of claims by id, all with the
- * same releasedAt/reason — used for stale-holder reclaim, force-override release and
- * releaseFiles. The workspace and still-active guards mean a claim another request
- * released in the meantime is left as that request wrote it; RETURNING id lets the
- * caller report only the rows this batch actually released (releasedIdsFrom below).
- */
 export const buildReleaseByIdsStatements = function buildReleaseByIdsStatements(
   ctx: ServiceCtx,
-  orm: ReturnType<typeof drizzle>,
   release: { ids: string[]; releasedAt: number; releaseReason: string },
 ): D1PreparedStatement[] {
-  const { ids, ...changes } = release
+  const { ids, releasedAt, releaseReason } = release
   return chunk(ids, ID_CHUNK_SIZE).map((idChunk) => {
-    const update = orm.update(schema.issueFileClaims).set(changes)
-    const activeClaims = and(
-      eq(schema.issueFileClaims.workspaceId, ctx.workspaceId),
-      inArray(schema.issueFileClaims.id, idChunk),
-      isNull(schema.issueFileClaims.releasedAt),
-    )
-    const query = update.where(activeClaims).returning({ id: schema.issueFileClaims.id }).toSQL()
-    return prepareQuery(ctx.db, query)
+    const placeholders = idChunk.map(() => '?').join(', ')
+    return ctx.db
+      .prepare(
+        `UPDATE issue_file_claims SET released_at = ?, release_reason = ? WHERE workspace_id = ? AND id IN (${placeholders}) AND released_at IS NULL RETURNING id`,
+      )
+      .bind(releasedAt, releaseReason, ctx.workspaceId, ...idChunk)
   })
 }
 
@@ -68,30 +47,27 @@ const releasedIdsFrom = function releasedIdsFrom(results: D1Result<{ id: string 
 }
 
 const findClaimsToRelease = async function findClaimsToRelease(
-  orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
   { paths, issueId }: { paths: string[]; issueId: string | undefined },
 ): Promise<ProjectClaim[]> {
-  // Keep project and session checks in first-seen order across the path groups.
-  const rows = await selectInChunks(orm, paths, (pathChunk) => {
-    const conditions = [
-      eq(schema.issueFileClaims.workspaceId, ctx.workspaceId),
-      inArray(schema.issueFileClaims.path, pathChunk),
-      isNull(schema.issueFileClaims.releasedAt),
-    ]
-    if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
-      conditions.push(eq(schema.issueFileClaims.issueId, issueId))
-    }
-    return orm
-      .select({
-        ...FILE_CLAIM_COLUMNS,
-        projectId: schema.issues.projectId,
-      })
-      .from(schema.issueFileClaims)
-      .innerJoin(schema.issues, eq(schema.issueFileClaims.issueId, schema.issues.id))
-      .where(and(...conditions))
-  })
-  return rows.map(({ projectId, ...claim }) => Object.assign(readFileClaim(claim), { projectId }))
+  if (Array.isArrayEmpty(paths)) {
+    return []
+  }
+  const pathsJson = JSON.stringify(paths)
+  const rows =
+    Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)
+      ? await findClaimsToReleaseByPathsAndIssueQuery.run(ctx.db, {
+          issueId,
+          pathsJson,
+          workspaceId: ctx.workspaceId,
+        })
+      : await findClaimsToReleaseByPathsQuery.run(ctx.db, {
+          pathsJson,
+          workspaceId: ctx.workspaceId,
+        })
+  return rows.map(({ id, projectId, ...claim }) =>
+    Object.assign(readFileClaim({ ...claim, id: id ?? '' }), { projectId }),
+  )
 }
 
 const authorizeClaimsToRelease = async function authorizeClaimsToRelease(
@@ -125,10 +101,6 @@ const broadcastReleases = async function broadcastReleases(
     count: number
   },
 ): Promise<void> {
-  /*
-   * Stamp projectId on the broadcast. When issueId is provided there is exactly one
-   * project; otherwise released rows may span projects, so fan out one event per project.
-   */
   if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
     await broadcastWorkspaceEvent(ctx, {
       type: 'claims.released',
@@ -168,10 +140,8 @@ export const releaseValidatedFiles = async function releaseValidatedFiles(
     await assertIssueAccess(ctx, issueId, 'edit')
   }
 
-  const orm = drizzle(ctx.db, { schema })
   const now = currentEpochSeconds()
-
-  const toRelease = await findClaimsToRelease(orm, ctx, { paths, issueId })
+  const toRelease = await findClaimsToRelease(ctx, { paths, issueId })
 
   if (Array.isArrayEmpty(toRelease)) {
     return { released: [], count: 0 }
@@ -179,19 +149,13 @@ export const releaseValidatedFiles = async function releaseValidatedFiles(
 
   await authorizeClaimsToRelease(ctx, toRelease)
 
-  const releaseStatements = buildReleaseByIdsStatements(ctx, orm, {
+  const releaseStatements = buildReleaseByIdsStatements(ctx, {
     ids: toRelease.map((claim) => claim.id),
     releasedAt: now,
     releaseReason: 'released',
   })
   const releasedIds = releasedIdsFrom(await ctx.db.batch<{ id: string }>(releaseStatements))
 
-  /*
-   * Every field is already known from the read above — the released row is just that
-   * snapshot with releasedAt/releaseReason applied, so no re-SELECT is needed (PROJ-864).
-   * Only rows this batch actually released count: one released by a concurrent request
-   * between the read and the batch is someone else's release.
-   */
   const releasedRows = toRelease.filter((row) => releasedIds.has(row.id))
   if (Array.isArrayEmpty(releasedRows)) {
     return { released: [], count: 0 }

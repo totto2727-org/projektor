@@ -1,4 +1,3 @@
-import { and, eq } from 'drizzle-orm'
 import { Array, Effect, Predicate, Schema, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
@@ -14,8 +13,7 @@ import { decodeEffectWith, decodeStrictEffectWith } from '#contracts/inputs/comm
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { agentSessionHeartbeatCutoff, currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
-import { runDynamicD1All } from '#db/reylo.ts'
+import { d1Commands, runDynamicD1All, sqlNullable } from '#db/reylo.ts'
 import type { SqlPredicate } from '#db/reylo.ts'
 
 import { assertIssueAccess, visibleProjectPredicate } from './access.ts'
@@ -26,32 +24,40 @@ import { claimFiles, releaseClaimsForAgent } from './file-claims.ts'
 import { claimIssue, releaseLeasesForAgent } from './issue-leases.ts'
 import { updateIssue } from './issues.ts'
 import { resolveVisibleProject } from './projects.ts'
+import endAgentSessionQuery from './sql/end-agent-session.sql'
+import findActiveAgentSessionIdQuery from './sql/find-active-agent-session-id.sql'
+import findAgentSessionByIdQuery from './sql/find-agent-session-by-id.sql'
+import findAgentSessionIdQuery from './sql/find-agent-session-id.sql'
+import insertAgentSessionQuery from './sql/insert-agent-session.sql'
+import touchAgentSessionHeartbeatQuery from './sql/touch-agent-session-heartbeat.sql'
 import type { ServiceCtx } from './types.ts'
 
 const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
-const AGENT_SESSION_COLUMNS = {
-  id: schema.agentSessions.id,
-  workspaceId: schema.agentSessions.workspaceId,
-  issueId: schema.agentSessions.issueId,
-  tokenId: schema.agentSessions.tokenId,
-  name: schema.agentSessions.name,
-  status: schema.agentSessions.status,
-  startedAt: schema.agentSessions.startedAt,
-  lastHeartbeatAt: schema.agentSessions.lastHeartbeatAt,
-  endedAt: schema.agentSessions.endedAt,
+interface AgentSessionRow {
+  id: string | null
+  workspaceId: string
+  issueId: string | null
+  tokenId: string | null
+  name: string
+  status: string
+  startedAt: number
+  lastHeartbeatAt: number
+  endedAt: number | null
 }
-
-type AgentSessionRow = Pick<typeof schema.agentSessions.$inferSelect, keyof typeof AGENT_SESSION_COLUMNS>
-type AgentSession = Omit<AgentSessionRow, 'issueId' | 'tokenId' | 'endedAt'> & {
+type AgentSession = Omit<AgentSessionRow, 'id' | 'issueId' | 'tokenId' | 'status' | 'endedAt'> & {
+  id: string
   issueId?: string
   tokenId?: string
+  status: 'active' | 'ended'
   endedAt?: number
 }
 type ActiveAgent = AgentSession & { issueRef?: string; live: boolean }
 
-const readAgentSession = ({ issueId, tokenId, endedAt, ...session }: AgentSessionRow): AgentSession => ({
+const readAgentSession = ({ id, issueId, tokenId, status, endedAt, ...session }: AgentSessionRow): AgentSession => ({
   ...session,
+  id: id ?? '',
+  status: status === 'ended' ? 'ended' : 'active',
   ...(Predicate.isNotNullish(issueId) && { issueId }),
   ...(Predicate.isNotNullish(tokenId) && { tokenId }),
   ...(Predicate.isNotNullish(endedAt) && { endedAt }),
@@ -79,41 +85,29 @@ export const registerAgent = Effect.fn('registerAgent')(function* (
 ): Effect.fn.Return<AgentSession, unknown, SecureRandom.SecureRandom> {
   const { issueId, name } = yield* decodeStrictEffectWith(decodeRegisterAgent, raw)
 
-  const orm = drizzle(ctx.db, { schema })
-
   if (isNonEmptyText(issueId)) {
-    yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
+    yield* Effect.tryPromise({
+      catch: identity,
+      try: async () => assertIssueAccess(ctx, issueId, 'edit'),
+    })
   }
 
   const id = yield* coordinationUuid
   const now = currentEpochSeconds()
+  const tokenId =
+    isNonEmptyText(ctx.auth?.credentialId) && isApiTokenMethod(ctx.auth.method) ? ctx.auth.credentialId : undefined
 
-  const row = yield* Effect.promise(async () =>
-    orm
-      .insert(schema.agentSessions)
-      .values({
-        id,
-        workspaceId: ctx.workspaceId,
-        issueId,
-        /*
-         * PROJ-894: the credential is recorded so an omitted agentId can later resolve to
-         * this session. token_id keeps its FK meaning (api_tokens.id), so it is only set
-         * for pk/pat credentials; an OAuth grant id lives in credential_id alone.
-         */
-        tokenId:
-          isNonEmptyText(ctx.auth?.credentialId) && isApiTokenMethod(ctx.auth.method)
-            ? ctx.auth.credentialId
-            : undefined,
-        authMethod: ctx.auth?.method,
-        credentialId: agentSessionCredential(ctx),
-        name,
-        status: 'active',
-        startedAt: now,
-        lastHeartbeatAt: now,
-      })
-      .returning(AGENT_SESSION_COLUMNS)
-      .get(),
-  )
+  const row = yield* d1Commands(ctx.db).run(insertAgentSessionQuery, {
+    authMethod: sqlNullable(ctx.auth?.method),
+    credentialId: sqlNullable(agentSessionCredential(ctx)),
+    id,
+    issueId: sqlNullable(issueId),
+    lastHeartbeatAt: now,
+    name,
+    startedAt: now,
+    tokenId: sqlNullable(tokenId),
+    workspaceId: ctx.workspaceId,
+  })
   return readAgentSession(row)
 }, Effect.uninterruptible)
 
@@ -132,65 +126,28 @@ export const endAgent = Effect.fn('endAgent')(function* (
       }),
   })
 
-  const orm = drizzle(ctx.db, { schema })
-  const existing = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .select({ id: schema.agentSessions.id })
-        .from(schema.agentSessions)
-        .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
-        .get(),
-  })
+  const commands = d1Commands(ctx.db)
+  const existing = yield* commands.run(findAgentSessionIdQuery, { id, workspaceId: ctx.workspaceId })
   if (!existing) {
     return yield* Effect.fail(new NotFoundError('Agent session not found'))
   }
 
-  const now = currentEpochSeconds()
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .update(schema.agentSessions)
-        .set({ endedAt: now, status: 'ended' })
-        .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId))),
+  yield* commands.run(endAgentSessionQuery, {
+    endedAt: currentEpochSeconds(),
+    id,
+    workspaceId: ctx.workspaceId,
   })
 
-  yield* Effect.tryPromise({ catch: identity, try: async () => releaseClaimsForAgent(ctx, id) })
-  yield* Effect.tryPromise({ catch: identity, try: async () => releaseLeasesForAgent(ctx, id) })
+  yield* Effect.promise(async () => releaseClaimsForAgent(ctx, id))
+  yield* Effect.promise(async () => releaseLeasesForAgent(ctx, id))
 
-  const row = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm.select(AGENT_SESSION_COLUMNS).from(schema.agentSessions).where(eq(schema.agentSessions.id, id)).get(),
-  })
-
+  const row = yield* commands.run(findAgentSessionByIdQuery, { id })
   if (!row) {
     return yield* Effect.fail(new NotFoundError('Agent session not found'))
   }
   return readAgentSession(row)
 }, Effect.uninterruptible)
 
-/**
- * PROJ-929: register_agent + claim_issue + claim_files (if paths given) + post_message
- * in one call, replacing that 4-call sequence with the caller's own conflict handling
- * intact — claimIssue/claimFiles throw the same ConflictError/ValidationError they
- * always have, unchanged.
- *
- * All-or-nothing with compensating cleanup: D1 has no cross-call interactive
- * transaction, so this is a compensating-action sequence rather than a
- * single atomic write. If claim_issue or claim_files fails after the session was
- * registered, the session is ended immediately (which also releases anything it did
- * manage to claim before the failure), so no live, unaccounted-for session/lease/claim
- * is left behind by a failed start_work call in the ordinary case. If the process
- * itself crashes mid-call (so the compensating end_agent never runs), the claims it
- * made are still reclaimable by the next caller once the session's heartbeat goes
- * stale after the shared heartbeat cutoff — see claim_issue/claim_files's stale-holder reclaim.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} raw The issue ID, agent name and optional file paths.
- * @returns {Effect.Effect<StartedWork, unknown>} The created session, issue lease, and newly claimed files.
- */
 export const startWork = Effect.fn('startWork')(function* (
   ctx: ServiceCtx,
   raw: unknown,
@@ -237,85 +194,42 @@ export const heartbeatAgent = Effect.fn('heartbeatAgent')(function* (
   raw: unknown,
 ): Effect.fn.Return<AgentSession, unknown> {
   const data = yield* decodeStrictEffectWith(decodeAgentSessionId, raw)
-  /*
-   * PROJ-894: heartbeat resolves against still-active sessions (not only live ones) —
-   * this call is what revives a session that just went stale.
-   */
   const id = yield* Effect.tryPromise({
     catch: identity,
     try: async () => resolveAgentSessionId(ctx, data.id, { idField: 'id', includeStale: true }),
   })
 
-  const orm = drizzle(ctx.db, { schema })
-  const existing = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .select({ id: schema.agentSessions.id })
-        .from(schema.agentSessions)
-        .where(
-          and(
-            eq(schema.agentSessions.id, id),
-            eq(schema.agentSessions.workspaceId, ctx.workspaceId),
-            eq(schema.agentSessions.status, 'active'),
-          ),
-        )
-        .get(),
-  })
+  const commands = d1Commands(ctx.db)
+  const existing = yield* commands.run(findActiveAgentSessionIdQuery, { id, workspaceId: ctx.workspaceId })
   if (!existing) {
     return yield* Effect.fail(new NotFoundError('Agent session not found'))
   }
 
-  const now = currentEpochSeconds()
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .update(schema.agentSessions)
-        .set({ lastHeartbeatAt: now })
-        .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId))),
+  yield* commands.run(touchAgentSessionHeartbeatQuery, {
+    id,
+    now: currentEpochSeconds(),
+    workspaceId: ctx.workspaceId,
   })
 
-  const row = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm.select(AGENT_SESSION_COLUMNS).from(schema.agentSessions).where(eq(schema.agentSessions.id, id)).get(),
-  })
-
+  const row = yield* commands.run(findAgentSessionByIdQuery, { id })
   if (!row) {
     return yield* Effect.fail(new NotFoundError('Agent session not found'))
   }
   return readAgentSession(row)
 }, Effect.uninterruptible)
 
-/**
- * PROJ-929: optionally transitions the issue via the existing updateIssue path (so
- * completion-report/review-gate rules apply exactly as they do for a plain
- * update_issue call), then ends the session — which already releases every claim and
- * lease it holds (see endAgent). Replaces release_issue + release_files + end_agent
- * (+ an update_issue call, if the issue is being closed) with one call.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} raw The session and issue IDs, optional status and completion report.
- * @returns {ReturnType<typeof endAgent>} The ended session after the issue update, if requested.
- */
 export const finishWork = Effect.fn('finishWork')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<AgentSession, unknown, SecureRandom.SecureRandom> {
   const { sessionId, issue: issueId, completionReport, status } = yield* decodeStrictEffectWith(decodeFinishWork, raw)
-  yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
-  yield* Effect.promise(async () => assertAgentSessionAccess(ctx, sessionId))
+  yield* Effect.tryPromise({ catch: identity, try: async () => assertIssueAccess(ctx, issueId, 'edit') })
+  yield* Effect.tryPromise({ catch: identity, try: async () => assertAgentSessionAccess(ctx, sessionId) })
 
   if (Predicate.isNotNullish(status) || Predicate.isNotNullish(completionReport)) {
     yield* updateIssue(ctx, issueId, {
       ...(Predicate.isNotNullish(status) ? { status } : undefined),
       ...(Predicate.isNotNullish(completionReport) ? { completionReport } : undefined),
-      /*
-       * Attributes the transition to this session for the PROJ-375 audit flag and
-       * the review-gate's completion-report requirement, exactly as a caller passing
-       * agentSessionId on a plain update_issue already does.
-       */
       agentSessionId: sessionId,
     })
   }
@@ -323,21 +237,6 @@ export const finishWork = Effect.fn('finishWork')(function* (
   return yield* endAgent(ctx, { id: sessionId })
 }, Effect.uninterruptible)
 
-/**
- * PROJ-932: defaults to live entries only (status='active' AND heartbeat inside the
- * TTL) — this list was already live-only before PROJ-932; what's new is `includeStale`,
- * which surfaces a session that is still `active` but has stopped heartbeating (a
- * crashed agent whose staleness the fleet might want to see). An `ended` session is
- * never returned, with or without `includeStale` — that flag widens the heartbeat
- * check, it doesn't reach into ended sessions. Each item carries a `live` boolean
- * (true when its heartbeat is inside the TTL) and, when linked to an issue, that
- * issue's display ref (issueRef, e.g. "PROJ-857").
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} raw The optional issue and project filters and stale-session policy.
- * @returns {Effect.Effect<{ items: ActiveAgent[] }, unknown>} The visible agent sessions.
- * Visible active sessions with current liveness and issue references.
- */
 const buildActiveAgentsQuery = (
   ctx: ServiceCtx,
   {
