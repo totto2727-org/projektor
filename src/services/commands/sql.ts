@@ -1,6 +1,4 @@
-import type { DrizzleD1Database } from 'drizzle-orm/d1'
-import type { RunnableQuery } from 'drizzle-orm/runnable-query'
-import { Array, Iterable } from 'effect'
+import { Iterable } from 'effect'
 
 export const prepareQuery = function prepareQuery(
   db: D1Database,
@@ -9,18 +7,6 @@ export const prepareQuery = function prepareQuery(
   return db.prepare(query.sql).bind(...query.params)
 }
 
-/*
- * Cloudflare D1 rejects any query carrying more than 100 bound parameters. A query
- * whose parameter count grows with an input array — drizzle `inArray`, a raw `IN (...)`,
- * or a batched mutation keyed by ids — will therefore throw at runtime once the array is
- * large enough (manifesting as a 500). The boundary is invisible in tests: the vitest
- * runner backs D1 with SQLite, whose limit is 32766, so an un-chunked query passes CI and
- * only fails on real D1.
- *
- * A set-based read can bind the IDs once through json_each(?). Use a D1 batch when
- * all statements are known up front and the operation needs one transaction.
- * Use inChunks for sequential operations that must stop after a failed chunk.
- */
 const D1_BOUND_PARAM_LIMIT = 100
 
 /*
@@ -55,31 +41,4 @@ export const inChunks = async function inChunks<I, O>(items: I[], op: (chunk: I[
   const chunks = Iterable.chunksOf(items, CHUNK_SIZE)
   const batches = await globalThis.Array.fromAsync(chunks, op)
   return batches.flat()
-}
-
-type SelectRows<Row> = RunnableQuery<Row[], 'sqlite'> & PromiseLike<Row[]>
-
-/**
- * Read known chunks in one D1 batch, preserving Drizzle row decoding and chunk order.
- *
- * @param {Pick<DrizzleD1Database, 'batch'>} orm The database that owns the SELECTs.
- * @param {Readonly<I[]>} items The ordered inputs to partition for D1.
- * @param {(chunk: I[]) => SelectRows<Row>} select Build the SELECT for one chunk.
- * @returns {Promise<Row[]>} The decoded rows in statement order.
- */
-export const selectInChunks = async function selectInChunks<I, Row>(
-  orm: Pick<DrizzleD1Database, 'batch'>,
-  items: I[],
-  select: (chunk: I[]) => SelectRows<Row>,
-): Promise<Row[]> {
-  const queries = globalThis.Array.from(Iterable.chunksOf(items, CHUNK_SIZE), select)
-  if (Array.isArrayEmpty(queries)) {
-    return []
-  }
-  const [first, ...rest] = queries
-  if (Array.isArrayEmpty(rest)) {
-    return first
-  }
-  const results = await orm.batch([first, ...rest])
-  return results.flat()
 }

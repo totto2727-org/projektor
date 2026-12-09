@@ -1,21 +1,13 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm'
-import type { SQL } from 'drizzle-orm'
 import { Array, Predicate } from 'effect'
 
 import { SECONDS_PER_DAY } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
 
 import { effectiveProjectRole, isWorkspaceAdmin } from './access.ts'
 import { ForbiddenError } from './errors.ts'
-import { selectInChunks } from './sql.ts'
+import listLiveWikiChildrenByParentsQuery from './sql/list-live-wiki-children-by-parents.sql'
+import listTrashedWikiChildrenByParentsQuery from './sql/list-trashed-wiki-children-by-parents.sql'
 import type { ServiceCtx } from './types.ts'
 
-/*
- * PROJ-496 (R14): 30-day trash retention — purgeExpiredWikiPages permanently removes a
- * page (and its R2 attachments) once it's been soft-deleted for at least this long.
- * PROJ-865: exported so worker.ts's cron can find which workspaces have expired trash
- * with the same cutoff, without duplicating the constant.
- */
 const WIKI_TRASH_RETENTION_DAYS = 30
 export const WIKI_TRASH_RETENTION_SECONDS = WIKI_TRASH_RETENTION_DAYS * SECONDS_PER_DAY
 
@@ -23,34 +15,16 @@ type WikiDescendantScope =
   | Readonly<{ kind: 'live'; workspaceId: string }>
   | Readonly<{ kind: 'trashBatch'; trashBatchId: string | null; workspaceId: string }>
 
-const wikiDescendantCondition = function wikiDescendantCondition(scope: WikiDescendantScope): SQL | undefined {
-  if (scope.kind === 'live') {
-    return isNull(schema.wikiPages.deletedAt)
-  }
-  const { trashBatchId } = scope
-  return Predicate.isNullish(trashBatchId) ? undefined : eq(schema.wikiPages.trashBatchId, trashBatchId)
-}
-
-// PROJ-238: read children breadth-first in chunks under D1's bind limit.
 const walkWikiDescendants = async function walkWikiDescendants(
-  db: D1Database,
   rootId: string,
-  { condition, workspaceId }: Readonly<{ condition: SQL; workspaceId: string }>,
+  fetchChildren: (parentIdsJson: string) => Promise<{ id: string }[]>,
 ): Promise<string[]> {
-  const orm = drizzle(db, { schema })
   const descendants: string[] = []
   const visit = async (frontier: string[]): Promise<void> => {
     if (Array.isArrayEmpty(frontier)) {
       return
     }
-    const children = await selectInChunks(orm, frontier, (chunk) =>
-      orm
-        .select({ id: schema.wikiPages.id })
-        .from(schema.wikiPages)
-        .where(
-          and(inArray(schema.wikiPages.parentId, chunk), eq(schema.wikiPages.workspaceId, workspaceId), condition),
-        ),
-    )
+    const children = await fetchChildren(JSON.stringify(frontier))
     const next = children.map((child) => child.id)
     descendants.push(...next)
     await visit(next)
@@ -59,26 +33,25 @@ const walkWikiDescendants = async function walkWikiDescendants(
   return descendants
 }
 
-/*
- * PROJ-496: deletion visits live children and preserves each prior trash retention clock.
- * Restoration visits children in the root's exact trash batch. Independent deletions
- * can share a timestamp, so restoration uses the batch identifier.
- */
 export const collectDescendantIds = async function collectDescendantIds(
   db: D1Database,
   rootId: string,
   scope: WikiDescendantScope,
 ): Promise<string[]> {
-  const condition = wikiDescendantCondition(scope)
-  return Predicate.isNullish(condition)
-    ? []
-    : walkWikiDescendants(db, rootId, { condition, workspaceId: scope.workspaceId })
+  if (scope.kind === 'live') {
+    return walkWikiDescendants(rootId, async (parentIdsJson) =>
+      listLiveWikiChildrenByParentsQuery.run(db, { parentIdsJson, workspaceId: scope.workspaceId }),
+    )
+  }
+  const { trashBatchId, workspaceId } = scope
+  if (Predicate.isNullish(trashBatchId)) {
+    return []
+  }
+  return walkWikiDescendants(rootId, async (parentIdsJson) =>
+    listTrashedWikiChildrenByParentsQuery.run(db, { parentIdsJson, trashBatchId, workspaceId }),
+  )
 }
 
-/*
- * PROJ-311: workspace-level pages need a workspace admin/owner; a project-scoped
- * page can also be deleted by someone with a project-admin grant.
- */
 export const requireWikiDelete = async function requireWikiDelete(
   ctx: ServiceCtx,
   projectId: string | null,

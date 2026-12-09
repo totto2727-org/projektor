@@ -1,4 +1,3 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
 import { Array, Effect, Predicate, Schema, String, identity } from 'effect'
 
 import { decodeEffectWith, decodeEntityId, decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
@@ -6,13 +5,15 @@ import { ListWikiTrashInputSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
-import { drizzle, schema } from '#db'
+import { SQLITE_TRUE } from '#db'
 import * as wikiData from '#services/wiki.ts'
 
 import { hasProjectAccess } from './access.ts'
 import { recordActivity } from './activity.ts'
 import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { inChunks, selectInChunks } from './sql.ts'
+import findWikiPageForRestoreQuery from './sql/find-wiki-page-for-restore.sql'
+import listWikiDescendantsMetaQuery from './sql/list-wiki-descendants-meta.sql'
+import restoreWikiPagesByIdsQuery from './sql/restore-wiki-pages-by-ids.sql'
 import type { ServiceCtx } from './types.ts'
 import { buildResolveIncomingLinksStatement, healTitleFolds } from './wiki-links.ts'
 import { wikiReadVisibility } from './wiki-page-read.ts'
@@ -31,35 +32,13 @@ interface RestoredWikiPage {
 
 type WikiTrashItem = Effect.Success<ReturnType<typeof wikiData.listWikiTrash>>[number] & { purgeAfter: number }
 
-/*
- * PROJ-496 (R14): undelete a trashed page. Takes an ID only (not a slug) — a slug is
- * only unique among LIVE pages (0051_wiki_trash.sql's partial index), so more than one
- * trashed page can carry the same now-recycled slug; an id is the only unambiguous
- * reference once a page is in the trash. Same permission as deleteWikiPage (reversing a
- * delete needs the same authority as performing one).
- *
- * Design decisions (see PR description for the full reasoning):
- *   - Parent's trash state is NOT checked. Undeleting a page whose parent is still
- *     trashed (or was cascade-trashed alongside it) is allowed; the page shows up as a
- *     root in list/tree views until its parent is also undeleted — the same "orphan"
- *     rendering getWikiTree already does for any page whose parent isn't in the current
- *     result set (map.has() check), so this needs no special-casing there.
- *   - Slug reuse: every page in the restore batch (root AND every descendant) has its
- *     slug re-checked against LIVE pages only (assertSlugAvailable, which now filters
- *     deleted_at IS NULL) and rejected with a structured ConflictError naming the
- *     colliding slug if a new page has since taken it — the caller must rename the new
- *     page (or the page being undeleted, via update_wiki_page, which isn't possible
- *     until it's live again) to resolve the collision. No partial restore happens: the
- *     whole batch is checked before any row is updated.
- */
 const assertRestoreSlugsAvailable = async function assertRestoreSlugsAvailable(
   ctx: ServiceCtx,
-  orm: ReturnType<typeof drizzle<typeof schema>>,
   { page, descendants }: { page: { id: string; slug: string }; descendants: { id: string; slug: string }[] },
 ): Promise<void> {
-  await assertSlugAvailable(orm, ctx.workspaceId, { slug: page.slug, excludePageId: page.id })
+  await assertSlugAvailable(ctx.db, ctx.workspaceId, { slug: page.slug, excludePageId: page.id })
   await globalThis.Array.fromAsync(descendants, async ({ id, slug }) =>
-    assertSlugAvailable(orm, ctx.workspaceId, { slug, excludePageId: id }),
+    assertSlugAvailable(ctx.db, ctx.workspaceId, { slug, excludePageId: id }),
   )
 }
 
@@ -99,50 +78,41 @@ const finalizeWikiPageRestore = async function finalizeWikiPageRestore(
       action: 'updated',
     })
   }
-  /*
-   * PROJ-496 follow-up: mirrors deleteWikiPage's cascade branch notifying descendant
-   * watchers on trash — without this, someone watching a descendant directly hears
-   * about the delete but never a matching "restored" event on cascade undelete.
-   */
   if (Array.isArrayNonEmpty(descendantRows)) {
     await notifyCascadeDescendantWatchers(ctx, descendantRows, 'updated')
   }
 }
 
-const loadTrashedWikiPage = async function loadTrashedWikiPage(
-  ctx: ServiceCtx,
-  orm: ReturnType<typeof drizzle<typeof schema>>,
-  id: string,
-): Promise<
-  Pick<
-    typeof schema.wikiPages.$inferSelect,
-    'id' | 'slug' | 'title' | 'projectId' | 'parentId' | 'isTemplate' | 'deletedAt' | 'trashBatchId'
-  >
-> {
-  const page = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.wikiPages.id],
-        ['slug', schema.wikiPages.slug],
-        ['title', schema.wikiPages.title],
-        ['projectId', schema.wikiPages.projectId],
-        ['parentId', schema.wikiPages.parentId],
-        ['isTemplate', schema.wikiPages.isTemplate],
-        ['deletedAt', schema.wikiPages.deletedAt],
-        ['trashBatchId', schema.wikiPages.trashBatchId],
-      ]),
-    )
-    .from(schema.wikiPages)
-    .where(and(eq(schema.wikiPages.id, id), eq(schema.wikiPages.workspaceId, ctx.workspaceId)))
-    .get()
-  if (!page) {
+interface TrashedWikiPage {
+  id: string
+  slug: string
+  title: string
+  projectId: string | null
+  parentId: string | null
+  isTemplate: boolean
+  deletedAt: number | null
+  trashBatchId: string | null
+}
+
+const loadTrashedWikiPage = async function loadTrashedWikiPage(ctx: ServiceCtx, id: string): Promise<TrashedWikiPage> {
+  const row = await findWikiPageForRestoreQuery.run(ctx.db, { id, workspaceId: ctx.workspaceId })
+  if (!row) {
     throw new NotFoundError('Wiki page not found')
   }
-  if (Predicate.isNullish(page.deletedAt)) {
+  if (Predicate.isNullish(row.deletedAt)) {
     throw new ValidationError(validationIssues(['Page is not in the trash']))
   }
 
-  return page
+  return {
+    deletedAt: row.deletedAt,
+    id: row.id,
+    isTemplate: row.isTemplate === SQLITE_TRUE,
+    parentId: row.parentId,
+    projectId: row.projectId,
+    slug: row.slug,
+    title: row.title,
+    trashBatchId: row.trashBatchId,
+  }
 }
 
 const resolveRestoredWikiLinks = async function resolveRestoredWikiLinks(
@@ -150,11 +120,6 @@ const resolveRestoredWikiLinks = async function resolveRestoredWikiLinks(
   page: { id: string; title: string; slug: string },
   descendantRows: { id: string; title: string; slug: string }[],
 ): Promise<void> {
-  /*
-   * PROJ-814: every restored page (root and cascade-restored descendants) can be the
-   * target other pages' still-unresolved links were waiting on — re-resolve for each.
-   */
-  // PROJ-818
   await healTitleFolds(ctx)
   await ctx.db.batch([
     buildResolveIncomingLinksStatement(
@@ -180,10 +145,9 @@ const resolveRestoredWikiLinks = async function resolveRestoredWikiLinks(
 
 const restoreWikiPageSubtree = async function restoreWikiPageSubtree(
   ctx: ServiceCtx,
-  orm: ReturnType<typeof drizzle<typeof schema>>,
   id: string,
 ): Promise<RestoredWikiPage> {
-  const page = await loadTrashedWikiPage(ctx, orm, id)
+  const page = await loadTrashedWikiPage(ctx, id)
   await requireWikiDelete(ctx, page.projectId)
   const descendantIds = await collectDescendantIds(
     ctx.db,
@@ -195,35 +159,23 @@ const restoreWikiPageSubtree = async function restoreWikiPageSubtree(
     ]),
   )
   const allIds = [page.id, ...descendantIds]
-  const descendantRows = Array.isArrayNonEmpty(descendantIds)
-    ? await selectInChunks(orm, descendantIds, (chunk) =>
-        orm
-          .select(
-            fieldsInOrder([
-              ['id', schema.wikiPages.id],
-              ['slug', schema.wikiPages.slug],
-              ['title', schema.wikiPages.title],
-              ['isTemplate', schema.wikiPages.isTemplate],
-            ]),
-          )
-          .from(schema.wikiPages)
-          .where(and(inArray(schema.wikiPages.id, chunk), eq(schema.wikiPages.workspaceId, ctx.workspaceId))),
-      )
-    : []
-  await assertRestoreSlugsAvailable(ctx, orm, { page, descendants: descendantRows })
-  const now = currentEpochSeconds()
-  await inChunks(allIds, async (chunk) => {
-    await orm
-      .update(schema.wikiPages)
-      .set({
-        deletedAt: sql`NULL`,
-        trashBatchId: sql`NULL`,
-        updatedAt: now,
-        updatedById: ctx.userId,
-        version: sql`${schema.wikiPages.version} + 1`,
+  const rawDescendants = Array.isArrayNonEmpty(descendantIds)
+    ? await listWikiDescendantsMetaQuery.run(ctx.db, {
+        pageIdsJson: JSON.stringify(descendantIds),
+        workspaceId: ctx.workspaceId,
       })
-      .where(inArray(schema.wikiPages.id, chunk))
-    return []
+    : []
+  const descendantRows = rawDescendants.map((row) => ({
+    id: row.id,
+    isTemplate: row.isTemplate === SQLITE_TRUE,
+    slug: row.slug,
+    title: row.title,
+  }))
+  await assertRestoreSlugsAvailable(ctx, { page, descendants: descendantRows })
+  await restoreWikiPagesByIdsQuery.run(ctx.db, {
+    pageIdsJson: JSON.stringify(allIds),
+    updatedAt: currentEpochSeconds(),
+    updatedById: ctx.userId,
   })
   await resolveRestoredWikiLinks(ctx, page, descendantRows)
   await finalizeWikiPageRestore(ctx, { page, descendantRows, restoredCount: allIds.length })
@@ -244,17 +196,11 @@ export const undeleteWikiPage = Effect.fn('undeleteWikiPage')(function* (
 ): Effect.fn.Return<RestoredWikiPage, unknown> {
   yield* decodeEffectWith(decodeEntityId, id)
 
-  const orm = drizzle(ctx.db, { schema })
-  return yield* Effect.tryPromise({ catch: identity, try: async () => restoreWikiPageSubtree(ctx, orm, id) })
+  return yield* Effect.tryPromise({ catch: identity, try: async () => restoreWikiPageSubtree(ctx, id) })
 })
 
 const MISSING_DELETION_TIMESTAMP = 0
 
-/*
- * PROJ-496 (R14): trash listing, scoped the same way listWikiPages is — a project-scoped
- * trashed page is only listed for callers who could see that project (workspace admins
- * see everything).
- */
 export const listWikiTrash = Effect.fn('listWikiTrash')(function* (
   ctx: ServiceCtx,
   input?: unknown,
@@ -276,8 +222,6 @@ export const listWikiTrash = Effect.fn('listWikiTrash')(function* (
   })
   return rows.map((row) =>
     Object.assign(row, {
-      // PROJ-496: purge is due 30 days after deletedAt — surfaced so a UI/agent can show
-      // "N days left" without re-deriving the retention constant.
       purgeAfter: (row.deleted_at ?? MISSING_DELETION_TIMESTAMP) + WIKI_TRASH_RETENTION_SECONDS,
     }),
   )

@@ -1,12 +1,12 @@
-import { and, eq, isNull } from 'drizzle-orm'
-import { String, Predicate, Number } from 'effect'
+import { Number, Predicate, String } from 'effect'
 
 import type { PageRevision, ParentMove } from '#contracts/inputs/wiki.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
 
 import { assertProjectAccess } from './access.ts'
 import { ConflictError, ForbiddenError, ValidationError, validationIssues } from './errors.ts'
+import findLiveWikiPageIdBySlugQuery from './sql/find-live-wiki-page-id-by-slug.sql'
+import findLiveWikiParentQuery from './sql/find-live-wiki-parent.sql'
 import type { ServiceCtx } from './types.ts'
 import { isIdShapedSlug, WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
 import type { resolvePageByIdOrSlug } from './wiki-page-resolve.ts'
@@ -22,10 +22,6 @@ export const requireWikiWrite = async function requireWikiWrite(
     }
     return
   }
-  /*
-   * PROJ-389/837: the guard confirms projectId belongs to this workspace BEFORE the
-   * admin bypass, so an owner/admin can't write into another workspace's project.
-   */
   await assertProjectAccess(ctx, projectId, { mode: 'edit', notFoundMessage: 'Wiki page not found' })
 }
 
@@ -36,24 +32,6 @@ export const slugify = function slugify(title: string): string {
     .replaceAll(/^-|-$/gu, '')
 }
 
-/*
- * PROJ-487: "view" is the shell path segment the Worker's pretty-URL fallback serves
- * static assets from (/wiki/view/index.html) — a page slugged "view" would collide
- * with it and never resolve. "index" collides the same way: Static Assets' default
- * html_handling maps /wiki/index -> /wiki/index.html, so it never reaches the Worker
- * either. Both reserved outright rather than special-cased in routing.
- *
- * PROJ-491: "templates" collides the same way at the API layer — GET /api/wiki/templates
- * is the template-picker endpoint (routes/wiki.ts), registered before the /:slug
- * catch-all, so a page slugged "templates" would be shadowed by it and never load. The
- * seeded Templates parent page therefore uses "page-templates" (seedDefaultWikiTemplates
- * / migration 0047).
- *
- * PROJ-811: every other fixed first segment under /api/wiki (search, tree, trash, …) is
- * registered before the /:slug catch-all too, so a page slugged with any of them can
- * never load. test/wiki-reserved-slugs.test.ts walks the wiki router and fails if a new
- * fixed route isn't listed here; migration 0060 renamed any pages that already had one.
- */
 export const RESERVED_WIKI_SLUGS: ReadonlySet<string> = new Set([
   'view',
   'index',
@@ -71,11 +49,6 @@ export const RESERVED_WIKI_SLUGS: ReadonlySet<string> = new Set([
   'export',
 ])
 
-/*
- * PROJ-812: a slug shaped like a page id would make id-or-slug lookups ambiguous.
- * Checked only when a slug is newly chosen (create, rename), never when an existing
- * slug is re-validated (undelete), so a page created before this rule still restores.
- */
 export const assertSlugNotIdShaped = function assertSlugNotIdShaped(slug: string): void {
   if (isIdShapedSlug(slug)) {
     throw new ValidationError(
@@ -86,32 +59,15 @@ export const assertSlugNotIdShaped = function assertSlugNotIdShaped(slug: string
   }
 }
 
-/*
- * PROJ-483: wiki_pages(workspace_id, slug) is unique among LIVE pages — surface a
- * structured ConflictError instead of letting the constraint throw a raw D1 error.
- * PROJ-496: the underlying unique index is now PARTIAL (`WHERE deleted_at IS NULL`,
- * 0051_wiki_trash.sql) so a trashed page's slug is immediately available again — this
- * check mirrors that by only considering live rows.
- */
 export const assertSlugAvailable = async function assertSlugAvailable(
-  orm: ReturnType<typeof drizzle<typeof schema>>,
+  db: D1Database,
   workspaceId: string,
   { slug, excludePageId }: { slug: string; excludePageId?: string },
 ): Promise<void> {
   if (RESERVED_WIKI_SLUGS.has(slug)) {
     throw new ValidationError(validationIssues([`Slug '${slug}' is reserved and cannot be used`]))
   }
-  const existing = await orm
-    .select({ id: schema.wikiPages.id })
-    .from(schema.wikiPages)
-    .where(
-      and(
-        eq(schema.wikiPages.workspaceId, workspaceId),
-        eq(schema.wikiPages.slug, slug),
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-    .get()
+  const existing = await findLiveWikiPageIdBySlugQuery.run(db, { slug, workspaceId })
   if (existing && existing.id !== excludePageId) {
     throw new ConflictError(`Slug '${slug}' is already in use`)
   }
@@ -119,25 +75,11 @@ export const assertSlugAvailable = async function assertSlugAvailable(
 
 const EMPTY_SUBTREE_HEIGHT = 0
 
-/*
- * PROJ-820: the height (in extra levels) of the subtree rooted at `pageId` — 0 for a
- * leaf, 1 if it has children, etc. Computed with a single workspace-scoped recursive
- * CTE rather than a per-level walk, since a move can carry an arbitrarily deep subtree
- * with it and we only need the max depth, not the shape.
- */
 const getSubtreeHeight = async function getSubtreeHeight(
   db: D1Database,
   pageId: string,
   workspaceId: string,
 ): Promise<number> {
-  /*
-   * PROJ-820 (post-review correction): a legacy row with a cyclic parent_id (pre-dating
-   * validateParentDepth, or written directly against D1) would otherwise make this
-   * recursive CTE never terminate — SQLite keeps joining back into the cycle forever.
-   * The depth bound below caps recursion at one level past what validateParentDepth would
-   * ever allow anyway, so a real (acyclic) subtree is never truncated, while a cycle stops
-   * after WIKI_MAX_NESTING_DEPTH + 1 steps instead of hanging until statement timeout.
-   */
   const row = await db
     .prepare(
       `WITH RECURSIVE subtree(id, depth) AS (
@@ -155,12 +97,6 @@ const getSubtreeHeight = async function getSubtreeHeight(
   return row?.maxDepth ?? EMPTY_SUBTREE_HEIGHT
 }
 
-/*
- * PROJ-820: the check must account for the new parent's depth PLUS the height of the
- * subtree being moved — a page with 3 levels of children moved under a level-3 parent
- * would otherwise land at 7 levels deep even though this function only ever "saw" the
- * single hop from parent to moved page.
- */
 const validateParentDepth = async function validateParentDepth(
   ctx: ServiceCtx,
   parentId: string,
@@ -192,8 +128,6 @@ const validateParentDepth = async function validateParentDepth(
     await visitParent(pid)
   }
   await visitParent(parentId)
-  /* The forbidPageId flag is only passed when moving an existing page (validateUpdatedPageParent) —
-   * a brand-new page (validateNewPageParent) has no subtree yet, so height is 0. */
   const subtreeHeight =
     Predicate.isNotNullish(forbidPageId) && String.isNonEmpty(forbidPageId)
       ? await getSubtreeHeight(ctx.db, forbidPageId, ctx.workspaceId)
@@ -209,24 +143,13 @@ const sameWikiProject = function sameWikiProject(
 ): boolean {
   return left === right || (Predicate.isNullish(left) && Predicate.isNullish(right))
 }
+
 const validateNewPageParent = async function validateNewPageParent(
   ctx: ServiceCtx,
   parentId: string,
   projectId: string | null | undefined,
 ): Promise<void> {
-  const orm = drizzle(ctx.db, { schema })
-  const parentPage = await orm
-    .select({ id: schema.wikiPages.id, projectId: schema.wikiPages.projectId })
-    .from(schema.wikiPages)
-    .where(
-      and(
-        eq(schema.wikiPages.id, parentId),
-        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-        // PROJ-496: a page can't be (re)parented under a trashed page.
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-    .get()
+  const parentPage = await findLiveWikiParentQuery.run(ctx.db, { id: parentId, workspaceId: ctx.workspaceId })
   if (!parentPage) {
     throw new ValidationError(validationIssues(['Parent page not found in this workspace']))
   }
@@ -235,24 +158,13 @@ const validateNewPageParent = async function validateNewPageParent(
   }
   await validateParentDepth(ctx, parentId)
 }
+
 const validateUpdatedPageParent = async function validateUpdatedPageParent(
   ctx: ServiceCtx,
   parentId: string,
   page: Readonly<{ id: string; projectId: string | null }>,
 ): Promise<void> {
-  const orm = drizzle(ctx.db, { schema })
-  const parentPage = await orm
-    .select({ id: schema.wikiPages.id, projectId: schema.wikiPages.projectId })
-    .from(schema.wikiPages)
-    .where(
-      and(
-        eq(schema.wikiPages.id, parentId),
-        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-        // PROJ-496: a page can't be (re)parented under a trashed page.
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-    .get()
+  const parentPage = await findLiveWikiParentQuery.run(ctx.db, { id: parentId, workspaceId: ctx.workspaceId })
   if (!parentPage) {
     throw new ValidationError(validationIssues(['Parent page not found in this workspace']))
   }
@@ -276,13 +188,12 @@ export const authorizeWikiPageUpdate = async function authorizeWikiPageUpdate(
   ctx: ServiceCtx,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
   { baseRevision, parent }: { baseRevision?: PageRevision; parent?: ParentMove },
-): Promise<{ now: number; orm: ReturnType<typeof drizzle<typeof schema>> }> {
+): Promise<{ now: number }> {
   await requireWikiWrite(ctx, page.projectId)
   const now = currentEpochSeconds()
-  const orm = drizzle(ctx.db, { schema })
   await assertNoUpdateConflict(ctx.db, page, baseRevision)
   if (parent?.kind === 'page') {
     await validateUpdatedPageParent(ctx, parent.parentId, page)
   }
-  return { now, orm }
+  return { now }
 }
