@@ -126,7 +126,7 @@ export default defineConfig({
       test: { command: 'vp test run', dependsOn: ['db:prepare'] },
       'test:workers': { command: 'vp test run --project workers', dependsOn: ['db:prepare'] },
       typecheck: {
-        cache: { input: [{ auto: true }, 'migrations/**'] },
+        cache: { input: [{ auto: true }, 'db/**', 'migrations/**'] },
         command: 'vp exec tsc -p tsconfig.reylo.json --noEmit --runExternalCode',
         dependsOn: ['db:prepare'],
       },

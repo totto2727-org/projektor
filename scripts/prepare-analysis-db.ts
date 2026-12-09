@@ -8,8 +8,6 @@ import type { ChildProcessSpawner } from 'effect/process'
 class PrepareAnalysisDbError extends Data.TaggedError('PrepareAnalysisDbError')<Readonly<{ message: string }>> {}
 
 const SUCCESS_EXIT_CODE = 0
-const MINUTES_PER_HOUR = 60
-const TIME_PART_WIDTH = 2
 const PROJECT_HANDLE = 'projektor-prepare'
 
 const collectSqlFiles = (
@@ -78,46 +76,24 @@ const emitSqlDeclarations = (
     )
   })
 
-const deployStagedMigrations = (
+const deployAnalysisDatabase = (
   root: string,
-  staging: string,
   database: string,
 ): Effect.Effect<
   void,
   PlatformError.PlatformError | PrepareAnalysisDbError,
-  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+  Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
   Effect.scoped(
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
       const paths = yield* Path.Path
-      const migrationsSource = paths.join(root, 'migrations')
-      const stagedMigrations = paths.join(staging, 'migrations')
-      const configPath = paths.join(staging, 'reylo-migrate.yaml')
-
-      yield* fs.makeDirectory(stagedMigrations, { recursive: true })
-      const entries = yield* fs.readDirectory(migrationsSource)
-      const files = entries.filter((name) => name.endsWith('.sql')).toSorted()
-
-      yield* Effect.forEach(files, (filename, index) => {
-        const hours = String(Math.floor(index / MINUTES_PER_HOUR)).padStart(TIME_PART_WIDTH, '0')
-        const minutes = String(index % MINUTES_PER_HOUR).padStart(TIME_PART_WIDTH, '0')
-        const timestamp = `20260101${hours}${minutes}00`
-        return fs.copyFile(
-          paths.join(migrationsSource, filename),
-          paths.join(stagedMigrations, `${timestamp}_${filename}`),
-        )
-      })
-
-      const relativeDatabase = paths.relative(staging, database)
-      yield* fs.writeFileString(configPath, `direct_url: file:${relativeDatabase}\ndir: .\n`)
-
+      const relativeDatabase = paths.relative(root, database)
       const child = yield* ChildProcess.make(
         process.execPath,
         [paths.join(root, 'node_modules/reylo/src/cli.js'), 'migrate', 'deploy', '--url', `file:${relativeDatabase}`],
         {
-          cwd: staging,
-          env: { REYLO_CONFIG: configPath },
+          cwd: root,
+          env: { REYLO_CONFIG: paths.join(root, 'reylo-migrate.yaml') },
           extendEnv: true,
           shell: false,
           stderr: 'inherit',
@@ -148,7 +124,7 @@ const run = Effect.scoped(
     const staging = yield* fs.makeTempDirectoryScoped({ directory: output, prefix: 'analysis-' })
     const database = paths.join(staging, 'analysis.sqlite')
 
-    yield* deployStagedMigrations(root, staging, database)
+    yield* deployAnalysisDatabase(root, database)
     yield* fs.rename(database, paths.join(output, 'analysis.sqlite'))
     yield* emitSqlDeclarations(root, paths.join(output, 'types'))
   }),
