@@ -3,10 +3,10 @@ import { Effect, Schema } from 'effect'
 import { decodeWith } from '#contracts/inputs/common.ts'
 import { SubmitFeedbackSchema } from '#contracts/inputs/feedback.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle } from '#db'
-import { feedback } from '#db/schema/feedback.ts'
+import { d1Commands, sqlNullable } from '#db/reylo.ts'
 
 import { commandUuid } from './command-uuid.ts'
+import insertFeedbackQuery from './sql/insert-feedback.sql'
 
 type FeedbackSubmission = typeof SubmitFeedbackSchema.Type
 
@@ -29,24 +29,19 @@ export const insertFeedbackRow = Effect.fn('insertFeedbackRow')(function* (
 ) {
   const id = yield* commandUuid
   const now = currentEpochSeconds()
-  yield* Effect.promise(async () =>
-    drizzle(db)
-      .insert(feedback)
-      .values({
-        id,
-        sourceId: source.id,
-        workspaceId: source.workspace_id,
-        projectId: source.project_id,
-        rating: input.rating,
-        ratingScale: input.ratingScale,
-        body: input.body,
-        submitterLabel: input.submitterLabel,
-        sourceUrl: input.sourceUrl,
-        appVersion: input.appVersion,
-        status: 'new',
-        createdAt: now,
-      })
-      .run(),
-  )
+  yield* d1Commands(db).run(insertFeedbackQuery, {
+    appVersion: sqlNullable(input.appVersion),
+    body: input.body,
+    createdAt: now,
+    id,
+    projectId: source.project_id,
+    rating: sqlNullable(input.rating),
+    ratingScale: sqlNullable(input.ratingScale),
+    sourceId: source.id,
+    sourceUrl: sqlNullable(input.sourceUrl),
+    status: 'new',
+    submitterLabel: sqlNullable(input.submitterLabel),
+    workspaceId: source.workspace_id,
+  })
   return id
 })

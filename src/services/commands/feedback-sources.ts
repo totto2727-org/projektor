@@ -12,14 +12,14 @@ import {
 } from '#contracts/inputs/feedback.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle } from '#db'
-import { feedbackSources } from '#db/schema/feedback.ts'
+import { d1Commands, sqlNullable } from '#db/reylo.ts'
 import * as feedbackQueries from '#services/feedback.ts'
 
 import { assertProjectAccess, isWorkspaceAdmin, requireProjectInWorkspace } from './access.ts'
 import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError } from './errors.ts'
 import { readFeedbackOrigins } from './feedback-source-origins.ts'
+import insertFeedbackSourceQuery from './sql/insert-feedback-source.sql'
 import type { ServiceCtx } from './types.ts'
 
 const ACTIVE_SOURCE_FLAG = 1
@@ -113,23 +113,18 @@ export const createFeedbackSource = Effect.fn('createFeedbackSource')(function* 
   const id = yield* commandUuid
   const now = currentEpochSeconds()
 
-  yield* Effect.promise(async () =>
-    drizzle(ctx.db)
-      .insert(feedbackSources)
-      .values({
-        id,
-        tokenHash,
-        workspaceId: ctx.workspaceId,
-        projectId,
-        name,
-        description,
-        isActive: ACTIVE_SOURCE_FLAG,
-        allowedOrigins: Predicate.isNotNullish(allowedOrigins) ? JSON.stringify(allowedOrigins) : undefined,
-        createdBy: ctx.userId,
-        createdAt: now,
-      })
-      .run(),
-  )
+  yield* d1Commands(ctx.db).run(insertFeedbackSourceQuery, {
+    allowedOrigins: sqlNullable(Predicate.isNotNullish(allowedOrigins) ? JSON.stringify(allowedOrigins) : undefined),
+    createdAt: now,
+    createdBy: ctx.userId,
+    description: sqlNullable(description),
+    id,
+    isActive: ACTIVE_SOURCE_FLAG,
+    name,
+    projectId,
+    tokenHash,
+    workspaceId: ctx.workspaceId,
+  })
 
   return { id, token }
 }, Effect.uninterruptible)
