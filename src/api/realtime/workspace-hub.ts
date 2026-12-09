@@ -29,6 +29,15 @@ const subscriptionFilters = Schema.Struct({
 })
 export type SubscriptionFilters = typeof subscriptionFilters.Type
 
+const RealtimeEventSchema = Schema.Struct({
+  type: Schema.String,
+  workspaceId: Schema.String,
+  projectId: Schema.optional(Schema.NullOr(Schema.String)),
+  data: Schema.Unknown,
+  timestamp: Schema.Finite,
+})
+const decodeRealtimeEvent = Schema.decodeEffect(Schema.fromJsonString(RealtimeEventSchema))
+
 interface BroadcastRecipient {
   ws: WebSocket
   attachment: SocketAttachment
@@ -164,10 +173,11 @@ export class WorkspaceHub {
 
   private handleBroadcastRequest(request: Request): Effect.Effect<Response> {
     return Effect.gen({ self: this }, function* () {
-      const event = yield* Effect.tryPromise({
-        try: async () => request.json<RealtimeEvent>(),
+      const raw = yield* Effect.tryPromise({
+        try: async () => request.text(),
         catch: (error) => error,
       })
+      const event = yield* decodeRealtimeEvent(raw)
       const result = yield* this.broadcastEffect(event)
       return Response.json(result, { headers: { 'Content-Type': 'application/json' } })
     }).pipe(

@@ -267,8 +267,13 @@ const wrapCallsWithBudget = function wrapCallsWithBudget<T extends object>(targe
   })
 }
 
-const loadCursor = Effect.fn('loadCursor')(function* (kv: KVNamespace): Effect.fn.Return<string[] | undefined> {
-  const raw = yield* Effect.promise(async () => kv.get(WIKI_TRASH_PURGE_CURSOR_KV_KEY))
+const loadCursor = Effect.fn('loadCursor')(function* (
+  kv: KVNamespace,
+): Effect.fn.Return<string[] | undefined, unknown> {
+  const raw = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => kv.get(WIKI_TRASH_PURGE_CURSOR_KV_KEY),
+  })
   if (Predicate.isNullish(raw) || String.isEmpty(raw)) {
     return undefined
   }
@@ -331,28 +336,42 @@ const drainWikiTrashQueue = Effect.fn('drainWikiTrashQueue')(function* (
 
 export const purgeAllWorkspacesExpiredWikiPages = Effect.fn('purgeAllWorkspacesExpiredWikiPages')(function* (
   env: CoreEnvironment,
-) {
-  const budget: SubrequestBudget = { limit: WIKI_TRASH_SUBREQUEST_BUDGET, used: 0 }
-  const kv = wrapCallsWithBudget(env.KV, budget)
-  const cursor = yield* loadCursor(kv)
-  const { results } = yield* Effect.promise(async () =>
-    wrapD1WithBudget(env.DB, budget)
-      .prepare('SELECT DISTINCT workspace_id AS id FROM wiki_pages WHERE deleted_at IS NOT NULL AND deleted_at < ?')
-      .bind(currentEpochSeconds() - WIKI_TRASH_RETENTION_SECONDS)
-      .all<{ id: string }>(),
+): Effect.fn.Return<void> {
+  const outcome = yield* Effect.result(
+    Effect.gen(function* () {
+      const budget: SubrequestBudget = { limit: WIKI_TRASH_SUBREQUEST_BUDGET, used: 0 }
+      const kv = wrapCallsWithBudget(env.KV, budget)
+      const cursor = yield* loadCursor(kv)
+      const { results } = yield* Effect.tryPromise({
+        catch: identity,
+        try: async () =>
+          wrapD1WithBudget(env.DB, budget)
+            .prepare(
+              'SELECT DISTINCT workspace_id AS id FROM wiki_pages WHERE deleted_at IS NOT NULL AND deleted_at < ?',
+            )
+            .bind(currentEpochSeconds() - WIKI_TRASH_RETENTION_SECONDS)
+            .all<{ id: string }>(),
+      })
+      const remaining = [...new Set([...(cursor ?? []), ...results.map((row) => row.id)])]
+      const { purged, failedWorkspaces } = yield* drainWikiTrashQueue(env, remaining, budget)
+      yield* Effect.tryPromise({
+        catch: identity,
+        try: async () =>
+          Array.isArrayEmpty(remaining)
+            ? kv.delete(WIKI_TRASH_PURGE_CURSOR_KV_KEY)
+            : kv.put(WIKI_TRASH_PURGE_CURSOR_KV_KEY, JSON.stringify({ workspaceIds: remaining })),
+      })
+      hostDiagnostics.log('scheduled wiki trash purge complete', {
+        purgedWorkspaces: purged,
+        failedWorkspaces: failedWorkspaces.size,
+        remainingWorkspaces: remaining.length,
+        subrequestsUsed: budget.used,
+      })
+    }),
   )
-  const remaining = [...new Set([...(cursor ?? []), ...results.map((row) => row.id)])]
-  const { purged, failedWorkspaces } = yield* drainWikiTrashQueue(env, remaining, budget)
-  const cursorWrite = Array.isArrayEmpty(remaining)
-    ? kv.delete(WIKI_TRASH_PURGE_CURSOR_KV_KEY)
-    : kv.put(WIKI_TRASH_PURGE_CURSOR_KV_KEY, JSON.stringify({ workspaceIds: remaining }))
-  yield* Effect.promise(async () => cursorWrite)
-  hostDiagnostics.log('scheduled wiki trash purge complete', {
-    purgedWorkspaces: purged,
-    failedWorkspaces: failedWorkspaces.size,
-    remainingWorkspaces: remaining.length,
-    subrequestsUsed: budget.used,
-  })
+  if (Result.isFailure(outcome)) {
+    hostDiagnostics.error('scheduled wiki trash purge failed', { error: outcome.failure })
+  }
 })
 
 /**

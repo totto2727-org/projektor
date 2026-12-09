@@ -54,7 +54,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
             const principal = yield* resolveCorePrincipal(actor, env)
             requireCoreCapability(principal, 'read')
             if (principal.auth.kind !== 'human' || !['access', 'dev'].includes(principal.auth.method)) {
-              throw coreFailure(HTTP_FORBIDDEN, 'Connector authorization requires a signed-in browser session')
+              return yield* coreFailure(HTTP_FORBIDDEN, 'Connector authorization requires a signed-in browser session')
             }
             return Option.fromNullishOr(
               yield* Effect.tryPromise({

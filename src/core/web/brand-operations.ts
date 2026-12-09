@@ -6,6 +6,7 @@ import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { WorkspaceBrand } from '#contracts/web-brand.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreReply } from '#core/contract.ts'
+import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 
 import { loadBrowserScope } from './authentication.ts'
@@ -34,7 +35,9 @@ export const makeBrandHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, n
           return yield* coreFailure(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
         }
         const { workspace } = scope.selection
-        return yield* getWorkspaceBrand({ db: env.DB, workspaceId: workspace.id }, workspace.slug)
+        return yield* getWorkspaceBrand({ db: env.DB, workspaceId: workspace.id }, workspace.slug).pipe(
+          Effect.mapError(publicDomainFailure),
+        )
       }),
     ),
 })

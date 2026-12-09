@@ -32,18 +32,18 @@ interface OAuthEnvironment {
 }
 type PurgeProvider = Pick<OAuthProvider<OAuthEnvironment>, 'purgeExpiredData'>
 
-const continuation = function continuation(value: unknown): Continuation {
+const continuation = function continuation(value: unknown): Effect.Effect<Continuation, OAuthPurgeError> {
   if (Predicate.isNullish(value)) {
-    return { phase: 'grants' }
+    return Effect.succeed({ phase: 'grants' })
   }
   if (Predicate.isObjectOrArray(value)) {
     const phase: unknown = Reflect.get(value, 'phase')
     const cursor: unknown = Reflect.get(value, 'cursor')
     if ((phase === 'grants' || phase === 'tokens') && (Predicate.isNullish(cursor) || Predicate.isString(cursor))) {
-      return isNonEmptyText(cursor) ? { phase, cursor } : { phase }
+      return Effect.succeed(isNonEmptyText(cursor) ? { phase, cursor } : { phase })
     }
   }
-  throw new OAuthPurgeError({ message: 'Invalid OAuth purge continuation' })
+  return Effect.fail(new OAuthPurgeError({ message: 'Invalid OAuth purge continuation' }))
 }
 
 /**
@@ -59,7 +59,7 @@ export const purgeOAuthPage = Effect.fn('purgeOAuthPage')(function* (
   env: OAuthEnvironment & { KV: KVNamespace },
   provider: PurgeProvider,
 ): Effect.fn.Return<Types.Simplify<PurgePageResult>, unknown> {
-  const previous = continuation(
+  const previous = yield* continuation(
     yield* Effect.tryPromise({
       catch: identity,
       try: async () => env.KV.get(OAUTH_PURGE_STATE_KEY, 'json'),
