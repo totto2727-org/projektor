@@ -1,12 +1,12 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedFixture, seedMember, seedUser, seedWorkspace } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import {
   HOST,
   CLIENT_REDIRECT,
@@ -48,6 +48,7 @@ const requireConsentSecret = async ({
   env.JWT_SECRET = ''
   try {
     const res = await fetchConsentPage(browser, { email, workspaceId })
+
     expect(res.status).toBe(500)
     await expect(res.text()).resolves.toContain('JWT_SECRET')
   } finally {
@@ -74,19 +75,14 @@ const rejectCrossWorkspaceHeaders = async ({ browser }: OAuthTestContext): Promi
 
   const res = await fetchNativeApi(
     `${HOST}/mcp/${first.id}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      { name: 'list_projects' },
       {
         Authorization: `Bearer ${tokens.access_token}`,
         'Content-Type': 'application/json',
         'X-Workspace-Slug': second.slug,
       },
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { name: 'list_projects', arguments: {} },
-      }),
     ),
   )
 
@@ -109,11 +105,7 @@ const challengeAnonymousMcpClient = async ({ browser }: OAuthTestContext): Promi
   const fixture = await seedFixture()
   const res = await fetchNativeApi(
     `${HOST}/mcp/${fixture.workspace.id}`,
-    requestOptionsWithBody(
-      'POST',
-      browserHeaders(browser, { 'Content-Type': 'application/json' }),
-      JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'initialize' }),
-    ),
+    nativeMcpRequest('server/discover', undefined, browserHeaders(browser, { 'Content-Type': 'application/json' })),
   )
 
   expect(res.status).toBe(401)
@@ -174,11 +166,13 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test<ConsentTestContext>('does not name a redirect origin on a page with no form to submit', async (context) => {
       expect.hasAssertions()
+
       await omitUnusedRedirectOrigin(context)
     })
 
     test<ConsentTestContext>('refuses to process consent at all when JWT_SECRET is unset', async (context) => {
       expect.hasAssertions()
+
       await requireConsentSecret(context)
     })
   })
@@ -186,6 +180,7 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('workspace confinement survives a header that says otherwise', () => {
     test<OAuthTestContext>('403s an OAuth token aimed at its own workspace but labelled as another', async (context) => {
       expect.hasAssertions()
+
       await rejectCrossWorkspaceHeaders(context)
     })
   })
@@ -193,11 +188,13 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('existing credentials are untouched by the provider', () => {
     test('a pk_ API token still reaches the MCP endpoint', async () => {
       expect.hasAssertions()
+
       await acceptExistingApiToken()
     })
 
     test<OAuthTestContext>("an unauthenticated MCP request still gets projektor's own 401 challenge", async (context) => {
       expect.hasAssertions()
+
       await challengeAnonymousMcpClient(context)
     })
   })

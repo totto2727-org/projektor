@@ -1,5 +1,4 @@
-import { Predicate, String } from 'effect'
-import { z } from 'zod'
+import { Predicate, Schema, String } from 'effect'
 
 /**
  * Capabilities an API token can be granted (PROJ-17).
@@ -7,8 +6,8 @@ import { z } from 'zod'
  * - "write": mutating access (implies "read").
  * - "*": full access (read + write); convenient default.
  */
-export const ScopeSchema = z.enum(['read', 'write', '*'])
-export type Scope = z.infer<typeof ScopeSchema>
+export const ScopeSchema = Schema.Literals(['read', 'write', '*'])
+export type Scope = typeof ScopeSchema.Type
 
 /** The capability a given request requires. */
 export type Capability = 'read' | 'write'
@@ -23,14 +22,15 @@ export type Capability = 'read' | 'write'
  * @param {Capability} required The capability the operation requires.
  * @returns {boolean} Whether the token grants the capability.
  */
-export const tokenAllows = function tokenAllows(scopes: Readonly<string[]>, required: Capability): boolean {
-  if (scopes.includes('*')) {
+export const tokenAllows = function tokenAllows(scopes: Iterable<string>, required: Capability): boolean {
+  const scopeSet = new Set(scopes)
+  if (scopeSet.has('*')) {
     return true
   }
   if (required === 'write') {
-    return scopes.includes('write')
+    return scopeSet.has('write')
   }
-  return scopes.includes('read') || scopes.includes('write')
+  return scopeSet.has('read') || scopeSet.has('write')
 }
 
 /**
@@ -117,20 +117,19 @@ export const OAUTH_SCOPE_WRITE = 'projektor:write'
 export const OAUTH_SCOPES_SUPPORTED = [OAUTH_SCOPE_READ, OAUTH_SCOPE_WRITE] as const
 
 /**
- * Map an OAuth wire scope to the capability it grants, or null if it is not one
+ * Map an OAuth wire scope to the capability it grants, or undefined if it is not one
  * we issue. Fail-closed, same as tokenAllows(): an unrecognized scope grants
  * nothing rather than being silently treated as read.
  *
  * @param {string} scope The scope supplied by the OAuth provider.
- * @returns {Capability | null} The granted capability or the existing null sentinel.
+ * @returns {Capability | undefined} The granted capability, if any.
  */
-export const capabilityForOAuthScope = function capabilityForOAuthScope(scope: string): Capability | null {
+export const capabilityForOAuthScope = function capabilityForOAuthScope(scope: string): Capability | undefined {
   if (scope === OAUTH_SCOPE_READ) {
     return 'read'
   }
   if (scope === OAUTH_SCOPE_WRITE) {
     return 'write'
   }
-  // oxlint-disable-next-line unicorn/no-null -- Existing OAuth scope callers and compatibility tests use null for unrecognized scopes.
-  return null
+  return undefined
 }

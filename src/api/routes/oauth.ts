@@ -1,14 +1,15 @@
 import type { AuthRequest, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 import { AuthorizationError } from '@cloudflare/workers-oauth-provider'
-import { Predicate, Result } from 'effect'
-import { Hono } from 'hono'
-import type { Context } from 'hono'
-import { makeCoreClient } from 'projektor/core-client'
+import { Data, Effect, Option, Predicate, Result, Schema } from 'effect'
+import { HttpIncomingMessage, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
+import type { CorePublicError } from 'projektor/core-client'
 
+import { authenticatedRoute } from '#api/http/route.ts'
+import type { IdentityInput } from '#api/http/route.ts'
 import type { AuthUser } from '#api/middleware/auth.ts'
 import { isPublicViewer } from '#api/middleware/auth.ts'
 import { signConsentToken, verifyConsentToken } from '#api/oauth/consent-token.ts'
-import { apiReply } from '#api/services/reply.ts'
 import { ApiConsentWorkspace } from '#contracts/api-public.ts'
 import {
   HTTP_BAD_REQUEST,
@@ -18,6 +19,7 @@ import {
   HTTP_FOUND,
 } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import type { ConsentWorkspace } from '#contracts/oauth-consent.ts'
 import {
   describeScope,
   isLoopbackOnlyClient,
@@ -26,7 +28,6 @@ import {
   relyingPartyHost,
 } from '#contracts/oauth-consent.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import type { HonoEnv } from '#types'
 
 /*
  * PROJ-656: the consent screen.
@@ -45,12 +46,14 @@ import type { HonoEnv } from '#types'
  * and an unstyled flash on the most security-sensitive page in the product.
  */
 
-type OAuthHonoEnv = HonoEnv & { Bindings: HonoEnv['Bindings'] & { OAUTH_PROVIDER: OAuthHelpers } }
+class OAuthHelpersUnavailable extends Data.TaggedError('OAuthHelpersUnavailable')<{ message: string }> {}
 
-export const oauthRouter = new Hono<OAuthHonoEnv>()
-
-const helpers = function helpers(httpContext: Context<OAuthHonoEnv>): OAuthHelpers {
-  return httpContext.env.OAUTH_PROVIDER
+const helpers = function helpers(httpContext: IdentityInput): OAuthHelpers {
+  const provider = httpContext.env.OAUTH_PROVIDER
+  if (Predicate.isNullish(provider)) {
+    throw new OAuthHelpersUnavailable({ message: 'OAuth provider helpers are unavailable' })
+  }
+  return provider
 }
 
 /*
@@ -186,16 +189,15 @@ const ERROR_PAGES = {
 } as const
 
 const errorPage = function errorPage(
-  httpContext: Context<OAuthHonoEnv>,
   kind: keyof typeof ERROR_PAGES,
   detail: string = ERROR_PAGES[kind].detail ?? '',
-): Response {
+): HttpServerResponse.HttpServerResponse {
   const { heading, status } = ERROR_PAGES[kind]
-  return httpContext.html(
-    page(heading, `<h1>${escapeHtml(heading)}</h1><p>${escapeHtml(detail)}</p>`),
+  return HttpServerResponse.text(page(heading, `<h1>${escapeHtml(heading)}</h1><p>${escapeHtml(detail)}</p>`), {
     status,
-    consentHeaders(),
-  )
+    contentType: 'text/html; charset=utf-8',
+    headers: consentHeaders(),
+  })
 }
 
 /**
@@ -208,16 +210,14 @@ const errorPage = function errorPage(
  * URI has been checked, and redirecting is not merely safe but required: a client left
  * waiting on a callback that never arrives shows the user a hung tab, not an error.
  *
- * @param {Context<OAuthHonoEnv>} httpContext Request context used to send the error response.
  * @param {AuthorizationError} err Provider failure with any validated redirect URI and OAuth parameters.
  * @returns {Response} A redirect to the validated callback or a local bad-request page.
  */
 const authorizationFailure = function authorizationFailure(
-  httpContext: Context<OAuthHonoEnv>,
   err: AuthorizationError,
-): Response {
+): HttpServerResponse.HttpServerResponse {
   if (!isNonEmptyText(err.redirectUri)) {
-    return errorPage(httpContext, 'invalidAuthorizationRequest', err.description)
+    return errorPage('invalidAuthorizationRequest', err.description)
   }
   const url = new URL(err.redirectUri)
   url.searchParams.set('error', err.code)
@@ -232,7 +232,7 @@ const authorizationFailure = function authorizationFailure(
   if (isNonEmptyText(err.issuer)) {
     url.searchParams.set('iss', err.issuer)
   }
-  return httpContext.redirect(url.toString(), HTTP_FOUND)
+  return HttpServerResponse.redirect(url, { status: HTTP_FOUND })
 }
 
 /**
@@ -246,31 +246,25 @@ const authorizationFailure = function authorizationFailure(
  * and no Cloudflare Access has nobody who can authorize a connector, and must say so
  * rather than silently issuing a grant as the public viewer.
  *
- * @param {Context<OAuthHonoEnv>} httpContext Request context containing the authenticated identity.
+ * @param {IdentityInput} httpContext Request context containing the authenticated identity.
  * @returns {AuthUser | undefined} The Access or development user who can consent, or undefined for other identities.
  */
-const consentingUser = function consentingUser(httpContext: Context<OAuthHonoEnv>): AuthUser | undefined {
-  if (httpContext.get('authKind') === 'human') {
-    const auth = httpContext.get('auth')
-    if (Predicate.hasProperty(auth, 'method') && (auth.method === 'access' || auth.method === 'dev')) {
-      const user = httpContext.get('user') as AuthUser | undefined
-      if (user && !isPublicViewer(user)) {
-        return user
-      }
-    }
+const consentingUser = function consentingUser(httpContext: IdentityInput): AuthUser | undefined {
+  const { auth, user } = httpContext.identity.principal
+  if (auth.kind === 'human' && (auth.method === 'access' || auth.method === 'dev') && !isPublicViewer(user)) {
+    return user
   }
   return undefined
 }
 
-const consentWorkspace = async function consentWorkspace(
-  httpContext: Context<OAuthHonoEnv>,
+const consentWorkspace = (
+  httpContext: IdentityInput,
   workspaceId: string,
-): Promise<typeof ApiConsentWorkspace.Type> {
-  return apiReply(
+): Effect.Effect<Option.Option<ConsentWorkspace>, CorePublicError> =>
+  decodeCoreReply(
     ApiConsentWorkspace,
-    makeCoreClient(httpContext.env.CORE).apiConsentWorkspace(httpContext.get('coreActor'), workspaceId),
+    makeCoreClient(httpContext.env.CORE).apiConsentWorkspace(httpContext.identity.actor, workspaceId),
   )
-}
 
 const consentAuthorizationError = (failure: OAuthRequestError, request: AuthRequest): AuthorizationError =>
   new AuthorizationError(failure.code, {
@@ -280,65 +274,55 @@ const consentAuthorizationError = (failure: OAuthRequestError, request: AuthRequ
     issuer: request.issuer,
   })
 
-const readAuthorizationRequest = async function readAuthorizationRequest(
-  httpContext: Context<OAuthHonoEnv>,
-): Promise<AuthRequest | Response> {
+const readAuthorizationRequest = (
+  httpContext: IdentityInput,
+): Effect.Effect<AuthRequest | HttpServerResponse.HttpServerResponse> =>
   /* The parseAuthRequest function is also the client and redirect-URI validator: it resolves the
    * client (fetching and checking the CIMD document for a URL client_id) and rejects
    * a redirect_uri the client has not registered. Everything after this point can
    * therefore trust authRequest.redirectUri. */
-  try {
-    return await helpers(httpContext).parseAuthRequest(httpContext.req.raw)
-  } catch (error) {
-    if (error instanceof AuthorizationError) {
-      return authorizationFailure(httpContext, error)
-    }
-    return errorPage(
-      httpContext,
-      'unknownApplication',
-      `The application could not be verified: ${globalThis.String(error)}`,
-    )
-  }
-}
+  Effect.tryPromise({
+    try: async () => helpers(httpContext).parseAuthRequest(httpContext.request),
+    catch: (error) => error,
+  }).pipe(
+    Effect.match({
+      onSuccess: (authRequest) => authRequest,
+      onFailure: (error) =>
+        error instanceof AuthorizationError
+          ? authorizationFailure(error)
+          : errorPage('unknownApplication', `The application could not be verified: ${globalThis.String(error)}`),
+    }),
+  )
 
 const readConsentRequest = function readConsentRequest(
-  httpContext: Context<OAuthHonoEnv>,
   authRequest: AuthRequest,
-): ReturnType<typeof parseConsentRequest> | Response {
+): ReturnType<typeof parseConsentRequest> | HttpServerResponse.HttpServerResponse {
   const parsed = Result.try(() => parseConsentRequest(authRequest))
   if (Result.isFailure(parsed)) {
     const error = parsed.failure
     if (!(error instanceof OAuthRequestError)) {
       throw error
     }
-    return authorizationFailure(httpContext, consentAuthorizationError(error, authRequest))
+    return authorizationFailure(consentAuthorizationError(error, authRequest))
   }
   return parsed.success
 }
 
-const renderConsent = async function renderConsent(
-  httpContext: Context<OAuthHonoEnv>,
-  {
-    user,
-    signingKey,
-    authRequest,
-    consent,
-    client,
-    workspace,
-  }: {
-    user: AuthUser
-    signingKey: string
-    authRequest: AuthRequest
-    consent: ReturnType<typeof parseConsentRequest>
-    client: NonNullable<Awaited<ReturnType<OAuthHelpers['lookupClient']>>>
-    workspace: NonNullable<typeof ApiConsentWorkspace.Type>
-  },
-): Promise<Response> {
-  const token = await signConsentToken(
-    { userId: user.id, workspaceId: workspace.id, scopes: consent.scopes, authRequest },
-    signingKey,
-  )
-
+const renderConsent = function renderConsent({
+  user,
+  token,
+  authRequest,
+  consent,
+  client,
+  workspace,
+}: {
+  user: AuthUser
+  token: string
+  authRequest: AuthRequest
+  consent: ReturnType<typeof parseConsentRequest>
+  client: NonNullable<Awaited<ReturnType<OAuthHelpers['lookupClient']>>>
+  workspace: ConsentWorkspace
+}): HttpServerResponse.HttpServerResponse {
   const host = relyingPartyHost(authRequest.clientId)
   const name = client.clientName ?? host
   /*
@@ -378,114 +362,149 @@ const renderConsent = async function renderConsent(
          identity
        }: <strong>${escapeHtml(host)}</strong>. The application's name is self-declared.</p>`,
   )
-  return httpContext.html(html, HTTP_OK, consentHeaders(authRequest.redirectUri))
+  return HttpServerResponse.text(html, {
+    status: HTTP_OK,
+    contentType: 'text/html; charset=utf-8',
+    headers: consentHeaders(authRequest.redirectUri),
+  })
 }
 
-oauthRouter.get('/authorize', async (httpContext) => {
-  const user = consentingUser(httpContext)
-  if (!user) {
-    return errorPage(httpContext, 'signInRequired')
+const ConsentForm = Schema.Struct({
+  consent_token: Schema.NonEmptyString,
+  decision: Schema.Literals(['approve', 'deny']),
+})
+const decodeConsent = HttpIncomingMessage.schemaBodyUrlParams(ConsentForm)
+const readConsentForm = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const mediaType = request.headers['content-type']?.split(';')[0]?.trim().toLowerCase()
+  if (mediaType !== 'application/x-www-form-urlencoded') {
+    return Option.none()
   }
-
-  const signingKey = httpContext.env.JWT_SECRET
-  if (!isNonEmptyText(signingKey)) {
-    return errorPage(httpContext, 'notConfigured')
-  }
-
-  const authRequest = await readAuthorizationRequest(httpContext)
-  if (authRequest instanceof Response) {
-    return authRequest
-  }
-
-  const consent = readConsentRequest(httpContext, authRequest)
-  if (consent instanceof Response) {
-    return consent
-  }
-
-  // Read back for display only — parseAuthRequest already validated it.
-  const client = await helpers(httpContext).lookupClient(authRequest.clientId)
-  if (!client) {
-    return errorPage(httpContext, 'unknownApplication')
-  }
-
-  const workspace = await consentWorkspace(httpContext, consent.workspaceId)
-  if (!workspace) {
-    /*
-     * Rendered locally, not redirected: whether this user is a member of that
-     * workspace is not the client's business, and an `access_denied` bounce would
-     * tell it. The human is the one who needs to know, and they are right here.
-     */
-    return errorPage(httpContext, 'workspaceUnavailable')
-  }
-
-  return renderConsent(httpContext, { user, signingKey, authRequest, consent, client, workspace })
+  return yield* decodeConsent(request).pipe(Effect.option)
 })
 
-oauthRouter.post('/authorize', async (httpContext) => {
-  const user = consentingUser(httpContext)
-  if (!user) {
-    return errorPage(httpContext, 'signInRequired')
-  }
+export const oauthRoutes = [
+  authenticatedRoute('GET', '/oauth/authorize', (httpContext) =>
+    Effect.gen(function* () {
+      const user = consentingUser(httpContext)
+      if (!user) {
+        return errorPage('signInRequired')
+      }
 
-  const signingKey = httpContext.env.JWT_SECRET
-  if (!isNonEmptyText(signingKey)) {
-    return errorPage(httpContext, 'notConfigured')
-  }
+      const signingKey = httpContext.env.JWT_SECRET
+      if (!isNonEmptyText(signingKey)) {
+        return errorPage('notConfigured')
+      }
 
-  const form = await httpContext.req.parseBody()
-  const submitted = Predicate.isString(form.consent_token) ? form.consent_token : ''
-  const payload = await verifyConsentToken(submitted, user.id, signingKey)
-  if (!payload) {
-    return errorPage(httpContext, 'expiredRequest')
-  }
+      const authRequest = yield* readAuthorizationRequest(httpContext)
+      if (HttpServerResponse.isHttpServerResponse(authRequest)) {
+        return authRequest
+      }
 
-  if (form.decision !== 'approve') {
-    /*
-     * Safe to redirect: this redirect_uri came out of parseAuthRequest, which
-     * validated it against the client's registered set, and the signature above
-     * proves it has not been altered since. Telling the client explicitly beats
-     * leaving it waiting on a callback that will never arrive.
-     */
-    return authorizationFailure(
-      httpContext,
-      new AuthorizationError('access_denied', {
-        description: 'The user declined the request',
-        redirectUri: payload.authRequest.redirectUri,
-        state: payload.authRequest.state,
-        issuer: payload.authRequest.issuer,
-      }),
-    )
-  }
+      const consent = readConsentRequest(authRequest)
+      if (HttpServerResponse.isHttpServerResponse(consent)) {
+        return consent
+      }
 
-  const workspace = await consentWorkspace(httpContext, payload.workspaceId)
-  if (!workspace) {
-    return errorPage(httpContext, 'workspaceUnavailable')
-  }
+      // Read back for display only — parseAuthRequest already validated it.
+      const client = yield* Effect.tryPromise({
+        try: async () => helpers(httpContext).lookupClient(authRequest.clientId),
+        catch: (error) => error,
+      })
+      if (!client) {
+        return errorPage('unknownApplication')
+      }
 
-  const { redirectTo } = await helpers(httpContext).completeAuthorization({
-    request: payload.authRequest,
-    userId: user.id,
-    metadata: { workspaceId: payload.workspaceId, consentedAt: currentEpochSeconds() },
-    scope: payload.scopes,
-    /*
-     * Carried on every request this grant authorizes; middleware/auth.ts turns it
-     * back into projektor's own user + workspace + scope context.
-     */
-    props: {
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      workspaceId: payload.workspaceId,
-      scopes: payload.scopes,
-      clientId: payload.authRequest.clientId,
-    },
-    /*
-     * The library defaults this to true, which would revoke the user's other grants
-     * for the same client. Grants here are per-workspace by design, so the default
-     * would mean connecting a second workspace silently disconnects the first.
-     */
-    revokeExistingGrants: false,
-  })
+      const workspace = yield* consentWorkspace(httpContext, consent.workspaceId)
+      if (Option.isNone(workspace)) {
+        /*
+         * Rendered locally, not redirected: whether this user is a member of that
+         * workspace is not the client's business, and an `access_denied` bounce would
+         * tell it. The human is the one who needs to know, and they are right here.
+         */
+        return errorPage('workspaceUnavailable')
+      }
 
-  return httpContext.redirect(redirectTo, HTTP_FOUND)
-})
+      const token = yield* signConsentToken(
+        { userId: user.id, workspaceId: workspace.value.id, scopes: consent.scopes, authRequest },
+        signingKey,
+      )
+      return renderConsent({ user, token, authRequest, consent, client, workspace: workspace.value })
+    }),
+  ),
+  authenticatedRoute('POST', '/oauth/authorize', (httpContext) =>
+    Effect.gen(function* () {
+      const user = consentingUser(httpContext)
+      if (!user) {
+        return errorPage('signInRequired')
+      }
+
+      const signingKey = httpContext.env.JWT_SECRET
+      if (!isNonEmptyText(signingKey)) {
+        return errorPage('notConfigured')
+      }
+
+      const form = yield* readConsentForm
+      if (Option.isNone(form)) {
+        return errorPage('expiredRequest')
+      }
+      const verified = yield* verifyConsentToken(form.value.consent_token, user.id, signingKey)
+      if (Option.isNone(verified)) {
+        return errorPage('expiredRequest')
+      }
+
+      const payload = verified.value
+      if (form.value.decision === 'deny') {
+        /*
+         * Safe to redirect: this redirect_uri came out of parseAuthRequest, which
+         * validated it against the client's registered set, and the signature above
+         * proves it has not been altered since. Telling the client explicitly beats
+         * leaving it waiting on a callback that will never arrive.
+         */
+        return authorizationFailure(
+          new AuthorizationError('access_denied', {
+            description: 'The user declined the request',
+            redirectUri: payload.authRequest.redirectUri,
+            state: payload.authRequest.state,
+            issuer: payload.authRequest.issuer,
+          }),
+        )
+      }
+
+      if (Option.isNone(yield* consentWorkspace(httpContext, payload.workspaceId))) {
+        return errorPage('workspaceUnavailable')
+      }
+
+      const { redirectTo } = yield* Effect.tryPromise({
+        try: async () =>
+          helpers(httpContext).completeAuthorization({
+            request: payload.authRequest,
+            userId: user.id,
+            metadata: { workspaceId: payload.workspaceId, consentedAt: currentEpochSeconds() },
+            scope: payload.scopes,
+            /*
+             * Carried on every request this grant authorizes; middleware/auth.ts turns it
+             * back into projektor's own user + workspace + scope context.
+             */
+            props: {
+              userId: user.id,
+              email: user.email,
+              name: user.name,
+              workspaceId: payload.workspaceId,
+              scopes: payload.scopes,
+              clientId: payload.authRequest.clientId,
+            },
+            /*
+             * The library defaults this to true, which would revoke the user's other grants
+             * for the same client. Grants here are per-workspace by design, so the default
+             * would mean connecting a second workspace silently disconnects the first.
+             */
+            revokeExistingGrants: false,
+          }),
+        catch: (error) => error,
+      })
+
+      return HttpServerResponse.redirect(redirectTo, { status: HTTP_FOUND })
+    }),
+  ),
+]

@@ -1,4 +1,4 @@
-import { WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
+import { WorkerEnvironment, WorkerExecutionContext } from '@alchemy.run/cloudflare/Workers'
 import { Cause, Predicate, Effect, Schema } from 'effect'
 
 import type { CoreEnv } from '#types/env.ts'
@@ -10,12 +10,12 @@ export type CoreEnvironment = Omit<CoreEnv, 'JWT_SECRET' | 'ASSETS'> &
     invocation?: Readonly<{ waitUntil: (promise: Promise<unknown>) => void }>
   }>
 
-export type CoreEnvironmentSource = Effect.Effect<CoreEnvironment, never, WorkerEnvironment | WorkerExecutionContext>
+export type CoreEnvironmentSource = Effect.Effect<CoreEnvironment, never, WorkerEnvironment>
 
-const hasMethods = function hasMethods(value: unknown, methods: Readonly<string[]>): boolean {
+const hasMethods = function hasMethods(value: unknown, methods: Iterable<string>): boolean {
   return (
     Predicate.isObjectOrArray(value) &&
-    methods.every((key) => key in value && Predicate.isFunction(Reflect.get(value, key)))
+    [...methods].every((key) => key in value && Predicate.isFunction(Reflect.get(value, key)))
   )
 }
 
@@ -83,7 +83,7 @@ export const isCoreEnvironment = function isCoreEnvironment(value: unknown): val
     'AGENT_SESSION_RETENTION_DAYS',
     'ACTIVITY_RETENTION_DAYS',
     'FILE_CLAIM_TTL_SECONDS',
-  ] satisfies Readonly<(keyof CoreEnvironment)[]>
+  ] satisfies (keyof CoreEnvironment)[]
   if (!optionalStrings.every((key) => isMissingBinding(get(key)) || Predicate.isString(get(key)))) {
     return false
   }

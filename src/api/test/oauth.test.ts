@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 
 import { runIndexedInOrder } from '#tests/run-effect.ts'
 
@@ -12,7 +12,7 @@ import {
   browserHeaders,
   accessJwt,
   seedOAuthClientId,
-  pkce,
+  PKCE,
   authorizeUrl,
   redirectLocation,
   exchange,
@@ -29,7 +29,7 @@ const rejectPublicViewerConsent = async ({ browser }: OAuthTestContext): Promise
    */
   env.PUBLIC_READ_ONLY = 'true'
   try {
-    const { challenge } = await pkce()
+    const { challenge } = PKCE
     const clientId = await seedOAuthClientId()
     const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
       headers: browserHeaders(browser),
@@ -45,7 +45,7 @@ const rejectPublicViewerConsent = async ({ browser }: OAuthTestContext): Promise
 const requireResource = async ({ browser }: OAuthTestContext): Promise<void> => {
   const jwt = await accessJwt(browser, 'resource-less@example.com')
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
 
   const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
     headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }),
@@ -57,7 +57,9 @@ const requireResource = async ({ browser }: OAuthTestContext): Promise<void> => 
    * so the client gets a real OAuth error instead of a callback that never fires.
    */
   expect(res.status).toBe(302)
+
   const location = redirectLocation(res)
+
   expect(location.origin + location.pathname).toBe(CLIENT_REDIRECT)
   expect(location.searchParams.get('error')).toBe('invalid_target')
   expect(location.searchParams.get('state')).toBe('opaque-state')
@@ -68,7 +70,7 @@ const requireResource = async ({ browser }: OAuthTestContext): Promise<void> => 
 const rejectNonMcpResource = async ({ browser }: OAuthTestContext): Promise<void> => {
   const jwt = await accessJwt(browser, 'wrong-shape@example.com')
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
 
   const res = await fetchNativeApi(authorizeUrl({ clientId, challenge, resource: `${HOST}/api/projects` }), {
     headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }),
@@ -84,7 +86,7 @@ const requireWorkspaceMembership = async ({ browser }: OAuthTestContext): Promis
   const other = await seedWorkspace()
   const jwt = await accessJwt(browser, outsider)
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
 
   const res = await fetchNativeApi(authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${other.id}` }), {
     headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': jwt }),
@@ -112,6 +114,7 @@ describe('oauth authorization and grant lifecycle', () => {
     ])('with registration metadata %j', (metadata) => {
       test<OAuthTestContext>('rejects metadata outside the public loopback flow', async ({ browser }) => {
         const response = await registerClient(browser, metadata)
+
         expect(response.status).toBe(400)
         await expect(response.json()).resolves.toMatchObject({ error: 'invalid_client_metadata' })
       })
@@ -121,23 +124,28 @@ describe('oauth authorization and grant lifecycle', () => {
       browser,
     }) => {
       expect.hasAssertions()
+
       await runIndexedInOrder(3, async (): Promise<void> => {
         const result = await registerClient(browser)
+
         expect(result.status).toBe(201)
       })
       const resolvedValue = await registerClient(browser)
+
       expect(resolvedValue.status).toBe(429)
+
       const response = await exchange(
         { grant_type: 'authorization_code', code: 'nope', client_id: 'nope' },
         browser.clientIp,
       )
+
       expect(response.status).toBe(401)
     })
   })
 
   describe('only a signed-in human reaches the consent screen', () => {
     test<OAuthTestContext>('401s an anonymous request', async ({ browser }) => {
-      const { challenge } = await pkce()
+      const { challenge } = PKCE
       const clientId = await seedOAuthClientId()
       const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
         headers: browserHeaders(browser),
@@ -153,7 +161,7 @@ describe('oauth authorization and grant lifecycle', () => {
        */
       const fixture = await seedFixture()
       const token = await seedToken(fixture.workspace.id, fixture.user.id)
-      const { challenge } = await pkce()
+      const { challenge } = PKCE
       const clientId = await seedOAuthClientId()
 
       const res = await fetchNativeApi(
@@ -167,6 +175,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test<OAuthTestContext>('refuses the shared PUBLIC_READ_ONLY viewer', async (context) => {
       expect.hasAssertions()
+
       await rejectPublicViewerConsent(context)
     })
   })
@@ -174,16 +183,19 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('the authorization request must name a workspace the user belongs to', () => {
     test<OAuthTestContext>('rejects a request with no resource parameter', async (context) => {
       expect.hasAssertions()
+
       await requireResource(context)
     })
 
     test<OAuthTestContext>('rejects a resource that is not an MCP endpoint', async (context) => {
       expect.hasAssertions()
+
       await rejectNonMcpResource(context)
     })
 
     test<OAuthTestContext>('refuses a workspace the signed-in user is not a member of', async (context) => {
       expect.hasAssertions()
+
       await requireWorkspaceMembership(context)
     })
   })

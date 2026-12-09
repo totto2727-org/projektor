@@ -1,5 +1,5 @@
 import { Predicate } from 'effect'
-import type { Context } from 'hono'
+import { HttpServerResponse } from 'effect/http'
 import { CorePublicError } from 'projektor/core-client'
 
 import {
@@ -18,46 +18,43 @@ import {
   HTTP_PAYLOAD_TOO_LARGE,
   HTTP_UNSUPPORTED_MEDIA_TYPE,
 } from '#contracts/http-status.ts'
-import type { HonoEnv } from '#types'
 
-export const serviceErrToResponse = function serviceErrToResponse(
-  httpContext: Context<HonoEnv>,
-  err: unknown,
-): Response {
+export const serviceErrToResponse = function serviceErrToResponse(err: unknown): HttpServerResponse.HttpServerResponse {
   if (err instanceof CorePublicError) {
-    if (Predicate.isNotNullish(err.retryAfter)) {
-      httpContext.header('Retry-After', String(err.retryAfter))
-    }
     const error = err.kind === 'validation' && Predicate.isNotNullish(err.details) ? err.details : err.message
-    const headers = new Headers(httpContext.res.headers)
-    headers.set('Content-Type', 'application/json')
-    return Response.json({ error, ...(err.kind === 'validation' ? {} : err.details) }, { status: err.status, headers })
+    return HttpServerResponse.jsonUnsafe(
+      { error, ...(err.kind === 'validation' ? undefined : err.details) },
+      {
+        status: err.status,
+        headers: Predicate.isNotNullish(err.retryAfter) ? { 'Retry-After': String(err.retryAfter) } : undefined,
+      },
+    )
   }
   if (err instanceof ValidationError) {
-    return httpContext.json({ error: err.issues }, HTTP_BAD_REQUEST)
+    return HttpServerResponse.jsonUnsafe({ error: err.issues }, { status: HTTP_BAD_REQUEST })
   }
   if (err instanceof NotFoundError) {
     /*
      * PROJ-490: structured not-found details (e.g. patch_wiki_page's currentHeadings)
      * are spread alongside `error`, same convention as ConflictError below.
      */
-    return httpContext.json({ error: err.message, ...err.details }, HTTP_NOT_FOUND)
+    return HttpServerResponse.jsonUnsafe({ error: err.message, ...err.details }, { status: HTTP_NOT_FOUND })
   }
   if (err instanceof ForbiddenError) {
-    return httpContext.json({ error: err.message }, HTTP_FORBIDDEN)
+    return HttpServerResponse.jsonUnsafe({ error: err.message }, { status: HTTP_FORBIDDEN })
   }
   if (err instanceof ConflictError) {
     /*
      * PROJ-484: structured conflicts (e.g. wiki's currentRevisionId + diff) are
      * spread alongside `error` so REST callers get them as plain top-level fields.
      */
-    return httpContext.json({ error: err.message, ...err.details }, HTTP_CONFLICT)
+    return HttpServerResponse.jsonUnsafe({ error: err.message, ...err.details }, { status: HTTP_CONFLICT })
   }
   if (err instanceof PayloadTooLargeError) {
-    return httpContext.json({ error: err.message }, HTTP_PAYLOAD_TOO_LARGE)
+    return HttpServerResponse.jsonUnsafe({ error: err.message }, { status: HTTP_PAYLOAD_TOO_LARGE })
   }
   if (err instanceof UnsupportedMediaTypeError) {
-    return httpContext.json({ error: err.message }, HTTP_UNSUPPORTED_MEDIA_TYPE)
+    return HttpServerResponse.jsonUnsafe({ error: err.message }, { status: HTTP_UNSUPPORTED_MEDIA_TYPE })
   }
   throw err
 }

@@ -1,7 +1,10 @@
+import { Effect } from 'effect'
+import { SecureRandom } from 'effect/crypto'
+
 import { encodeHexBytes } from '#contracts/hex.ts'
 
-export const randomHexToken = function randomHexToken(byteCount: number): string {
-  // oxlint-disable-next-line rules/no-raw-crypto -- Share-token issuance returns secure bytes synchronously and propagates getRandomValues quota errors.
-  const bytes = crypto.getRandomValues(new Uint8Array(byteCount))
-  return encodeHexBytes(bytes)
+export const randomHexToken = function randomHexToken(
+  byteCount: number,
+): Effect.Effect<string, never, SecureRandom.SecureRandom> {
+  return SecureRandom.SecureRandom.use((service) => service.randomBytes(byteCount)).pipe(Effect.map(encodeHexBytes))
 }

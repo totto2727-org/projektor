@@ -1,5 +1,5 @@
+import { expect, describe, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect, describe, test } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
@@ -32,7 +32,9 @@ const frontmatterMetadataCases: WikiCase[] = [
     async (): Promise<void> => {
       const { slug, token } = await seedWorkspaceFixture()
       const res = await postWikiPage({ content: RUNBOOK_CONTENT, title: 'Incident Runbook' }, authHeaders(token, slug))
+
       expect(res.status).toBe(201)
+
       const created = await readNativeJson(
         res,
         Schema.Struct({
@@ -45,6 +47,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         }),
       )
       const { type, tags, status, verifiedBy, owners, verifyInterval } = created
+
       expect({ type, tags, status, verifiedBy, owners, verifyInterval }).toStrictEqual({
         type: 'runbook',
         tags: ['ops', 'oncall'],
@@ -63,6 +66,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         type: Schema.String,
       })
       const page = await readNativeJson(getRes, pageShape)
+
       expect(page).toMatchObject({ status: 'current', type: 'runbook' })
       // Tags column comes back through drizzle's JSON mode as a real array on GET.
       expect(page.tags).toStrictEqual(['ops', 'oncall'])
@@ -80,13 +84,14 @@ const frontmatterMetadataCases: WikiCase[] = [
         ),
         WikiFrontmatterResponse,
       )
+
       expect(result.type).toBe('runbook')
       expect(result.tags).toStrictEqual(['ops', 'oncall'])
       expect(result.status).toBe('current')
     },
   ],
   [
-    'a page with no frontmatter gets empty/null metadata',
+    'a page without frontmatter omits unset fields and returns empty tags',
     async (): Promise<void> => {
       const { slug, token } = await seedWorkspaceFixture()
       const res = await postWikiPage(
@@ -96,14 +101,15 @@ const frontmatterMetadataCases: WikiCase[] = [
       const created = await readNativeJson(
         res,
         Schema.Struct({
-          status: Schema.Union([Schema.String, Schema.Null]),
+          status: Schema.optional(Schema.String),
           tags: Schema.Array(Schema.String).pipe(Schema.mutable),
-          type: Schema.Union([Schema.String, Schema.Null]),
+          type: Schema.optional(Schema.String),
         }),
       )
-      expect(created.type).toBeNull()
+
+      expect(created).not.toHaveProperty('type')
       expect(created.tags).toStrictEqual([])
-      expect(created.status).toBeNull()
+      expect(created).not.toHaveProperty('status')
     },
   ],
   /*
@@ -121,8 +127,11 @@ const frontmatterMetadataCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(res.status).toBe(201)
-      const created = await readNativeJson(res, Schema.Struct({ type: Schema.Union([Schema.String, Schema.Null]) }))
+
+      const created = await readNativeJson(res, Schema.Struct({ type: Schema.optional(Schema.String) }))
+
       expect(created.type).toBe('whitepaper')
     },
   ],
@@ -139,8 +148,9 @@ const frontmatterMetadataCases: WikiCase[] = [
           },
           authHeaders(token, slug),
         ),
-        Schema.Struct({ type: Schema.Union([Schema.String, Schema.Null]) }),
+        Schema.Struct({ type: Schema.optional(Schema.String) }),
       )
+
       expect(created.type).toBe('whitepaper')
     },
   ],
@@ -171,12 +181,14 @@ const frontmatterMetadataCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const listed = await readNativeJson(listRes, TitleListResponse)
+
       expect(listed.map((resultPage) => resultPage.title)).toStrictEqual(['Freeform Filter Whitepaper'])
 
       const searchRes = await fetchNativeApi('http://localhost/api/wiki/search?q=latency&type=whitepaper', {
         headers: authHeaders(token, slug),
       })
       const found = await readNativeJson(searchRes, TitleListResponse)
+
       expect(found.map((resultPage) => resultPage.title)).toStrictEqual(['Freeform Filter Whitepaper'])
 
       const mcpListed = mcpData(
@@ -187,6 +199,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         ),
         TitleListResponse,
       )
+
       expect(mcpListed.map((resultPage) => resultPage.title)).toStrictEqual(['Freeform Filter Whitepaper'])
     },
   ],
@@ -201,6 +214,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -215,6 +229,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -229,6 +244,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -243,6 +259,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -257,6 +274,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -271,6 +289,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -285,6 +304,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(res.status).toBe(400)
     },
   ],
@@ -299,8 +319,11 @@ const frontmatterMetadataCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(res.status).toBe(201)
+
       const created = await readNativeJson(res, Schema.Struct({ verifiedAt: Schema.Number }))
+
       expect(created.verifiedAt).toBe(1_700_000_000)
     },
   ],
@@ -337,6 +360,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         ),
         WikiFrontmatterResponse,
       )
+
       expect(page.type).toBe('adr')
       expect(page.status).toBe('deprecated')
       expect(page.tags).toStrictEqual([])
@@ -369,6 +393,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         ),
         WikiFrontmatterResponse,
       )
+
       expect(page.type).toBe('runbook')
       expect(page.status).toBe('current')
       expect(page.tags).toStrictEqual(['ops', 'oncall'])
@@ -397,6 +422,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         },
         authHeaders(token, slug),
       )
+
       expect(isMcpError(res)).toBe(false)
       expect(toolError(res)?.code).toBe('validation')
     },
@@ -418,12 +444,14 @@ const frontmatterMetadataCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const byTypeResults = await readNativeJson(byType, TitleListResponse)
+
       expect(byTypeResults.map((resultPage) => resultPage.title)).toStrictEqual(['Filter Adr'])
 
       const byStatus = await fetchNativeApi('http://localhost/api/wiki?status=current', {
         headers: authHeaders(token, slug),
       })
       const byStatusResults = await readNativeJson(byStatus, TitleListResponse)
+
       expect(byStatusResults.map((resultPage) => resultPage.title)).toStrictEqual(['Filter Runbook'])
     },
   ],
@@ -445,6 +473,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const results = await readNativeJson(res, TitleListResponse)
+
       expect(results.map((result) => result.title).toSorted()).toStrictEqual(['Tagged Frontend', 'Tagged Ops'])
     },
   ],
@@ -467,6 +496,7 @@ const frontmatterMetadataCases: WikiCase[] = [
         await mcpCall(workspaceId, { arguments: { tags: ['ops'] }, name: 'list_wiki_pages' }, authHeaders(token, slug)),
         TitleListResponse,
       )
+
       expect(result.map((resultPage) => resultPage.title)).toStrictEqual(['Mcp Tagged Ops'])
     },
   ],
@@ -495,8 +525,11 @@ const frontmatterMetadataCases: WikiCase[] = [
           headers: authHeaders(token, slug),
         },
       )
+
       expect(res.status).toBe(200)
+
       const results = await readNativeJson(res, TitleListResponse)
+
       expect(results.map((result) => result.title)).toStrictEqual(['Deploy Runbook'])
     },
   ],
@@ -504,31 +537,24 @@ const frontmatterMetadataCases: WikiCase[] = [
     'search results return tags/owners as arrays, same shape as list and get',
     async (): Promise<void> => {
       const { slug, token } = await seedWorkspaceFixture()
-      await postWikiPage({ content: RUNBOOK_CONTENT, title: 'Shape Runbook' }, authHeaders(token, slug))
-
-      const res = await fetchNativeApi('http://localhost/api/wiki/search?q=Runbook', {
-        headers: authHeaders(token, slug),
-      })
-      const resShape = Schema.Array(
+      const headers = authHeaders(token, slug)
+      const ownersTagsShape = Schema.Array(
         Schema.Struct({
           owners: Schema.Array(Schema.String).pipe(Schema.mutable),
           tags: Schema.Array(Schema.String).pipe(Schema.mutable),
         }),
       ).pipe(Schema.mutable)
-      const [hit] = await readNativeJson(res, resShape)
+      await postWikiPage({ content: RUNBOOK_CONTENT, title: 'Shape Runbook' }, headers)
+
+      const res = await fetchNativeApi('http://localhost/api/wiki/search?q=Runbook', { headers })
+      const [hit] = await readNativeJson(res, ownersTagsShape)
+
       expect(hit.tags).toStrictEqual(['ops', 'oncall'])
       expect(hit.owners).toStrictEqual(['alice', 'bob'])
 
-      const listRes = await fetchNativeApi('http://localhost/api/wiki?type=runbook', {
-        headers: authHeaders(token, slug),
-      })
-      const listResShape = Schema.Array(
-        Schema.Struct({
-          owners: Schema.Array(Schema.String).pipe(Schema.mutable),
-          tags: Schema.Array(Schema.String).pipe(Schema.mutable),
-        }),
-      ).pipe(Schema.mutable)
-      const [listed] = await readNativeJson(listRes, listResShape)
+      const listRes = await fetchNativeApi('http://localhost/api/wiki?type=runbook', { headers })
+      const [listed] = await readNativeJson(listRes, ownersTagsShape)
+
       expect(hit.tags).toStrictEqual(listed.tags)
       expect(hit.owners).toStrictEqual(listed.owners)
     },
@@ -537,41 +563,35 @@ const frontmatterMetadataCases: WikiCase[] = [
     'covers MCP search_wiki filters by type, parity with REST',
     async (): Promise<void> => {
       const { slug, token, workspaceId } = await seedWorkspaceFixture()
+      const headers = authHeaders(token, slug)
       await mcpCall(
         workspaceId,
         {
           arguments: { content: '---\ntype: runbook\n---\nwidget steps', title: 'Widget Runbook' },
           name: 'create_wiki_page',
         },
-        authHeaders(token, slug),
+        headers,
       )
       await mcpCall(
         workspaceId,
         { arguments: { content: '---\ntype: spec\n---\nwidget spec', title: 'Widget Spec' }, name: 'create_wiki_page' },
-        authHeaders(token, slug),
+        headers,
       )
-
       const result = mcpData(
-        await mcpCall(
-          workspaceId,
-          { arguments: { query: 'widget', type: 'spec' }, name: 'search_wiki' },
-          authHeaders(token, slug),
-        ),
+        await mcpCall(workspaceId, { arguments: { query: 'widget', type: 'spec' }, name: 'search_wiki' }, headers),
         TitleItemsResponse,
       )
+
       expect(result.items.map((item) => item.title)).toStrictEqual(['Widget Spec'])
     },
   ],
 ]
 
-/*
- * PROJ-488 (R6): YAML frontmatter parsed and denormalized into wiki_pages columns on
- * write, plus type/tags/status filtering on listWikiPages/searchWiki. REST/MCP parity
- * throughout — each behavior is exercised via both surfaces.
- */
+// PROJ-488 (R6): YAML frontmatter metadata + type/tags/status filtering across REST and MCP.
 describe('wiki frontmatter metadata (PROJ-488)', () => {
   test.for(frontmatterMetadataCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

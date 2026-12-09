@@ -1,19 +1,21 @@
-import { flattenError } from 'zod'
+import { Effect, Schema } from 'effect'
 
 import { GetCodeHeatmapSchema } from '#contracts/inputs/code-heatmap.ts'
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { getCodeHeatmap as queryCodeHeatmap } from '#services/code-heatmap.ts'
 import type { CodeHeatmap } from '#services/code-heatmap.ts'
 
-import { ValidationError } from './errors.ts'
 import { runProjectMetricQuery } from './project-metric-query.ts'
 import type { ServiceCtx } from './types.ts'
 
 export type { CodeHeatmapEntry, ContentionHeatmapEntry } from '#services/code-heatmap.ts'
 
-export const getCodeHeatmap = async function getCodeHeatmap(ctx: ServiceCtx, raw: unknown): Promise<CodeHeatmap> {
-  const result = GetCodeHeatmapSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  return runProjectMetricQuery(ctx, result.data, queryCodeHeatmap)
-}
+const decodeGetCodeHeatmap = Schema.decodeUnknownResult(GetCodeHeatmapSchema)
+
+export const getCodeHeatmap = Effect.fn('getCodeHeatmap')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<CodeHeatmap, unknown> {
+  const input = yield* decodeEffectWith(decodeGetCodeHeatmap, raw)
+  return yield* runProjectMetricQuery(ctx, input, queryCodeHeatmap)
+})

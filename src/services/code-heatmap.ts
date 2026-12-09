@@ -1,14 +1,11 @@
-import { Iterable } from 'effect'
-import type { Effect } from 'effect'
+import { Effect, Iterable } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
 
 import { readHeatmapClaims, readHeatmapConflicts } from './code-heatmap-source.ts'
 import type { HeatmapClaimRow, HeatmapConflictRow, HeatmapQueryScope } from './code-heatmap-source.ts'
-import { queryEffect } from './errors.ts'
-import type { DataQueryError } from './errors.ts'
+import { DataQueryError } from './errors.ts'
 
 const DEFAULT_HEATMAP_WINDOW_DAYS = 42
 const DEFAULT_HEATMAP_WINDOW_SECONDS = DEFAULT_HEATMAP_WINDOW_DAYS * SECONDS_PER_DAY
@@ -110,7 +107,7 @@ interface HeatmapPrefix {
  * how they extract the distinct id to count per group.
  */
 const groupItemsByNextSegment = function groupItemsByNextSegment<T extends { path: string }>(
-  items: Readonly<T[]>,
+  items: T[],
   { prefix, prefixWithSlash }: HeatmapPrefix,
   getId: (item: T) => string,
 ): Map<string, SegmentGroup> {
@@ -142,7 +139,7 @@ const groupItemsByNextSegment = function groupItemsByNextSegment<T extends { pat
 }
 
 const groupClaimsByNextSegment = function groupClaimsByNextSegment(
-  claims: Readonly<HeatmapClaimRow[]>,
+  claims: HeatmapClaimRow[],
   prefix: string,
 ): CodeHeatmapEntry[] {
   const prefixWithSlash = prefix ? `${prefix}/` : ''
@@ -164,7 +161,7 @@ const groupClaimsByNextSegment = function groupClaimsByNextSegment(
 }
 
 const groupConflictsByNextSegment = function groupConflictsByNextSegment(
-  conflicts: Readonly<HeatmapConflictRow[]>,
+  conflicts: HeatmapConflictRow[],
   prefix: string,
 ): ContentionHeatmapEntry[] {
   const prefixWithSlash = prefix ? `${prefix}/` : ''
@@ -246,7 +243,7 @@ const resolveHeatmapScope = function resolveHeatmapScope(
   }
 }
 
-const readCodeHeatmap = async function readCodeHeatmap({
+const readCodeHeatmap = Effect.fn('readCodeHeatmap')(function* ({
   db,
   now,
   range,
@@ -256,19 +253,18 @@ const readCodeHeatmap = async function readCodeHeatmap({
   now?: number
   range: CodeHeatmapRange
   workspaceId: string
-}): Promise<CodeHeatmap> {
+}): Effect.fn.Return<CodeHeatmap, DataQueryError> {
   const clock = now ?? currentEpochSeconds()
   const { projectId, since, until, prefix, mode } = range
-  const orm = drizzle(db, { schema })
   const scope = resolveHeatmapScope({ projectId, since, until }, workspaceId, clock)
   const resolvedMode = mode ?? 'claims'
   if (resolvedMode === 'contention') {
-    const conflicts = await readHeatmapConflicts(orm, scope)
+    const conflicts = yield* readHeatmapConflicts(db, scope)
     return buildContentionResult(conflicts, prefix, resolvedMode)
   }
-  const claims = await readHeatmapClaims(orm, scope)
+  const claims = yield* readHeatmapClaims(db, scope)
   return buildClaimsResult(claims, prefix, resolvedMode)
-}
+})
 
 // The caller validates input and authorizes project access before running this Effect.
 // oxlint-disable-next-line eslint/max-params -- The existing service contract accepts the database, workspace, range, and optional clock positionally.
@@ -278,5 +274,7 @@ export const getCodeHeatmap = function getCodeHeatmap(
   range: CodeHeatmapRange,
   now?: number,
 ): Effect.Effect<CodeHeatmap, DataQueryError> {
-  return queryEffect('getCodeHeatmap', readCodeHeatmap.bind(undefined, { db, now, range, workspaceId }))
+  return readCodeHeatmap({ db, now, range, workspaceId }).pipe(
+    Effect.mapError((failure) => new DataQueryError({ cause: failure.cause, operation: 'getCodeHeatmap' })),
+  )
 }

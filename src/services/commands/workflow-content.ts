@@ -99,10 +99,10 @@ has a few weeks of real data, not a fixed rule.
 OAuth grant) on the session. **A single agent per credential may omit the agent id** on
 \`claim_issue\`, \`heartbeat_agent\` and \`end_agent\`: with exactly one live session on the
 credential, that session is used. **Fleets that share a credential must pass the id** —
-several live sessions is ambiguous, and so is none; both are rejected with a hint to pass
-\`agentId\` from \`register_agent\`. Nothing is remembered per connection; the session is looked
-up from the credential on every call. \`release_issue\` is unchanged: an omitted \`agentId\` still
-releases the lease whoever holds it.
+several live sessions is ambiguous, and so is none. Pass the ID from \`register_agent\` as
+\`agentId\` to \`claim_issue\` or as \`id\` to \`heartbeat_agent\` and \`end_agent\`. Each call
+looks up the session from its credential rather than storing it on the connection.
+Omit \`agentId\` on \`release_issue\` to select the issue's current lease. The same permissions apply.
 
 ## Flow metrics
 

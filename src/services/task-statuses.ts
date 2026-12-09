@@ -1,34 +1,52 @@
-import { asc, eq, getTableColumns } from 'drizzle-orm'
-import type { Types } from 'effect'
+import { Effect, Predicate } from 'effect'
 
-import { drizzle, schema } from '#db'
+import { decodeStatusCategory } from '#db/decoders.ts'
+import type { StatusCategory } from '#db/decoders.ts'
+import { d1Queries } from '#db/reylo.ts'
 
-import { queryEffect } from './errors.ts'
+import type { DataQueryError } from './errors.ts'
+import listTaskStatusesSql from './sql/list-task-statuses.sql'
 
-const { workspaceId: workspaceColumn, isDefault, isReviewStep, ...columns } = getTableColumns(schema.taskStatuses)
-const selectedColumns = {
-  ...columns,
-  workspace_id: workspaceColumn,
-  is_default: isDefault,
-  is_review_step: isReviewStep,
+export interface TaskStatusRow {
+  id: string
+  workspace_id: string
+  key: string
+  name: string
+  category: StatusCategory
+  position: number
+  is_default: number
+  is_review_step: number
+  color?: string
 }
 
 export const listTaskStatuses = function listTaskStatuses(
   db: D1Database,
   workspaceId: string,
-): ReturnType<typeof queryEffect<Types.Simplify<TaskStatusRow>[]>> {
-  return queryEffect('listTaskStatuses', () =>
-    drizzle(db, { schema })
-      .select(selectedColumns)
-      .from(schema.taskStatuses)
-      .where(eq(schema.taskStatuses.workspaceId, workspaceId))
-      .orderBy(asc(schema.taskStatuses.position), asc(schema.taskStatuses.name)),
-  )
+): Effect.Effect<TaskStatusRow[], DataQueryError> {
+  return d1Queries(db)
+    .run('listTaskStatuses', listTaskStatusesSql, { workspaceId })
+    .pipe(
+      Effect.flatMap((rows) =>
+        Effect.forEach(rows, (row) =>
+          decodeStatusCategory('listTaskStatuses', row.category).pipe(
+            Effect.map((category) => {
+              const result: TaskStatusRow = {
+                category,
+                id: row.id,
+                is_default: row.is_default,
+                is_review_step: row.is_review_step,
+                key: row.key,
+                name: row.name,
+                position: row.position,
+                workspace_id: row.workspace_id,
+              }
+              if (Predicate.isNotNullish(row.color)) {
+                result.color = row.color
+              }
+              return result
+            }),
+          ),
+        ),
+      ),
+    )
 }
-export type TaskStatusRow = typeof schema.taskStatuses.$inferSelect extends infer R
-  ? Omit<R, 'isDefault' | 'isReviewStep' | 'workspaceId'> & {
-      workspace_id: string
-      is_default: number
-      is_review_step: number
-    }
-  : never

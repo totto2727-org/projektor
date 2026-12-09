@@ -1,13 +1,16 @@
-import { Effect } from 'effect'
+import { assert, describe, expect, test, vi } from '@effect/vitest'
+import { Data, Effect } from 'effect'
 import { FetchHttpClient, HttpServerResponse } from 'effect/http'
-import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
-import { featureDatabase } from './features/planning/action-test-fixture.ts'
 import { downloadFile } from './file-download.ts'
 import { makeRequestServices, RequestServices } from './request.ts'
 import { testEnvironment } from './server/test/resources.ts'
+import { featureDatabase } from './test/feature-fixture.ts'
+import { promiseOperation } from './test/promise-operation.ts'
+
+class FixtureStorageFailure extends Data.TaggedError('FixtureStorageFailure')<{ message: string }> {}
 
 const fixture = function fixture(
   contentType = 'image/png',
@@ -34,21 +37,13 @@ const fixture = function fixture(
     VALUES ('a1','w1','w1/object',?,?,4,'issue','i1','u1',1)`)
     .run(filename, contentType)
   const bytes = new Uint8Array([0, 255, 7, 128])
-  // oxlint-disable-next-line typescript/require-await -- R2 get methods return Promises by native binding contract.
-  const consume = vi.fn<() => Promise<ArrayBuffer>>(async () => bytes.buffer)
+  const consume = vi.fn<() => Promise<ArrayBuffer>>().mockResolvedValue(bytes.buffer)
   const get = vi.fn<() => Promise<{ body: ReadableStream<Uint8Array>; arrayBuffer: typeof consume } | null>>(
-    // oxlint-disable-next-line typescript/require-await -- R2 get methods return Promises by native binding contract.
-    async () => ({ arrayBuffer: consume, body: new Blob([bytes]).stream() }),
+    promiseOperation(() => ({ arrayBuffer: consume, body: new Blob([bytes]).stream() })),
   )
-  // oxlint-disable-next-line typescript/require-await -- R2 head methods return Promises by native binding contract.
-  const head = vi.fn<() => Promise<{ size: number }>>(async () => ({ size: bytes.length }))
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The fixture supplies only R2 get/head methods and the test proves the download path uses those methods.
+  const head = vi.fn<() => Promise<{ size: number }>>().mockResolvedValue({ size: bytes.length })
   const r2 = { get, head } as unknown as R2Bucket
-  // oxlint-disable-next-line typescript/require-await -- Fetch is Promise-based; rejecting with an ordinary transport Error exercises its native failure boundary.
-  const transport = vi.fn<typeof fetch>(async () => {
-    // oxlint-disable-next-line rules/require-tagged-error -- Native transport failures are ordinary Error values and the test proves they are redacted.
-    throw new Error('Direct downloads must not use API HTTP.')
-  })
+  const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.error())
   const env = testEnvironment(database.db, 'owner@example.test', {
     R2: r2,
     DEFAULT_WORKSPACE_SLUG: 'alpha',
@@ -64,6 +59,7 @@ const fixture = function fixture(
       Effect.gen(function* () {
         const services = yield* makeRequestServices(request, env)
         return yield* downloadFile(request).pipe(
+          // oxlint-disable-next-line rules/no-effect-provide -- Run file download with the request services that point to the test's Core binding.
           Effect.provideService(RequestServices, services),
           Effect.catchTags({
             ScopeError: (error) =>
@@ -73,7 +69,10 @@ const fixture = function fixture(
           }),
           Effect.map(HttpServerResponse.toWeb),
         )
-      }).pipe(Effect.provide(FetchHttpClient.layer), Effect.provideService(FetchHttpClient.Fetch, transport)),
+      }).pipe(
+        // oxlint-disable-next-line rules/no-effect-provide -- Observe accidental public HTTP calls while exercising direct Core file delivery.
+        Effect.provideService(FetchHttpClient.Fetch, transport),
+      ),
     )
     return response
   }
@@ -84,13 +83,26 @@ describe('native Core authenticated Web file delivery', () => {
   test('delivers exact archived-owner bytes', async () => {
     const testFixture = fixture()
     const response = await testFixture.execute()
+
     expect(response.status).toBe(200)
     expect(new Uint8Array(await response.arrayBuffer())).toStrictEqual(testFixture.bytes)
+  })
+
+  test('opens a fresh stream for each authorized GET', async () => {
+    const { execute, get, consume, bytes } = fixture()
+    const [first, second] = await Promise.all([execute(), execute()])
+    assert(first.body)
+    await first.body.cancel('first download abandoned')
+
+    expect(new Uint8Array(await second.arrayBuffer())).toStrictEqual(bytes)
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(consume).not.toHaveBeenCalled()
   })
 
   test('uses protected browser headers and never calls the API transport', async () => {
     const testFixture = fixture()
     const response = await testFixture.execute()
+
     expect(response.headers.get('content-type')).toBe('image/png')
     expect(response.headers.get('content-disposition')).toBe('inline; filename="diagram.png"')
     expect([
@@ -105,6 +117,7 @@ describe('native Core authenticated Web file delivery', () => {
   test('forces SVG download and sanitizes dangerous filename characters', async () => {
     const testFixture = fixture('image/svg+xml', 'bad\r\n"\\.svg')
     const response = await testFixture.execute()
+
     expect(response.headers.get('content-type')).toBe('application/octet-stream')
     expect(response.headers.get('content-disposition')).toBe('attachment; filename="bad____.svg"')
   })
@@ -112,6 +125,7 @@ describe('native Core authenticated Web file delivery', () => {
   test('returns HEAD status and no body', async () => {
     const testFixture = fixture()
     const response = await testFixture.execute(undefined, 'HEAD')
+
     expect(response.status).toBe(200)
     await expect(response.text()).resolves.toBe('')
     expect(testFixture.get).not.toHaveBeenCalled()
@@ -121,6 +135,7 @@ describe('native Core authenticated Web file delivery', () => {
   test('uses R2 metadata for HEAD without opening the body', async () => {
     const testFixture = fixture()
     const response = await testFixture.execute(undefined, 'HEAD')
+
     expect(response.headers.get('content-type')).toBe('image/png')
     expect(testFixture.consume).not.toHaveBeenCalled()
   })
@@ -128,6 +143,7 @@ describe('native Core authenticated Web file delivery', () => {
   test('preserves hintless file links for a verified single-workspace member', async () => {
     const testFixture = fixture()
     const result = await testFixture.execute('/api/files/a1')
+
     expect(result.status).toBe(200)
     expect(testFixture.get).toHaveBeenCalledOnce()
   })
@@ -138,9 +154,12 @@ describe('native Core authenticated Web file delivery', () => {
       "INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('w2','u1','owner',1)",
     )
     const resolvedValue = await testFixture.execute('/api/files/a1')
+
     expect(resolvedValue.status).toBe(403)
     expect(testFixture.get).not.toHaveBeenCalled()
+
     const response = await testFixture.execute('/api/files/a1?workspace=alpha&projectId=foreign')
+
     expect(response.status).toBe(200)
   })
 })
@@ -148,6 +167,7 @@ describe('native Core authenticated Web file delivery', () => {
 describe('file download authorization', () => {
   test('rejects foreign workspace, ambiguous hint and malformed identifier before R2', async () => {
     expect.assertions(5)
+
     const testFixture = fixture()
     await runInOrder(
       [
@@ -158,9 +178,11 @@ describe('file download authorization', () => {
       ] as const,
       async ([path, status]): Promise<void> => {
         const response = await testFixture.execute(path)
+
         expect(response.status).toBe(status)
       },
     )
+
     expect(testFixture.get).not.toHaveBeenCalled()
   })
 
@@ -168,6 +190,7 @@ describe('file download authorization', () => {
     const testFixture = fixture()
     testFixture.sqlite.exec("UPDATE attachments SET workspace_id = 'w2' WHERE id = 'a1'")
     const response = await testFixture.execute()
+
     expect(response.status).toBe(404)
     expect(testFixture.get).not.toHaveBeenCalled()
   })
@@ -176,14 +199,17 @@ describe('file download authorization', () => {
     const testFixture = fixture()
     testFixture.sqlite.exec("UPDATE workspace_members SET role = 'member' WHERE workspace_id = 'w1' AND user_id = 'u1'")
     const response = await testFixture.execute()
+
     expect(response.status).toBe(404)
     expect(testFixture.get).not.toHaveBeenCalled()
+
     testFixture.sqlite.exec(`
       INSERT INTO user_groups (id,workspace_id,name,created_at) VALUES ('g1','w1','Readers',1);
       INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('g1','u1','u1',1);
       INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('g1','p1','viewer');
     `)
     const apiResponse = await testFixture.execute()
+
     expect(apiResponse.status).toBe(200)
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
@@ -191,8 +217,11 @@ describe('file download authorization', () => {
   test('rejects bearer and invalid Access credentials rather than falling back to development auth', async () => {
     const testFixture = fixture()
     const response = await testFixture.execute(undefined, 'GET', { authorization: 'Bearer token' })
+
     expect(response.status).toBe(403)
+
     const apiResponse = await testFixture.execute(undefined, 'GET', { cookie: 'CF_Authorization=invalid' })
+
     expect(apiResponse.status).toBe(401)
     expect(testFixture.get).not.toHaveBeenCalled()
   })
@@ -201,9 +230,9 @@ describe('file download authorization', () => {
 describe('file download failure responses', () => {
   test('redacts private R2 failures from GET responses', async () => {
     const testFixture = fixture()
-    // oxlint-disable-next-line rules/require-tagged-error -- R2 can reject with an ordinary transport Error; the route must redact it.
-    testFixture.get.mockRejectedValueOnce(new Error('private R2 diagnostic'))
+    testFixture.get.mockRejectedValueOnce(new FixtureStorageFailure({ message: 'private R2 diagnostic' }))
     const response = await testFixture.execute()
+
     expect(response.status).toBe(500)
     await expect(response.text()).resolves.not.toContain('private R2 diagnostic')
     expect(response.headers.get('cache-control')).toBe('private, no-store')
@@ -213,6 +242,7 @@ describe('file download failure responses', () => {
   test('suppresses failed HEAD bodies and keeps private headers', async () => {
     const testFixture = fixture()
     const head = await testFixture.execute('/api/files/missing?workspace=alpha', 'HEAD')
+
     expect(head.status).toBe(404)
     await expect(head.text()).resolves.toBe('')
     expect(head.headers.get('cache-control')).toBe('private, no-store')
@@ -223,12 +253,14 @@ describe('file download failure responses', () => {
     // oxlint-disable-next-line unicorn/no-null -- R2 get returns null for a missing object.
     testFixture.get.mockResolvedValueOnce(null)
     const apiResponse = await testFixture.execute()
+
     expect(apiResponse.status).toBe(404)
   })
 
   test('refuses mutation verbs on the read route', async () => {
     const testFixture = fixture()
     const response = await testFixture.execute(undefined, 'POST')
+
     expect(response.status).toBe(405)
     expect(response.headers.get('allow')).toBe('GET, HEAD')
   })

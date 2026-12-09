@@ -65,10 +65,3 @@ export const ConnectorIdentitySchema = Schema.Struct({
   ...SettingsScopeFields,
   connectorId: required('Connector'),
 })
-export const NewTokenSchema = Schema.Struct({
-  id: Schema.String,
-  token: Schema.String,
-  name: Schema.String,
-  scopes: Schema.Array(Schema.String).pipe(Schema.mutable),
-  expiresAt: Schema.NullOr(Schema.Finite),
-})

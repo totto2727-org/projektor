@@ -1,10 +1,10 @@
 declare module 'virtual:fixture-migrations' {
   type Migration = Readonly<{
     name: string
-    queries: Readonly<string[]>
+    queries: string[]
     hash: string
   }>
 
-  const migrations: Readonly<Migration[]>
+  const migrations: Migration[]
   export default migrations
 }

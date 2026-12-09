@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vite-plus/test'
+import { describe, test, expect } from '@effect/vitest'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -138,7 +138,9 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${since}&until=${until}`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
       expect(metrics.factoryHealth).toStrictEqual({
@@ -179,6 +181,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         { headers: authHeaders(token, slug) },
       )
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
+
       expect(metrics.factoryHealth.leaseExpiries).toBe(1)
       expect(metrics.factoryHealth.wipCapPressure).toBe(1)
     },
@@ -196,6 +199,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         { headers: authHeaders(token, slug) },
       )
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
+
       expect(metrics.factoryHealth).toStrictEqual({
         abandonedClaims: 0,
         gateRejections: 0,
@@ -205,9 +209,11 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
     },
   ],
 ]
+
 describe('factory health tiles (PROJ-334)', () => {
   test.for(scenarios)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

@@ -1,8 +1,8 @@
-import { z } from 'zod'
+import { Effect, Schema } from 'effect'
 
 import { ScopeSchema } from '#contracts/auth-scopes.ts'
 
-import { objectInOrder, PathSlugPattern, RoleEnum } from './common.ts'
+import { EmailSchema, PATH_SLUG_ERROR, PathSlugPattern, RoleSchema, structInOrder } from './common.ts'
 
 const MAX_WORKSPACE_NAME_LENGTH = 100
 const MIN_SLUG_LENGTH = 2
@@ -10,52 +10,50 @@ const MAX_SLUG_LENGTH = 50
 const MAX_TOKEN_NAME_LENGTH = 100
 const MIN_TOKEN_LIFETIME_DAYS = 1
 const MAX_TOKEN_LIFETIME_DAYS = 365
-const MAX_DISPLAY_NAME_LENGTH = 100
-const MAX_FONT_FAMILY_LENGTH = 100
 
-export const CreateWorkspaceSchema = z.object({
-  name: z.string().nonempty().max(MAX_WORKSPACE_NAME_LENGTH),
-  slug: z.string().min(MIN_SLUG_LENGTH).max(MAX_SLUG_LENGTH).regex(PathSlugPattern),
+const WorkspaceName = Schema.NonEmptyString.check(Schema.isMaxLength(MAX_WORKSPACE_NAME_LENGTH))
+const WorkspaceSlug = Schema.String.check(
+  Schema.isMinLength(MIN_SLUG_LENGTH),
+  Schema.isMaxLength(MAX_SLUG_LENGTH),
+  Schema.isPattern(PathSlugPattern, { message: PATH_SLUG_ERROR }),
+)
+const TokenName = Schema.NonEmptyString.check(Schema.isMaxLength(MAX_TOKEN_NAME_LENGTH))
+const TokenLifetimeDays = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(MIN_TOKEN_LIFETIME_DAYS),
+  Schema.isLessThanOrEqualTo(MAX_TOKEN_LIFETIME_DAYS),
+)
+const DefaultScopes = Schema.NonEmptyArray(ScopeSchema).pipe(
+  Schema.withDecodingDefaultKey(Effect.succeed(['read', 'write'] as const)),
+)
+
+export const CreateWorkspaceSchema = Schema.Struct({
+  name: WorkspaceName.annotate({ description: 'Human-readable display name for the workspace' }),
+  slug: WorkspaceSlug.annotate({ description: 'URL-safe identifier for the workspace (e.g. "my-team")' }),
 })
 
-export const UpdateWorkspaceSchema = z.object({
-  name: z.string().nonempty().max(MAX_WORKSPACE_NAME_LENGTH),
+export const UpdateWorkspaceSchema = Schema.Struct({
+  name: WorkspaceName.annotate({ description: 'New display name for the workspace' }),
 })
 
-export const InviteMemberSchema = z.object({
-  email: z.email(),
-  role: RoleEnum.default('member'),
+const DefaultInviteRole = RoleSchema.annotate({ description: 'Role to assign to the invited user' }).pipe(
+  Schema.withDecodingDefaultKey(Effect.succeed('member' as const)),
+)
+
+export const InviteMemberSchema = Schema.Struct({
+  email: EmailSchema.annotate({ description: 'Email address of the user to invite' }),
+  role: DefaultInviteRole,
 })
 
-export const UpdateRoleSchema = z.object({
-  role: RoleEnum,
+export const UpdateRoleSchema = Schema.Struct({
+  role: RoleSchema.annotate({ description: 'New role to assign' }),
 })
 
-export const CreateTokenSchema = objectInOrder([
-  ['name', z.string().nonempty().max(MAX_TOKEN_NAME_LENGTH)],
-  ['scopes', z.array(ScopeSchema).nonempty().default(['read', 'write'])],
-  ['expiresInDays', z.number().int().min(MIN_TOKEN_LIFETIME_DAYS).max(MAX_TOKEN_LIFETIME_DAYS).optional()],
+export const CreateTokenSchema = structInOrder([
+  ['name', TokenName],
+  ['scopes', DefaultScopes],
+  ['expiresInDays', Schema.optionalKey(TokenLifetimeDays)],
 ])
 
-export const DeleteWorkspaceInput = z.object({
-  workspaceSlug: z.string(),
+export const DeleteWorkspaceInput = Schema.Struct({
+  workspaceSlug: Schema.String.annotate({ description: 'Slug of the workspace to delete' }),
 })
-
-// oxlint-disable-next-line eslint/require-unicode-regexp -- Zod echoes the existing regex flags in public brand validation errors.
-const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/)
-
-export const UpdateWorkspaceBrandSchema = objectInOrder([
-  ['displayName', z.string().nonempty().max(MAX_DISPLAY_NAME_LENGTH).nullable().optional()],
-  ['accent', HexColor.nullable().optional()],
-  ['onAccent', HexColor.nullable().optional()],
-  ['fontFamily', z.string().nonempty().max(MAX_FONT_FAMILY_LENGTH).nullable().optional()],
-  [
-    'fontUrl',
-    z
-      .string()
-      .check(z.url())
-      .refine((fontUrl) => fontUrl.startsWith('https://'), 'fontUrl must be an https:// URL')
-      .nullable()
-      .optional(),
-  ],
-]).strict()

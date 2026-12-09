@@ -1,27 +1,20 @@
-import { and, eq, inArray } from 'drizzle-orm'
-import { Result, Effect, Array } from 'effect'
-import { flattenError } from 'zod'
+import { Array, Effect, Predicate, Result, Schema } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
+import { decodeStrictEffectWith, decodeStrictWith } from '#contracts/inputs/common.ts'
 import {
   SaveWikiDraftInputSchema,
   VersionedWikiDraftInputSchema,
   WikiDraftRevisionInputSchema,
 } from '#contracts/inputs/wiki.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { PageRevision } from '#contracts/inputs/wiki.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { decodeWikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
-import type { WikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
-/*
- * PROJ-495 (R13): server-side per-user drafts, replacing the PROJ-227 localStorage
- * autosave so an in-progress edit survives a device switch.
- *
- * Page resolution lives in wiki-draft-target.ts. Wiki deletion uses the cleanup
- * command in this module, so the draft lookup stays independent of Wiki commands.
- */
-import { drizzle, schema } from '#db'
+import { getWikiDraft as getStoredWikiDraft } from '#services/wiki.ts'
+import type { WikiDraft } from '#services/wiki.ts'
 
-import { ConflictError, ValidationError, validationIssues } from './errors.ts'
-import { inChunks } from './sql.ts'
+import { ConflictError } from './errors.ts'
+import deleteWikiDraftHeadsForPagesQuery from './sql/delete-wiki-draft-heads-for-pages.sql'
+import deleteWikiDraftsForPagesQuery from './sql/delete-wiki-drafts-for-pages.sql'
 import type { ServiceCtx } from './types.ts'
 import { requireAdvanced } from './wiki-draft-head.ts'
 import { resolveDraftTarget } from './wiki-draft-target.ts'
@@ -29,7 +22,6 @@ import { wikiWriteUuid } from './wiki-page-write.ts'
 
 export { readWikiDraftState } from './wiki-draft-head.ts'
 
-type WikiDraft = Pick<typeof schema.wikiDrafts.$inferSelect, 'title' | 'content' | 'baseRevisionId' | 'updatedAt'>
 type DraftRevision = string
 
 interface ChangedDraft {
@@ -45,48 +37,32 @@ interface SavedDraft extends ChangedDraft {
 interface ReservedDraft {
   pageId: string
   revision: DraftRevision
-  input: ReturnType<typeof VersionedWikiDraftInputSchema.parse>
+  input: typeof VersionedWikiDraftInputSchema.Type
 }
 
-type PublishedDraft = { ok: true; draftRevision: DraftRevision } | { ok: true; draftRevision: null }
-
-/*
- * PROJ-495: returns null (not 404) when the caller has no draft for this page — "no
- * draft yet" is the expected common case, not an error.
- */
-export const getWikiDraft = async function getWikiDraft(ctx: ServiceCtx, idOrSlug: string): Promise<WikiDraft | null> {
-  const page = await resolveDraftTarget(ctx, idOrSlug)
-  const orm = drizzle(ctx.db, { schema })
-  const row = await orm
-    .select(
-      fieldsInOrder([
-        ['title', schema.wikiDrafts.title],
-        ['content', schema.wikiDrafts.content],
-        ['baseRevisionId', schema.wikiDrafts.baseRevisionId],
-        ['updatedAt', schema.wikiDrafts.updatedAt],
-      ]),
-    )
-    .from(schema.wikiDrafts)
-    .where(
-      and(
-        eq(schema.wikiDrafts.workspaceId, ctx.workspaceId),
-        eq(schema.wikiDrafts.userId, ctx.userId),
-        eq(schema.wikiDrafts.pageId, page.id),
-      ),
-    )
-    .get()
-  // oxlint-disable-next-line unicorn/no-null -- The public draft response is explicitly null when no draft exists.
-  return row ?? null
+interface PublishedDraft {
+  ok: true
+  draftRevision?: DraftRevision
 }
+type DraftLookup = { kind: 'found'; draft: WikiDraft } | { kind: 'missing' }
+
+export const getWikiDraft = Effect.fn('getWikiDraft')(function* (
+  ctx: ServiceCtx,
+  idOrSlug: string,
+): Effect.fn.Return<DraftLookup, unknown> {
+  const page = yield* resolveDraftTarget(ctx, idOrSlug)
+  const draft = yield* getStoredWikiDraft(ctx.db, { workspaceId: ctx.workspaceId, pageId: page.id, userId: ctx.userId })
+  return draft ? { kind: 'found', draft } : { kind: 'missing' }
+})
 
 interface DraftHeadAdvance {
-  expected: WikiRevisionPrecondition
+  expected: PageRevision | undefined
   revision: DraftRevision
 }
 
 const newDraftHeadAdvance = Effect.fn('newDraftHeadAdvance')(function* (
-  expected: WikiRevisionPrecondition,
-): Effect.fn.Return<DraftHeadAdvance, unknown> {
+  expected: PageRevision | undefined,
+): Effect.fn.Return<DraftHeadAdvance, unknown, SecureRandom.SecureRandom> {
   return { expected, revision: yield* wikiWriteUuid }
 })
 
@@ -96,11 +72,7 @@ const advanceHead = function advanceHead(
   { expected, revision }: DraftHeadAdvance,
 ): D1PreparedStatement {
   const key = [ctx.workspaceId, ctx.userId, pageId]
-  if (expected.kind === 'unconditional') {
-    /*
-     * Existing REST/MCP callers remain last-write-wins, but invalidate any older
-     * versioned browser request rather than bypassing the head.
-     */
+  if (Predicate.isNullish(expected)) {
     return ctx.db
       .prepare(`INSERT INTO wiki_draft_heads(workspace_id,user_id,page_id,revision) VALUES (?,?,?,?)
       ON CONFLICT(workspace_id,user_id,page_id) DO UPDATE SET revision = excluded.revision RETURNING revision`)
@@ -118,24 +90,28 @@ const advanceHead = function advanceHead(
     .bind(revision, ...key, expected.revisionId)
 }
 
+const decodeSaveWikiDraft = Schema.decodeUnknownResult(SaveWikiDraftInputSchema, { onExcessProperty: 'error' })
+const decodeVersionedWikiDraft = Schema.decodeUnknownResult(VersionedWikiDraftInputSchema, {
+  onExcessProperty: 'error',
+})
+
 export const saveWikiDraft = Effect.fn('saveWikiDraft')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
-): Effect.fn.Return<SavedDraft, unknown> {
-  const parsed = SaveWikiDraftInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
-  const head = yield* newDraftHeadAdvance(decodeWikiRevisionPrecondition(parsed.data, 'expectedDraftRevision'))
+): Effect.fn.Return<SavedDraft, unknown, SecureRandom.SecureRandom> {
+  const data = yield* decodeStrictEffectWith(decodeSaveWikiDraft, input)
+  const page = yield* resolveDraftTarget(ctx, idOrSlug)
+  const head = yield* newDraftHeadAdvance(data.draftPrecondition)
   const { revision } = head
   const now = currentEpochSeconds()
+  const { baseRevisionId } = data
+  const baseRevisionParam = Predicate.isNullish(baseRevisionId) ? [] : [baseRevisionId]
   const statements = [
     advanceHead(ctx, page.id, head),
     ctx.db
       .prepare(`INSERT INTO wiki_drafts(id,workspace_id,user_id,page_id,title,content,base_revision_id,updated_at)
-      SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (
+      SELECT ?,?,?,?,?,?,${baseRevisionParam.length ? '?' : 'NULL'},? WHERE EXISTS (
         SELECT 1 FROM wiki_draft_heads WHERE workspace_id = ? AND user_id = ? AND page_id = ? AND revision = ?
       ) ON CONFLICT(workspace_id,user_id,page_id) DO UPDATE SET
         title = excluded.title, content = excluded.content, base_revision_id = excluded.base_revision_id, updated_at = excluded.updated_at`)
@@ -144,10 +120,9 @@ export const saveWikiDraft = Effect.fn('saveWikiDraft')(function* (
         ctx.workspaceId,
         ctx.userId,
         page.id,
-        parsed.data.title,
-        parsed.data.content,
-        // oxlint-disable-next-line unicorn/no-null -- An omitted draft base is stored as SQL NULL.
-        parsed.data.baseRevisionId ?? null,
+        data.title,
+        data.content,
+        ...baseRevisionParam,
         now,
         ctx.workspaceId,
         ctx.userId,
@@ -156,15 +131,15 @@ export const saveWikiDraft = Effect.fn('saveWikiDraft')(function* (
       ),
   ]
   const results = yield* Effect.promise(async () => ctx.db.batch(statements))
-  requireAdvanced(results[0], revision)
+  yield* requireAdvanced(results[0], revision)
   return { ok: true as const, pageId: page.id, updatedAt: now, revision }
 }, Effect.uninterruptible)
 
 const discardResolvedDraft = Effect.fn('discardResolvedDraft')(function* (
   ctx: ServiceCtx,
   pageId: string,
-  expected: WikiRevisionPrecondition,
-): Effect.fn.Return<ChangedDraft, unknown> {
+  expected: PageRevision | undefined,
+): Effect.fn.Return<ChangedDraft, unknown, SecureRandom.SecureRandom> {
   const head = yield* newDraftHeadAdvance(expected)
   const { revision } = head
   const results = yield* Effect.promise(async () =>
@@ -177,62 +152,49 @@ const discardResolvedDraft = Effect.fn('discardResolvedDraft')(function* (
         .bind(ctx.workspaceId, ctx.userId, pageId, ctx.workspaceId, ctx.userId, pageId, revision),
     ]),
   )
-  requireAdvanced(results[0], revision)
+  yield* requireAdvanced(results[0], revision)
   return { ok: true as const, revision }
 })
 
-const DiscardDraftInput = WikiDraftRevisionInputSchema.optional()
+const DiscardDraftInput = Schema.UndefinedOr(WikiDraftRevisionInputSchema)
+const decodeDiscardDraft = Schema.decodeUnknownResult(DiscardDraftInput, { onExcessProperty: 'error' })
 
-const expectedDraftRevision = function expectedDraftRevision(input: unknown): WikiRevisionPrecondition {
-  const parsed = DiscardDraftInput.safeParse(input)
-  if (!parsed.success) {
-    const { formErrors, fieldErrors } = flattenError(parsed.error)
-    throw new ValidationError(validationIssues(formErrors, fieldErrors ?? {}))
-  }
-  return decodeWikiRevisionPrecondition(parsed.data ?? {}, 'expectedDraftRevision')
+const expectedDraftRevision = function expectedDraftRevision(input: unknown): PageRevision | undefined {
+  return decodeStrictWith(decodeDiscardDraft, input)?.draftPrecondition
 }
 
 export const discardWikiDraft = Effect.fn('discardWikiDraft')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input?: unknown,
-): Effect.fn.Return<ChangedDraft, unknown> {
+): Effect.fn.Return<ChangedDraft, unknown, SecureRandom.SecureRandom> {
   const expected = expectedDraftRevision(input)
-  const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
+  const page = yield* resolveDraftTarget(ctx, idOrSlug)
   return yield* discardResolvedDraft(ctx, page.id, expected)
 }, Effect.uninterruptible)
 
-/*
- * Publication invalidates older writers first, without deleting recoverable text
- * if the page update fails. A newly accepted draft must survive its later cleanup.
- */
 export const beginWikiDraftPublish = Effect.fn('beginWikiDraftPublish')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
-): Effect.fn.Return<ReservedDraft, unknown> {
-  const parsed = VersionedWikiDraftInputSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
-  const head = yield* newDraftHeadAdvance(decodeWikiRevisionPrecondition(parsed.data, 'expectedDraftRevision'))
+): Effect.fn.Return<ReservedDraft, unknown, SecureRandom.SecureRandom> {
+  const data = yield* decodeStrictEffectWith(decodeVersionedWikiDraft, input)
+  const page = yield* resolveDraftTarget(ctx, idOrSlug)
+  const head = yield* newDraftHeadAdvance(data.draftPrecondition)
   const { revision } = head
   const result = yield* Effect.promise(async () => advanceHead(ctx, page.id, head).all())
-  requireAdvanced(result, revision)
-  return { pageId: page.id, revision, input: parsed.data }
+  yield* requireAdvanced(result, revision)
+  return { pageId: page.id, revision, input: data }
 }, Effect.uninterruptible)
 
 export const finishWikiDraftPublish = Effect.fn('finishWikiDraftPublish')(function* (
   ctx: ServiceCtx,
   pageId: string,
   reservedRevision: string,
-): Effect.fn.Return<PublishedDraft, unknown> {
-  const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, pageId))
+): Effect.fn.Return<PublishedDraft, unknown, SecureRandom.SecureRandom> {
+  const page = yield* resolveDraftTarget(ctx, pageId)
   const result = yield* Effect.result(
-    discardResolvedDraft(ctx, page.id, { kind: 'matches', revisionId: reservedRevision }).pipe(
-      Effect.catchDefect(Effect.fail),
-    ),
+    discardResolvedDraft(ctx, page.id, { kind: 'matches', revisionId: reservedRevision }),
   )
   if (Result.isSuccess(result)) {
     return { ok: true, draftRevision: result.success.revision }
@@ -240,18 +202,9 @@ export const finishWikiDraftPublish = Effect.fn('finishWikiDraftPublish')(functi
   if (!(result.failure instanceof ConflictError)) {
     return yield* Effect.fail(result.failure)
   }
-  // Another editor advanced the head after publication. Preserve that editor's draft.
-  // oxlint-disable-next-line unicorn/no-null -- The published draft response requires an explicit null revision.
-  return { ok: true, draftRevision: null }
+  return { ok: true }
 }, Effect.uninterruptible)
 
-/*
- * PROJ-495: app-level mirror of wiki_drafts.page_id's ON DELETE CASCADE, called from
- * services/wiki.ts#purgeExpiredWikiPages (PROJ-496: draft cleanup moved from delete
- * time to purge time) — same belt-and-braces precedent as
- * wiki-watchers.ts#deleteWikiWatchersForPages (PROJ-407: D1 doesn't guarantee FK
- * enforcement on every connection).
- */
 export const deleteWikiDraftsForPages = async function deleteWikiDraftsForPages(
   ctx: ServiceCtx,
   pageIds: string[],
@@ -259,14 +212,7 @@ export const deleteWikiDraftsForPages = async function deleteWikiDraftsForPages(
   if (Array.isArrayEmpty(pageIds)) {
     return
   }
-  const orm = drizzle(ctx.db, { schema })
-  await inChunks(pageIds, async (chunk) => {
-    await orm
-      .delete(schema.wikiDrafts)
-      .where(and(eq(schema.wikiDrafts.workspaceId, ctx.workspaceId), inArray(schema.wikiDrafts.pageId, chunk)))
-    await orm
-      .delete(schema.wikiDraftHeads)
-      .where(and(eq(schema.wikiDraftHeads.workspaceId, ctx.workspaceId), inArray(schema.wikiDraftHeads.pageId, chunk)))
-    return []
-  })
+  const pageIdsJson = JSON.stringify(pageIds)
+  await deleteWikiDraftsForPagesQuery.run(ctx.db, { pageIdsJson, workspaceId: ctx.workspaceId })
+  await deleteWikiDraftHeadsForPagesQuery.run(ctx.db, { pageIdsJson, workspaceId: ctx.workspaceId })
 }

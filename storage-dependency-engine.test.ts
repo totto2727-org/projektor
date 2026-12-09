@@ -1,13 +1,13 @@
-import { NodeServices } from '@effect/platform-node'
-import { AlchemyContext, apply, inMemoryState, Plan, Resource, Stack } from 'alchemy'
+import { describe, expect, test } from '@effect/vitest'
+import { AlchemyContext, apply, AuthProviders, inMemoryState, Plan, Resource, Stack } from 'alchemy'
 import { provideFreshArtifactStore } from 'alchemy/Artifacts'
+import { evalStack } from 'alchemy/EvalStack'
 import { layerNonInteractive } from 'alchemy/Interaction'
 import * as Output from 'alchemy/Output'
 import * as Provider from 'alchemy/Provider'
-import { evalStack } from 'alchemy/Stack'
-import { run } from 'alchemy/Test/Core'
 import { Data, Effect, Layer } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
 const Database =
   Resource<
@@ -47,6 +47,7 @@ const fixtureProviders = (
       reconcile: ({ id, news, olds, output }) =>
         Effect.sync(() => {
           expect(news.env.ENVIRONMENT).toBe('production')
+
           if (output && olds?.version === news.version && olds.env.ENVIRONMENT === news.env.ENVIRONMENT) {
             return output
           }
@@ -68,6 +69,7 @@ describe('covers Cloudflare storage dependency propagation', () => {
     'gates Worker updates on database reconciliation when %s',
     async (scenario) => {
       expect.hasAssertions()
+
       const events: string[] = []
       const state = inMemoryState()
       const providers = fixtureProviders(events, scenario)
@@ -83,7 +85,7 @@ describe('covers Cloudflare storage dependency propagation', () => {
             yield* Effect.forEach(workers, (id) => Worker(id, { version: workerVersion(id, scenario, version), env }), {
               discard: true,
             })
-            return {}
+            return database
           }),
         )
         const planned = evalStack(
@@ -91,24 +93,36 @@ describe('covers Cloudflare storage dependency propagation', () => {
           (compiled) =>
             Effect.gen(function* () {
               const plan = yield* Plan.make(compiled)
+
               expect(events).toStrictEqual([])
+
               yield* apply(plan)
             }),
           { stage: 'fixture' },
         )
         const deployment = planned.pipe(
+          // oxlint-disable-next-line rules/no-effect-provide -- Select the fixed local Alchemy mode for this fixture plan and apply.
           Effect.provideService(AlchemyContext, { dotAlchemy: '.alchemy', dev: false, adopt: false }),
           provideFreshArtifactStore,
+          // oxlint-disable-next-line rules/no-effect-provide -- Keep both deployment steps inside the same isolated in-memory state.
           Effect.provide(state),
+          // oxlint-disable-next-line rules/no-effect-provide -- The fixture providers must never load a real authentication provider.
+          Effect.provideService(
+            AuthProviders,
+            // oxlint-disable-next-line rules/no-empty-object -- Alchemy's apply path requires an AuthProviders registry even though this fixture registers no providers.
+            {},
+          ),
+          // oxlint-disable-next-line rules/no-effect-provide -- Simulate an explicitly noninteractive local deploy in the dependency engine test.
           Effect.provide(layerNonInteractive()),
-          Effect.provide(NodeServices.layer),
         )
-        return run(deployment, { providers, state, dev: false })
+        return runNodeTestEffect(deployment)
       }
 
       await deploy(1)
+
       expect(events.slice(0, 2)).toStrictEqual(['database:start', 'database:complete'])
       expect(events.slice(2).toSorted()).toStrictEqual(workers)
+
       events.length = 0
 
       const [result] = await Promise.allSettled([deploy(2)])
@@ -133,6 +147,7 @@ describe('covers Cloudflare storage dependency propagation', () => {
         },
       }[scenario]
       const reason: unknown = rejectionReason(result)
+
       expect(String(reason)).toMatch(expectedReason)
       expect({
         settlement: result.status,

@@ -1,5 +1,6 @@
 import type { Types } from 'effect'
-import { Predicate, Effect, Schema } from 'effect'
+import { Predicate, Effect, Option, Schema } from 'effect'
+import type { Digest } from 'effect/crypto'
 
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -12,7 +13,7 @@ import { bumpRateCounter, checkRateLimit } from '#services/request-rate-limit.ts
 import type { RequestRateLimitEnv } from '#services/request-rate-limit.ts'
 
 interface RateLimitHandlers<R> {
-  apiCheckRateLimit: (input: typeof RateLimitRequest.Type) => CoreReply<R>
+  apiCheckRateLimit: (input: typeof RateLimitRequest.Type) => CoreReply<R | Digest.Digest>
   apiBumpRateCounter: (input: typeof RateCounterRequest.Type) => CoreReply<R>
 }
 
@@ -48,7 +49,7 @@ export const makeApiRateLimitHandlers = function makeApiRateLimitHandlers<R>(
   envSource: Effect.Effect<RequestRateLimitEnv, never, R>,
 ): Types.Simplify<RateLimitHandlers<R>> {
   return {
-    apiCheckRateLimit: (input: typeof RateLimitRequest.Type): CoreReply<R> =>
+    apiCheckRateLimit: (input: typeof RateLimitRequest.Type): CoreReply<R | Digest.Digest> =>
       coreReply(
         'apiCheckRateLimit',
         RateLimitResult,
@@ -57,20 +58,16 @@ export const makeApiRateLimitHandlers = function makeApiRateLimitHandlers<R>(
             Effect.mapError(() => coreFailure(HTTP_BAD_REQUEST, 'Invalid rate limit request.')),
           )
           const env = policyEnvironment(yield* envSource, proof.testPolicy)
-          return yield* Effect.tryPromise({
-            try: async () => {
-              const headers = new Headers()
-              if (Predicate.isNotNullish(proof.authorization)) {
-                headers.set('Authorization', proof.authorization)
-              }
-              if (Predicate.isNotNullish(proof.ip)) {
-                headers.set('CF-Connecting-IP', proof.ip)
-              }
-              // oxlint-disable-next-line unicorn/no-null -- The rate-limit RPC returns null when the request is allowed.
-              return (await checkRateLimit(new Request('https://core.internal/rate-limit', { headers }), env)) ?? null
-            },
-            catch: publicDomainFailure,
-          })
+          const headers = new Headers()
+          if (Predicate.isNotNullish(proof.authorization)) {
+            headers.set('Authorization', proof.authorization)
+          }
+          if (Predicate.isNotNullish(proof.ip)) {
+            headers.set('CF-Connecting-IP', proof.ip)
+          }
+          return Option.fromNullishOr(
+            yield* checkRateLimit(new Request('https://core.internal/rate-limit', { headers }), env),
+          )
         }),
       ),
     apiBumpRateCounter: (input: typeof RateCounterRequest.Type): CoreReply<R> =>
@@ -82,10 +79,7 @@ export const makeApiRateLimitHandlers = function makeApiRateLimitHandlers<R>(
             Effect.mapError(() => coreFailure(HTTP_BAD_REQUEST, 'Invalid rate counter request.')),
           )
           const env = policyEnvironment(yield* envSource, proof.testPolicy)
-          return yield* Effect.tryPromise({
-            catch: publicDomainFailure,
-            try: bumpRateCounter.bind(undefined, env, proof.key, proof.windowSecs),
-          })
+          return yield* bumpRateCounter(env, proof.key, proof.windowSecs).pipe(Effect.mapError(publicDomainFailure))
         }),
       ),
   }

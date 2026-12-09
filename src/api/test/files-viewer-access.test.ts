@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vite-plus/test'
+import { describe, test, expect } from '@effect/vitest'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -22,6 +22,7 @@ describe('files API', () => {
         headers: { Authorization: `Bearer ${viewer.token}`, 'X-Workspace-Slug': workspace.slug },
         method: 'POST',
       })
+
       expect(res.status).toBe(403)
     })
 
@@ -42,6 +43,7 @@ describe('files API', () => {
         }),
       )
       const res = await fetchNativeApi('http://localhost/api/files/links', viewerRequestOptions)
+
       expect(res.status).toBe(403)
     })
 
@@ -63,6 +65,7 @@ describe('files API', () => {
         headers: authHeaders(viewer.token, workspace.slug),
         method: 'DELETE',
       })
+
       expect(delRes.status).toBe(403)
     })
   })

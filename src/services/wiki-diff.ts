@@ -24,7 +24,7 @@ const diffPrefix = (op: DiffOp): string => {
   }
   return op.type === 'remove' ? '-' : ' '
 }
-const buildLcsTable = function buildLcsTable(oldLines: Readonly<string[]>, newLines: Readonly<string[]>): number[][] {
+const buildLcsTable = function buildLcsTable(oldLines: string[], newLines: string[]): number[][] {
   const oldCount = oldLines.length
   const newCount = newLines.length
   const dp: number[][] = globalThis.Array.from({ length: Number.increment(oldCount) }, () =>
@@ -43,38 +43,33 @@ const buildLcsTable = function buildLcsTable(oldLines: Readonly<string[]>, newLi
   return dp
 }
 
-const traceLcsDiffOps = function traceLcsDiffOps(
-  oldLines: Readonly<string[]>,
-  newLines: Readonly<string[]>,
-  dp: Readonly<number[][]>,
-): DiffOp[] {
-  const ops: DiffOp[] = []
-  // oxlint-disable-next-line rules/no-let -- The LCS trace advances one new-line cursor across successive old lines.
-  let newIndex = FIRST_LINE_INDEX
-  Iterable.forEach(oldLines, (oldLine, oldIndex) => {
-    while (
-      newIndex < newLines.length &&
-      oldLine !== newLines[newIndex] &&
-      dp[Number.increment(oldIndex)][newIndex] < dp[oldIndex][Number.increment(newIndex)]
-    ) {
-      ops.push({ type: 'add', line: newLines[newIndex] })
-      newIndex = Number.increment(newIndex)
-    }
-    if (oldLine === newLines[newIndex]) {
-      ops.push({ type: 'equal', line: oldLine })
-      newIndex = Number.increment(newIndex)
-    } else {
-      ops.push({ type: 'remove', line: oldLine })
-    }
-  })
-  while (newIndex < newLines.length) {
-    ops.push({ type: 'add', line: newLines[newIndex] })
-    newIndex = Number.increment(newIndex)
-  }
-  return ops
+const traceLcsDiffOps = function traceLcsDiffOps(oldLines: string[], newLines: string[], dp: number[][]): DiffOp[] {
+  return globalThis.Array.from(
+    Iterable.unfold<[oldIndex: number, newIndex: number], DiffOp>(
+      [FIRST_LINE_INDEX, FIRST_LINE_INDEX],
+      ([oldIndex, newIndex]) => {
+        const hasOld = oldIndex < oldLines.length
+        const hasNew = newIndex < newLines.length
+        if (!hasOld && !hasNew) {
+          return Option.none()
+        }
+        const oldLine = oldLines[oldIndex]
+        const newLine = newLines[newIndex]
+        const nextOld = Number.increment(oldIndex)
+        const nextNew = Number.increment(newIndex)
+        if (hasOld && hasNew && oldLine === newLine) {
+          return Option.some([{ type: 'equal', line: oldLine }, [nextOld, nextNew]])
+        }
+        if (hasNew && (!hasOld || dp[nextOld][newIndex] < dp[oldIndex][nextNew])) {
+          return Option.some([{ type: 'add', line: newLine }, [oldIndex, nextNew]])
+        }
+        return Option.some([{ type: 'remove', line: oldLine }, [nextOld, newIndex]])
+      },
+    ),
+  )
 }
 
-const computeLineDiff = function computeLineDiff(oldLines: Readonly<string[]>, newLines: Readonly<string[]>): DiffOp[] {
+const computeLineDiff = function computeLineDiff(oldLines: string[], newLines: string[]): DiffOp[] {
   if (oldLines.length * newLines.length > MAX_DIFF_CELLS) {
     return [
       ...oldLines.map((line): DiffOp => ({ type: 'remove', line })),

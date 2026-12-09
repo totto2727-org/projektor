@@ -1,6 +1,4 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { and, eq } from 'drizzle-orm'
-import { Array, Option, Predicate, Effect } from 'effect'
+import { Array, Effect, Predicate } from 'effect'
 import type { Schema, Types } from 'effect'
 
 import * as groups from '#commands/groups.ts'
@@ -11,10 +9,9 @@ import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
 import type { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import {
-  ConnectorsSchema,
   CreatedGroupSchema,
-  McpInfoSchema,
   NewTokenSchema,
   SettingsGroupsSchema,
   SettingsOkSchema,
@@ -24,7 +21,7 @@ import type { CorePublicError, CoreReply } from '#core/contract.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { schema } from '#db'
+import { andPredicates } from '#db/reylo.ts'
 import { apiOrigin } from '#deployment'
 import type { DataQueryError } from '#services/errors.ts'
 import * as groupQueries from '#services/groups.ts'
@@ -34,23 +31,32 @@ import { listWorkspaceMembers, listWorkspaceTokenMetadata } from '#services/work
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
 import { decodeBrowserCommand } from './command-contract.ts'
 import type { BrowserCommand } from './command-contract.ts'
-import { browserCommand, browserEffectCommand } from './command.ts'
+import { browserEffectCommand } from './command.ts'
 import { checkedPageRead, requireDataWorkspace, visibleProjectPredicate } from './data-context.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest, WorkspaceMembership } from './scope.ts'
 
-type SettingsCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
+type SettingsCommand<R, Args extends unknown[] = []> = (
+  proof: BrowserCommand,
+  ...args: Args
+) => CoreReply<R | CorePlatformServices>
+interface GroupGrantTarget {
+  groupId: string
+  projectId: string
+}
+interface SetGroupGrantInput extends GroupGrantTarget {
+  role: 'viewer' | 'member' | 'admin'
+}
+
 interface SettingsHandlers<R> {
-  webSettingsGroups: (request: WebRequest, workspaceId: string) => CoreReply<R>
+  webSettingsGroups: (request: WebRequest, workspaceId: string) => CoreReply<R | CorePlatformServices>
   webSettingsTokens: SettingsCommand<R>
-  webSettingsConnectors: SettingsCommand<R>
-  webSettingsMcp: SettingsCommand<R>
   webCreateGroup: SettingsCommand<R, [input: unknown]>
   webUpdateGroup: SettingsCommand<R, [groupId: string, input: unknown]>
   webDeleteGroup: SettingsCommand<R, [groupId: string]>
   webAddGroupMember: SettingsCommand<R, [groupId: string, input: unknown]>
   webRemoveGroupMember: SettingsCommand<R, [groupId: string, userId: string]>
-  webSetGroupGrant: SettingsCommand<R, [groupId: string, projectId: string, role: 'viewer' | 'member' | 'admin']>
+  webSetGroupGrant: SettingsCommand<R, [input: SetGroupGrantInput]>
   webRemoveGroupGrant: SettingsCommand<R, [groupId: string, projectId: string]>
   webCreateToken: SettingsCommand<R, [input: unknown]>
   webRevokeToken: SettingsCommand<R, [tokenId: string]>
@@ -67,7 +73,7 @@ interface SettingsReadContext {
 const readContext = function readContext(
   env: CoreEnvironment,
   proof: BrowserCommand,
-): Effect.Effect<SettingsReadContext, unknown> {
+): Effect.Effect<SettingsReadContext, unknown, CorePlatformServices> {
   return Effect.gen(function* () {
     const input = yield* decodeBrowserCommand(proof).pipe(
       Effect.mapError(() => coreFailure(HTTP_BAD_REQUEST, 'Invalid browser request.')),
@@ -106,7 +112,10 @@ const authorizeGrantProject = function authorizeGrantProject(
 ): Effect.Effect<void, ScopeError | ApiError | DataQueryError | CorePublicError> {
   return Effect.gen(function* () {
     const visibility = yield* checkedPageRead(() =>
-      and(visibleProjectPredicate(scope, ctx.workspaceId, schema.projects.id), eq(schema.projects.id, projectId)),
+      andPredicates(visibleProjectPredicate(scope, ctx.workspaceId, 'projects.id'), {
+        params: [projectId],
+        sql: 'projects.id = ?',
+      }),
     )
     const projects = yield* listProjects(ctx.db, ctx.workspaceId, { includeArchived: true, visibility })
     if (Array.isArrayEmpty(projects)) {
@@ -128,7 +137,7 @@ const makeSettingsGroupsHandler = function makeSettingsGroupsHandler<R>(
             const isAdmin = admin(workspace.role)
             const [rows, members] = yield* Effect.all(
               [
-                groupQueries.listGroups(env.DB, workspaceId, isAdmin ? {} : { memberUserId: scope.user.id }),
+                groupQueries.listGroups(env.DB, workspaceId, isAdmin ? undefined : scope.user.id),
                 listWorkspaceMembers(env.DB, workspaceId),
               ],
               { concurrency: 2 },
@@ -174,72 +183,31 @@ const makeSettingsGroupsHandler = function makeSettingsGroupsHandler<R>(
 
 const makeSettingsReadHandlers = function makeSettingsReadHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
-): Pick<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens' | 'webSettingsConnectors' | 'webSettingsMcp'> {
+): Pick<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens'> {
   return {
     webSettingsGroups: makeSettingsGroupsHandler(envSource),
-    webSettingsTokens: (proof: BrowserCommand): CoreReply<R> =>
+    webSettingsTokens: (proof: BrowserCommand): CoreReply<R | CorePlatformServices> =>
       Effect.flatMap(envSource, (env) =>
         coreReply(
           'webSettingsTokens',
           SettingsTokensSchema,
           Effect.gen(function* () {
             const { ctx, workspace } = yield* readContext(env, proof)
-            const tokens = admin(ctx.role)
-              ? yield* listWorkspaceTokenMetadata(env.DB, ctx.workspaceId).pipe(
-                  Effect.map((rows) => rows.map((row) => ({ ...row, scopes: JSON.stringify(row.scopes) }))),
-                )
-              : []
-            const grants = yield* Effect.tryPromise({
+            const tokens = admin(ctx.role) ? yield* listWorkspaceTokenMetadata(env.DB, ctx.workspaceId) : []
+            const provider = yield* Effect.tryPromise({
               catch: publicDomainFailure,
-              try: async () => {
-                const provider = await import('#services/oauth-provider.ts')
-                return listConnectorGrants(provider.oauthApi(env), ctx.userId, ctx.workspaceId)
-              },
+              try: async () => import('#services/oauth-provider.ts'),
             })
-            const info = yield* Effect.try({
-              catch: publicDomainFailure,
-              try: () => workspaces.getWorkspaceMcpInfo(ctx, workspace, apiOrigin),
-            }).pipe(Effect.option)
-            return fieldsInOrder([
-              ['tokens', tokens],
-              ['tokensDenied', !admin(ctx.role)],
-              ['grants', grants],
-              ['connectorsDenied', false],
-              // oxlint-disable-next-line unicorn/no-null -- The settings RPC includes a null info field when MCP discovery fails.
-              ['info', Option.isSome(info) ? info.value : null],
-            ])
+            const grants = yield* listConnectorGrants(provider.oauthApi(env), ctx.userId, ctx.workspaceId).pipe(
+              Effect.mapError(publicDomainFailure),
+            )
+            return {
+              tokens,
+              tokensDenied: !admin(ctx.role),
+              grants,
+              mcpUrl: workspaces.workspaceMcpUrl(apiOrigin, workspace.id),
+            }
           }).pipe(Effect.mapError(publicWebFailure)),
-        ),
-      ),
-    webSettingsConnectors: (proof: BrowserCommand): CoreReply<R> =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          'webSettingsConnectors',
-          ConnectorsSchema,
-          Effect.gen(function* () {
-            const { ctx } = yield* readContext(env, proof)
-            return yield* Effect.tryPromise({
-              catch: publicDomainFailure,
-              try: async () => {
-                const provider = await import('#services/oauth-provider.ts')
-                return listConnectorGrants(provider.oauthApi(env), ctx.userId, ctx.workspaceId)
-              },
-            })
-          }),
-        ),
-      ),
-    webSettingsMcp: (proof: BrowserCommand): CoreReply<R> =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          'webSettingsMcp',
-          McpInfoSchema,
-          Effect.gen(function* () {
-            const { ctx, workspace } = yield* readContext(env, proof)
-            return yield* Effect.try({
-              catch: publicDomainFailure,
-              try: () => workspaces.getWorkspaceMcpInfo(ctx, workspace, apiOrigin),
-            })
-          }),
         ),
       ),
   }
@@ -247,25 +215,25 @@ const makeSettingsReadHandlers = function makeSettingsReadHandlers<R>(
 
 const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
-): Omit<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens' | 'webSettingsConnectors' | 'webSettingsMcp'> {
+): Omit<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens'> {
   const mutation = function mutation<S extends Schema.Top, A>(
     { name, codec }: { name: string; codec: S },
     proof: BrowserCommand,
-    operation: (ctx: ServiceCtx, env: CoreEnvironment) => Promise<A>,
-  ): CoreReply<R, S> {
+    operation: (ctx: ServiceCtx, env: CoreEnvironment) => Effect.Effect<A, unknown, CorePlatformServices>,
+  ): CoreReply<R | CorePlatformServices, S> {
     return Effect.flatMap(envSource, (env) =>
       coreReply(
         name,
         codec,
-        browserCommand(env, proof, async (ctx) => operation(ctx, env)),
+        browserEffectCommand(env, proof, (ctx) => operation(ctx, env)),
       ),
     )
   }
   const grant = function grant(
     name: string,
     proof: BrowserCommand,
-    { groupId, projectId, role }: { groupId: string; projectId: string; role?: 'viewer' | 'member' | 'admin' },
-  ): Effect.Effect<string, never, R> {
+    { groupId, projectId, role }: GroupGrantTarget & Partial<Pick<SetGroupGrantInput, 'role'>>,
+  ): Effect.Effect<string, never, R | CorePlatformServices> {
     return Effect.flatMap(envSource, (env) =>
       coreReply(
         name,
@@ -273,7 +241,7 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
         Effect.gen(function* () {
           const context = yield* readContext(env, proof)
           yield* authorizeGrantProject(context, projectId)
-          return yield* browserCommand(env, proof, async (ctx) =>
+          return yield* browserEffectCommand(env, proof, (ctx) =>
             Predicate.isNullish(role)
               ? groups.removeGroupGrant(ctx, groupId, projectId)
               : groups.setGroupGrant(ctx, groupId, { projectId, role }),
@@ -283,58 +251,44 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
     )
   }
   return {
-    webCreateGroup: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          'webCreateGroup',
-          CreatedGroupSchema,
-          browserEffectCommand(env, proof, (ctx) =>
-            groups.createGroup(ctx, input).pipe(Effect.provide(BrowserCrypto.layer)),
-          ),
-        ),
-      ),
-    webUpdateGroup: (proof: BrowserCommand, groupId: string, input: unknown): CoreReply<R> =>
-      mutation({ name: 'webUpdateGroup', codec: SettingsOkSchema }, proof, async (ctx) =>
+    webCreateGroup: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
+      mutation({ name: 'webCreateGroup', codec: CreatedGroupSchema }, proof, (ctx) => groups.createGroup(ctx, input)),
+    webUpdateGroup: (proof: BrowserCommand, groupId: string, input: unknown): CoreReply<R | CorePlatformServices> =>
+      mutation({ name: 'webUpdateGroup', codec: SettingsOkSchema }, proof, (ctx) =>
         groups.updateGroup(ctx, groupId, input),
       ),
-    webDeleteGroup: (proof: BrowserCommand, groupId: string): CoreReply<R> =>
-      mutation({ name: 'webDeleteGroup', codec: SettingsOkSchema }, proof, async (ctx) =>
-        groups.deleteGroup(ctx, groupId),
-      ),
-    webAddGroupMember: (proof: BrowserCommand, groupId: string, input: unknown): CoreReply<R> =>
-      mutation({ name: 'webAddGroupMember', codec: SettingsOkSchema }, proof, async (ctx) =>
+    webDeleteGroup: (proof: BrowserCommand, groupId: string): CoreReply<R | CorePlatformServices> =>
+      mutation({ name: 'webDeleteGroup', codec: SettingsOkSchema }, proof, (ctx) => groups.deleteGroup(ctx, groupId)),
+    webAddGroupMember: (proof: BrowserCommand, groupId: string, input: unknown): CoreReply<R | CorePlatformServices> =>
+      mutation({ name: 'webAddGroupMember', codec: SettingsOkSchema }, proof, (ctx) =>
         groups.addGroupMember(ctx, groupId, input),
       ),
-    webRemoveGroupMember: (proof: BrowserCommand, groupId: string, userId: string): CoreReply<R> =>
-      mutation({ name: 'webRemoveGroupMember', codec: SettingsOkSchema }, proof, async (ctx) =>
+    webRemoveGroupMember: (
+      proof: BrowserCommand,
+      groupId: string,
+      userId: string,
+    ): CoreReply<R | CorePlatformServices> =>
+      mutation({ name: 'webRemoveGroupMember', codec: SettingsOkSchema }, proof, (ctx) =>
         groups.removeGroupMember(ctx, groupId, userId),
       ),
-    // oxlint-disable-next-line eslint/max-params -- Web sends proof, group, project and role as four positional arguments to this native RPC.
-    webSetGroupGrant: (
+    webSetGroupGrant: (proof, input) => grant('webSetGroupGrant', proof, input),
+    webRemoveGroupGrant: (
       proof: BrowserCommand,
       groupId: string,
       projectId: string,
-      role: 'viewer' | 'member' | 'admin',
-    ): CoreReply<R> => grant('webSetGroupGrant', proof, { groupId, projectId, role }),
-    webRemoveGroupGrant: (proof: BrowserCommand, groupId: string, projectId: string): CoreReply<R> =>
-      grant('webRemoveGroupGrant', proof, { groupId, projectId }),
-    webCreateToken: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          'webCreateToken',
-          NewTokenSchema,
-          browserEffectCommand(env, proof, (ctx) => workspaces.createToken(ctx, input)),
-        ),
-      ),
-    webRevokeToken: (proof: BrowserCommand, tokenId: string): CoreReply<R> =>
-      mutation({ name: 'webRevokeToken', codec: SettingsOkSchema }, proof, async (ctx) =>
+    ): CoreReply<R | CorePlatformServices> => grant('webRemoveGroupGrant', proof, { groupId, projectId }),
+    webCreateToken: (proof: BrowserCommand, input: unknown): CoreReply<R | CorePlatformServices> =>
+      mutation({ name: 'webCreateToken', codec: NewTokenSchema }, proof, (ctx) => workspaces.createToken(ctx, input)),
+    webRevokeToken: (proof: BrowserCommand, tokenId: string): CoreReply<R | CorePlatformServices> =>
+      mutation({ name: 'webRevokeToken', codec: SettingsOkSchema }, proof, (ctx) =>
         workspaces.revokeToken(ctx, tokenId),
       ),
-    webDisconnectConnector: (proof: BrowserCommand, connectorId: string): CoreReply<R> =>
-      mutation({ name: 'webDisconnectConnector', codec: SettingsOkSchema }, proof, async (ctx, env) => {
-        const provider = await import('#services/oauth-provider.ts')
-        return revokeConnectorGrant(provider.oauthApi(env), ctx, connectorId)
-      }),
+    webDisconnectConnector: (proof: BrowserCommand, connectorId: string): CoreReply<R | CorePlatformServices> =>
+      mutation({ name: 'webDisconnectConnector', codec: SettingsOkSchema }, proof, (ctx, env) =>
+        Effect.promise(async () => import('#services/oauth-provider.ts')).pipe(
+          Effect.flatMap((provider) => revokeConnectorGrant(provider.oauthApi(env), ctx, connectorId)),
+        ),
+      ),
   }
 }
 

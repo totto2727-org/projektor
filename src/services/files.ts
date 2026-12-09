@@ -1,4 +1,4 @@
-import { Array, Iterable, Result, Schema } from 'effect'
+import { Array, Iterable, Option, Predicate, Result, Schema } from 'effect'
 import type { Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -11,11 +11,11 @@ import type { DataQueryError } from './errors.ts'
 /** Trusted app-authored predicates, never request input. Aliases: a attachment, w linked page. */
 export interface AttachmentVisibility {
   sql: string
-  params: Readonly<unknown[]>
+  params: unknown[]
 }
 export interface AttachmentQueryOptions {
-  ownerVisibility?: AttachmentVisibility | null
-  linkedWikiVisibility?: AttachmentVisibility | null
+  ownerVisibility?: AttachmentVisibility
+  linkedWikiVisibility?: AttachmentVisibility
 }
 export interface AttachmentListOptions extends AttachmentQueryOptions {
   entityType: 'issue' | 'wiki_page'
@@ -27,15 +27,14 @@ export interface AttachmentMetadata {
   filename: string
   contentType: string
   size: number
-  url: string | null
+  url?: string
   createdAt: number
-  reviewStatus: ReviewStatus | null
-  wikiPage: {
+  reviewStatus?: ReviewStatus
+  wikiPage?: {
     id: string
-    title: string | null
-    slug: string | null
-    projectId: string | null
-  } | null
+    title: string
+    slug: string
+  }
 }
 interface AttachmentRow {
   id: string
@@ -49,31 +48,30 @@ interface AttachmentRow {
   wiki_page_id: string | null
   wiki_page_slug: string | null
   wiki_page_title: string | null
-  wiki_page_project_id: string | null
 }
+type ReviewTargetRow = Omit<ReviewTarget, 'url'> & { entity_id: string; url: string | null }
 const decodeReviewTarget = Schema.decodeUnknownResult(ReviewTargetSchema)
 
 const toMetadata = function toMetadata(row: AttachmentRow): AttachmentMetadata {
-  return {
+  const { url, review_status: reviewStatus, wiki_page_id: id, wiki_page_title: title, wiki_page_slug: slug } = row
+  const metadata: AttachmentMetadata = {
     id: row.id,
     kind: row.kind,
     filename: row.filename,
     contentType: row.content_type,
     size: row.size,
-    url: row.url,
     createdAt: row.created_at,
-    reviewStatus: row.review_status,
-    wikiPage:
-      row.kind === 'wiki_ref' && isNonEmptyText(row.wiki_page_id)
-        ? {
-            id: row.wiki_page_id,
-            title: row.wiki_page_title,
-            slug: row.wiki_page_slug,
-            projectId: row.wiki_page_project_id,
-          }
-        : // oxlint-disable-next-line unicorn/no-null -- Attachment metadata includes wikiPage even when no wiki page is linked.
-          null,
   }
+  if (Predicate.isNotNullish(url)) {
+    metadata.url = url
+  }
+  if (Predicate.isNotNullish(reviewStatus)) {
+    metadata.reviewStatus = reviewStatus
+  }
+  if (row.kind === 'wiki_ref' && isNonEmptyText(id) && Predicate.isNotNullish(title) && Predicate.isNotNullish(slug)) {
+    metadata.wikiPage = { id, title, slug }
+  }
+  return metadata
 }
 const metadataQuery = function metadataQuery(
   db: D1Database,
@@ -84,8 +82,7 @@ const metadataQuery = function metadataQuery(
   const owner = scope.ownerVisibility
   return db
     .prepare(`SELECT a.id, a.kind, a.filename, a.content_type, a.size, a.url, a.created_at, a.review_status,
-		w.id AS wiki_page_id, w.slug AS wiki_page_slug, w.title AS wiki_page_title,
-		w.project_id AS wiki_page_project_id
+		w.id AS wiki_page_id, w.slug AS wiki_page_slug, w.title AS wiki_page_title
 		FROM attachments a LEFT JOIN wiki_pages w
 		ON w.id = a.linked_wiki_page_id AND w.workspace_id = a.workspace_id AND w.deleted_at IS NULL
 		${linked ? `AND (w.project_id IS NULL OR ${linked.sql})` : ''}
@@ -119,14 +116,14 @@ export const findAttachment = function findAttachment(
   db: D1Database,
   workspaceId: string,
   options: AttachmentQueryOptions & { id: string },
-): Effect.Effect<AttachmentMetadata | null, DataQueryError> {
+): Effect.Effect<Option.Option<AttachmentMetadata>, DataQueryError> {
   return queryEffect('findAttachment', async () => {
     const row = await metadataQuery(
       db,
       { ...options, workspaceId },
       { sql: 'a.id = ?', params: [options.id] },
     ).first<AttachmentRow>()
-    return row && toMetadata(row)
+    return Option.map(Option.fromNullishOr(row), toMetadata)
   })
 }
 
@@ -141,7 +138,7 @@ export const findAttachment = function findAttachment(
 export const listIssueReviewTargets = function listIssueReviewTargets(
   db: D1Database,
   workspaceId: string,
-  issueIds: Readonly<string[]>,
+  issueIds: string[],
 ): Effect.Effect<Map<string, ReviewTarget[]>, DataQueryError> {
   return queryEffect('listIssueReviewTargets', async () => {
     const targets = new Map<string, ReviewTarget[]>()
@@ -155,12 +152,12 @@ export const listIssueReviewTargets = function listIssueReviewTargets(
         AND a.review_status IS NOT NULL AND a.entity_id IN (SELECT value FROM json_each(?))
       ORDER BY CASE WHEN a.review_status = 'in_review' THEN 0 ELSE 1 END, a.created_at ASC, a.id ASC`)
       .bind(workspaceId, JSON.stringify(issueIds))
-      .all<{ entity_id: string } & ReviewTarget>()
-    Iterable.forEach(rows.results, (row) => {
-      const target = Result.getOrThrow(decodeReviewTarget(row))
-      const issueTargets = targets.get(row.entity_id) ?? []
+      .all<ReviewTargetRow>()
+    Iterable.forEach(rows.results, ({ entity_id, url, ...row }) => {
+      const target = Result.getOrThrow(decodeReviewTarget(Predicate.isNotNullish(url) ? { ...row, url } : row))
+      const issueTargets = targets.get(entity_id) ?? []
       issueTargets.push(target)
-      targets.set(row.entity_id, issueTargets)
+      targets.set(entity_id, issueTargets)
     })
     return targets
   })

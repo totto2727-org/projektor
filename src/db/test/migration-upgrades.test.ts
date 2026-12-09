@@ -1,8 +1,7 @@
-// oxlint-disable-next-line rules/no-node-imports -- These upgrades start with an empty native database to seed historical rows and replay the original FTS migrations.
 import { DatabaseSync } from 'node:sqlite'
 
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { sqliteRowFields, sqliteRowsFields } from '#tests/sqlite-records.ts'
 
@@ -23,7 +22,7 @@ const seedWorkspace = function seedWorkspace(db: DatabaseSync): void {
   // No owner membership: historical template seeds must not create unrelated pages.
 }
 
-const seedWiki = function seedWiki(db: DatabaseSync, slugs: Readonly<string[]>): void {
+const seedWiki = function seedWiki(db: DatabaseSync, slugs: string[]): void {
   const insert = db.prepare(`INSERT INTO wiki_pages
     (id,workspace_id,slug,title,content,created_by_id,updated_by_id,created_at,updated_at)
     VALUES (?,?,?,?,'searchneedle','u','u',?,?)`)
@@ -174,7 +173,9 @@ describe('offline populated historical upgrades with approved fixture mappings',
       try {
         db.exec('PRAGMA foreign_keys=ON')
         const position = filenames.findIndex((file) => file.startsWith(`${String(prefix).padStart(4, '0')}_`))
+
         expect(position).toBeGreaterThanOrEqual(0)
+
         Iterable.forEach(migrations.slice(0, position), (sql) => {
           db.exec(sql)
         })
@@ -189,11 +190,13 @@ describe('offline populated historical upgrades with approved fixture mappings',
         Iterable.forEach(migrations.slice(position), (sql) => {
           db.exec(sql)
         })
+
         expect(db.prepare('SELECT id,workspace_id FROM wiki_pages ORDER BY id').all()).toStrictEqual(originalPages)
         expect(db.prepare('SELECT id,workspace_id FROM projects ORDER BY id').all()).toStrictEqual(originalProjects)
         expect(
           db.prepare('SELECT id,page_id,content,author_id,created_at FROM wiki_revisions ORDER BY id').all(),
         ).toStrictEqual(originalRevisions)
+
         verify(db)
         verifySearchIndex(db, originalPages)
         checkIntegrity(db)
@@ -217,6 +220,7 @@ describe('offline populated historical upgrades with approved fixture mappings',
       Iterable.forEach(migrations.slice(1), (sql) => {
         db.exec(sql)
       })
+
       expect(
         sqliteRowsFields(
           db.prepare("SELECT issue_id,workspace_id FROM issues_fts WHERE issues_fts MATCH 'issueneedle'").all(),
@@ -227,6 +231,7 @@ describe('offline populated historical upgrades with approved fixture mappings',
           db.prepare("SELECT page_id,workspace_id FROM wiki_fts WHERE wiki_fts MATCH 'searchneedle'").all(),
         ),
       ).toStrictEqual([{ page_id: pageId, workspace_id: 'w' }])
+
       checkIntegrity(db)
     } finally {
       db.close()

@@ -1,6 +1,8 @@
 import { String, Predicate } from 'effect'
 
-import type { ReviewTarget } from '#contracts/review-targets.ts'
+import type { Issue, Status as TaskStatus } from '#contracts/web-schemas/issues.ts'
+
+export type { Issue, Status as TaskStatus } from '#contracts/web-schemas/issues.ts'
 
 const MIN_MULTIWORD_NAME_PARTS = 2
 const LAST_PART_OFFSET = 1
@@ -11,51 +13,11 @@ const UNKNOWN_SORT_ORDER = 99
 
 export const ISSUE_BOARD_WIDE_MIN_WIDTH = 640
 
-export interface TaskStatus {
-  id: string
-  key: string
-  name: string
-  category: string
-  color: string | null
-}
-
-export interface CustomFieldValue {
-  key: string
-  label: string
-  type: string
-  value: string
-}
-
 export interface ProjectLookup {
   workspace_slug: string
   id: string
   key: string
   name: string
-}
-
-export interface Issue {
-  workspaceSlug?: string
-  id: string
-  number: number
-  title: string
-  priority: string
-  assignee_id: string | null
-  assignee_name: string | null
-  parent_id: string | null
-  project_id?: string | null
-  project_key: string | null
-  project_name: string | null
-  type_key: string | null
-  type_name: string | null
-  status_id: string | null
-  status_key: string | null
-  status_name: string | null
-  status_category: string | null
-  sprint_id: string | null
-  updated_at: number
-  created_at: number
-  customFields?: CustomFieldValue[]
-  reviewTargets: Readonly<ReviewTarget[]>
 }
 
 export type SortKey = 'number' | 'priority' | 'updated' | 'status' | 'assignee' | 'created_at' | 'title'
@@ -91,7 +53,7 @@ export const BOARD_COLUMNS: { category: string; label: string }[] = [
   { category: 'done', label: 'Done' },
 ]
 
-export const categoryColor = function categoryColor(category: string | null): string {
+export const categoryColor = function categoryColor(category: string | undefined): string {
   return Predicate.isNotNullish(category) && String.isNonEmpty(category)
     ? (CATEGORY_COLORS[category] ?? 'var(--text-muted)')
     : 'var(--text-muted)'
@@ -104,7 +66,7 @@ const statusStyles = (color: string): { label: { color: string }; button: { colo
 const knownStatusStyles = new Map(
   [...Object.values(CATEGORY_COLORS), 'var(--text-muted)'].map((color) => [color, statusStyles(color)]),
 )
-export const issueStatusStyles = (category: string | null): ReturnType<typeof statusStyles> => {
+export const issueStatusStyles = (category: string | undefined): ReturnType<typeof statusStyles> => {
   const color = categoryColor(category)
   return knownStatusStyles.get(color) ?? statusStyles(color)
 }
@@ -127,7 +89,7 @@ export const assigneeInitials = function assigneeInitials(name: string): string 
  * @returns {TaskStatus | undefined} The selected drop-target status, or undefined when none matches.
  */
 export const getFirstStatusForCategory = function getFirstStatusForCategory(
-  statuses: Readonly<TaskStatus[]>,
+  statuses: TaskStatus[],
   category: string,
 ): TaskStatus | undefined {
   if (category === 'todo') {
@@ -147,10 +109,7 @@ export const getFirstStatusForCategory = function getFirstStatusForCategory(
  * @param {string} category The workflow category of the column.
  * @returns {Issue[]} The visible records for that board column.
  */
-export const getBoardColumnIssues = function getBoardColumnIssues(
-  issues: Readonly<Issue[]>,
-  category: string,
-): Issue[] {
+export const getBoardColumnIssues = function getBoardColumnIssues(issues: Issue[], category: string): Issue[] {
   return issues.filter(
     (issue) => issue.status_category === category && (category !== 'todo' || issue.status_key !== 'backlog'),
   )
@@ -162,7 +121,7 @@ export const getBoardColumnIssues = function getBoardColumnIssues(
  * @param {Readonly<Issue[]>} issues The issue records to display.
  * @returns {Issue[]} The issues with the backlog status in the todo category.
  */
-export const getBacklogIssues = function getBacklogIssues(issues: Readonly<Issue[]>): Issue[] {
+export const getBacklogIssues = function getBacklogIssues(issues: Issue[]): Issue[] {
   return issues.filter((issue) => issue.status_category === 'todo' && issue.status_key === 'backlog')
 }
 
@@ -195,7 +154,7 @@ const SORT_COMPARATORS: Record<SortKey, (issue: Issue, selectedIssue: Issue) => 
  * @returns {Issue[]} A sorted copy of the issue list.
  */
 export const sortIssues = function sortIssues(
-  issues: Readonly<Issue[]>,
+  issues: Iterable<Issue>,
   sortBy: SortKey,
   sortDir: 'asc' | 'desc',
 ): Issue[] {

@@ -1,162 +1,141 @@
-import { Hono } from 'hono'
+import { Effect, Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 
-import { jsonBody } from '#api/http/body.ts'
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
-import { ctxFromHono } from '#api/services/types.ts'
+import { workspaceRoute, pathParam, jsonResponse, optionalJsonObject } from '#api/http/route.ts'
+import { serviceContext } from '#api/services/types.ts'
 import * as wikiDraftsService from '#api/services/wiki-drafts.ts'
 import * as wikiWatchersService from '#api/services/wiki-watchers.ts'
 import * as wikiService from '#api/services/wiki.ts'
-import { HTTP_CREATED } from '#contracts/http-status.ts'
-import type { HonoEnv } from '#types'
+import { HTTP_CREATED, HTTP_OK } from '#contracts/http-status.ts'
 
-export const wikiPagesRouter = new Hono<HonoEnv>()
+export const wikiPagesRoutes = [
+  workspaceRoute('GET', '/api/wiki/:slug/backlinks', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.get('/:slug/backlinks', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await wikiService.getWikiBacklinks(ctx, httpContext.req.param('slug')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* wikiService.getWikiBacklinks(ctx, pathParam(httpContext, 'slug')))
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/:slug/revisions/:revisionId', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.get('/:slug/revisions/:revisionId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(
-      await wikiService.getWikiRevision(ctx, httpContext.req.param('slug'), httpContext.req.param('revisionId')),
-    )
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(
+        yield* wikiService.getWikiRevision(ctx, pathParam(httpContext, 'slug'), pathParam(httpContext, 'revisionId')),
+      )
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/:slug/revisions/:revisionId/diff', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.get('/:slug/revisions/:revisionId/diff', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(
-      await wikiService.getWikiRevisionDiff(ctx, httpContext.req.param('slug'), httpContext.req.param('revisionId'), {
-        against: httpContext.req.query('against'),
+      return jsonResponse(
+        yield* wikiService.getWikiRevisionDiff(
+          ctx,
+          pathParam(httpContext, 'slug'),
+          pathParam(httpContext, 'revisionId'),
+          {
+            against: httpContext.url.searchParams.get('against') ?? undefined,
+          },
+        ),
+      )
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/:slug/revisions', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      return jsonResponse(yield* wikiService.listWikiRevisions(ctx, pathParam(httpContext, 'slug')))
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/:slug', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      const page = yield* wikiService.getWikiPage(ctx, pathParam(httpContext, 'slug'))
+      // PROJ-809: the ETag is the revision pointer for the returned content.
+      return jsonResponse(page, HTTP_OK, { ETag: `"${page.revisionId ?? 'none'}"` })
+    }),
+  ),
+  workspaceRoute('POST', '/api/wiki', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+
+        return jsonResponse(yield* wikiService.createWikiPage(ctx, payload), HTTP_CREATED)
       }),
-    )
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+  }),
+  workspaceRoute('PUT', '/api/wiki/:slug', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.get('/:slug/revisions', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await wikiService.listWikiRevisions(ctx, httpContext.req.param('slug')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+        return jsonResponse(yield* wikiService.updateWikiPage(ctx, pathParam(httpContext, 'slug'), payload))
+      }),
+  }),
+  workspaceRoute('POST', '/api/wiki/:slug/verify', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.get('/:slug', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    const page = await wikiService.getWikiPage(ctx, httpContext.req.param('slug'))
-    // PROJ-809: the ETag is the revision pointer for the returned content.
-    httpContext.header('ETag', `"${page.revisionId ?? 'none'}"`)
-    return httpContext.json(page)
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* wikiService.verifyWikiPage(ctx, pathParam(httpContext, 'slug')))
+    }),
+  ),
+  workspaceRoute('POST', '/api/wiki/:slug/watch', {
+    payload: optionalJsonObject,
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.post('/', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    const body = await jsonBody(httpContext)
-    return httpContext.json(await wikiService.createWikiPage(ctx, body), HTTP_CREATED)
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+        return jsonResponse(yield* wikiWatchersService.watchWikiPage(ctx, pathParam(httpContext, 'slug'), payload))
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/wiki/:slug/watch', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.put('/:slug', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    const body = await jsonBody(httpContext)
-    return httpContext.json(await wikiService.updateWikiPage(ctx, httpContext.req.param('slug'), body))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* wikiWatchersService.unwatchWikiPage(ctx, pathParam(httpContext, 'slug')))
+    }),
+  ),
+  workspaceRoute('GET', '/api/wiki/:slug/draft', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.post('/:slug/verify', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await wikiService.verifyWikiPage(ctx, httpContext.req.param('slug')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* wikiDraftsService.getWikiDraft(ctx, pathParam(httpContext, 'slug')))
+    }),
+  ),
+  workspaceRoute('PUT', '/api/wiki/:slug/draft', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.post('/:slug/watch', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    const body = await jsonBody(httpContext).catch(() => ({}))
-    return httpContext.json(await wikiWatchersService.watchWikiPage(ctx, httpContext.req.param('slug'), body))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+        return jsonResponse(yield* wikiDraftsService.saveWikiDraft(ctx, pathParam(httpContext, 'slug'), payload))
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/wiki/:slug/draft', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.delete('/:slug/watch', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await wikiWatchersService.unwatchWikiPage(ctx, httpContext.req.param('slug')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* wikiDraftsService.discardWikiDraft(ctx, pathParam(httpContext, 'slug')))
+    }),
+  ),
+  workspaceRoute('PATCH', '/api/wiki/:slug', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.get('/:slug/draft', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await wikiDraftsService.getWikiDraft(ctx, httpContext.req.param('slug')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+        return jsonResponse(yield* wikiService.patchWikiPage(ctx, pathParam(httpContext, 'slug'), payload))
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/wiki/:slug', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-wikiPagesRouter.put('/:slug/draft', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    const body = await jsonBody(httpContext)
-    return httpContext.json(await wikiDraftsService.saveWikiDraft(ctx, httpContext.req.param('slug'), body))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-wikiPagesRouter.delete('/:slug/draft', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await wikiDraftsService.discardWikiDraft(ctx, httpContext.req.param('slug')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-wikiPagesRouter.patch('/:slug', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    const body = await jsonBody(httpContext)
-    return httpContext.json(await wikiService.patchWikiPage(ctx, httpContext.req.param('slug'), body))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-wikiPagesRouter.delete('/:slug', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    const cascade = httpContext.req.query('cascade') === 'true'
-    return httpContext.json(await wikiService.deleteWikiPage(ctx, httpContext.req.param('slug'), { cascade }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      const cascade = (httpContext.url.searchParams.get('cascade') ?? undefined) === 'true'
+      return jsonResponse(yield* wikiService.deleteWikiPage(ctx, pathParam(httpContext, 'slug'), { cascade }))
+    }),
+  ),
+]

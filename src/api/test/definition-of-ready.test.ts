@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { checkDefinitionOfReady } from '#commands/definition-of-ready.ts'
 
@@ -14,6 +14,7 @@ describe('checkDefinitionOfReady (PROJ-253)', () => {
       '## Verification',
       '`pnpm test widget`',
     ].join('\n')
+
     expect(checkDefinitionOfReady(body)).toStrictEqual({ missing: [], ready: true })
   })
 
@@ -27,12 +28,14 @@ describe('checkDefinitionOfReady (PROJ-253)', () => {
       '## Verification',
       '`pnpm test widget`',
     ].join('\n')
+
     expect(checkDefinitionOfReady(body)).toStrictEqual({ missing: [], ready: true })
   })
 
   test('flags a heading with no content as missing', () => {
     const body = ['## Acceptance criteria', '', '## Scope', '`src/widget.ts`', '## Verification'].join('\n')
     const result = checkDefinitionOfReady(body)
+
     expect(result.ready).toBe(false)
     expect(result.missing).toStrictEqual(['acceptance criteria'])
   })
@@ -62,6 +65,7 @@ describe('checkDefinitionOfReady (PROJ-253)', () => {
       'runs `pnpm test`',
     ].join('\n')
     const result = checkDefinitionOfReady(body)
+
     expect(result.ready).toBe(false)
     expect(result.missing).toContain('scope/files')
   })
@@ -77,6 +81,7 @@ describe('checkDefinitionOfReady (PROJ-253)', () => {
       '## Verification',
       '`pnpm test x`',
     ].join('\n')
+
     expect(checkDefinitionOfReady(body).missing).toContain('acceptance criteria')
   })
 })
@@ -84,6 +89,7 @@ describe('checkDefinitionOfReady (PROJ-253)', () => {
 describe('checkDefinitionOfReady section label formats', () => {
   test('recognises colon-prefixed labels (PROJ-291)', () => {
     const body = ['Acceptance criteria: does the thing', 'Scope: `src/x.ts`', 'Verification: `pnpm test`'].join('\n')
+
     expect(checkDefinitionOfReady(body)).toStrictEqual({ missing: [], ready: true })
   })
 
@@ -93,6 +99,7 @@ describe('checkDefinitionOfReady section label formats', () => {
       '**Scope / files:** `src/x.ts`',
       '**Verification:** `pnpm test`; manual check too',
     ].join('\n')
+
     expect(checkDefinitionOfReady(body)).toStrictEqual({ missing: [], ready: true })
   })
 

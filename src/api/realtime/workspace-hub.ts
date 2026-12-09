@@ -1,7 +1,7 @@
-import { Effect, References, String, Array, Predicate, Number, Result, Schema } from 'effect'
-import { makeCoreClient } from 'projektor/core-client'
+import { Effect, Option, String, Array, Iterable, Predicate, Result, Schema } from 'effect'
+import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 
-import { apiReply } from '#api/services/reply.ts'
+import type { ApiEffect } from '#api/services/reply.ts'
 import { CoreActor, decodeCoreActorHeader } from '#contracts/api-auth.ts'
 import { ApiRealtimeSnapshot } from '#contracts/api-public.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -20,6 +20,7 @@ const LAST_APPLICATION_CLOSE_CODE = 4999
 const INTERNAL_ERROR_CLOSE_CODE = 1011
 const TOPIC_PREFIX_START = 0
 const WILDCARD_SUFFIX_START = -2
+const BROADCAST_SNAPSHOT_CONCURRENCY = 8
 
 const stringList = Schema.mutable(Schema.Array(Schema.String))
 const subscriptionFilters = Schema.Struct({
@@ -27,6 +28,20 @@ const subscriptionFilters = Schema.Struct({
   eventTypes: Schema.optional(stringList),
 })
 export type SubscriptionFilters = typeof subscriptionFilters.Type
+
+const RealtimeEventSchema = Schema.Struct({
+  type: Schema.String,
+  workspaceId: Schema.String,
+  projectId: Schema.optional(Schema.NullOr(Schema.String)),
+  data: Schema.Unknown,
+  timestamp: Schema.Finite,
+})
+const decodeRealtimeEvent = Schema.decodeEffect(Schema.fromJsonString(RealtimeEventSchema))
+
+interface BroadcastRecipient {
+  ws: WebSocket
+  attachment: SocketAttachment
+}
 
 const socketAttachment = structInOrder([
   ['actor', CoreActor],
@@ -100,6 +115,38 @@ const subscriptionProjects = function subscriptionProjects(
   return isWorkspaceAdmin(attachment.role) ? undefined : attachment.visibleProjectIds
 }
 
+const applySnapshot = (
+  attachment: SocketAttachment,
+  snapshot: typeof ApiRealtimeSnapshot.Type,
+  snapshotAt: number,
+): SocketAttachment => ({
+  ...attachment,
+  role: snapshot.role,
+  visibleProjectIds: [...snapshot.visibleProjectIds],
+  snapshotAt,
+})
+
+const deliverBroadcast = (
+  { ws, attachment }: BroadcastRecipient,
+  snapshot: Option.Option<typeof ApiRealtimeSnapshot.Type>,
+  { event, payload, now }: { event: RealtimeEvent; payload: string; now: number },
+): boolean => {
+  if (Option.isNone(snapshot)) {
+    return false
+  }
+  try {
+    const refreshed = applySnapshot(attachment, snapshot.value, now)
+    ws.serializeAttachment(refreshed)
+    if (!acceptsEvent(refreshed, event)) {
+      return false
+    }
+    ws.send(payload)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export class WorkspaceHub {
   public ctx: DurableObjectState
   public env: ApiEnv
@@ -110,61 +157,75 @@ export class WorkspaceHub {
   }
 
   public async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url)
-    if (url.pathname === '/broadcast' && request.method === 'POST') {
-      return this.handleBroadcastRequest(request)
-    }
+    // oxlint-disable-next-line rules/no-effect-runtime-run -- Cloudflare Durable Object fetch boundary requires a Promise<Response>.
+    return Effect.runPromise(this.fetchEffect(request))
+  }
 
-    const upgradeHeader = request.headers.get('Upgrade')
-    if (upgradeHeader !== 'websocket') {
-      return new Response('Expected Upgrade: websocket', { status: 426 })
-    }
+  private fetchEffect(request: Request): Effect.Effect<Response> {
+    return Effect.gen({ self: this }, function* () {
+      const url = new URL(request.url)
+      if (url.pathname === '/broadcast' && request.method === 'POST') {
+        return yield* this.handleBroadcastRequest(request)
+      }
 
-    const authorization = await this.authorizeUpgrade(request)
-    if (!authorization) {
-      return new Response('Unauthorized', { status: 401 })
-    }
-    const { actor, snapshot } = authorization
+      const upgradeHeader = request.headers.get('Upgrade')
+      if (upgradeHeader !== 'websocket') {
+        return new Response('Expected Upgrade: websocket', { status: 426 })
+      }
 
-    const pair = new WebSocketPair()
-    const [client, server] = Object.values(pair)
+      const authorization = yield* this.authorizeUpgrade(request)
+      if (Option.isNone(authorization)) {
+        return new Response('Unauthorized', { status: 401 })
+      }
+      const { actor, snapshot } = authorization.value
 
-    this.ctx.acceptWebSocket(server)
+      const pair = new WebSocketPair()
+      const [client, server] = Object.values(pair)
 
-    const now = currentEpochSeconds()
-    const initialAttachment: SocketAttachment = {
-      actor,
-      userId: snapshot.userId,
-      workspaceId: snapshot.workspaceId,
-      role: snapshot.role,
-      visibleProjectIds: [...snapshot.visibleProjectIds],
-      subscribedAt: now,
-      snapshotAt: now,
-    }
-    server.serializeAttachment(initialAttachment)
+      this.ctx.acceptWebSocket(server)
 
-    return new Response(undefined, {
-      status: 101,
-      webSocket: client,
+      const now = currentEpochSeconds()
+      const initialAttachment: SocketAttachment = {
+        actor,
+        userId: snapshot.userId,
+        workspaceId: snapshot.workspaceId,
+        role: snapshot.role,
+        visibleProjectIds: [...snapshot.visibleProjectIds],
+        subscribedAt: now,
+        snapshotAt: now,
+      }
+      server.serializeAttachment(initialAttachment)
+
+      return new Response(undefined, {
+        status: 101,
+        webSocket: client,
+      })
     })
   }
 
-  private async handleBroadcastRequest(request: Request): Promise<Response> {
-    try {
-      const event = await request.json<RealtimeEvent>()
-      return Response.json(await this.broadcast(event), { headers: { 'Content-Type': 'application/json' } })
-    } catch {
-      return Response.json(
-        { error: 'Invalid broadcast payload' },
-        { headers: { 'Content-Type': 'application/json' }, status: 400 },
-      )
-    }
+  private handleBroadcastRequest(request: Request): Effect.Effect<Response> {
+    return Effect.gen({ self: this }, function* () {
+      const raw = yield* Effect.tryPromise({
+        try: async () => request.text(),
+        catch: (error) => error,
+      })
+      const event = yield* decodeRealtimeEvent(raw)
+      const result = yield* this.broadcastEffect(event)
+      return Response.json(result, { headers: { 'Content-Type': 'application/json' } })
+    }).pipe(
+      Effect.orElseSucceed(() =>
+        Response.json(
+          { error: 'Invalid broadcast payload' },
+          { headers: { 'Content-Type': 'application/json' }, status: 400 },
+        ),
+      ),
+    )
   }
 
-  private async authorizeUpgrade(
+  private authorizeUpgrade(
     request: Request,
-  ): Promise<{ actor: CoreActor; snapshot: typeof ApiRealtimeSnapshot.Type } | undefined> {
-    try {
+  ): Effect.Effect<Option.Option<{ actor: CoreActor; snapshot: typeof ApiRealtimeSnapshot.Type }>> {
+    return Effect.gen({ self: this }, function* () {
       const serialized = request.headers.get(CORE_ACTOR_HEADER)
       const workspaceId = request.headers.get(INTERNAL_WORKSPACE_ID_HEADER)
       if (
@@ -173,44 +234,44 @@ export class WorkspaceHub {
         Predicate.isNullish(workspaceId) ||
         String.isEmpty(workspaceId)
       ) {
-        return undefined
+        return Option.none()
       }
-      const actor = Result.getOrThrow(decodeCoreActorHeader(serialized))
-      const snapshot = await this.loadSnapshot(actor, workspaceId)
-      return { actor, snapshot }
-    } catch {
-      return undefined
-    }
+      const actorResult = decodeCoreActorHeader(serialized)
+      if (Result.isFailure(actorResult)) {
+        return Option.none()
+      }
+      const snapshot = yield* this.loadSnapshot(actorResult.success, workspaceId)
+      return Option.some({ actor: actorResult.success, snapshot })
+    }).pipe(Effect.orElseSucceed(() => Option.none()))
   }
 
-  private async loadSnapshot(actor: CoreActor, workspaceId: string): Promise<typeof ApiRealtimeSnapshot.Type> {
-    return apiReply(ApiRealtimeSnapshot, makeCoreClient(this.env.CORE).apiRealtimeSnapshot(actor, workspaceId))
+  private loadSnapshot(actor: CoreActor, workspaceId: string): ApiEffect<typeof ApiRealtimeSnapshot.Type> {
+    return decodeCoreReply(ApiRealtimeSnapshot, makeCoreClient(this.env.CORE).apiRealtimeSnapshot(actor, workspaceId))
   }
 
-  private async refreshSnapshot(attachment: SocketAttachment): Promise<SocketAttachment> {
-    const snapshot = await this.loadSnapshot(attachment.actor, attachment.workspaceId)
-    return {
-      ...attachment,
-      role: snapshot.role,
-      visibleProjectIds: [...snapshot.visibleProjectIds],
-      snapshotAt: currentEpochSeconds(),
-    }
+  private refreshSnapshot(attachment: SocketAttachment): ApiEffect<SocketAttachment> {
+    return Effect.map(this.loadSnapshot(attachment.actor, attachment.workspaceId), (snapshot) =>
+      applySnapshot(attachment, snapshot, currentEpochSeconds()),
+    )
   }
 
   public async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    // oxlint-disable-next-line rules/no-effect-runtime-run -- Cloudflare Durable Object webSocketMessage boundary requires a Promise<void>.
+    return Effect.runPromise(this.webSocketMessageEffect(ws, message))
+  }
+
+  private webSocketMessageEffect(ws: WebSocket, message: string | ArrayBuffer): Effect.Effect<void> {
     if (!Predicate.isString(message)) {
-      return
+      return Effect.void
     }
-
-    try {
-      const data: unknown = JSON.parse(message)
-
+    return Effect.gen({ self: this }, function* () {
+      const data = yield* Effect.try((): unknown => JSON.parse(message))
       const stored: unknown = ws.deserializeAttachment()
       if (!isSocketAttachment(stored)) {
         return
       }
 
-      const attachment = await this.refreshSnapshot(stored)
+      const attachment = yield* this.refreshSnapshot(stored)
       ws.serializeAttachment(attachment)
 
       if (!Predicate.isObject(data)) {
@@ -242,13 +303,11 @@ export class WorkspaceHub {
           }),
         )
       }
-    } catch {
-      // Ignore malformed client JSON
-    }
+    }).pipe(Effect.ignore)
   }
 
-  // oxlint-disable-next-line class-methods-use-this, eslint/max-params, typescript/require-await -- Workerd requires four positional close arguments; async preserves Promise<void> and rejects when ws.close throws.
-  public async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean): Promise<void> {
+  // oxlint-disable-next-line class-methods-use-this -- Workerd invokes this hook on the Durable Object instance; only the supplied socket requires handling.
+  public webSocketClose(ws: WebSocket, code: number): void {
     const registered =
       code >= NORMAL_CLOSURE_CODE &&
       code <= LAST_REGISTERED_CLOSE_CODE &&
@@ -258,42 +317,59 @@ export class WorkspaceHub {
     ws.close(replyCode, 'Closed')
   }
 
-  // oxlint-disable-next-line class-methods-use-this, typescript/require-await -- Workerd accepts the callback's async Promise<void> result, preserving rejection when ws.close throws.
-  public async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
+  // oxlint-disable-next-line class-methods-use-this -- Workerd invokes this hook on the Durable Object instance; only the supplied socket requires handling.
+  public webSocketError(ws: WebSocket): void {
     ws.close(INTERNAL_ERROR_CLOSE_CODE, 'Internal error')
   }
 
-  public async broadcast(event: RealtimeEvent): Promise<{ recipientCount: number }> {
-    const sockets = this.ctx.getWebSockets()
-    const payload = JSON.stringify(event)
-    const initialRecipientCount = 0
-    const deliveries = Effect.reduce(
-      sockets,
-      () => initialRecipientCount,
-      (count, ws) =>
-        Effect.catchCause(
-          Effect.suspend(() => {
+  private broadcastEffect(event: RealtimeEvent): Effect.Effect<{ recipientCount: number }> {
+    return Effect.gen({ self: this }, function* () {
+      const sockets = this.ctx.getWebSockets()
+      const payload = JSON.stringify(event)
+      const eligible = globalThis.Array.from(
+        Iterable.filterMap(sockets, (ws): Result.Result<BroadcastRecipient, void> => {
+          try {
             const attachment: unknown = ws.deserializeAttachment()
-            if (!isSocketAttachment(attachment) || attachment.workspaceId !== event.workspaceId) {
-              return Effect.succeed(count)
-            }
-            return Effect.map(Effect.promise(this.refreshSnapshot.bind(this, attachment)), (refreshed) => {
-              ws.serializeAttachment(refreshed)
-              if (!acceptsEvent(refreshed, event)) {
-                return count
-              }
-              ws.send(payload)
-              return Number.increment(count)
-            })
-          }),
-          () => Effect.succeed(count),
+            return isSocketAttachment(attachment) && attachment.workspaceId === event.workspaceId
+              ? Result.succeed({ ws, attachment })
+              : Result.failVoid
+          } catch {
+            return Result.failVoid
+          }
+        }),
+      )
+      const uniqueActors = new Map<string, CoreActor>()
+      Iterable.forEach(eligible, ({ attachment }) => {
+        const key = JSON.stringify(attachment.actor)
+        if (!uniqueActors.has(key)) {
+          uniqueActors.set(key, attachment.actor)
+        }
+      })
+      const snapshots = new Map(
+        yield* Effect.forEach(
+          uniqueActors,
+          ([key, actor]) =>
+            this.loadSnapshot(actor, event.workspaceId).pipe(
+              Effect.option,
+              Effect.map((snapshot) => [key, snapshot] as const),
+            ),
+          { concurrency: BROADCAST_SNAPSHOT_CONCURRENCY },
         ),
-    )
-    // Even a long run of foreign sockets is skipped synchronously before the first refresh.
-    // oxlint-disable-next-line rules/no-effect-runtime-run -- The Durable Object RPC awaits one run for the whole broadcast and returns its delivery count.
-    const recipientCount = await Effect.runPromise(
-      Effect.provideService(deliveries, References.PreventSchedulerYield, true),
-    )
-    return { recipientCount }
+      )
+      const now = currentEpochSeconds()
+      const recipientCount = eligible.filter((recipient) =>
+        deliverBroadcast(recipient, snapshots.get(JSON.stringify(recipient.attachment.actor)) ?? Option.none(), {
+          event,
+          payload,
+          now,
+        }),
+      ).length
+      return { recipientCount }
+    })
+  }
+
+  public async broadcast(event: RealtimeEvent): Promise<{ recipientCount: number }> {
+    // oxlint-disable-next-line rules/no-effect-runtime-run -- Durable Object RPC boundary returns a Promise.
+    return Effect.runPromise(this.broadcastEffect(event))
   }
 }

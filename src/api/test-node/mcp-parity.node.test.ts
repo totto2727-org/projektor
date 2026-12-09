@@ -9,23 +9,28 @@
  * The four surfaces:
  *   1. service functions   src/services/commands/*.ts — the operations that exist at all
  *   2. REST routes         src/api/routes/*.ts   — the browser/HTTP surface
- *   3. runtime MCP registry src/api/routes/mcp.ts — what tools/call can actually dispatch
+ *   3. runtime MCP registry src/api/mcp/core-tools.ts — what tools/call can actually dispatch
  *   4. grouped catalog     src/api/mcp/catalog.ts — the domain-grouped tool registry
  *
- * This runs in node, not workerd: it reads the repo's own source off disk, and workerd
- * has no node:fs. See the `projects` block in root vite.config.ts.
+ * This runs in node, not workerd: it reads the repo's own source off disk. See the
+ * `projects` block in root vite.config.ts.
  */
 
-// oxlint-disable-next-line rules/no-node-imports -- Fixture modules and checked surface roots use the same native filenames as the source index.
-import nodePath from 'node:path'
-
+import { beforeAll, describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { beforeAll, describe, expect, test } from 'vite-plus/test'
 
 import { TOOL_DOMAINS } from '#api/mcp/catalog.ts'
-import { coreMCPTools } from '#api/routes/mcp.ts'
+import { coreMCPTools } from '#api/mcp/core-tools.ts'
 
-import { SRC, COMMANDS, sourceModule, indexCoreMethods } from './architecture/mcp-parity-source.ts'
+import {
+  SRC,
+  COMMANDS,
+  MCP,
+  ROUTES,
+  sourceModule,
+  indexCoreMethods,
+  snapshotParitySources,
+} from './architecture/mcp-parity-source.ts'
 import {
   domainOperations,
   exportedDomainFunctions,
@@ -35,6 +40,7 @@ import {
   FILE_IO_WRAPPERS,
   serviceOperationsUsedIn,
 } from './architecture/mcp-parity-trace.ts'
+import { paths } from './architecture/source-files.ts'
 
 /*
  * ---------------------------------------------------------------------------
@@ -156,12 +162,17 @@ const runtimeToolNames = coreMCPTools.map((tool) => tool.name)
 
 // ---------------------------------------------------------------------------
 
-const binaryFixtureOperations = function binaryFixtureOperations(method: string, pathname: string): Set<string> {
+const binaryFixtureOperations = function binaryFixtureOperations(
+  method: 'GET' | 'POST',
+  pathname: string,
+): Set<string> {
+  const policy = method === 'POST' ? `{ method: '${method}' }` : `'${method}'`
   const module = sourceModule(
-    nodePath.join(SRC, 'routes', `parity-binary-${method}-${encodeURIComponent(pathname)}.ts`),
+    paths.join(ROUTES, `parity-binary-${method}-${encodeURIComponent(pathname)}.ts`),
     `
         import { coreFileRequest } from '../http/core-files'
-        router.${method}('/surface', (ctx) => coreFileRequest(ctx, '${pathname}'))
+        import { workspaceRoute as register } from '../http/route'
+        register(${policy}, '/surface', (ctx) => coreFileRequest(ctx, '${pathname}'))
       `,
   )
   return domainOperations(module, module.ast)
@@ -178,12 +189,13 @@ const isRegisteredToolOperation = (key: string, tool: string): boolean =>
   catalogToolNames.includes(tool) && toolOperations.get(tool)?.has(key) === true
 
 // oxlint-disable-next-line vitest/require-top-level-describe -- This file hook indexes Core handlers once for every parity suite, including when a single suite is selected.
-beforeAll(() => {
+beforeAll(async () => {
+  await snapshotParitySources()
   indexCoreMethods()
   indexDomainFunctions()
 
-  const restOperations = serviceOperationsUsedIn(nodePath.join(SRC, 'routes'), nodePath.join(SRC, 'worker.ts'))
-  const mcpOperations = serviceOperationsUsedIn(nodePath.join(SRC, 'mcp'))
+  const restOperations = serviceOperationsUsedIn(ROUTES, paths.join(SRC, 'worker.ts'))
+  const mcpOperations = serviceOperationsUsedIn(MCP)
 
   indexToolOperations(toolOperations)
   Iterable.forEach(restOperations, (key) => {
@@ -194,7 +206,7 @@ beforeAll(() => {
   })
 
   Iterable.forEach(exportedDomainFunctions.values(), ({ path, name: fn }) => {
-    const key = `${nodePath.basename(path)}:${fn}`
+    const key = `${paths.basename(path)}:${fn}`
     serviceFns.push({ key, fn, onMcp: mcpOperations.has(key), onRest: restOperations.has(key) })
   })
 })
@@ -202,7 +214,7 @@ beforeAll(() => {
 describe('covers MCP surface parity (PROJ-623): tracing', () => {
   test('traces qualified aliases and namespace facade calls to their actual Core commands', () => {
     const module = sourceModule(
-      nodePath.join(SRC, 'routes', 'parity-alias-fixture.ts'),
+      paths.join(ROUTES, 'parity-alias-fixture.ts'),
       `
       import { getIssue as load } from '../services/issues'
       import * as wiki from '../services/wiki'
@@ -214,6 +226,7 @@ describe('covers MCP surface parity (PROJ-623): tracing', () => {
       wiki.getWikiPage(ctx, 'page')
     `,
     )
+
     expect([...domainOperations(module, module.ast)].toSorted()).toStrictEqual([
       'issue-read.ts:getIssue',
       'wiki-page-read.ts:readWikiPage',
@@ -222,7 +235,7 @@ describe('covers MCP surface parity (PROJ-623): tracing', () => {
 
   test('indexes Effect generators through the imported factory and traces the registered Wiki read', () => {
     const module = sourceModule(
-      nodePath.join(SRC, 'routes', 'parity-effect-fixture.ts'),
+      paths.join(ROUTES, 'parity-effect-fixture.ts'),
       `
         import { Effect as E } from 'effect'
         import { Effect as unrelated } from './unrelated'
@@ -231,6 +244,7 @@ describe('covers MCP surface parity (PROJ-623): tracing', () => {
       `,
     )
     const functions = fileIoCalls(module)
+
     expect(functions.get('real')).toStrictEqual(new Set(['fetchVisiblePage']))
     expect(functions.has('lookalike')).toBe(false)
     expect(toolOperations.get('get_wiki_page')).toStrictEqual(new Set(['wiki-page-read.ts:readWikiPage']))
@@ -238,17 +252,18 @@ describe('covers MCP surface parity (PROJ-623): tracing', () => {
 
   test('checks a public command re-exported from a service query module on both surfaces', () => {
     const key = 'issue-lease-queries.ts:listIssueLeases'
+
     expect(toolOperations.get('list_issue_leases')).toStrictEqual(new Set([key]))
     expect(serviceFns).toContainEqual({ key, fn: 'listIssueLeases', onMcp: true, onRest: true })
   })
 
   test('follows facade reexports without conflating equal local function names', () => {
     const facade = sourceModule(
-      nodePath.join(SRC, 'services', 'parity-reexport-fixture.ts'),
+      paths.join(SRC, 'services', 'parity-reexport-fixture.ts'),
       `export { getProject as load } from './projects'`,
     )
     const module = sourceModule(
-      nodePath.join(SRC, 'routes', 'parity-reexport-fixture.ts'),
+      paths.join(ROUTES, 'parity-reexport-fixture.ts'),
       `
       import { getIssue as load } from '../services/issues'
       import { load as project } from '../services/parity-reexport-fixture'
@@ -256,6 +271,7 @@ describe('covers MCP surface parity (PROJ-623): tracing', () => {
       project(ctx, 'project')
     `,
     )
+
     expect(facade.imports.get('load')?.name).toBe('getProject')
     expect([...domainOperations(module, module.ast)].toSorted()).toStrictEqual([
       'issue-read.ts:getIssue',
@@ -264,23 +280,22 @@ describe('covers MCP surface parity (PROJ-623): tracing', () => {
   })
 
   test('fails closed for an unresolved native named operation', () => {
-    const module = sourceModule(
-      nodePath.join(SRC, 'routes', 'parity-missing-fixture.ts'),
-      `client.apiMissingOperation(actor)`,
-    )
+    const module = sourceModule(paths.join(ROUTES, 'parity-missing-fixture.ts'), `client.apiMissingOperation(actor)`)
+
     expect(() => domainOperations(module, module.ast)).toThrow('No concrete Core handler for apiMissingOperation')
   })
 
   test('traces only the selected native binary pathname and HTTP method', () => {
-    expect([...binaryFixtureOperations('get', '/files/attachment')]).toStrictEqual([
+    expect([...binaryFixtureOperations('GET', '/files/attachment')]).toStrictEqual([
       'files.ts:getAttachmentForDownload',
     ])
-    expect([...binaryFixtureOperations('get', '/wiki-export')]).toStrictEqual(['wiki-export.ts:exportWiki'])
-    expect([...binaryFixtureOperations('get', '/unregistered')]).toStrictEqual([])
+    expect([...binaryFixtureOperations('GET', '/wiki-export')]).toStrictEqual(['wiki-export.ts:exportWiki'])
+    expect([...binaryFixtureOperations('GET', '/unregistered')]).toStrictEqual([])
   })
 
   test('traces uploads to both writes without reaching download', () => {
-    const upload = binaryFixtureOperations('post', '/files')
+    const upload = binaryFixtureOperations('POST', '/files')
+
     expect(upload.has('files.ts:uploadStoredAttachment')).toBe(true)
     expect(upload.has('files.ts:recordUpload')).toBe(true)
     expect(upload.has('files.ts:getAttachmentForDownload')).toBe(false)
@@ -312,20 +327,25 @@ describe('covers MCP surface parity (PROJ-623): source discovery', () => {
 
   test('traces concrete file I/O wrappers to metadata operations without creating binary MCP contracts', () => {
     expect.hasAssertions()
-    const fileWrapperCalls = fileIoCalls(sourceModule(nodePath.join(COMMANDS, 'files.ts')))
+
+    const fileWrapperCalls = fileIoCalls(sourceModule(paths.join(COMMANDS, 'files.ts')))
+
     expect(fileWrapperCalls.get('uploadStoredAttachment')).toStrictEqual(
       new Set(['assertEntityWritable', 'assertUploadAllowed', 'recordUpload']),
     )
     expect(fileWrapperCalls.get('getStoredAttachment')).toStrictEqual(new Set(['getAttachmentForDownload']))
     expect(fileWrapperCalls.get('deleteStoredAttachment')).toStrictEqual(new Set(['deleteAttachment']))
+
     Iterable.forEach(
       ['assertUploadAllowed', 'recordUpload', 'getAttachmentForDownload', 'deleteAttachment'],
       (fn): void => {
         expect(restIdentifiers.has(fn)).toBe(true)
       },
     )
+
     expect(mcpIdentifiers.has('deleteAttachment')).toBe(true)
     expect(restIdentifiers.has('uploadStoredAttachment')).toBe(true)
+
     Iterable.forEach(['getStoredAttachment', 'deleteStoredAttachment'], (wrapper): void => {
       expect(restIdentifiers.has(wrapper)).toBe(false)
     })
@@ -337,7 +357,7 @@ describe('covers MCP surface parity (PROJ-623): source discovery', () => {
   test('ignores comments, type references and unrelated function bodies when tracing wrapper calls', () => {
     const calls = fileIoCalls(
       sourceModule(
-        nodePath.join(COMMANDS, 'parity-wrappers-fixture.ts'),
+        paths.join(COMMANDS, 'parity-wrappers-fixture.ts'),
         `
       export async function deleteStoredAttachment(ctx: unknown, id: string): Promise<void> {
         // getAttachmentForDownload(ctx, id) is not a call.
@@ -348,6 +368,7 @@ describe('covers MCP surface parity (PROJ-623): source discovery', () => {
     `,
       ),
     )
+
     expect(calls.get('deleteStoredAttachment')).toStrictEqual(new Set(['deleteAttachment']))
   })
 
@@ -355,6 +376,7 @@ describe('covers MCP surface parity (PROJ-623): source discovery', () => {
     // Count only canonical domain exports, not the intentional same-named adapter facades.
     const byName = Map.groupBy(serviceFns, ({ fn }) => fn)
     const collisions = [...byName].filter(([, files]) => files.length > 1)
+
     expect(collisions).toStrictEqual([])
   })
 })
@@ -380,18 +402,22 @@ describe('catalog vs runtime registry', () => {
     const dupes = [...Map.groupBy(runtimeToolNames, (name) => name)]
       .filter(([, occurrences]) => occurrences.length > 1)
       .map(([name]) => name)
+
     expect(dupes).toStrictEqual([])
   })
 
   test('classifies every tool into exactly one group', () => {
     expect.hasAssertions()
+
     const byTool = Map.groupBy(
       TOOL_DOMAINS.flatMap((domain) => domain.tools.map((tool) => ({ name: tool.name, group: domain.group }))),
       (entry) => entry.name,
     )
     const classifiedOnce = new Set([...byTool].filter(([, entries]) => entries.length === 1).map(([name]) => name))
     const unclassified = runtimeToolNames.filter((name) => !classifiedOnce.has(name))
+
     expect(unclassified).toStrictEqual([])
+
     Iterable.forEach(byTool.values(), (groups): void => {
       expect(['Coordination', 'Project data']).toContain(groups[0].group)
     })
@@ -399,6 +425,7 @@ describe('catalog vs runtime registry', () => {
 
   test('gives every tool a description and an object inputSchema', () => {
     const bad = coreMCPTools.filter((tool) => !hasToolMetadata(tool)).map((tool) => tool.name)
+
     expect(bad).toStrictEqual([])
   })
 })
@@ -410,6 +437,7 @@ describe('service functions vs both surfaces', () => {
       .filter((serviceFunction) => !serviceFunction.onRest)
       .filter((serviceFunction) => !(serviceFunction.key in MCP_ONLY))
       .map((serviceFunction) => serviceFunction.key)
+
     expect(gaps).toStrictEqual([])
   })
 
@@ -419,6 +447,7 @@ describe('service functions vs both surfaces', () => {
       .filter((serviceFunction) => !serviceFunction.onMcp)
       .filter((serviceFunction) => !(serviceFunction.key in REST_ONLY))
       .map((serviceFunction) => serviceFunction.key)
+
     expect(gaps).toStrictEqual([])
   })
 
@@ -428,6 +457,7 @@ describe('service functions vs both surfaces', () => {
       .map((serviceFunction) => ({ key: serviceFunction.key, expected: expectedToolName(serviceFunction) }))
       .filter(({ key, expected }) => !isRegisteredToolOperation(key, expected))
       .map(({ key, expected }) => `${key} -> ${expected}`)
+
     expect(mismatched).toStrictEqual([])
   })
 })
@@ -438,6 +468,7 @@ describe('the exception lists stay honest', () => {
     const stale = [...Object.keys(MCP_ONLY), ...Object.keys(REST_ONLY), ...Object.keys(TOOL_NAME_ALIASES)].filter(
       (aliasKey) => !keys.has(aliasKey),
     )
+
     expect(stale).toStrictEqual([])
   })
 
@@ -447,6 +478,7 @@ describe('the exception lists stay honest', () => {
       ...Object.keys(MCP_ONLY).filter((key) => byKey.get(key)?.onRest === true),
       ...Object.keys(REST_ONLY).filter((key) => byKey.get(key)?.onMcp === true),
     ]
+
     expect(fixed).toStrictEqual([])
   })
 
@@ -454,6 +486,7 @@ describe('the exception lists stay honest', () => {
     const empty = [...Object.entries(MCP_ONLY), ...Object.entries(REST_ONLY)]
       .filter(([, reason]) => reason.trim().length < 10)
       .map(([routeKey]) => routeKey)
+
     expect(empty).toStrictEqual([])
   })
 
@@ -461,6 +494,7 @@ describe('the exception lists stay honest', () => {
     const redundant = Object.entries(TOOL_NAME_ALIASES)
       .filter(([key, alias]) => snakeCase(key.split(':')[1]) === alias)
       .map(([routeKey]) => routeKey)
+
     expect(redundant).toStrictEqual([])
   })
 })

@@ -13,8 +13,6 @@ const SINGLE_MATCH = 1
 
 const EXTENDED_SCENARIO_TIMEOUT_MS = 120_000
 
-const READER_SCENARIO_COUNT = 21
-
 interface ReaderRoute {
   id: string
   path: string
@@ -35,13 +33,7 @@ const wikiAndFeedbackRoutes = (
   {
     id: 'wiki-index',
     path: `/wiki?${scope}`,
-    text: 'Select a page from the sidebar or create a new one.',
-  },
-  {
-    body: 'Persisted Wiki reader body.',
-    heading: wiki.title,
-    id: 'wiki-query',
-    path: `/wiki/view?slug=${wiki.slug}&${scope}`,
+    text: 'Select a page from the wiki navigation.',
   },
   {
     body: 'Persisted Wiki reader body.',
@@ -51,15 +43,9 @@ const wikiAndFeedbackRoutes = (
   },
   {
     body: sourceName,
-    heading: 'Feedback sources',
+    heading: 'Feedback',
     id: 'feedback-grid',
     path: `/feedback?${scope}`,
-  },
-  {
-    body: feedbackBody,
-    heading: sourceName,
-    id: 'feedback-query',
-    path: `/feedback/view?sourceId=${sourceId}&${scope}`,
   },
   {
     body: feedbackBody,
@@ -122,17 +108,11 @@ const readerRoutes = ({
     ...wikiAndFeedbackRoutes({ wiki, sourceName, sourceId, feedbackBody }, scope),
     {
       body: group.name,
+      heading: 'Groups',
       id: 'groups',
       path: '/settings/groups?workspace=projektor',
-      text: 'You manage which groups can access which projects.',
     },
     { heading: 'Connect Claude Code', id: 'tokens', path: '/settings/tokens?workspace=projektor' },
-    {
-      body: 'Persisted reader body.',
-      heading: issue.title,
-      id: 'share-query',
-      path: `/share/view?token=${shareToken}`,
-    },
     {
       body: 'Persisted reader body.',
       heading: issue.title,
@@ -140,13 +120,6 @@ const readerRoutes = ({
       path: `/share/${shareToken}`,
     },
   ]
-}
-
-const readRouteCases = async (request: APIRequestContext): Promise<ReaderRoute[]> => {
-  const records = await createReaderFixtures(request)
-  const cases = readerRoutes(records)
-  expect(cases).toHaveLength(READER_SCENARIO_COUNT)
-  return cases
 }
 
 export const verifyReaderRoutes = async (
@@ -159,7 +132,7 @@ export const verifyReaderRoutes = async (
   testInfo: TestInfo,
 ): Promise<void> => {
   test.setTimeout(EXTENDED_SCENARIO_TIMEOUT_MS)
-  const cases = await readRouteCases(request)
+  const cases = readerRoutes(await createReaderFixtures(request))
   await runInOrder([false, true], async (javaScriptEnabled): Promise<void> => {
     const context = await browser.newContext({
       baseURL,
@@ -201,22 +174,34 @@ const verifyGroupTabs = async ({
   group: Readonly<{ name: string }>
 }): Promise<void> => {
   await page.goto('/settings/groups?workspace=projektor')
-  await page.getByRole('tab', { exact: true, name: 'Members' }).click()
+  const views = page.getByRole('navigation', { name: 'Group settings views' })
+  await views.getByRole('link', { exact: true, name: 'Members' }).click()
   await expect(page).toHaveURL(
     (url) => url.searchParams.get('view') === 'members' && url.searchParams.get('workspace') === 'projektor',
   )
-  await expect(page.getByRole('tab', { exact: true, name: 'Members' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('tabpanel')).toContainText(user.email)
+  await expect(views.getByRole('link', { exact: true, name: 'Members' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('heading', { exact: true, name: 'Workspace members' })).toBeVisible()
+  await expect(page.getByRole('main')).toContainText(user.email)
   await checkpoint(page, testInfo, 'groups-members-tab')
   await page.reload()
-  await expect(page.getByRole('tab', { exact: true, name: 'Members' })).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('tab', { exact: true, name: 'Groups' }).click()
-  await expect(page).toHaveURL((url) => url.searchParams.get('view') === 'groups')
-  await expect(page.getByRole('tabpanel')).toContainText(group.name)
+  await expect(views.getByRole('link', { exact: true, name: 'Members' })).toHaveAttribute('aria-current', 'page')
+  await views.getByRole('link', { exact: true, name: 'Groups' }).click()
+  await expect(page).toHaveURL(
+    (url) => !url.searchParams.has('view') && url.searchParams.get('workspace') === 'projektor',
+  )
+  await expect(views.getByRole('link', { exact: true, name: 'Groups' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('main')).toContainText(group.name)
   await checkpoint(page, testInfo, 'groups-groups-tab')
 }
 
-const verifyFeedbackTabs = async ({
+const verifyFeedbackDisclosures = async (page: Page): Promise<void> => {
+  await page.getByText('Submissions by version', { exact: true }).click()
+  await expect(page.getByText(/acceptance-v1: 1 submissions/u)).toBeVisible()
+  await page.getByText('Manage source', { exact: true }).click()
+  await expect(page.getByRole('button', { exact: true, name: 'Pause source' })).toBeVisible()
+}
+
+const verifyFeedbackFilters = async ({
   page,
   sourceId,
   scope,
@@ -230,36 +215,26 @@ const verifyFeedbackTabs = async ({
   testInfo: TestInfo
 }): Promise<void> => {
   await page.goto(`/feedback/${sourceId}?${scope}`)
-  await runInOrder(
-    [
-      ['Summary', 'summary'],
-      ['Settings', 'settings'],
-      ['Items', 'items'],
-    ],
-    async ([name, value]): Promise<void> => {
-      await page.getByRole('tab', { exact: true, name }).click()
-      await expect(page).toHaveURL(
-        (url) => url.searchParams.get('tab') === value && url.searchParams.get('workspace') === 'projektor',
-      )
-      await expect(page.getByRole('tab', { exact: true, name })).toHaveAttribute('aria-selected', 'true')
-      const expectedTabContent = (): string => {
-        if (value === 'items') {
-          return feedbackBody
-        }
-        return value === 'summary' ? 'acceptance-v1' : 'Created'
-      }
-      await expect(page.getByRole('tabpanel')).toContainText(expectedTabContent())
-      await checkpoint(page, testInfo, `feedback-tab-${value}`)
-    },
+  await verifyFeedbackDisclosures(page)
+
+  const filters = page.getByRole('navigation', { name: 'Filter feedback by status' })
+  const reviewed = filters.getByRole('link', { exact: true, name: 'Reviewed' })
+  const pending = filters.getByRole('link', { exact: true, name: 'New' })
+  await reviewed.click()
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get('status') === 'reviewed' && url.searchParams.get('workspace') === 'projektor',
   )
+  await expect(reviewed).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByText(feedbackBody, { exact: true })).toBeHidden()
+  await pending.click()
+  await expect(page.getByText(feedbackBody, { exact: true })).toBeVisible()
   await page.goBack()
-  await expect(page.getByRole('tab', { exact: true, name: 'Settings' })).toHaveAttribute('aria-selected', 'true')
-  await checkpoint(page, testInfo, 'feedback-history-settings')
+  await expect(reviewed).toHaveAttribute('aria-current', 'page')
   await page.goForward()
-  await expect(page.getByRole('tab', { exact: true, name: 'Items' })).toHaveAttribute('aria-selected', 'true')
   await page.reload()
-  await expect(page.getByRole('tab', { exact: true, name: 'Items' })).toHaveAttribute('aria-selected', 'true')
-  await checkpoint(page, testInfo, 'feedback-reloaded-items')
+  await expect(pending).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByText(feedbackBody, { exact: true })).toBeVisible()
+  await checkpoint(page, testInfo, 'feedback-reloaded-filter')
 }
 
 export const verifyDatasetNavigation = async (
@@ -271,10 +246,10 @@ export const verifyDatasetNavigation = async (
   await page.goto(`/sprints?${scope}`)
   await runInOrder(
     [
-      ['Planned', 'planned'],
-      ['Active', 'active'],
-      ['History', 'completed'],
-      ['All', 'all'],
+      ['planned', 'planned'],
+      ['active', 'active'],
+      ['completed', 'completed'],
+      ['all', 'all'],
     ],
     async ([name, value]): Promise<void> => {
       await page.getByRole('link', { exact: true, name }).click()
@@ -295,7 +270,7 @@ export const verifyDatasetNavigation = async (
     },
   )
   await verifyGroupTabs({ page, user, testInfo, group })
-  await verifyFeedbackTabs({ page, sourceId, scope, feedbackBody, testInfo })
+  await verifyFeedbackFilters({ page, sourceId, scope, feedbackBody, testInfo })
 }
 
 const selectAmbiguousProject = async ({
@@ -312,7 +287,7 @@ const selectAmbiguousProject = async ({
   await page.goto(`/issues?project=${key}`)
   await expect(page.getByRole('heading', { exact: true, name: 'Select a project' })).toBeVisible()
   await checkpoint(page, testInfo, 'ambiguous-project-key-no-default-tenant')
-  await page.getByLabel('Project', { exact: true }).selectOption(projects[1].id)
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(projects[1].id)
   await page.getByRole('button', { exact: true, name: 'Continue' }).click()
   await expect(page).toHaveURL((url) => url.searchParams.get('projectId') === projects[1].id)
   await expect(page.getByRole('heading', { exact: true, name: 'Issues' })).toBeVisible()
@@ -339,7 +314,7 @@ const verifyCreatedProjectNavigation = async ({
   await expect(page.getByRole('heading', { exact: true, level: 1, name: projectName })).toBeVisible()
   await checkpoint(page, testInfo, 'second-workspace-native-create-reload')
   await page
-    .getByRole('navigation', { name: 'Project sections' })
+    .getByRole('navigation', { exact: true, name: 'Project' })
     .getByRole('link', { exact: true, name: 'Issues' })
     .click()
   await expect(page).toHaveURL((url) => url.pathname === '/issues' && url.searchParams.get('workspace') === slug)
@@ -361,15 +336,24 @@ const createScopedProject = async ({
   testInfo: TestInfo
 }): Promise<void> => {
   await page.goto('/')
-  await page.getByText('+ New project', { exact: true }).click()
-  await expect(page.getByRole('combobox', { exact: true, name: 'Workspace' })).toHaveValue('')
+  await page.getByText('New project', { exact: true }).click()
+  const create = page.getByRole('main')
+  const workspace = create.getByRole('combobox', { exact: true, name: 'Workspace' })
+  await expect(workspace).toHaveValue('')
   const projectName = `Second native ${suffix}`
-  await page.getByRole('textbox', { exact: true, name: 'Name' }).fill(projectName)
-  await page.getByRole('textbox', { exact: true, name: 'Key' }).fill(`N${suffix.toUpperCase()}`)
-  await expect(page.getByRole('button', { exact: true, name: 'Create project' })).toBeDisabled()
-  await page.getByRole('combobox', { exact: true, name: 'Workspace' }).selectOption(slug)
+  await create.getByRole('textbox', { exact: true, name: 'Name' }).fill(projectName)
+  await create.getByRole('textbox', { name: /^Key/u }).fill(`N${suffix.toUpperCase()}`)
+  const submit = create.getByRole('button', { exact: true, name: 'Create project' })
+  await submit.click()
+  await expect(workspace).toBeFocused()
+  await expect(page).toHaveURL('/')
+  await workspace.selectOption(slug)
   await checkpoint(page, testInfo, 'explicit-second-workspace-native-form')
-  await page.getByRole('button', { exact: true, name: 'Create project' }).click()
+  await submit.click()
+  await expect(page).toHaveURL(
+    (url) => url.pathname.startsWith('/projects/view/') && url.searchParams.get('workspace') === slug,
+  )
+  await page.goto(`/?${new URLSearchParams({ workspace: slug })}`)
   await verifyCreatedProjectNavigation({ page, projectName, slug, testInfo })
 }
 

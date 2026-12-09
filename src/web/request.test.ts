@@ -1,13 +1,11 @@
-import { Iterable, Effect, Result } from 'effect'
+import { afterEach, assert, describe, expect, test, vi } from '@effect/vitest'
+import { Iterable, Effect, Predicate } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
-import { getRouteParams, isWebEnvironment, makeRequestServices, RequestServices } from './request.ts'
-import type { PreparedView } from './request.ts'
-import { ApiError } from './server/server-context.ts'
+import { getRouteParams, isWebEnvironment, makeRequestServices } from './request.ts'
 import { testEnvironment } from './server/test/resources.ts'
 import { createTestDatabase } from './test/database.ts'
 
@@ -26,13 +24,6 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> {
 }
 const incoming = (): Request<unknown, CfProperties> => new Request('https://front.example.test/')
 
-const retryableView = function retryableView(attempts: string[]): Effect.Effect<string, ApiError> {
-  attempts.push('render')
-  return attempts.length === 1
-    ? Effect.fail(new ApiError({ kind: 'request', status: 500, message: 'Temporarily unavailable.' }))
-    : Effect.succeed('Recovered')
-}
-
 describe('request environment and route context', () => {
   afterEach(() => {
     resetAuthCachesForTests()
@@ -43,7 +34,7 @@ describe('request environment and route context', () => {
 
   test('requires a native Core fetch capability and valid browser-only configuration', () => {
     expect(isWebEnvironment({ CORE: { fetch: globalThis.fetch }, ENVIRONMENT: 'production' })).toBe(true)
-    expect(isWebEnvironment({ CORE: {}, ENVIRONMENT: 'production' })).toBe(false)
+    expect(isWebEnvironment({ CORE: { fetch: 'not a function' }, ENVIRONMENT: 'production' })).toBe(false)
     expect(isWebEnvironment({ CORE: { fetch: globalThis.fetch }, ENVIRONMENT: 'invalid' })).toBe(false)
     expect(isWebEnvironment({ CORE: { fetch: globalThis.fetch }, ENVIRONMENT: 'production', BRAND_NAME: 42 })).toBe(
       false,
@@ -61,14 +52,16 @@ describe('request environment and route context', () => {
     )
     const result = await runTestEffect(
       getRouteParams.pipe(
+        // oxlint-disable-next-line rules/no-effect-provide -- Supply decoded router parameters without running the application router.
         Effect.provideService(HttpRouter.RouteContext, {
           params,
           route,
         }),
       ),
     )
+
     expect(result).toBe(params)
-    await expect(runTestEffect(getRouteParams)).resolves.toStrictEqual({})
+    await expect(runTestEffect(getRouteParams)).resolves.toBeUndefined()
   })
 })
 
@@ -82,12 +75,14 @@ describe('request-local scope ownership', () => {
 
   test('keeps request-local cache key classes out of native browserScope arguments', async () => {
     expect.hasAssertions()
+
     const database = fixture()
     const env = testEnvironment(database.db, 'first@example.test')
     const original = env.CORE.browserScope
     const checked = vi.fn<() => void>()
-    // oxlint-disable-next-line typescript/promise-function-async -- The test spy returns the existing browserScope Promise directly to preserve its native cache timing.
-    env.CORE.browserScope = (request, options = {}) => {
+    env.CORE.browserScope = async (request, options) => {
+      assert(Predicate.isNotNullish(options))
+
       expect(Object.getPrototypeOf(options)).toBe(Object.prototype)
       expect(Object.keys(options).toSorted()).toStrictEqual([
         'projectHint',
@@ -95,10 +90,12 @@ describe('request-local scope ownership', () => {
         'requireWorkspace',
         'workspaceHint',
       ])
+
       checked()
       return original(request, options)
     }
     const services = await runTestEffect(makeRequestServices(incoming(), env))
+
     await expect(
       runTestEffect(services.scope({ workspaceHint: 'alpha', requireWorkspace: true })),
     ).resolves.toMatchObject({ selection: { kind: 'workspace' } })
@@ -117,6 +114,7 @@ describe('request-local scope ownership', () => {
         return { a: firstScope, repeated, b: secondScope, first }
       }),
     )
+
     expect(result.a).toMatchObject({
       user: { id: 'first' },
       workspaces: [{ slug: 'alpha' }],
@@ -131,6 +129,7 @@ describe('request-local scope ownership', () => {
     const services = await runTestEffect(
       makeRequestServices(incoming(), testEnvironment(database.db, 'first@example.test')),
     )
+
     expect(services).not.toHaveProperty('api')
     expect(services).not.toHaveProperty('db')
   })
@@ -152,6 +151,7 @@ describe('request-local scope ownership', () => {
         return { first, cached, refreshed, independent, otherCached }
       }),
     )
+
     expect(actual.cached).toBe(actual.first)
     expect(actual.first.workspaces[0].name).toBe('Before')
     expect(actual.refreshed.workspaces[0].name).toBe('After')
@@ -160,7 +160,7 @@ describe('request-local scope ownership', () => {
   })
 })
 
-describe('request-scoped retries and prepared views', () => {
+describe('request-scoped authorization retries', () => {
   afterEach(() => {
     resetAuthCachesForTests()
     Iterable.forEach(databases.splice(0), (database) => {
@@ -180,51 +180,10 @@ describe('request-scoped retries and prepared views', () => {
         return { first, recovered }
       }),
     )
+
     expect(actual.first).toHaveProperty('_tag', 'Failure')
     expect(actual.first).toHaveProperty('failure._tag', 'ApiError')
     expect(actual.first).toMatchObject({ failure: { status: 401 } })
     expect(actual.recovered.user.id).toBe('first')
-  })
-
-  test('invalidates prepared views explicitly, including concurrent work', async () => {
-    const database = fixture()
-    const renders: string[] = []
-    const actual = await runTestEffect(
-      Effect.gen(function* () {
-        const services = yield* makeRequestServices(incoming(), testEnvironment(database.db))
-        const view: PreparedView = Effect.gen(function* () {
-          const current = yield* RequestServices
-          const { pathname } = current.url
-          renders.push(pathname)
-          return `${pathname}:${renders.length}`
-        })
-        const prepare = services.prepare(view).pipe(Effect.provideService(RequestServices, services))
-        const [prepared, cached] = yield* Effect.all([prepare, prepare], { concurrency: 2 })
-        yield* services.invalidate
-        const refreshed = yield* prepare
-        return { a: prepared, cached, refreshed }
-      }),
-    )
-    expect(actual.a).toBe(actual.cached)
-    expect(actual.refreshed).not.toBe(actual.a)
-    expect(renders).toHaveLength(2)
-  })
-
-  test('does not permanently cache a failed pre-stream render', async () => {
-    const database = fixture()
-    const attempts: string[] = []
-    const actual = await runTestEffect(
-      Effect.gen(function* () {
-        const services = yield* makeRequestServices(incoming(), testEnvironment(database.db))
-        const view: PreparedView = Effect.suspend(() => retryableView(attempts))
-        const prepare = services.prepare(view).pipe(Effect.provideService(RequestServices, services))
-        const first = yield* prepare.pipe(Effect.result)
-        const second = yield* prepare
-        return { first, second }
-      }),
-    )
-    expect(Result.isFailure(actual.first)).toBe(true)
-    expect(actual.second).toBe('Recovered')
-    expect(attempts).toHaveLength(2)
   })
 })

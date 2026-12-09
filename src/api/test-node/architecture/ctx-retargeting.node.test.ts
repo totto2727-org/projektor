@@ -6,7 +6,7 @@
  * tenants' workspaces). Runs in node because it reads source off disk.
  */
 
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { readArchitectureSources } from './source-files.ts'
 
@@ -18,6 +18,7 @@ describe('no ServiceCtx workspace retargeting', () => {
       includeDeclarations: true,
     })
     const offenders = sources.filter(({ text }) => RETARGET.test(text)).map(({ path }) => path)
+
     expect(offenders).toStrictEqual([])
   })
 })

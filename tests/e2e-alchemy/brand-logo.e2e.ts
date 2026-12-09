@@ -1,12 +1,11 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Page } from '@playwright/test'
 
-import { HTTP_BAD_REQUEST, HTTP_CREATED, HTTP_NO_CONTENT, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
+import { HTTP_CREATED, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 
 import { createFixtureSuffix } from './reader-fixtures.ts'
 import { readAcceptanceJson } from './response-json.ts'
 
-const METHOD_NOT_ALLOWED = 405
 const api = 'http://127.0.0.1:4392/api'
 
 const createLogoWorkspace = async function createLogoWorkspace(
@@ -30,10 +29,7 @@ const createLogoWorkspace = async function createLogoWorkspace(
     }),
     'issue',
   )
-  const share = await readAcceptanceJson(
-    await request.post(`${api}/issues/${issue.id}/share`, { data: {}, headers }),
-    'share',
-  )
+  const share = await readAcceptanceJson(await request.post(`${api}/issues/${issue.id}/share`, { headers }), 'share')
   return share.token
 }
 
@@ -43,7 +39,7 @@ const expectLogo = async function expectLogo(page: Page, path: string, png: Buff
   expect(await response?.body()).toEqual(png)
   await expect(page.locator('img')).toBeVisible()
   const head = await page.request.head(path)
-  expect(head.status()).toBe(HTTP_NO_CONTENT)
+  expect(head.status()).toBe(HTTP_OK)
   expect(head.headers()).toMatchObject({
     'cache-control': 'private, no-store',
     'content-type': 'image/png',
@@ -67,13 +63,12 @@ test('serves the stored logo through the workspace and public share routes', asy
   await expectLogo(page, `/api/share/${token}/logo`, png)
 })
 
-test('keeps malformed logo addresses distinct from missing shares', async ({ page }) => {
-  const rejected = await page.request.post('/api/share/%/logo')
-  expect(rejected.status()).toBe(METHOD_NOT_ALLOWED)
+test('rejects unsupported methods and does not serve logos for malformed or missing shares', async ({ page }) => {
+  const rejected = await page.request.post('/api/share/missing-logo-token/logo')
+  expect(rejected.status()).toBe(HTTP_METHOD_NOT_ALLOWED)
   expect(rejected.headers().allow).toBe('GET, HEAD')
   const malformed = await page.goto('/api/share/%/logo')
-  expect(malformed?.status()).toBe(HTTP_BAD_REQUEST)
-  await expect(page.getByText('Invalid logo address.', { exact: false })).toBeVisible()
+  expect(malformed?.status()).toBe(HTTP_NOT_FOUND)
   const missing = await page.goto('/api/share/missing-logo-token/logo')
   expect(missing?.status()).toBe(HTTP_NOT_FOUND)
 })

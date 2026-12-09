@@ -3,8 +3,8 @@
 ## Project
 
 This is one private Vite+ project with three Cloudflare Workers in one Alchemy stack.
-`src/api` owns the external Hono REST, MCP and OAuth interfaces and API response shaping.
-`src/web` owns the Effront application, ServerFns, UI and browser request boundaries.
+`src/api` owns the external REST, MCP and OAuth interfaces on Effect HTTP and the public response contracts.
+`src/web` owns the Effect UI application and the Effect HTTP browser request boundary.
 The private Core Worker owns shared domain operations, persistent authorization, provisioning and all D1 access.
 API and Web call Core directly through native service bindings, never through each other's public URLs.
 `src/services` and `src/db` are Core implementation modules, not published packages or adapter capabilities.
@@ -18,11 +18,12 @@ Do not recreate workspace packages, a separate infra project, Turbo, Biome or Le
 
 Use the Nix default shell and Vite+.
 `vp install --frozen-lockfile` installs dependencies.
-`.node-version` pins Node.js 24.11.0 for Vite+ managed Node mode (`vp env on node`).
-In system-first mode, the Nix shell's Node.js takes precedence. Use `vp env exec --node 24.11.0 node --version` to verify the pinned runtime explicitly.
+`.node-version` pins Node.js for Vite+ managed Node mode (`vp env on node`).
+In system-first mode, the Nix shell's Node.js takes precedence. Use `vp env exec --node "$(cat .node-version)" node --version` to verify the pinned runtime explicitly.
 `packageManager` pins pnpm independently; `package.json` has no `engines` constraints.
 `vp run ci` runs formatting, typed lint and every configured test project, including the native Workers API regressions.
 `vp run test:workers` selects the native API regression project through the supported `@cloudflare/vitest-plugin`, which supports Vite+'s Vitest 5.
+Import Vitest APIs from the official `@effect/vitest` adapter and use `it.effect` or `it.live` for Effect programs where the test/runtime facilities fit. It must resolve to the same Vitest instance as Vite+ and the Workers plugin. Playwright acceptance keeps its own public test API.
 Do not patch the plugin, add a second test CLI or filter unexpected test errors.
 The screenshot-backed E2E workflow exercises the real Worker application and persistent storage but does not replace every native API regression.
 `vp run dev` starts the whole Alchemy stack.
@@ -48,19 +49,20 @@ Alchemy CLI supplies the native Worker host during development and deployment; a
 
 ## Implementation
 
+Separate functional behavior from non-functional constraints. Record security, runtime, performance, cost, and maintenance constraints and their enforcement owner in [Non-functional requirements](docs/non-functional-requirements.md). Do not implement infrastructure limits again in feature handlers, or use an HTTP body limit as a substitute for validating persisted fields.
+Centralize each application-owned constraint: apply body budgets through shared middleware at the appropriate ingress boundary, and reuse named schemas with explicit units for free text. Decode typed number/date input with its format and range rather than arbitrary extra length checks. Document exceptions and verify them at the boundary.
+
 Prefer framework-native page navigation, URL-backed tabs and native forms.
-Define each operation separately with `ServerFn.make`, with concrete Effect schemas and domain authorization.
+Define page and form routes in Effect HTTP with concrete Effect schemas and domain authorization.
 Keep SSR data canonical and client state limited to drafts, selections and transient feedback.
-Use TanStack Form with Effect standard schemas for client-managed forms.
+Use native forms for writes. Use Effect UI hydration only for interactions that need local state.
 Resolve native request dependencies only at execution boundaries.
-Treat `null` and `undefined` as the same missing value in application logic.
-When a protocol assigns different meanings to an omitted field and an explicit `null`, decode that distinction into named states at the boundary.
-Reserve local `rules/prefer-is-nullish` exceptions for a documented external contract that requires the distinction.
-Reject exceptions justified solely by earlier application behavior.
-Write a required JSON `null` at the field or return site. If lint flags it, limit the `unicorn/no-null` exception to that line and name the contract it serves.
-Avoid constants, wrappers and re-exports whose sole purpose is to bypass lint.
+Treat `null` and `undefined` received from the platform, storage, or user input as the same missing value in application logic.
+Use `undefined` for an absent field, omit it on the JSON wire, and use `Option` or a named state for a missing whole result. Do not use `null` or an empty object as a sentinel.
+Use an explicit operation for clearing a value on a partial update, not a distinction between `null` and omission. Apply SQL `NULL` at the database write boundary when the operation clears a nullable column.
+Keep protocol-required representations local to the external boundary. Do not retain nullable defaults for older application clients or use constants, wrappers and re-exports to bypass lint.
 Entity retrieval, authorization and mutations execute in Core through concrete, typed domain operations.
-Each browser ServerFn calls its named Core operation, not a public HTTP endpoint, generic dispatcher or remote SQL interface.
+Each browser mutation calls its named Core operation, not a public HTTP endpoint, generic dispatcher or remote SQL interface.
 Core verifies credentials and resolves current membership, credential confinement and effective project permissions.
 Never accept a caller-supplied user ID, role, SQL predicate or storage capability as authorization.
 API retains bearer/OAuth protocol and HTTP shaping, while Web retains browser-only request, same-origin, UI and upload-limit boundaries.
@@ -77,13 +79,10 @@ Preserve the existing physical storage and rate-limiter namespace identities.
 Never introduce direct browser backend fetches, blind mutation retries or upload-size bypasses.
 Core reads preserve workspace/project visibility, including authorized archived entity reads.
 HTTP, MCP and UI response shaping remain in their external adapters.
-Use shadcn Base UI generated components with minimal changes.
-See [SHADCN.md](SHADCN.md) for the generated component inventory, purposeful customizations and update procedure.
-Overview and Metrics share the official shadcn/Recharts flow charts; CFD stacks raw status counts once, not pre-cumulative values.
+Use native HTML and Effect UI Kit controls. Overview and Metrics share server-rendered flow charts and accessible data tables. The cumulative flow diagram stacks raw status counts once, not pre-cumulative values.
 Keep project navigation edge-to-edge while normal page content retains desktop/mobile gutters below its border; Wiki owns its inner padding.
 Use the theme border token for shell dividers and preserve native full-width Markdown tables with overflow contained by their rendering boundary.
-Document purposeful generated-source deviations in the changed file, except formatting/linter changes.
-Use Comark for untrusted dynamic Markdown, not Effront's static Markdown renderer, and preserve sanitization.
+Use Comark for untrusted dynamic Markdown and preserve sanitization at the HTML boundary.
 Do not edit README.md without a specific request.
 Keep temporary reports and screenshots under ignored `tmp/` or acceptance-output directories.
 
@@ -92,7 +91,7 @@ Keep temporary reports and screenshots under ignored `tmp/` or acceptance-output
 - Verify the actual API, Web and Core artifacts together with native service bindings and no DB binding at either public adapter.
 - Check current membership and project grants inside Core, including credential workspace confinement, revoked grants, archived reads and interactive-human-only operations.
 - Test safe expected errors, malformed replies, native transport failures, cancellation and concurrent requests using different bindings.
-- Verify browser same-origin rules, SSR and ServerFn parity, cold no-JavaScript navigation, and desktop/mobile keyboard behavior.
+- Verify browser same-origin rules, cold no-JavaScript rendering and form submission, and desktop/mobile keyboard behavior after hydration.
 - Exercise file authorization before bytes, metadata-only HEAD, streaming integrity and cancellation without JSON/base64 transfer.
 - Keep failed writes non-destructive, bound D1 statement parameters and cleanup batches, and preserve retry information when storage deletion fails.
 - Test delayed UI mutations with edits made while the request is pending, rather than checking only immediate success.
@@ -175,30 +174,21 @@ Upstream: https://github.com/TAJD/projektor
 Fork: https://github.com/totto2727-org/projektor
 Immutable fork point: `ab122cbea1bae7efce8abe2345ce07375b9dcd13`.
 Upstream comparison revision: the immutable fork point above.
-Previous fork SSR checkpoint: `6c4b69697ec34ec6daa7a6773b4b6db50732b585`.
-The Web Worker uses Effront 0.4's configured `@effront/alchemy/cloudflare/application` helper with the actual application's type-only import, preserving construction capabilities and per-request application Layers without an application-owned dynamic loader.
-The four Effront consumers request `^0.4.1` and the official Nix/Vite+ generated lockfile resolves unpatched 0.4.1, without consumer declaration patches or scoped transitive overrides.
-The temporary exact Effront 0.4.1 release-age exceptions expired on 2026-11-10T12:45:19.626Z and are removed.
-Dependency verification and the normal release-age policy apply to the unchanged lockfile.
-SSR bundling uses the framework defaults without the former Markdown compatibility override of Rolldown's platform to `neutral`.
-The Effect runtime and browser/Node platform packages use normal `^4.0.2` ranges to express Effront's minimum peer requirement, without pinning around Alchemy beta.81's `effect/Crypto` compatibility.
-The permanent Worker type regression preserves concrete construction/request requirements and rejects leaked `any` types.
-The fork replaces Astro/Preact Web with Effront/React SSR, native forms and scoped ServerFns, Base UI and dynamic Comark rendering.
+The fork replaces Astro/Preact with official Effect UI SSR and hydration, native forms, and sanitized dynamic Comark rendering.
+Effect HTTP serves Web and API routes. Schema-defined API operations expose an HttpApi client and MCP uses the official Effect stateless transport.
+The Alchemy Cloudflare provider is fixed at beta.85 because it applies the existing pending `0068` migration when `0069` is already recorded. The original SQL filenames and physical storage identities stay unchanged.
+The native Worker regression tests check that the API and Web boundaries do not import storage implementations or retired application frameworks.
+Comment writes take their target only from the REST path. REST, MCP and Core share the comment text contract and count Unicode code points; browser forms trim before validation.
 My Issues uses one cross-project table with no extra project column, excludes completed/cancelled work, and prioritizes review, progress, todo and backlog before urgency and latest updates.
 Canonical SSR pagination and workspace-scoped links are preserved.
-Application-level styles adapt shared navigation spacing, sidebar/table dividers and Markdown table overflow without modifying generated Base UI primitives.
-The official shadcn Chart/Recharts integration replaces uPlot and the overview's independent thick-stroke SVG; Overview and Metrics share seven flow-chart implementations with raw-count stacking, native tooltips and theme tokens.
-The Wiki mobile page-tree drawer and backdrop begin below the header and remain below its z-index, while the native application Sidebar keeps its full-height modal behavior.
+Application styles share navigation spacing, divider colors and Markdown overflow between pages. Native SVG charts use theme tokens and share raw-count stacking across Overview and Metrics.
 Groups retains its page heading and access explanation; Comark code blocks use readable GitHub light/dark palettes selected by the existing theme preference.
-It adds shared internal retrieval and domain commands behind a private Core Worker, while REST, MCP and Effront remain external adapters.
+The fork adds shared internal retrieval and domain commands behind a private Core Worker. REST, MCP and Web remain external adapters.
 Native Core service bindings replace the former direct Web/API D1 access to centralize persistent policy and storage ownership.
 Each Worker has a dedicated default-export runtime entrypoint because Alchemy bundles the configured module's default, independently of the named resources declared by the stack.
 Worker declarations share dedicated modules under `workers/`, environment Layers are separate, and the stack assembly no longer doubles as Frontend's runtime entrypoint.
 All three Worker entry paths are centralized in `worker-graph.ts`, including acceptance's native API/Core wrappers and the application's Frontend Vite plugin.
-The Wiki editor serializes autosave, discard and publication, with durable per-user/page draft heads enforcing browser revision preconditions in D1.
-React Compiler remains enabled without React rule suppressions: render-visible form snapshots and dialog result baselines use state, DOM refs stay outside render reads, and editor callbacks update after commit while preserving the mounted editor and pending drafts.
-Compiler-supported asynchronous cleanup preserves busy-state release on success, failure and early exit without disabling optimization or weakening Hook dependencies.
-An active description editor keeps its native fallback across lazy chunk completion and retains the submitted draft until canonical issue props acknowledge the saved body.
+Native Wiki forms save, discard and publish drafts with durable per-user/page revision checks in D1. Stale requests cannot replace a newer draft or publication.
 Legacy unversioned REST and MCP draft writes retain last-write-wins behavior but advance the same heads, invalidating stale versioned browser writes.
 This architecture does not imply a performance improvement.
 Deployment uses one source-owned Alchemy stack instead of example-repository deployment artifacts or operator Wrangler commands.
@@ -207,7 +197,7 @@ Production storage is declared as standard adopted, retained Alchemy D1/KV/R2 re
 The native D1 provider adopts Wrangler history into its own ledger and applies pending unchanged SQL, including the reviewed `0068` gap, with no custom migration runner or Action.
 Each Worker directly depends on the native D1 output rather than relying on an unchanged Core to gate updates.
 The sole ownership exception is infrastructure already managed by Pulumi, including Access and GitHub configuration.
-Application runtime source and public storage boundaries are unchanged by this deployment customization.
+The deployment customization preserves the public storage boundaries independently of the runtime changes.
 Deployment uses standard Alchemy configuration without custom confirmation flags, preflight gates or secret-value validation.
 Environment differences are provided through aggregate Effect Layers rather than leaf-level local/production branches, and runtime request handling stays outside Worker declarations.
 JWT secrets remain Cloudflare-owned across normal deployments through standard binding inheritance, without reading their values or storing them in project state.
@@ -217,10 +207,10 @@ Vite+ owns all task entry points without Just, formatting/lint settings match th
 Scope Vitest projects with source directory globs instead of file lists or test exclusions.
 Keep native Worker tests under `src/api/test` and `tests/native-workers`, and keep API tests that require Node under `src/api/test-node`.
 The root Vite+ config uses `@totto2727/gitignore-patterns` filesystem snapshots for formatting and lint exclusions; the frontend acceptance config inherits those settings, while the standalone build-only API config needs no check settings.
-TypeScript inherits the template's strictest and node-ts presets, with Vite's bundled module resolution, React JSX, Worker runtime types and aliases.
+TypeScript inherits the template's strictest and node-ts presets, with Vite's bundled module resolution, Worker runtime types and aliases.
 Use explicit TypeScript extensions in relative imports and private package subpaths.
 The compiler checks those paths without emitting files, so the root configuration allows TypeScript import extensions and leaves path rewriting to the bundler.
-Use directory-level TypeScript `include` globs for maintained `.ts` and `.tsx` files rather than listing individual files.
+Use directory-level TypeScript `include` globs for maintained `.ts` files rather than listing individual files.
 The existing application/SDK contracts retain three explicit compatibility settings: exact optional properties, indexed-property syntax and unchecked index access are not additionally tightened in this toolchain migration; standard strict checking and the other preset checks remain enabled.
 Parameter properties are expanded to ordinary declarations and assignments for the template's erasable-syntax setting without changing their runtime values or error protocol.
 PR #5's compatible mature dependency updates and range policy are applied here without merging its obsolete Bun/Turbo/eight-package/docs topology; exact template versions and Alchemy's exact paired peer contracts remain intentional.

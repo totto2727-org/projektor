@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { runInOrder } from '#tests/run-effect.ts'
 
@@ -14,13 +14,19 @@ describe('credential confinement for user-level operations', () => {
     const headers = authHeaders(fixture.token, fixture.workspace.slug)
 
     const catalog = await fetchNativeApi('http://localhost/api/workspaces', { headers })
+
     expect(catalog.status).toBe(200)
+
     const workspaces = await catalog.json<{ id: string }[]>()
+
     expect(workspaces.map((workspace) => workspace.id)).toStrictEqual([fixture.workspace.id])
 
     const bootstrap = await fetchNativeApi('http://localhost/auth/me', { headers })
+
     expect(bootstrap.status).toBe(200)
+
     const me = await bootstrap.json<{ workspaces: { id: string }[] }>()
+
     expect(me.workspaces.map((workspace) => workspace.id)).toStrictEqual([fixture.workspace.id])
   })
 
@@ -32,12 +38,17 @@ describe('credential confinement for user-level operations', () => {
     const otherProject = await seedProject(other.id, 'OTHER')
     const headers = authHeaders(fixture.token, fixture.workspace.slug)
     const response = await fetchNativeApi('http://localhost/api/projects', { headers })
+
     expect(response.status).toBe(200)
+
     const projects = await response.json<{ id: string }[]>()
+
     expect(projects.map((project) => project.id)).toContain(ownProject.id)
     expect(projects.map((project) => project.id)).not.toContain(otherProject.id)
   })
+})
 
+describe('credential confinement for user-level operations (continued)', () => {
   test('user-scoped credentials retain access to their own cross-workspace catalog', async () => {
     const fixture = await seedFixture({ role: 'owner' })
     const other = await seedWorkspace()
@@ -46,8 +57,11 @@ describe('credential confinement for user-level operations', () => {
     const response = await fetchNativeApi('http://localhost/api/workspaces', {
       headers: authHeaders(token, fixture.workspace.slug),
     })
+
     expect(response.status).toBe(200)
+
     const workspaces = await response.json<{ id: string }[]>()
+
     expect(workspaces.map((workspace) => workspace.id)).toStrictEqual(
       expect.arrayContaining([fixture.workspace.id, other.id]),
     )
@@ -64,12 +78,14 @@ describe('credential confinement for user-level operations', () => {
         JSON.stringify({ name: 'Not authorized', slug }),
       ),
     )
+
     expect(response.status).toBe(403)
     await expect(env.DB.prepare('SELECT id FROM workspaces WHERE slug = ?').bind(slug).first()).resolves.toBeNull()
   })
 
   test('bearer credentials cannot list or revoke personal connectors', async () => {
     expect.hasAssertions()
+
     const fixture = await seedFixture({ role: 'owner' })
     const pat = await seedUserToken(fixture.user.id)
     await runInOrder([fixture.token, pat], async (token): Promise<void> => {
@@ -86,6 +102,7 @@ describe('credential confinement for user-level operations', () => {
               method,
             },
           )
+
           expect(response.status).toBe(403)
         },
       )

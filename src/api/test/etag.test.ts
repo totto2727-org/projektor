@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { String, Predicate } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -32,7 +32,7 @@ const get = async function get(
       ...authHeaders(token, slug),
       ...(Predicate.isNotNullish(ifNoneMatch) && String.isNonEmpty(ifNoneMatch)
         ? { 'If-None-Match': ifNoneMatch }
-        : {}),
+        : undefined),
     },
   })
 }
@@ -43,6 +43,7 @@ describe('covers PROJ-439 — ETag / conditional GET', () => {
 
     const first = await get(`/api/issues/${testFixture.issueId}`, testFixture)
     const etag = first.headers.get('ETag')
+
     expect(etag).toMatch(/^"[0-9a-f]{32}"$/u)
     expect({ status: first.status, cache: first.headers.get('Cache-Control') }).toStrictEqual({
       status: 200,
@@ -50,6 +51,7 @@ describe('covers PROJ-439 — ETag / conditional GET', () => {
     })
 
     const second = await get(`/api/issues/${testFixture.issueId}`, testFixture, etag)
+
     // A 304 retains the cache policy and validator for future revalidation.
     expect({
       status: second.status,
@@ -65,15 +67,18 @@ describe('covers PROJ-439 — ETag / conditional GET', () => {
     const etag = etagResponse.headers.get('ETag')
 
     const weak = await get(`/api/issues/${testFixture.issueId}`, testFixture, `W/${etag}`)
+
     expect(weak.status).toBe(304)
 
     const list = await get(`/api/issues/${testFixture.issueId}`, testFixture, `"other", ${etag}`)
+
     expect(list.status).toBe(304)
   })
 
   test('does not 304 a stale validator', async () => {
     const testFixture = await seedIssueFixture({ role: 'owner' })
     const res = await get(`/api/issues/${testFixture.issueId}`, testFixture, '"deadbeef"')
+
     expect(res.status).toBe(200)
   })
 })
@@ -94,11 +99,15 @@ describe('covers PROJ-439 — ETag invalidation after mutations', () => {
         JSON.stringify({ title: 'After' }),
       ),
     )
+
     expect(patch.status).toBe(200)
 
     const after = await get(`/api/issues/${testFixture.issueId}`, testFixture, etag)
+
     expect(after.status).toBe(200)
+
     const body = await after.json<{ title: string }>()
+
     expect(body.title).toBe('After')
     expect(after.headers.get('ETag')).not.toBe(etag)
   })
@@ -117,9 +126,11 @@ describe('covers PROJ-439 — ETag invalidation after mutations', () => {
         JSON.stringify({ body: 'new comment' }),
       ),
     )
+
     expect(post.status).toBe(201)
 
     const after = await get(path, testFixture, etag)
+
     expect(after.status).toBe(200)
     await expect(after.json<unknown[]>()).resolves.toHaveLength(1)
   })
@@ -137,9 +148,11 @@ describe('covers PROJ-439 — ETag invalidation after mutations', () => {
         JSON.stringify({ category: 'todo', key: 'triage', name: 'Triage' }),
       ),
     )
+
     expect(post.status).toBe(201)
 
     const after = await get('/api/task-statuses', testFixture, etag)
+
     expect(after.status).toBe(200)
   })
 })
@@ -163,6 +176,7 @@ describe('covers PROJ-439 — ETag authorization', () => {
     const outsider = await seedFixture({ role: 'owner' })
 
     const res = await get(`/api/issues/${owner.issueId}`, { token: outsider.token, slug: owner.slug }, etag)
+
     expect(res.status).toBe(403)
     expect(res.headers.get('ETag')).toBeNull()
   })
@@ -180,6 +194,7 @@ describe('covers PROJ-439 — ETag authorization', () => {
     const other = await seedFixture({ role: 'owner' })
 
     const res = await get(`/api/issues/${owner.issueId}`, { token: other.token, slug: owner.slug }, etag)
+
     expect(res.status).toBe(403)
   })
 
@@ -194,6 +209,7 @@ describe('covers PROJ-439 — ETag authorization', () => {
     await seedComment(issue.id, testFixture.userId, 'secret')
 
     const denied = await get(`/api/issues/${issue.id}/comments`, testFixture, '"anything"')
+
     expect(denied.status).toBe(404)
     expect(denied.headers.get('ETag')).toBeNull()
   })
@@ -201,6 +217,7 @@ describe('covers PROJ-439 — ETag authorization', () => {
   test('does not tag a non-200, so an error body can never become a 304', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const missing = await get(`/api/issues/${await runTestEffect(fixtureUuid)}`, testFixture)
+
     expect(missing.status).toBe(404)
     expect(missing.headers.get('ETag')).toBeNull()
     expect(missing.headers.get('Cache-Control')).toBeNull()

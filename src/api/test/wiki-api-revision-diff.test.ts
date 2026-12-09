@@ -1,5 +1,5 @@
+import { expect, describe, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect, describe, test } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -66,11 +66,14 @@ const revisionComparisonsCases: WikiCase[] = [
       const res = await resetRateLimitAndFetch(`http://localhost/api/wiki/diffable-doc/revisions/${latest.id}/diff`, {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(200)
+
       const body = await readNativeJson(
         res,
         Schema.Struct({ diff: Schema.String, from: Schema.String, to: Schema.String }),
       )
+
       expect(body.from).toBe(latest.id)
       expect(body.to).toBe('current')
       expect(body.diff).toContain('-line two')
@@ -103,8 +106,11 @@ const revisionComparisonsCases: WikiCase[] = [
         `http://localhost/api/wiki/multi-rev-doc/revisions/${v1Revision.id}/diff?against=${v2Revision.id}`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const body = await readNativeJson(res, Schema.Struct({ diff: Schema.String }))
+
       expect(body.diff).toContain('-v1')
       expect(body.diff).toContain('+v2')
     },
@@ -133,6 +139,7 @@ const revisionComparisonsCases: WikiCase[] = [
           headers: authHeaders(token, slug),
         },
       )
+
       expect(res.status).toBe(200)
       await expect(readNativeJson(res, Schema.Struct({ diff: Schema.String }))).resolves.toHaveProperty('diff', '')
     },
@@ -159,6 +166,7 @@ const revisionComparisonsCases: WikiCase[] = [
         `http://localhost/api/wiki/unknown-against-doc/revisions/${latest.id}/diff?against=${await runTestEffect(fixtureUuid)}`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(404)
     },
   ],
@@ -181,6 +189,7 @@ const revisionComparisonsCases: WikiCase[] = [
           headers: authHeaders(token, slug),
         },
       )
+
       expect(res.status).toBe(404)
     },
   ],
@@ -217,6 +226,7 @@ const revisionComparisonsCases: WikiCase[] = [
         ),
         Schema.Struct({ diff: Schema.String, from: Schema.String, to: Schema.String }),
       )
+
       expect(result.to).toBe('current')
       expect(result.diff).toContain('-alpha')
       expect(result.diff).toContain('+beta')
@@ -245,6 +255,7 @@ const revisionComparisonsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const oldRevision = await readNativeJson(revRes, Schema.Struct({ content: Schema.String }))
+
       expect(oldRevision.content).toBe('original content')
 
       const restoreRes = await resetRateLimitAndFetch(
@@ -254,16 +265,18 @@ const revisionComparisonsCases: WikiCase[] = [
           authHeaders(token, slug),
           JSON.stringify({
             content: oldRevision.content,
-            baseRevisionId: latest.id,
+            baseRevision: { kind: 'matches', revisionId: latest.id },
             summary: `Restored from revision ${latest.id}`,
           }),
         ),
       )
+
       expect(restoreRes.status).toBe(200)
 
       const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/restorable-doc', {
         headers: authHeaders(token, slug),
       })
+
       await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
         'content',
         'original content',
@@ -276,6 +289,7 @@ const revisionComparisonsCases: WikiCase[] = [
        */
       const revisions = await getRevisions('restorable-doc')
       const [restored, ...previous] = revisions
+
       expect(restored.id).not.toBe(latest.id)
       expect(previous.map((revision) => revision.id)).toStrictEqual([latest.id])
     },
@@ -312,22 +326,26 @@ const revisionComparisonsCases: WikiCase[] = [
           authHeaders(token, slug),
           JSON.stringify({
             content: 'original content',
-            baseRevisionId: staleLatest.id,
+            baseRevision: { kind: 'matches', revisionId: staleLatest.id },
             summary: 'Restored from an old revision',
           }),
         ),
       )
+
       expect(restoreRes.status).toBe(409)
+
       const conflict = await readNativeJson(
         restoreRes,
         Schema.Struct({ currentRevisionId: Schema.String, diff: Schema.String }),
       )
+
       expect(conflict.currentRevisionId).not.toBe(staleLatest.id)
 
       // The colleague's edit survives untouched and no restore revision was written.
       const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/raced-restore-doc', {
         headers: authHeaders(token, slug),
       })
+
       await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
         'content',
         "a colleague's edit",
@@ -377,17 +395,19 @@ const revisionComparisonsCases: WikiCase[] = [
           authHeaders(token, slug),
           JSON.stringify({
             content: oldRevision.content,
-            baseRevisionId: latest.id,
+            baseRevision: { kind: 'matches', revisionId: latest.id },
             summary: 'Restored from a legacy revision',
           }),
         ),
       )
+
       expect(restoreRes.status).toBe(400)
 
       // The live page is untouched and no half-written revision was left behind.
       const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/legacy-frontmatter-doc', {
         headers: authHeaders(token, slug),
       })
+
       await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
         'content',
         'second body',
@@ -400,6 +420,7 @@ const revisionComparisonsCases: WikiCase[] = [
 describe('wiki revision diff (PROJ-492)', () => {
   test.for(revisionComparisonsCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

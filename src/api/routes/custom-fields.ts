@@ -1,52 +1,46 @@
-import { Hono } from 'hono'
+import { Effect, Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 
-import { jsonBody } from '#api/http/body.ts'
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
+import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
   createCustomFieldDef,
   deleteCustomFieldDef,
   listCustomFieldDefs,
   updateCustomFieldDef,
 } from '#api/services/custom-fields.ts'
-import { ctxFromHono } from '#api/services/types.ts'
+import { serviceContext } from '#api/services/types.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
-import type { HonoEnv } from '#types'
 
-export const customFieldsRouter = new Hono<HonoEnv>()
+export const customFieldsRoutes = [
+  workspaceRoute('GET', '/api/custom-fields', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const projectId = httpContext.url.searchParams.get('projectId') ?? undefined
 
-customFieldsRouter.get('/', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const projectId = httpContext.req.query('projectId')
-  try {
-    return httpContext.json(await listCustomFieldDefs(ctx, projectId))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* listCustomFieldDefs(ctx, projectId))
+    }),
+  ),
+  workspaceRoute('POST', '/api/custom-fields', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* createCustomFieldDef(ctx, payload), HTTP_CREATED)
+      }),
+  }),
+  workspaceRoute('PATCH', '/api/custom-fields/:id', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* updateCustomFieldDef(ctx, pathParam(httpContext, 'id'), payload))
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/custom-fields/:id', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-customFieldsRouter.post('/', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await createCustomFieldDef(ctx, await jsonBody(httpContext)), HTTP_CREATED)
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-customFieldsRouter.patch('/:id', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await updateCustomFieldDef(ctx, httpContext.req.param('id'), await jsonBody(httpContext)))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-customFieldsRouter.delete('/:id', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await deleteCustomFieldDef(ctx, httpContext.req.param('id')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* deleteCustomFieldDef(ctx, pathParam(httpContext, 'id')))
+    }),
+  ),
+]

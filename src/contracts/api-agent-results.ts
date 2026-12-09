@@ -1,23 +1,28 @@
 import { Schema } from 'effect'
 
 import { ApiPrincipal, ApiUserBootstrap, ApiWorkspace } from './api-auth.ts'
-import { BooleanSchema, Id, NN, NS, Named, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
+import { BooleanSchema, Id, Named, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
 import { extendStructInOrder, structInOrder } from './ordered-schema.ts'
 import { ReviewStatusSchema } from './review-targets.ts'
 
 const SessionFields = {
   id: StringSchema,
   workspaceId: StringSchema,
-  issueId: NS,
-  tokenId: NS,
+  issueId: Schema.optionalKey(StringSchema),
+  tokenId: Schema.optionalKey(StringSchema),
   name: StringSchema,
   status: Schema.Literals(['active', 'ended']),
   startedAt: NumberSchema,
   lastHeartbeatAt: NumberSchema,
-  endedAt: NN,
+  endedAt: Schema.optionalKey(NumberSchema),
 }
 
 const Session = Schema.Struct(SessionFields)
+const ActiveSession = Schema.Struct({
+  ...SessionFields,
+  issueRef: Schema.optionalKey(StringSchema),
+  live: BooleanSchema,
+})
 
 const Lease = structInOrder([
   ['id', StringSchema],
@@ -25,18 +30,17 @@ const Lease = structInOrder([
   ['issueId', StringSchema],
   ['agentSessionId', StringSchema],
   ['claimedAt', NumberSchema],
-  ['releasedAt', NN],
-  ['releaseReason', NS],
+  ['releasedAt', Schema.optionalKey(NumberSchema)],
+  ['releaseReason', Schema.optionalKey(StringSchema)],
 ])
 
 const ClaimFields = {
   id: StringSchema,
   workspaceId: StringSchema,
   issueId: StringSchema,
-  agentId: NS,
+  agentId: Schema.optionalKey(StringSchema),
   path: StringSchema,
   claimedAt: NumberSchema,
-  releasedAt: NN,
 }
 
 const Claim = Schema.Struct(ClaimFields)
@@ -45,22 +49,20 @@ const Message = structInOrder([
   ['id', StringSchema],
   ['workspaceId', StringSchema],
   ['scope', StringSchema],
-  ['agentId', NS],
+  ['agentId', Schema.optionalKey(StringSchema)],
   ['body', StringSchema],
   ['createdAt', NumberSchema],
 ])
 
-const ReleasedClaim = Schema.Struct({ ...ClaimFields, releaseReason: NS })
+const ReleasedClaimFields = { ...ClaimFields, releasedAt: NumberSchema, releaseReason: StringSchema }
+const ReleasedClaim = Schema.Struct(ReleasedClaimFields)
 
-const ActiveClaim = extendStructInOrder(ClaimFields, [
-  ['releaseReason', NS],
-  ['live', BooleanSchema],
-])
+const DisplacedClaim = Schema.Struct({ ...ReleasedClaimFields, live: BooleanSchema })
 
 const Claims = Schema.Struct({
   created: array(Claim),
-  overridden: array(ActiveClaim),
-  reclaimed: array(ActiveClaim),
+  overridden: array(DisplacedClaim),
+  reclaimed: array(DisplacedClaim),
 })
 
 const Comment = structInOrder([
@@ -79,25 +81,30 @@ const Attachment = structInOrder([
   ['filename', StringSchema],
   ['contentType', StringSchema],
   ['size', NumberSchema],
-  ['url', NS],
+  ['url', Schema.optionalKey(StringSchema)],
   ['createdAt', NumberSchema],
-  ['reviewStatus', Schema.NullOr(ReviewStatusSchema)],
-  ['wikiPage', Schema.NullOr(Schema.Struct({ id: StringSchema, title: NS, url: StringSchema }))],
+  ['reviewStatus', Schema.optionalKey(ReviewStatusSchema)],
+  ['wikiPage', Schema.optionalKey(Schema.Struct({ id: StringSchema, title: StringSchema, url: StringSchema }))],
 ])
 
 const CustomField = structInOrder([
   ['id', StringSchema],
   ['workspaceId', StringSchema],
-  ['projectId', NS],
+  ['projectId', Schema.optionalKey(StringSchema)],
   ['key', StringSchema],
   ['label', StringSchema],
   ['type', Schema.Literals(['text', 'number', 'select', 'date', 'user'])],
-  ['options', Schema.NullOr(array(StringSchema))],
+  ['options', Schema.optionalKey(array(StringSchema))],
   ['createdAt', NumberSchema],
   ['isInternal', BooleanSchema],
 ])
 
-const GroupFields = { id: StringSchema, name: StringSchema, description: NS, createdAt: NumberSchema }
+const GroupFields = {
+  id: StringSchema,
+  name: StringSchema,
+  description: Schema.optionalKey(StringSchema),
+  createdAt: NumberSchema,
+}
 
 const Group = extendStructInOrder(GroupFields, [
   ['memberCount', NumberSchema],
@@ -167,11 +174,11 @@ export const agentResults = [
   [
     'apiListActiveAgents',
     Schema.Struct({
-      items: array(Schema.Struct({ ...SessionFields, issueRef: NS, live: BooleanSchema })),
+      items: array(ActiveSession),
     }),
   ],
   ['apiPostMessage', Message],
-  ['apiListMessages', Schema.Struct({ items: array(Message), nextCursor: NS })],
+  ['apiListMessages', Schema.Struct({ items: array(Message), nextCursor: Schema.optionalKey(StringSchema) })],
   ['apiClaimFiles', Claims],
   [
     'apiReleaseFiles',
@@ -185,7 +192,6 @@ export const agentResults = [
     Schema.Struct({
       items: array(
         extendStructInOrder(ClaimFields, [
-          ['releaseReason', NS],
           ['issueRef', StringSchema],
           ['live', BooleanSchema],
         ]),
@@ -247,7 +253,7 @@ export const agentResults = [
     structInOrder([
       ['id', StringSchema],
       ['name', StringSchema],
-      ['description', NS],
+      ['description', Schema.optionalKey(StringSchema)],
     ]),
   ],
   ['apiUpdateGroup', Ok],

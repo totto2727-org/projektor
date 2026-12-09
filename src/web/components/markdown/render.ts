@@ -1,20 +1,21 @@
 import type { ComarkPlugin } from 'comark'
-import { String, Predicate } from 'effect'
+import { Effect, String, Predicate } from 'effect'
 import type StateInline from 'markdown-it/lib/rules_inline/state_inline.mjs'
 import sanitizeHtml from 'sanitize-html'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 import { compileMarkdown } from './comark.ts'
-import type { MarkdownHeading } from './comark.ts'
+import type { MarkdownHeading, MarkdownRenderError } from './comark.ts'
 import type { MarkdownOptions } from './options.ts'
 
+export { MarkdownRenderError } from './comark.ts'
 export type { MarkdownOptions } from './options.ts'
 export type { MarkdownHeading } from './comark.ts'
 
 export type RenderedMarkdown = Readonly<{
   html: string
-  toc: Readonly<MarkdownHeading[]>
+  toc: MarkdownHeading[]
 }>
 
 const OPEN_NESTING = 1
@@ -211,16 +212,16 @@ const appendWikiLinkTokens = function appendWikiLinkTokens(state: StateInline, l
   }
 }
 
-const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
-  const pages = new Map(options.pages?.map((page) => [foldWikiTitle(page.title), page.slug]))
+const wikiLinks = function wikiLinks(options?: MarkdownOptions): ComarkPlugin {
+  const pages = new Map(options?.pages?.map((page) => [foldWikiTitle(page.title), page.slug]))
   const scoped = (path: string): string => {
     const url = new URL(path, 'https://wiki.invalid')
-    if (isNonEmptyText(options.workspaceSlug)) {
+    if (isNonEmptyText(options?.workspaceSlug)) {
       url.searchParams.set('workspace', options.workspaceSlug)
     }
-    if (isNonEmptyText(options.projectId)) {
+    if (isNonEmptyText(options?.projectId)) {
       url.searchParams.set('projectId', options.projectId)
-    } else if (isNonEmptyText(options.workspaceSlug)) {
+    } else if (isNonEmptyText(options?.workspaceSlug)) {
       url.searchParams.set('scope', 'workspace')
     }
     return `${url.pathname}${url.search}${url.hash}`
@@ -231,7 +232,7 @@ const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
       (md) => {
         md.inline.ruler.before('link', 'projektor_wiki_link', (state, silent) => {
           if (
-            !options.pages ||
+            !options?.pages ||
             state.tokens.reduce((depth, token) => depth + wikiLinkNesting(token), INITIAL_LINK_DEPTH) >
               INITIAL_LINK_DEPTH ||
             state.src.slice(state.pos, state.pos + WIKI_LINK_PREFIX.length) !== WIKI_LINK_PREFIX
@@ -256,16 +257,18 @@ const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
 }
 
 /**
- * Runtime rendering, not an Effront build-time Markdown resource. Parser defaults stay enabled.
+ * Render stored Wiki Markdown at request time with the default parser settings.
  *
  * @param {string} markdown The Markdown document to parse and render.
  * @param {MarkdownOptions} options The optional Wiki page catalog and scope used for links.
- * @returns {Promise<RenderedMarkdown>} The sanitized HTML and the flattened table of contents.
+ * @returns {Effect.Effect<RenderedMarkdown, MarkdownRenderError>} The sanitized HTML and the flattened table of contents.
  */
-export const renderMarkdownDocument = async function renderMarkdownDocument(
+export const renderMarkdownDocument = function renderMarkdownDocument(
   markdown: string,
-  options: MarkdownOptions = {},
-): Promise<RenderedMarkdown> {
-  const { rawHtml, toc } = await compileMarkdown(markdown, wikiLinks(options))
-  return { html: sanitizeMarkdownHtml(rawHtml), toc }
+  options?: MarkdownOptions,
+): Effect.Effect<RenderedMarkdown, MarkdownRenderError> {
+  return Effect.map(compileMarkdown(markdown, wikiLinks(options)), ({ rawHtml, toc }) => ({
+    html: sanitizeMarkdownHtml(rawHtml),
+    toc,
+  }))
 }

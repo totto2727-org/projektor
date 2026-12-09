@@ -1,5 +1,5 @@
+import { expect, onTestFinished, describe, test, vi } from '@effect/vitest'
 import { Effect } from 'effect'
-import { expect, onTestFinished, describe, test, vi } from 'vite-plus/test'
 
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { getCodeHeatmap } from '#services/code-heatmap.ts'
@@ -64,6 +64,7 @@ describe('shared metrics migrated SQLite reads', () => {
     const result = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa', since: DAY, until: now - 1 }, now),
     )
+
     expect(result).toStrictEqual({
       agingWip: [{ ageSeconds: 0, id: 'future-open', status: 'in_progress' }],
       arrivalVsCompletionOverTime: [
@@ -73,8 +74,7 @@ describe('shared metrics migrated SQLite reads', () => {
       autonomyRatio: distribution(0.5),
       bugShareOverTime: [
         { bucketStart: '1970-01-02', bugCount: 1, bugSharePercent: 1, total: 1 },
-        // oxlint-disable-next-line unicorn/no-null -- An empty sample returns null for undefined metric statistics.
-        { bucketStart: '1970-01-03', bugCount: 0, bugSharePercent: null, total: 0 },
+        { bucketStart: '1970-01-03', bugCount: 0, total: 0 },
       ],
       bugTypeTracked: true,
       cfdOverTime: [
@@ -88,11 +88,7 @@ describe('shared metrics migrated SQLite reads', () => {
       leadTime: distribution(50),
       leadTimeExcluded: 0,
       reviewLatency: distribution(20),
-      reviewLatencyOverTime: [
-        { bucketStart: '1970-01-02', p50: 20 },
-        // oxlint-disable-next-line unicorn/no-null -- An empty sample returns null for undefined metric statistics.
-        { bucketStart: '1970-01-03', p50: null },
-      ],
+      reviewLatencyOverTime: [{ bucketStart: '1970-01-02', p50: 20 }, { bucketStart: '1970-01-03' }],
       throughputOverTime: [
         { bucketStart: '1970-01-02', count: 1 },
         { bucketStart: '1970-01-03', count: 0 },
@@ -108,11 +104,40 @@ describe('shared metrics migrated SQLite reads', () => {
   test('retains unbounded default distributions and deterministic default day/ISO-week buckets', async () => {
     const { db } = metricFixture()
     const result = await runTestEffect(getFlowMetrics(db, 'wa', { granularity: 'week', projectId: 'pa' }, now))
+
     expect(result.leadTime).toStrictEqual(distribution(50))
     expect(result).toMatchObject({ humanInterventions: { count: 2 }, leadTimeExcluded: 1 })
     expect(result.throughputOverTime).toHaveLength(6)
     expect(result.wipOverTime).toHaveLength(31)
     expect(result.throughputOverTime.at(-1)).toStrictEqual({ bucketStart: '1969-12-29', count: 2 })
+  })
+})
+
+describe('shared metrics migrated SQLite reads (continued)', () => {
+  test('reports a zero bug share for an untyped completion without a review sample', async () => {
+    const { db } = metricFixture()
+    const result = await runTestEffect(
+      getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa', since: 0, until: DAY - 1 }, now),
+    )
+
+    expect(result.bugShareOverTime).toStrictEqual([
+      { bucketStart: '1970-01-01', total: 1, bugCount: 0, bugSharePercent: 0 },
+    ])
+    expect(result.reviewLatencyOverTime).toStrictEqual([{ bucketStart: '1970-01-01' }])
+    expect(result.humanInterventions).toStrictEqual(distribution(0))
+  })
+
+  test('retains measured zero durations but omits ratio samples with a zero denominator', async () => {
+    const { db, sqlite } = metricFixture()
+    sqlite.exec("UPDATE issues SET ready_at = done_at, claimed_at = done_at WHERE id = 'old'")
+    const result = await runTestEffect(
+      getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa', since: 0, until: DAY - 1 }, now),
+    )
+
+    expect(result.leadTime).toStrictEqual(distribution(0))
+    expect(result.cycleTime).toStrictEqual(distribution(0))
+    expect(result.flowEfficiency).toStrictEqual({ count: 0 })
+    expect(result.autonomyRatio).toStrictEqual({ count: 0 })
   })
 
   test('clamps partial weekly edges and returns empty data without cross-workspace leakage', async () => {
@@ -120,17 +145,19 @@ describe('shared metrics migrated SQLite reads', () => {
     const partial = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'week', projectId: 'pa', since: DAY + 60, until: DAY + 70 }, now),
     )
+
     expect(partial.throughputOverTime).toStrictEqual([{ bucketStart: '1969-12-29', count: 1 }])
     expect(partial.arrivalVsCompletionOverTime[0]).toMatchObject({
       completed: 1,
       created: 0,
       net: -1,
     })
+
     const foreign = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pb', since: DAY, until: now }, now),
     )
-    // oxlint-disable-next-line unicorn/no-null -- An empty sample returns null for undefined metric statistics.
-    expect(foreign.leadTime).toStrictEqual({ avg: null, count: 0, p50: null, p90: null })
+
+    expect(foreign.leadTime).toStrictEqual({ count: 0 })
     expect(foreign.agingWip).toStrictEqual([])
     expect(foreign.factoryHealth).toStrictEqual({
       abandonedClaims: 0,
@@ -152,11 +179,13 @@ describe('claim activity and contention', () => {
     insert.run('docs', 'wa', 'future-open', 'docs/a.md', DAY + 2, DAY + 3)
     insert.run('end', 'wa', 'done', 'z.ts', now, now + 1)
     insert.run('before', 'wa', 'done', 'outside.ts', DAY - 1, DAY)
-    // oxlint-disable-next-line unicorn/no-null -- An unreleased claim has SQL NULL in released_at.
-    insert.run('foreign-claim', 'wb', 'foreign', 'foreign.ts', DAY, null)
-    // oxlint-disable-next-line unicorn/no-null -- An unreleased claim has SQL NULL in released_at.
-    insert.run('other-claim', 'wa', 'other-project', 'other.ts', DAY, null)
+    const insertOpen = sqlite.prepare(
+      'INSERT INTO issue_file_claims (id,workspace_id,issue_id,path,claimed_at) VALUES (?,?,?,?,?)',
+    )
+    insertOpen.run('foreign-claim', 'wb', 'foreign', 'foreign.ts', DAY)
+    insertOpen.run('other-claim', 'wa', 'other-project', 'other.ts', DAY)
     const result = await runTestEffect(getCodeHeatmap(db, 'wa', { projectId: 'pa', since: DAY, until: now }, now))
+
     expect(result).toStrictEqual({
       entries: [
         { claimCount: 3, distinctIssueCount: 2, isLeaf: false, path: 'src', segment: 'src' },
@@ -167,9 +196,11 @@ describe('claim activity and contention', () => {
       prefix: '',
       totalDistinctIssues: 3,
     })
+
     const nested = await runTestEffect(
       getCodeHeatmap(db, 'wa', { prefix: 'src', projectId: 'pa', since: DAY, until: now }, now),
     )
+
     expect(nested).toStrictEqual({
       entries: [
         { claimCount: 1, distinctIssueCount: 1, isLeaf: true, path: 'src/a.ts', segment: 'a.ts' },
@@ -198,6 +229,7 @@ describe('claim activity and contention', () => {
     insert.run('cf', 'wb', 'foreign.ts', 'foreign', 'foreign', DAY)
     insert.run('cp', 'wa', 'other.ts', 'other-project', 'done', DAY)
     const result = await runTestEffect(getCodeHeatmap(db, 'wa', { mode: 'contention', projectId: 'pa' }, now))
+
     expect(result).toStrictEqual({
       entries: [
         {
@@ -229,9 +261,12 @@ describe('metric query execution', () => {
     const recordQuery = vi.spyOn(sqlite, 'prepare')
     const flow = getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa', since: DAY, until: now }, now)
     const heatmap = getCodeHeatmap(db, 'wa', { projectId: 'pa' }, now)
+
     expect(recordQuery).not.toHaveBeenCalled()
+
     await runTestEffect(flow)
     await runTestEffect(heatmap)
+
     expect(recordQuery).toHaveBeenCalledWith(expect.any(String))
   })
 
@@ -241,11 +276,14 @@ describe('metric query execution', () => {
       'ALTER TABLE issues RENAME TO unavailable_issues; ALTER TABLE issue_file_claims RENAME TO unavailable_claims',
     )
     const error = await runTestEffect(getCodeHeatmap(db, 'wa', { projectId: 'pa' }, now).pipe(Effect.flip))
+
     expect(error).toBeInstanceOf(DataQueryError)
     expect(error.operation).toBe('getCodeHeatmap')
+
     const flowError = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa' }, now).pipe(Effect.flip),
     )
+
     expect(flowError).toBeInstanceOf(DataQueryError)
     expect(flowError.operation).toBe('getFlowMetrics')
   })

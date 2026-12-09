@@ -50,7 +50,7 @@ export const workspaceIdFromResource = function workspaceIdFromResource(
  * @param {Readonly<string[]>} requested The scopes supplied by the OAuth client.
  * @returns {string[]} The granted scopes in provider order.
  */
-export const grantedScopes = function grantedScopes(requested: Readonly<string[]>): string[] {
+export const grantedScopes = function grantedScopes(requested: string[]): string[] {
   if (Array.isReadonlyArrayEmpty(requested)) {
     return [...OAUTH_SCOPES_SUPPORTED]
   }
@@ -85,7 +85,7 @@ export const relyingPartyHost = function relyingPartyHost(clientId: string): str
     return clientId
   }
 }
-export const isLoopbackOnlyClient = function isLoopbackOnlyClient(redirectUris: Readonly<string[]>): boolean {
+export const isLoopbackOnlyClient = function isLoopbackOnlyClient(redirectUris: string[]): boolean {
   if (Array.isReadonlyArrayEmpty(redirectUris)) {
     return false
   }

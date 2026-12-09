@@ -1,40 +1,48 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import type { Crypto } from 'effect'
-import { Effect } from 'effect'
+import { Effect, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { d1Commands, sqlNullable } from '#db/reylo.ts'
 
 import { commandUuid } from './command-uuid.ts'
+import insertActivityQuery from './sql/insert-activity.sql'
 import type { ServiceCtx } from './types.ts'
+
+type ActivityInput = Readonly<{
+  entityType: 'issue' | 'wiki_page' | 'project' | 'group'
+  entityId: string
+  action: 'created' | 'updated' | 'deleted'
+  diff?: Record<string, unknown>
+}>
+
+const activityParams = (
+  ctx: ServiceCtx,
+  opts: ActivityInput,
+  id: string,
+): Readonly<{
+  action: ActivityInput['action']
+  actorId: string
+  createdAt: number
+  diff: string | null
+  entityId: string
+  entityType: ActivityInput['entityType']
+  id: string
+  workspaceId: string
+}> => ({
+  action: opts.action,
+  actorId: ctx.userId,
+  createdAt: currentEpochSeconds(),
+  diff: sqlNullable(Predicate.isNotNullish(opts.diff) ? JSON.stringify(opts.diff) : undefined),
+  entityId: opts.entityId,
+  entityType: opts.entityType,
+  id,
+  workspaceId: ctx.workspaceId,
+})
 
 export const insertActivity = Effect.fn('insertActivity')(function* (
   ctx: ServiceCtx,
-  opts: Readonly<{
-    entityType: 'issue' | 'wiki_page' | 'project' | 'group'
-    entityId: string
-    action: 'created' | 'updated' | 'deleted'
-    diff?: Record<string, unknown>
-  }>,
-): Effect.fn.Return<void, unknown, Crypto.Crypto> {
-  const orm = drizzle(ctx.db, { schema })
-  const insert = orm.insert(schema.activity).values(
-    fieldsInOrder([
-      ['id', yield* commandUuid],
-      ['workspaceId', ctx.workspaceId],
-      ['entityType', opts.entityType],
-      ['entityId', opts.entityId],
-      ['actorId', ctx.userId],
-      ['action', opts.action],
-      ['diff', opts.diff],
-      ['createdAt', currentEpochSeconds()],
-    ]),
-  )
-  yield* Effect.promise(async () => insert)
+  opts: ActivityInput,
+): Effect.fn.Return<void, never, SecureRandom.SecureRandom> {
+  const id = yield* commandUuid
+  yield* d1Commands(ctx.db).run(insertActivityQuery, activityParams(ctx, opts, id))
 })
-
-export const recordActivity = async function recordActivity(...args: Parameters<typeof insertActivity>): Promise<void> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based group, project and wiki writes await the persisted audit entry before continuing.
-  return Effect.runPromise(insertActivity(...args).pipe(Effect.provide(BrowserCrypto.layer)))
-}

@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vite-plus/test'
+import { describe, test, expect } from '@effect/vitest'
 
 import { env } from './fixture-api.ts'
 
@@ -40,6 +40,7 @@ describe('wiki slug dedup algorithm (0041_wiki_slug_unique.sql)', () => {
 
   test("keeps the oldest page's slug and appends an id-derived suffix to newer duplicates", async () => {
     expect.hasAssertions()
+
     await withScratchTable(async () => {
       await env.DB.prepare(
         'INSERT INTO dedup_scratch (id, workspace_id, slug, created_at) VALUES ' +
@@ -53,6 +54,7 @@ describe('wiki slug dedup algorithm (0041_wiki_slug_unique.sql)', () => {
         id: string
         slug: string
       }>()
+
       expect(results).toStrictEqual([
         { id: 'p1', slug: 'operations' },
         { id: 'p2', slug: 'operations-p2' },
@@ -64,6 +66,7 @@ describe('wiki slug dedup algorithm (0041_wiki_slug_unique.sql)', () => {
 
   test("doesn't collide with a pre-existing slug that looks like a row-number suffix", async () => {
     expect.hasAssertions()
+
     /*
      * Regression case: a plain `-2` / `-3` row-number suffix would collide with an
      * unrelated page that already happens to be named e.g. "operations-2", aborting
@@ -84,6 +87,7 @@ describe('wiki slug dedup algorithm (0041_wiki_slug_unique.sql)', () => {
         slug: string
       }>()
       const slugs = results.map((result) => result.slug)
+
       expect(new Set(slugs).size).toBe(slugs.length)
       expect(results.find((result) => result.id === 'p1')?.slug).toBe('operations')
       expect(results.find((result) => result.id === 'p3')?.slug).toBe('operations-2')

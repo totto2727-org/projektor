@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { visibleProjectSqlFragment } from '#commands/access.ts'
 
@@ -17,6 +17,7 @@ const ownerCtx = createFixtureServiceContext({ role: 'owner', userId: 'u1', work
 describe('visibleProjectSqlFragment column-expression guard', () => {
   test.each(['project_id', 'i.project_id'])('filters %s by the project grants for the member', (column) => {
     const frag = visibleProjectSqlFragment(memberCtx, column)
+
     expect(frag?.params).toStrictEqual(['u1'])
     expect(frag?.sql).toContain(`ugm.user_id = ? AND gpg.project_id = ${column})`)
   })
@@ -30,6 +31,7 @@ describe('visibleProjectSqlFragment column-expression guard', () => {
 
   test('throws on anything that is not a column identifier', () => {
     expect.hasAssertions()
+
     Iterable.forEach(
       ['i.project_id; DROP TABLE issues', '(SELECT 1)', 'i.project_id OR 1=1', 'i.project_id, name', '', '1'],
       (bad) => {

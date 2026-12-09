@@ -1,15 +1,14 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { fetchAgentWipCap } from '#commands/issue-leases.ts'
-import { drizzle, schema } from '#db'
 import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture } from './helpers.ts'
 import { registerAgent, claim } from './issue-lease-api-fixture.ts'
 import type { LeaseProjectFixture } from './issue-lease-api-fixture.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { parseNativeMcpText, IdResponse, RpcTextResponse, readNativeJson } from './response-json.ts'
 
 /*
@@ -27,7 +26,9 @@ const expectWipCapBlocksSecondClaim = async function expectWipCapBlocksSecondCla
   ])
 
   await expect(claim(leaseFixture, first.id, agent)).resolves.toHaveProperty('status', 201)
+
   const res = await claim(leaseFixture, second.id, agent)
+
   expect(res.status).toBe(409)
 }
 
@@ -46,7 +47,7 @@ const patchStatus = async function patchStatus(
 const claimIssuesWithinLimit = async function claimIssuesWithinLimit(
   fixture: LeaseProjectFixture,
   agent: string,
-  issues: Readonly<{ id: string }[]>,
+  issues: { id: string }[],
 ): Promise<void> {
   await runInOrder(issues, async (issue): Promise<void> => {
     await expect(claim(fixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
@@ -67,8 +68,11 @@ describe('claim limits and concurrent requests', () => {
     await claimIssuesWithinLimit(leaseFixture, agent, issues.slice(0, 3))
 
     const res = await claim(leaseFixture, issues[3].id, agent)
+
     expect(res.status).toBe(409)
+
     const body = await readNativeJson(res, Schema.Struct({ error: Schema.optional(Schema.String) }))
+
     expect(JSON.stringify(body)).toMatch(/WIP limit/iu)
   })
 
@@ -81,12 +85,7 @@ describe('claim limits and concurrent requests', () => {
   test('covers PROJ-624: claim at the cap succeeds; the (cap+1)th is rejected and the error names the cap', async () => {
     const leaseFixture = await seedProjectFixture({ role: 'owner' })
     const { workspaceId, projectId, userId } = leaseFixture
-    const orm = drizzle(env.DB, { schema })
-    const cap = await fetchAgentWipCap(
-      orm,
-      { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'owner' },
-      projectId,
-    )
+    const cap = await fetchAgentWipCap(env.DB, workspaceId, projectId)
 
     const agent = await registerAgent(leaseFixture, 'worker')
     const issues = await Promise.all(
@@ -98,8 +97,11 @@ describe('claim limits and concurrent requests', () => {
     await claimIssuesWithinLimit(leaseFixture, agent, issues.slice(0, cap))
 
     const res = await claim(leaseFixture, issues[cap].id, agent)
+
     expect(res.status).toBe(409)
+
     const body = await readNativeJson(res, Schema.Struct({ error: Schema.optional(Schema.String) }))
+
     /*
      * Anchored to the phrase, not a bare `toContain(String(cap))`: the message
      * also lists `cap` held issue UUIDs, and a single digit occurs in those by
@@ -152,6 +154,7 @@ describe('auditing and enforcing concurrent claims', () => {
      */
     const results = await Promise.all(issues.map(async (iss) => claim(leaseFixture, iss.id, agent)))
     const granted = results.filter((response) => response.status === 201).length
+
     expect(granted).toBeLessThanOrEqual(3)
 
     const row = await env.DB.prepare(
@@ -161,9 +164,11 @@ describe('auditing and enforcing concurrent claims', () => {
       .bind(projectId)
       .first<{ n: number }>()
     assert.exists(row)
+
     expect(row.n).toBeLessThanOrEqual(3)
   })
 })
+
 describe('project-specific WIP limits', () => {
   test("respects a project's own agent_wip_limit override", async () => {
     const leaseFixture = await seedProjectFixture({ role: 'owner' })
@@ -173,6 +178,7 @@ describe('project-specific WIP limits', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(patchRes.status).toBe(200)
 
     await expectWipCapBlocksSecondClaim(leaseFixture)
@@ -183,16 +189,15 @@ describe('project-specific WIP limits', () => {
   test('covers MCP parity: update_project sets agent_wip_limit the same as REST PATCH', async () => {
     const leaseFixture = await seedProjectFixture({ role: 'owner' })
     const { token, slug, workspaceId, projectId } = leaseFixture
-    const mcpRes = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: { id: projectId, agentWipLimit: 1 }, name: 'update_project' },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+    const mcpRes = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest(
+        'tools/call',
+        { arguments: { id: projectId, agentWipLimit: 1 }, name: 'update_project' },
+        authHeaders(token, slug),
+      ),
+    )
+
     expect(mcpRes.status).toBe(200)
 
     await expectWipCapBlocksSecondClaim(leaseFixture)
@@ -201,20 +206,20 @@ describe('project-specific WIP limits', () => {
   test('covers MCP parity: create_project sets agent_wip_limit the same as REST create', async () => {
     const leaseFixture = await seedProjectFixture({ role: 'owner' })
     const { token, slug, workspaceId, userId } = leaseFixture
-    const mcpRes = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: {
+    const mcpRes = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest(
+        'tools/call',
+        {
           arguments: { name: 'MCP WIP Project', key: 'MCPWIP', agentWipLimit: 1 },
           name: 'create_project',
         },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+        authHeaders(token, slug),
+      ),
+    )
+
     expect(mcpRes.status).toBe(200)
+
     const body = await readNativeJson(mcpRes, RpcTextResponse)
     const created = parseNativeMcpText(body.result.content[0].text, IdResponse)
 
@@ -225,10 +230,13 @@ describe('project-specific WIP limits', () => {
     ])
 
     await expect(claim(leaseFixture, first.id, agent)).resolves.toHaveProperty('status', 201)
+
     const res = await claim(leaseFixture, second.id, agent)
+
     expect(res.status).toBe(409)
   })
 })
+
 /*
  * PROJ-928: moving an issue to done/cancelled releases its lease (release_reason
  * "issue_closed") so a closed issue doesn't keep blocking the fleet's WIP cap on a
@@ -243,6 +251,7 @@ describe('covers PROJ-928: issue close releases its lease', () => {
     const { workspaceId, projectId, userId } = leaseFixture
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Closes done' })
     const a1 = await registerAgent(leaseFixture, 'a1')
+
     await expect(claim(leaseFixture, issue.id, a1)).resolves.toHaveProperty('status', 201)
 
     await expect(
@@ -254,10 +263,12 @@ describe('covers PROJ-928: issue close releases its lease', () => {
     )
       .bind(issue.id)
       .first<{ release_reason: string }>()
+
     expect(leases?.release_reason).toBe('issue_closed')
 
     // Freed for another agent to pick up (e.g. reopened and reworked).
     const a2 = await registerAgent(leaseFixture, 'a2')
+
     await expect(claim(leaseFixture, issue.id, a2)).resolves.toHaveProperty('status', 201)
   })
 
@@ -266,11 +277,13 @@ describe('covers PROJ-928: issue close releases its lease', () => {
     const { workspaceId, projectId, userId } = leaseFixture
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Closes cancelled' })
     const a1 = await registerAgent(leaseFixture, 'a1')
+
     await expect(claim(leaseFixture, issue.id, a1)).resolves.toHaveProperty('status', 201)
 
     await expect(patchStatus(leaseFixture, issue.id, { status: 'cancelled' })).resolves.toHaveProperty('status', 200)
 
     const a2 = await registerAgent(leaseFixture, 'a2')
+
     await expect(claim(leaseFixture, issue.id, a2)).resolves.toHaveProperty('status', 201)
   })
 
@@ -278,10 +291,12 @@ describe('covers PROJ-928: issue close releases its lease', () => {
     const leaseFixture = await seedProjectFixture({ role: 'owner' })
     const { token, slug, workspaceId, projectId, userId } = leaseFixture
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Already done' })
+
     await expect(patchStatus(leaseFixture, issue.id, { status: 'done' })).resolves.toHaveProperty('status', 200)
 
     // A fresh lease claimed after the issue was already closed (e.g. reopened work).
     const a1 = await registerAgent(leaseFixture, 'a1')
+
     await expect(claim(leaseFixture, issue.id, a1)).resolves.toHaveProperty('status', 201)
 
     const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
@@ -289,6 +304,7 @@ describe('covers PROJ-928: issue close releases its lease', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
 
     const leases = await env.DB.prepare(
@@ -296,6 +312,7 @@ describe('covers PROJ-928: issue close releases its lease', () => {
     )
       .bind(issue.id)
       .first<{ n: number }>()
+
     expect(leases?.n).toBe(1)
   })
 })

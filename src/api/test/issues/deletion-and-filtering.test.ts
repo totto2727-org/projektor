@@ -1,5 +1,5 @@
+import { describe, expect, test, beforeAll } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, beforeAll } from 'vite-plus/test'
 
 import { env } from '#api/test/fixture-api.ts'
 import {
@@ -37,6 +37,7 @@ describe('issues API', () => {
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(getRes.status).toBe(404)
   })
 
@@ -60,6 +61,7 @@ describe('issues API', () => {
     })
 
     const { page } = await listIssues('http://localhost/api/issues?status=in_progress')
+
     expect(page.items).toHaveLength(1)
     expect((page.items[0] as { title: string }).title).toBe('In progress item')
   })
@@ -70,6 +72,7 @@ describe('issues API', () => {
     const res = await fetchNativeApi('http://localhost/api/issues', {
       headers: authHeaders(other.token, slug),
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -89,6 +92,7 @@ describe('issues API', () => {
     })
 
     const { page } = await listIssues('http://localhost/api/issues?noParent=true')
+
     expect(page.items).toHaveLength(1)
     expect((page.items[0] as { title: string }).title).toBe('Parent issue')
   })
@@ -101,10 +105,12 @@ describe('issues API', () => {
 
     const { page } = await listIssues(`http://localhost/api/issues?excludeTypeIds=${epic.id}`)
     const titles = (page.items as { title: string }[]).map((issue) => issue.title).toSorted()
+
     // The epic is excluded; the untyped (NULL type_id) issue must NOT be dropped.
     expect(titles).toStrictEqual(['A plain issue'])
   })
 })
+
 describe('issues — assignee workspace membership (PROJ-785)', () => {
   test('covers MCP create_issue accepts a real workspace member as assignee', async () => {
     const { mcpCall, projectId, workspaceId } = await seedOwnerMcpFixture()
@@ -114,6 +120,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
       arguments: { assigneeId: assignee.id, projectId, title: 'Good assignee via MCP' },
       name: 'create_issue',
     })
+
     expect(res.error).toBeUndefined()
   })
 
@@ -127,12 +134,13 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
     const res = await mcpCall({ arguments: { assigneeId: otherFixture.user.id, id }, name: 'update_issue' })
+
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('validation')
     expect(toolError(res)?.fields?.assigneeId).toBeDefined()
   })
 
-  test('covers MCP update_issue null clears the assignee without a membership check', async () => {
+  test('covers MCP update_issue explicitly clearing the assignee without a membership check', async () => {
     const { mcpCall, projectId, slug, token, workspaceId } = await seedOwnerMcpFixture()
     const assignee = await seedUser('proj785-mcp-clear@example.com')
     await seedMember(workspaceId, assignee.id)
@@ -143,26 +151,25 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
     const res = await mcpCall({
-      // oxlint-disable-next-line unicorn/no-null -- An explicit MCP clear bypasses assignee membership validation.
-      arguments: { assigneeId: null, id },
+      arguments: { clear: ['assigneeId'], id },
       name: 'update_issue',
     })
+
     expect(res.error).toBeUndefined()
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
-    const issue = await readNativeJson(
-      getRes,
-      Schema.Struct({ assignee_id: Schema.Union([Schema.String, Schema.Null]) }),
-    )
-    expect(issue.assignee_id).toBeNull()
+    const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.optionalKey(Schema.String) }))
+
+    expect(issue).not.toHaveProperty('assignee_id')
   })
 })
+
 describe('covers PROJ-920: MCP tool arguments are type-checked before the handler runs', () => {
   beforeAll(raiseCatalogRateLimit)
 
-  test('keeps group and project clear values flowing through MCP', async () => {
+  test('explicitly clears group descriptions and project WIP overrides through MCP', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
     const project = await seedProject(testFixture.workspace.id)
@@ -172,16 +179,20 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       name: 'update_group',
       arguments: { description: 'temporary description', id: groupId },
     })
+
     expect(toolError(setDescription)).toBeUndefined()
+
     const clearDescription = await rpc(testFixture.workspace.id, headers, {
       name: 'update_group',
-      // oxlint-disable-next-line unicorn/no-null -- An explicit update clears the persisted group description.
-      arguments: { description: null, id: groupId },
+      arguments: { clear: ['description'], id: groupId },
     })
+
     expect(toolError(clearDescription)).toBeUndefined()
+
     const group = await env.DB.prepare('SELECT description FROM user_groups WHERE id = ?')
       .bind(groupId)
       .first<{ description: string | null }>()
+
     expect(group?.description).toBeNull()
 
     const projectSet = await rpc(testFixture.workspace.id, headers, {
@@ -191,18 +202,18 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
 
     const projectClear = await rpc(testFixture.workspace.id, headers, {
       name: 'update_project',
-      // oxlint-disable-next-line unicorn/no-null -- An explicit update clears the stored project work-in-progress limit.
-      arguments: { agentWipLimit: null, id: project.id },
+      arguments: { clear: ['agentWipLimit'], id: project.id },
     })
 
     const projectRow = await env.DB.prepare('SELECT agent_wip_limit FROM projects WHERE id = ?')
       .bind(project.id)
       .first<{ agent_wip_limit: number | null }>()
+
     expect([toolError(projectSet), toolError(projectClear)]).toStrictEqual([undefined, undefined])
     expect(projectRow?.agent_wip_limit).toBeNull()
   })
 
-  test('accepts nullable create_issue fields declared by the MCP schema', async () => {
+  test('accepts create_issue without optional issue references', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
     const project = await seedProject(testFixture.workspace.id)
@@ -210,15 +221,10 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       name: 'create_issue',
       arguments: {
         projectId: project.id,
-        title: 'Nullable create inputs',
-        // oxlint-disable-next-line unicorn/no-null -- The create tool declares the supplied status ID nullable.
-        statusId: null,
-        // oxlint-disable-next-line unicorn/no-null -- The create tool declares the supplied parent ID nullable.
-        parentId: null,
-        // oxlint-disable-next-line unicorn/no-null -- The create tool declares the supplied type ID nullable.
-        typeId: null,
+        title: 'Without optional references',
       },
     })
+
     expect(toolError(res)).toBeUndefined()
   })
 })

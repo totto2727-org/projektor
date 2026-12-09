@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -69,20 +69,25 @@ describe('issue Links API', () => {
     const fixture = await seedIssueLinksFixture()
     const { issueA, issueB } = fixture
     const createRes = await createLink(fixture, { sourceIssueId: issueA.id, targetIssueId: issueB.id, type: 'blocks' })
+
     expect(createRes.status).toBe(201)
+
     const { id: linkId } = await readNativeJson(createRes, IdResponse)
+
     expect(isNonEmptyText(linkId)).toBe(true)
 
     // From A's perspective: A blocks B
     const { links: aLinks } = await listLinks(fixture, issueA.id)
+
     expect(aLinks).toMatchObject([{ type: 'blocks', linkedIssueId: issueB.id }])
 
     // From B's perspective: B is blocked_by A
     const { links: bLinks } = await listLinks(fixture, issueB.id)
+
     expect(bLinks).toMatchObject([{ type: 'blocked_by', linkedIssueId: issueA.id }])
   })
 
-  test('uses the source issue from the JSON body when it overrides the URL', async () => {
+  test('rejects a source issue in the JSON body without creating a link', async () => {
     const fixture = await seedIssueLinksFixture()
     const { issueA, issueB, issueC, slug, token } = fixture
     const res = await fetchNativeApi(
@@ -93,13 +98,18 @@ describe('issue Links API', () => {
         JSON.stringify({ sourceIssueId: issueC.id, targetIssueId: issueB.id, type: 'blocks' }),
       ),
     )
-    expect(res.status).toBe(201)
+
+    expect(res.status).toBe(400)
+
     const { links: urlLinks } = await listLinks(fixture, issueA.id)
     const { links: bodyLinks } = await listLinks(fixture, issueC.id)
-    expect(urlLinks).toHaveLength(0)
-    expect(bodyLinks.map((link) => link.linkedIssueId)).toStrictEqual([issueB.id])
-  })
 
+    expect(urlLinks).toHaveLength(0)
+    expect(bodyLinks).toHaveLength(0)
+  })
+})
+
+describe('issue Links API (continued)', () => {
   test('creates a blocked_by link and stores it canonically', async () => {
     const fixture = await seedIssueLinksFixture()
     const { issueA, issueB } = fixture
@@ -109,15 +119,18 @@ describe('issue Links API', () => {
       targetIssueId: issueB.id,
       type: 'blocked_by',
     })
+
     expect(createRes.status).toBe(201)
 
     // From A's perspective: blocked_by B
     const { links: aLinks } = await listLinks(fixture, issueA.id)
+
     expect(aLinks[0].type).toBe('blocked_by')
     expect(aLinks[0].linkedIssueId).toBe(issueB.id)
 
     // From B's perspective: blocks A
     const { links: bLinks } = await listLinks(fixture, issueB.id)
+
     expect(bLinks[0].type).toBe('blocks')
     expect(bLinks[0].linkedIssueId).toBe(issueA.id)
   })
@@ -130,12 +143,15 @@ describe('issue Links API', () => {
       targetIssueId: issueB.id,
       type: 'relates_to',
     })
+
     expect(createRes.status).toBe(201)
 
     const { links: aLinks } = await listLinks(fixture, issueA.id)
+
     expect(aLinks[0].type).toBe('relates_to')
 
     const { links: bLinks } = await listLinks(fixture, issueB.id)
+
     expect(bLinks[0].type).toBe('relates_to')
   })
 
@@ -147,9 +163,11 @@ describe('issue Links API', () => {
       targetIssueId: issueB.id,
       type: 'duplicates',
     })
+
     expect(createRes.status).toBe(201)
 
     const { links: aLinks } = await listLinks(fixture, issueA.id)
+
     expect(aLinks[0].type).toBe('duplicates')
   })
 })
@@ -159,6 +177,7 @@ describe('issue link validation', () => {
     const fixture = await seedIssueLinksFixture()
     const { issueA } = fixture
     const res = await createLink(fixture, { sourceIssueId: issueA.id, targetIssueId: issueA.id, type: 'blocks' })
+
     expect(res.status).toBe(400)
   })
 
@@ -167,6 +186,7 @@ describe('issue link validation', () => {
     const { issueA, issueB } = fixture
     await createLink(fixture, { sourceIssueId: issueA.id, targetIssueId: issueB.id, type: 'blocks' })
     const res = await createLink(fixture, { sourceIssueId: issueA.id, targetIssueId: issueB.id, type: 'blocks' })
+
     expect(res.status).toBe(409)
   })
 
@@ -176,6 +196,7 @@ describe('issue link validation', () => {
     await createLink(fixture, { sourceIssueId: issueA.id, targetIssueId: issueB.id, type: 'relates_to' })
     // Reverse direction should also be rejected (same canonical pair)
     const res = await createLink(fixture, { sourceIssueId: issueB.id, targetIssueId: issueA.id, type: 'relates_to' })
+
     expect(res.status).toBe(409)
   })
 
@@ -185,6 +206,7 @@ describe('issue link validation', () => {
     await createLink(fixture, { sourceIssueId: issueA.id, targetIssueId: issueB.id, type: 'blocks' })
     // The blocked_by link is the same canonical pair
     const res = await createLink(fixture, { sourceIssueId: issueB.id, targetIssueId: issueA.id, type: 'blocked_by' })
+
     expect(res.status).toBe(409)
   })
 
@@ -202,9 +224,11 @@ describe('issue link validation', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(deleteRes.status).toBe(200)
 
     const { links } = await listLinks(fixture, issueA.id)
+
     expect(links).toHaveLength(0)
   })
 
@@ -217,6 +241,7 @@ describe('issue link validation', () => {
         method: 'DELETE',
       },
     )
+
     expect(res.status).toBe(404)
   })
 })
@@ -235,6 +260,7 @@ describe('issue link lifetime and visibility', () => {
 
     // The link should be gone from issueB's perspective
     const { links } = await listLinks(fixture, issueB.id)
+
     expect(links).toHaveLength(0)
   })
 
@@ -266,6 +292,7 @@ describe('issue link lifetime and visibility', () => {
 
     // The issueA fixture in workspace1 should still have no links
     const { links } = await listLinks(fixture, issueA.id)
+
     expect(links).toHaveLength(0)
   })
 
@@ -278,11 +305,14 @@ describe('issue link lifetime and visibility', () => {
     const res = await fetchNativeApi(`http://localhost/api/issues/${issueA.id}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const issueShape = Schema.Struct({
       links: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)).pipe(Schema.mutable),
     })
     const issue = await readNativeJson(res, issueShape)
+
     expect(Array.isArray(issue.links)).toBe(true)
     expect(issue.links).toHaveLength(2)
   })
@@ -307,6 +337,7 @@ describe('issue Links role guards', () => {
         JSON.stringify({ targetIssueId: issue2.id, type: 'relates_to' }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -334,6 +365,7 @@ describe('issue Links role guards', () => {
       headers: authHeaders(roles.viewer.token, roles.workspace.slug),
       method: 'DELETE',
     })
+
     expect(deleteRes.status).toBe(403)
   })
 })
@@ -403,10 +435,12 @@ describe('covers PROJ-438 — links accept an issue ref', () => {
     })
 
     expect(res.status).toBe(200)
+
     const links = await readNativeJson(
       res,
       Schema.Array(Schema.Struct({ linkedIssueId: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(links.map((link) => link.linkedIssueId)).toStrictEqual([currentIssue.id])
   })
 })

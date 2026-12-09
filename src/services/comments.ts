@@ -1,10 +1,9 @@
-import { and, asc, eq } from 'drizzle-orm'
 import type { Effect } from 'effect'
 
-import { drizzle, schema } from '#db'
+import { d1Queries } from '#db/reylo.ts'
 
-import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
+import listCommentsSql from './sql/list-comments.sql'
 
 export interface CommentRow {
   id: string
@@ -29,22 +28,5 @@ export const listComments = function listComments(
   workspaceId: string,
   issueId: string,
 ): Effect.Effect<CommentRow[], DataQueryError> {
-  return queryEffect('listComments', async (): Promise<CommentRow[]> => {
-    const orm = drizzle(db, { schema })
-    return orm
-      .select({
-        id: schema.issueComments.id,
-        body: schema.issueComments.body,
-        created_at: schema.issueComments.createdAt,
-        updated_at: schema.issueComments.updatedAt,
-        author_id: schema.users.id,
-        author_name: schema.users.name,
-        author_email: schema.users.email,
-      })
-      .from(schema.issueComments)
-      .innerJoin(schema.users, eq(schema.issueComments.authorId, schema.users.id))
-      .innerJoin(schema.issues, eq(schema.issueComments.issueId, schema.issues.id))
-      .where(and(eq(schema.issueComments.issueId, issueId), eq(schema.issues.workspaceId, workspaceId)))
-      .orderBy(asc(schema.issueComments.createdAt))
-  })
+  return d1Queries(db).run('listComments', listCommentsSql, { issueId, workspaceId })
 }

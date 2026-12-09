@@ -1,7 +1,7 @@
-import { Hono } from 'hono'
+import { Effect, Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 
-import { jsonBodyFields } from '#api/http/body.ts'
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
+import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
   createFeedbackSource,
   getFeedbackSource,
@@ -10,75 +10,66 @@ import {
   rotateFeedbackSourceToken,
   updateFeedbackSource,
 } from '#api/services/feedback-sources.ts'
-import { ctxFromHono } from '#api/services/types.ts'
+import { serviceContext } from '#api/services/types.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
-import type { HonoEnv } from '#types'
 
-export const feedbackSourcesRouter = new Hono<HonoEnv>()
+export const feedbackSourcesRoutes = [
+  workspaceRoute('POST', '/api/projects/:id/feedback-sources', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        const projectId = pathParam(httpContext, 'id')
 
-feedbackSourcesRouter.post('/:id/feedback-sources', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const projectId = httpContext.req.param('id')
-  const raw = await jsonBodyFields(httpContext)
-  try {
-    return httpContext.json(await createFeedbackSource(ctx, { ...raw, projectId }), HTTP_CREATED)
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+        return jsonResponse(yield* createFeedbackSource(ctx, { ...payload, projectId }), HTTP_CREATED)
+      }),
+  }),
+  workspaceRoute('GET', '/api/projects/:id/feedback-sources', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const projectId = pathParam(httpContext, 'id')
 
-feedbackSourcesRouter.get('/:id/feedback-sources', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const projectId = httpContext.req.param('id')
-  try {
-    return httpContext.json(await listFeedbackSources(ctx, { projectId }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* listFeedbackSources(ctx, { projectId }))
+    }),
+  ),
+  workspaceRoute('PATCH', '/api/projects/:id/feedback-sources/:sourceId', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        const projectId = pathParam(httpContext, 'id')
+        const sourceId = pathParam(httpContext, 'sourceId')
 
-feedbackSourcesRouter.patch('/:id/feedback-sources/:sourceId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const projectId = httpContext.req.param('id')
-  const sourceId = httpContext.req.param('sourceId')
-  const raw = await jsonBodyFields(httpContext)
-  try {
-    return httpContext.json(await updateFeedbackSource(ctx, { ...raw, projectId, sourceId }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+        return jsonResponse(yield* updateFeedbackSource(ctx, { ...payload, projectId, sourceId }))
+      }),
+  }),
+  workspaceRoute('POST', '/api/projects/:id/feedback-sources/:sourceId/rotate', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const projectId = pathParam(httpContext, 'id')
+      const sourceId = pathParam(httpContext, 'sourceId')
 
-feedbackSourcesRouter.post('/:id/feedback-sources/:sourceId/rotate', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const projectId = httpContext.req.param('id')
-  const sourceId = httpContext.req.param('sourceId')
-  try {
-    return httpContext.json(await rotateFeedbackSourceToken(ctx, { projectId, sourceId }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* rotateFeedbackSourceToken(ctx, { projectId, sourceId }))
+    }),
+  ),
+  workspaceRoute('DELETE', '/api/projects/:id/feedback-sources/:sourceId', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const projectId = pathParam(httpContext, 'id')
+      const sourceId = pathParam(httpContext, 'sourceId')
 
-feedbackSourcesRouter.delete('/:id/feedback-sources/:sourceId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const projectId = httpContext.req.param('id')
-  const sourceId = httpContext.req.param('sourceId')
-  try {
-    return httpContext.json(await revokeFeedbackSource(ctx, { projectId, sourceId }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* revokeFeedbackSource(ctx, { projectId, sourceId }))
+    }),
+  ),
+]
 
-export const feedbackSourceLookupRouter = new Hono<HonoEnv>()
+export const feedbackSourceLookupRoutes = [
+  workspaceRoute('GET', '/api/feedback-sources/:sourceId', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const sourceId = pathParam(httpContext, 'sourceId')
 
-feedbackSourceLookupRouter.get('/:sourceId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const sourceId = httpContext.req.param('sourceId')
-  try {
-    return httpContext.json(await getFeedbackSource(ctx, { sourceId }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* getFeedbackSource(ctx, { sourceId }))
+    }),
+  ),
+]

@@ -1,17 +1,14 @@
-// oxlint-disable-next-line rules/no-node-imports -- Read historical migration URLs so %23 resolves to a literal hash and an unescaped # starts a fragment.
-import { readFile } from 'node:fs/promises'
-// oxlint-disable-next-line rules/no-node-imports -- Each adoption case owns an empty SQLite database and builds its own Wrangler migration ledger, including the 0068 gap.
 import { DatabaseSync } from 'node:sqlite'
 
-import { NodeServices } from '@effect/platform-node'
-import { inlineSqlParams, MigrationError, runMigrations } from 'alchemy/SQL/Migrations/index'
-import type { MigrationRun, SqlExecutor } from 'alchemy/SQL/Migrations/index'
+import { inlineSqlParams, MigrationError, runMigrations, stampedOf } from '@alchemy.run/sql/Migrations'
+import type { MigrationRun, SqlExecutor } from '@alchemy.run/sql/Migrations'
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable, Effect, Path } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { sha256Hex } from '#contracts/sha256.ts'
-import { listMigrationFiles } from '#db/test/helpers.ts'
+import { listMigrationFiles, readMigration } from '#db/test/helpers.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 import { sqliteRowsFields } from '#tests/sqlite-records.ts'
 
 type SQLiteRows = ReturnType<ReturnType<DatabaseSync['prepare']>['all']>
@@ -32,8 +29,8 @@ const seedHistory = async function seedHistory(db: DatabaseSync, lastName: strin
   const hashes = new Map<string, string>()
   const migrations = await Promise.all(
     files.map(async (name) => {
-      const sql = await readFile(new URL(name, directory), 'utf8')
-      return { name, sql, hash: await sha256Hex(sql) }
+      const sql = await readMigration(name)
+      return { name, sql, hash: await runTestEffect(sha256Hex(sql)) }
     }),
   )
   Iterable.forEach(migrations, ({ name, sql, hash }) => {
@@ -82,7 +79,7 @@ const historyReaders = function historyReaders(db: DatabaseSync): HistoryReaders
   return { originals, ledger, users, attachments, integrity, draftHeads }
 }
 interface HistoryFixture extends HistoryReaders {
-  run: (stamped: { table?: string }) => Promise<MigrationRun>
+  run: (stamped?: { table?: string }) => Promise<MigrationRun>
   initialHistory: SQLiteRows
   initialUsers: SQLiteRows
   initialAttachments: SQLiteRows
@@ -100,6 +97,7 @@ const prepareHistory = async function prepareHistory(db: DatabaseSync, lastName:
   const initialHistory = originals()
   const initialUsers = users()
   const initialAttachments = attachments()
+
   expect(initialAttachments).toMatchObject([{ id: 'attachment', review_status: 'in_review' }])
   expect(initialHistory.at(-1)?.name).toBe(lastName)
   expect(initialHistory.map(({ name }) => name)).not.toContain(pending)
@@ -115,13 +113,13 @@ const prepareHistory = async function prepareHistory(db: DatabaseSync, lastName:
       })
     },
   }
-  const run = async (stamped: { table?: string }): Promise<MigrationRun> =>
-    runTestEffect(
+  const run = async (stamped = stampedOf(undefined)): Promise<MigrationRun> =>
+    runNodeTestEffect(
       Effect.gen(function* () {
         const path = yield* Path.Path
         const dir = yield* path.fromFileUrl(directory)
         return yield* runMigrations({ input: { dir }, stamped, withExecutor: (apply) => apply(executor) })
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }),
     )
   return {
     run,
@@ -141,9 +139,11 @@ const prepareHistory = async function prepareHistory(db: DatabaseSync, lastName:
 describe('covers standard database migration adoption', () => {
   test('rejects an unknown Wrangler filename without writing', async () => {
     expect.hasAssertions()
+
     using db = new DatabaseSync(':memory:')
     const fixture = await prepareHistory(db, unknownName)
-    const operation = fixture.run({})
+    const operation = fixture.run()
+
     await expect(operation).rejects.toHaveProperty('_tag', 'MigrationHistoryConflictError')
     await expect(operation).rejects.toMatchObject({ table: 'd1_migrations', unmatched: [unknownName] })
     expect({
@@ -165,9 +165,11 @@ describe('covers standard database migration adoption', () => {
 
   test('adopts Wrangler history and fills the 0068 gap', async () => {
     expect.hasAssertions()
+
     using db = new DatabaseSync(':memory:')
     const fixture = await prepareHistory(db, alreadyApplied)
-    const first = await fixture.run({})
+    const first = await fixture.run()
+
     expect({
       table: first.resolved.table,
       history: fixture.originals(),
@@ -183,8 +185,10 @@ describe('covers standard database migration adoption', () => {
       integrity: [[{ integrity_check: 'ok' }], []],
       draftHeads: ['workspace_id', 'user_id', 'page_id', 'revision'],
     })
+
     const adopted = fixture.ledger()
     const generatedTimestamp: unknown = expect.any(String)
+
     expect(adopted.map(({ name, hash, applied_at }) => ({ name, hash, applied_at }))).toStrictEqual([
       ...fixture.initialHistory.map(({ name, applied_at }) => ({
         name,

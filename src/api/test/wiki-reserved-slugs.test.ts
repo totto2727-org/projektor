@@ -1,7 +1,8 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { String, Predicate } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
-import { wikiRouter } from '#api/routes/wiki.ts'
+import { wikiPagesRoutes } from '#api/routes/wiki-pages.ts'
+import { wikiRoutes } from '#api/routes/wiki.ts'
 import { RESERVED_WIKI_SLUGS } from '#commands/wiki.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0060 from '#migrations/0060_wiki_reserved_slug_rename.sql?raw'
@@ -42,15 +43,19 @@ const slugOf = async (id: string): Promise<undefined | string> => {
 describe('wiki router reserved paths', () => {
   test('reserves every fixed first segment registered on the wiki router', () => {
     const fixedSegments = new Set(
-      wikiRouter.routes
-        .map((route) => route.path.split('/')[1])
+      [...wikiRoutes, ...wikiPagesRoutes]
+        .filter((route) => route.path.startsWith('/api/wiki/'))
+        .map((route) => route.path.split('/')[3])
         .filter((segment) => Predicate.isString(segment))
         .filter((seg) => String.isNonEmpty(seg))
         .filter((seg) => !seg.startsWith(':'))
         .filter((seg) => seg !== '*'),
     )
+
     expect(fixedSegments.size).toBeGreaterThan(5)
+
     const missing = [...fixedSegments].filter((seg) => !RESERVED_WIKI_SLUGS.has(seg))
+
     expect(missing).toStrictEqual([])
   })
 })
@@ -73,13 +78,17 @@ describe('reserved wiki slugs (PROJ-811)', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const page = await readNativeJson(res, SlugResponse)
+
     expect(page.slug).toBe('search-page')
 
     const get = await fetchNativeApi(`http://localhost/api/wiki/${page.slug}`, {
       headers: authHeaders(token, slug),
     })
+
     expect(get.status).toBe(200)
   })
 
@@ -91,6 +100,7 @@ describe('reserved wiki slugs (PROJ-811)', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(created.status).toBe(400)
 
     const ok = await fetchNativeApi('http://localhost/api/wiki', {
@@ -104,7 +114,19 @@ describe('reserved wiki slugs (PROJ-811)', () => {
       headers: authHeaders(token, slug),
       method: 'PUT',
     })
+
     expect(renamed.status).toBe(400)
+  })
+})
+
+describe('reserved wiki slugs (PROJ-811) (continued)', () => {
+  beforeEach<WikiSlugTestContext>(async (context) => {
+    const fixture = await seedFixture({ role: 'admin' })
+    const { token } = fixture
+    const { slug } = fixture.workspace
+    const workspaceId = fixture.workspace.id
+    const userId = fixture.user.id
+    context.wikiFixture = { slug, token, userId, workspaceId }
   })
 
   test<WikiSlugTestContext>('migration 0060 renames existing pages off reserved slugs, trashed ones included', async ({
@@ -149,6 +171,7 @@ describe('reserved wiki slugs (PROJ-811)', () => {
     )
       .bind(workspaceId, ...RESERVED_WIKI_SLUGS)
       .first<{ n: number }>()
+
     expect(reservedLeft?.n).toBe(0)
   })
 })

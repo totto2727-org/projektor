@@ -1,14 +1,14 @@
-import { and, sql } from 'drizzle-orm'
-import { Array, Predicate, Effect } from 'effect'
+import { Array, Effect, Predicate } from 'effect'
 
 import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
+import { andPredicates } from '#db/reylo.ts'
+import type { SqlPredicate } from '#db/reylo.ts'
 import { listProjects } from '#services/projects.ts'
 import * as wikiData from '#services/wiki.ts'
 
-import { authorizeDataEntity, dataError, requireDataWorkspace, visibleProjectPredicate } from './data-context.ts'
+import { dataError, requireDataProject, requireDataWorkspace, visibleProjectPredicate } from './data-context.ts'
 
 type FirstParameter<Parameters> = Parameters extends [infer First, ...unknown[]] ? First : never
 
@@ -23,15 +23,10 @@ interface AuthorizedWikiPage {
   page: WikiPage
 }
 
-type BrowserPageFreshness =
-  | { state: 'fresh'; staleSince: null }
-  | { state: 'stale'; staleSince: number | null }
-  | { state: 'unverified'; staleSince: null }
-
 const requireVisibleWikiProject = function requireVisibleWikiProject(
   db: WikiDatabase,
   workspaceId: string,
-  visibility: ReturnType<typeof and>,
+  visibility: SqlPredicate | undefined,
 ): Effect.Effect<void, ApiError | ScopeError> {
   return Effect.gen(function* () {
     const projects = yield* listProjects(db, workspaceId, { includeArchived: true, visibility }).pipe(
@@ -65,21 +60,24 @@ export const readAuthorizedWikiPage = function readAuthorizedWikiPage(
     if (!page) {
       return yield* new ApiError({ kind: 'http', status: HTTP_NOT_FOUND, message: 'Wiki page not found.' })
     }
-    if (
-      Predicate.isNotNullish(page.project_id) &&
-      !scope.projects.some((project) => project.id === page.project_id && project.workspace_id === workspace.id)
-    ) {
-      const visibility = yield* Effect.try({
-        catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-        try: () =>
-          and(sql`projects.id = ${page.project_id}`, visibleProjectPredicate(scope, workspace.id, sql`projects.id`)),
-      })
-      yield* requireVisibleWikiProject(db, workspace.id, visibility)
-    } else {
-      yield* Effect.try({
-        catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-        try: () => authorizeDataEntity(scope, workspace.id, { ...page, projectId: page.project_id }),
-      })
+    const projectId = page.project_id
+    if (Predicate.isNotNullish(projectId)) {
+      if (scope.projects.some((project) => project.id === projectId && project.workspace_id === workspace.id)) {
+        yield* Effect.try({
+          catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
+          try: () => requireDataProject(scope, projectId, workspace.id),
+        })
+      } else {
+        const visibility = yield* Effect.try({
+          catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
+          try: () =>
+            andPredicates(
+              { params: [projectId], sql: 'projects.id = ?' },
+              visibleProjectPredicate(scope, workspace.id, 'projects.id'),
+            ),
+        })
+        yield* requireVisibleWikiProject(db, workspace.id, visibility)
+      }
     }
     return fieldsInOrder([
       ['db', db],
@@ -87,42 +85,4 @@ export const readAuthorizedWikiPage = function readAuthorizedWikiPage(
       ['page', page],
     ])
   })
-}
-
-export const pageFreshness = function pageFreshness(
-  page: { verified_at: number | null; verify_interval: number | null; status: string | null },
-  now = currentEpochSeconds(),
-): BrowserPageFreshness | null {
-  const due =
-    Predicate.isNotNullish(page.verified_at) && Predicate.isNotNullish(page.verify_interval)
-      ? page.verified_at + page.verify_interval * SECONDS_PER_DAY
-      : undefined
-  if (Predicate.isNullish(page.status) && Predicate.isNullish(page.verify_interval)) {
-    // oxlint-disable-next-line unicorn/no-null -- The wiki RPC encodes a missing verification policy as null.
-    return null
-  }
-  if (page.status === 'stale' || page.status === 'deprecated') {
-    return fieldsInOrder([
-      ['state', 'stale'],
-      // oxlint-disable-next-line unicorn/no-null -- The verification RPC includes a null staleSince when no overdue date applies.
-      ['staleSince', Predicate.isNotNullish(due) && due <= now ? due : null],
-    ])
-  }
-  if (Predicate.isNotNullish(page.verify_interval) && Predicate.isNullish(page.verified_at)) {
-    return fieldsInOrder([
-      ['state', 'unverified'],
-      // oxlint-disable-next-line unicorn/no-null -- The verification RPC includes a null staleSince when no overdue date applies.
-      ['staleSince', null],
-    ])
-  }
-  return Predicate.isNotNullish(due) && due <= now
-    ? fieldsInOrder([
-        ['state', 'stale'],
-        ['staleSince', due],
-      ])
-    : fieldsInOrder([
-        ['state', 'fresh'],
-        // oxlint-disable-next-line unicorn/no-null -- The verification RPC includes a null staleSince when no overdue date applies.
-        ['staleSince', null],
-      ])
 }

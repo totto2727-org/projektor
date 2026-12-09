@@ -1,5 +1,5 @@
+import { describe, expect, test, assert } from '@effect/vitest'
 import { Schema, Effect, Iterable } from 'effect'
-import { describe, expect, test, assert } from 'vite-plus/test'
 
 import { issuesTools } from '#api/mcp/issues.ts'
 import { env } from '#api/test/fixture-api.ts'
@@ -32,6 +32,7 @@ const seedIssueInputValidationFixture = async function seedIssueInputValidationF
   }
   return { mcpCall, projectId, slug, token, userId, workspaceId }
 }
+
 describe('issues API', () => {
   test('auto-increments issue number per project', async () => {
     const { listIssues, projectId, slug, token } = await seedScenarioFixture()
@@ -46,6 +47,7 @@ describe('issues API', () => {
     const numbers = (page.items as { number: number }[])
       .map((issue) => issue.number)
       .toSorted((left, right) => left - right)
+
     expect(numbers).toStrictEqual([1, 2, 3])
   })
 
@@ -63,10 +65,13 @@ describe('issues API', () => {
         method: 'POST',
       }),
     ])
+
     expect(res1.status).toBe(201)
     expect(res2.status).toBe(201)
+
     const { number: n1 } = await readNativeJson(res1, Schema.Struct({ number: Schema.Number }))
     const { number: n2 } = await readNativeJson(res2, Schema.Struct({ number: Schema.Number }))
+
     expect(n1).not.toBe(n2)
   })
 
@@ -84,20 +89,24 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(patchRes.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
     const issue = await readNativeJson(getRes, Schema.Struct({ status: Schema.String }))
+
     expect(issue.status).toBe('in_progress')
   })
 })
+
 describe('covers PROJ-712 — unrecognized MCP params are rejected, not silently dropped', () => {
   test('list_issues rejects an unknown param instead of ignoring it', async () => {
     const { mcpCall, projectId, userId, workspaceId } = await seedIssueInputValidationFixture()
     await seedIssue(workspaceId, projectId, userId, { title: 'Some issue' })
     const res = await mcpCall({ arguments: { projectKey: projectId }, name: 'list_issues' })
+
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('validation')
   })
@@ -111,6 +120,7 @@ describe('covers PROJ-712 — unrecognized MCP params are rejected, not silently
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
     const res = await mcpCall({ arguments: { bogus: 'x', id }, name: 'get_issue' })
+
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('validation')
   })
@@ -126,10 +136,12 @@ describe('covers PROJ-712 — unrecognized MCP params are rejected, not silently
       arguments: { extra: 'x', sourceIssueId: aId, targetIssueId: bId, type: 'blocks' },
       name: 'create_issue_link',
     })
+
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('validation')
   })
 })
+
 describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => {
   test('update_issue accepts a ref in place of id', async () => {
     const issueMcpFixture = await seedIssueRefFixture()
@@ -141,10 +153,12 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       arguments: { id: ref, title: 'Renamed via ref' },
       name: 'update_issue',
     })
+
     expect(res.error).toBeUndefined()
 
     const getRes = await callIssueFixtureMcpTool(issueMcpFixture, { arguments: { ref }, name: 'get_issue' })
     const issue = parseNativeMcpText(readNativeMcpResultText(getRes.result), Schema.Struct({ title: Schema.String }))
+
     expect(issue.title).toBe('Renamed via ref')
   })
 
@@ -155,9 +169,11 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
     const ref = `${projectKey}-${number}`
 
     const res = await callIssueFixtureMcpTool(issueMcpFixture, { arguments: { id: ref }, name: 'delete_issue' })
+
     expect(res.error).toBeUndefined()
 
     const getRes = await callIssueFixtureMcpTool(issueMcpFixture, { arguments: { ref }, name: 'get_issue' })
+
     expect(getRes.error).toBeUndefined()
     expect(toolError(getRes)?.code).toBe('not_found')
   })
@@ -176,6 +192,7 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       },
       name: 'create_issue_link',
     })
+
     expect(res.error).toBeUndefined()
 
     const linksRes = await callIssueFixtureMcpTool(issueMcpFixture, {
@@ -186,9 +203,12 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       readNativeMcpResultText(linksRes.result),
       Schema.Array(Schema.Struct({ linkedIssueId: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(links.map((link) => link.linkedIssueId)).toStrictEqual([currentIssue.id])
   })
+})
 
+describe('covers PROJ-713 — write tools resolve refs/keys server-side (continued)', () => {
   test('create_issue accepts a project key in place of projectId', async () => {
     const issueMcpFixture = await seedIssueRefFixture()
     const { projectId, projectKey } = issueMcpFixture
@@ -196,7 +216,9 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       arguments: { projectId: projectKey, title: 'Via project key' },
       name: 'create_issue',
     })
+
     expect(res.error).toBeUndefined()
+
     const { id } = parseNativeMcpText(readNativeMcpResultText(res.result), IdResponse)
 
     const getRes = await callIssueFixtureMcpTool(issueMcpFixture, {
@@ -207,6 +229,7 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       readNativeMcpResultText(getRes.result),
       Schema.Struct({ project_id: Schema.String }),
     )
+
     expect(issue.project_id).toBe(projectId)
   })
 
@@ -219,11 +242,15 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       arguments: { projectId: projectKey },
       name: 'list_issues',
     })
+
     expect(res.error).toBeUndefined()
+
     const page = parseNativeMcpText(readNativeMcpResultText(res.result), TitleItemsResponse)
+
     expect(page.items.map((item) => item.title)).toContain('In project')
   })
 })
+
 describe('covers PROJ-931 — compact MCP responses', () => {
   test('get_issues fetches up to 50 issues in one call by ref and id', async () => {
     const issueMcpFixture = await seedProjectFixture({
@@ -240,28 +267,33 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       arguments: { ids: [currentIssue.id], refs: [ref] },
       name: 'get_issues',
     })
+
     expect(res.error).toBeUndefined()
+
     const data = parseNativeMcpText(readNativeMcpResultText(res.result), TitleItemsResponse)
     const titles = data.items.map((item) => item.title).toSorted()
+
     expect(titles).toStrictEqual(['Batch A', 'Batch B'])
   })
 
-  test('fields:[...] always returns every named key: real value, or null when unset', async () => {
+  test('fields:[...] keeps requested values and omits unset fields', async () => {
     const issueMcpFixture = await seedProjectFixture({
       role: 'owner',
     })
     const { projectId, userId, workspaceId } = issueMcpFixture
-    const { id } = await seedIssue(workspaceId, projectId, userId, { title: 'Null fields test' })
+    const { id } = await seedIssue(workspaceId, projectId, userId, { title: 'Optional fields test' })
     const res = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { fields: ['id', 'assignee_id', 'sprint_id', 'links', 'rollup'], id },
       name: 'get_issue',
     })
+
     expect(res.error).toBeUndefined()
+
     const issue = parseNativeMcpText(readNativeMcpResultText(res.result), JsonRecordResponse)
+
     // Requested fields retain their values and unrequested fields stay absent.
-    expect(Object.keys(issue).toSorted()).toStrictEqual(['assignee_id', 'id', 'links', 'rollup', 'sprint_id'])
-    // oxlint-disable-next-line unicorn/no-null -- Selected unset assignee and sprint keys must both survive the MCP fields projection.
-    expect(issue).toMatchObject({ id, assignee_id: null, sprint_id: null, links: [], rollup: { total: 0 } })
+    expect(Object.keys(issue).toSorted()).toStrictEqual(['id', 'links', 'rollup'])
+    expect(issue).toMatchObject({ id, links: [], rollup: { total: 0 } })
   })
 
   test('get_issues rejects more than 50 combined ids', async () => {
@@ -270,10 +302,13 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     })
     const ids = await runTestEffect(Effect.replicateEffect(fixtureUuid, 51))
     const res = await callIssueFixtureMcpTool(issueMcpFixture, { arguments: { ids }, name: 'get_issues' })
+
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('validation')
   })
+})
 
+describe('covers PROJ-931 — compact MCP responses (continued)', () => {
   test('get_issues preserves request order and reports unresolved/invisible refs+ids as missing', async () => {
     const issueMcpFixture = await seedProjectFixture({
       role: 'owner',
@@ -291,7 +326,9 @@ describe('covers PROJ-931 — compact MCP responses', () => {
       arguments: { ids: [missingId, currentIssue.id], refs: [missingRef, refA] },
       name: 'get_issues',
     })
+
     expect(res.error).toBeUndefined()
+
     const data = parseNativeMcpText(
       readNativeMcpResultText(res.result),
       Schema.Struct({
@@ -299,18 +336,23 @@ describe('covers PROJ-931 — compact MCP responses', () => {
         missing: Schema.Array(Schema.String).pipe(Schema.mutable),
       }),
     )
+
     expect(data.items.map((item) => item.id)).toStrictEqual([issue.id, currentIssue.id])
     expect(data.missing).toStrictEqual([missingRef, missingId])
   })
 
   test("every compacting tool's description states the omission contract", async () => {
     expect.hasAssertions()
+
     await seedProjectFixture({
       role: 'owner',
     })
     Iterable.forEach(['get_issue', 'list_issues', 'get_issues'], (name) => {
       const tool = issuesTools.find((candidate) => candidate.name === name)
-      expect(tool?.description).toContain('Omitted keys are null/empty/false; pass verbose:true for the raw shape.')
+
+      expect(tool?.description).toContain(
+        'Missing values are omitted. Pass verbose:true to include present empty/default/internal fields.',
+      )
     })
   })
 })

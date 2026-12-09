@@ -1,29 +1,29 @@
-import { Array, Predicate } from 'effect'
-import { z } from 'zod'
+import { Array, Effect, Predicate, Schema, identity } from 'effect'
+
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
+import { ListProjectActivitySchema } from '#contracts/inputs/projects.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin } from './access.ts'
-import { NotFoundError, ValidationError } from './errors.ts'
+import { NotFoundError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-const MIN_ACTIVITY_PAGE_SIZE = 1
-const MAX_ACTIVITY_PAGE_SIZE = 200
-const DEFAULT_ACTIVITY_PAGE_SIZE = 50
-
-const ListProjectActivitySchema = z.object({
-  projectId: z.uuid(),
-  since: z.number().int().optional(),
-  limit: z.number().int().min(MIN_ACTIVITY_PAGE_SIZE).max(MAX_ACTIVITY_PAGE_SIZE).default(DEFAULT_ACTIVITY_PAGE_SIZE),
-})
+type ListProjectActivityInput = typeof ListProjectActivitySchema.Type
+const decodeListProjectActivity = Schema.decodeUnknownResult(ListProjectActivitySchema)
 
 export interface ActivityEvent {
   type: string
-  actor: string | null
+  actor?: string
   entity_type: string
   entity_id: string
   entity_ref: string
   summary: string
   created_at: number
 }
+
+type StoredActivityEvent = Omit<ActivityEvent, 'actor'> & { actor: string | null }
+
+const toActivityEvent = ({ actor, ...event }: StoredActivityEvent): ActivityEvent =>
+  Predicate.isNullish(actor) ? event : Object.assign(event, { actor })
 
 const activitySinceFilter = (since: number | undefined, column: string): string =>
   Predicate.isNotNullish(since) ? `AND ${column} >= ?` : ''
@@ -32,7 +32,7 @@ const activitySinceParams = (since: number | undefined): number[] => (Predicate.
 
 const buildIssueCreatedQuery = function buildIssueCreatedQuery(
   ctx: ServiceCtx,
-  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
+  { projectId, since, limit }: ListProjectActivityInput,
 ): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -49,7 +49,7 @@ const buildIssueCreatedQuery = function buildIssueCreatedQuery(
 
 const buildIssueCommentQuery = function buildIssueCommentQuery(
   ctx: ServiceCtx,
-  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
+  { projectId, since, limit }: ListProjectActivityInput,
 ): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -75,7 +75,7 @@ const buildIssueCommentQuery = function buildIssueCommentQuery(
  * regardless of the issue's body size. */
 const buildIssueStatusChangeQuery = function buildIssueStatusChangeQuery(
   ctx: ServiceCtx,
-  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
+  { projectId, since, limit }: ListProjectActivityInput,
 ): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -97,7 +97,7 @@ const buildIssueStatusChangeQuery = function buildIssueStatusChangeQuery(
 
 const buildWikiPageQuery = function buildWikiPageQuery(
   ctx: ServiceCtx,
-  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
+  { projectId, since, limit }: ListProjectActivityInput,
 ): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -128,7 +128,7 @@ const buildWikiPageQuery = function buildWikiPageQuery(
 
 const buildSprintQuery = function buildSprintQuery(
   ctx: ServiceCtx,
-  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
+  { projectId, since, limit }: ListProjectActivityInput,
 ): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -161,47 +161,69 @@ const buildSprintQuery = function buildSprintQuery(
     )
 }
 
-const fetchActivityRows = async function fetchActivityRows(
+const fetchActivityRows = Effect.fn('fetchActivityRows')(function* (
   ctx: ServiceCtx,
-  input: z.infer<typeof ListProjectActivitySchema>,
-): Promise<ActivityEvent[]> {
+  input: ListProjectActivityInput,
+): Effect.fn.Return<ActivityEvent[], unknown> {
   /*
    * D1 limits compound SELECT to a small number of terms, so we run separate
    * queries per event category and merge/sort in JS.
    */
-  const [issues, comments, statusChanges, wikiPages, sprints] = await Promise.all([
-    buildIssueCreatedQuery(ctx, input).all<ActivityEvent>(),
-    buildIssueCommentQuery(ctx, input).all<ActivityEvent>(),
-    buildIssueStatusChangeQuery(ctx, input).all<ActivityEvent>(),
-    buildWikiPageQuery(ctx, input).all<ActivityEvent>(),
-    buildSprintQuery(ctx, input).all<ActivityEvent>(),
-  ])
-  return [...issues.results, ...comments.results, ...statusChanges.results, ...wikiPages.results, ...sprints.results]
-}
+  const [issues, comments, statusChanges, wikiPages, sprints] = yield* Effect.all(
+    [
+      Effect.tryPromise({
+        catch: identity,
+        try: async () => buildIssueCreatedQuery(ctx, input).all<StoredActivityEvent>(),
+      }),
+      Effect.tryPromise({
+        catch: identity,
+        try: async () => buildIssueCommentQuery(ctx, input).all<StoredActivityEvent>(),
+      }),
+      Effect.tryPromise({
+        catch: identity,
+        try: async () => buildIssueStatusChangeQuery(ctx, input).all<StoredActivityEvent>(),
+      }),
+      Effect.tryPromise({
+        catch: identity,
+        try: async () => buildWikiPageQuery(ctx, input).all<StoredActivityEvent>(),
+      }),
+      Effect.tryPromise({ catch: identity, try: async () => buildSprintQuery(ctx, input).all<StoredActivityEvent>() }),
+    ],
+    { concurrency: 'unbounded' },
+  )
+  return [
+    ...issues.results,
+    ...comments.results,
+    ...statusChanges.results,
+    ...wikiPages.results,
+    ...sprints.results,
+  ].map((row) => toActivityEvent(row))
+})
 
-export const listProjectActivity = async function listProjectActivity(
+export const listProjectActivity = Effect.fn('listProjectActivity')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<ActivityEvent[]> {
-  const parsed = ListProjectActivitySchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(z.flattenError(parsed.error))
-  }
-  const { projectId, limit } = parsed.data
+): Effect.fn.Return<ActivityEvent[], unknown> {
+  const parsed = yield* decodeEffectWith(decodeListProjectActivity, input)
+  const { projectId, limit } = parsed
 
-  const project = await ctx.db
-    .prepare('SELECT id FROM projects WHERE id = ? AND workspace_id = ?')
-    .bind(projectId, ctx.workspaceId)
-    .first<{ id: string }>()
+  const project = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      ctx.db
+        .prepare('SELECT id FROM projects WHERE id = ? AND workspace_id = ?')
+        .bind(projectId, ctx.workspaceId)
+        .first<{ id: string }>(),
+  })
   if (!project) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
   // PROJ-311: a non-admin without a grant can't see the project's activity feed.
-  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, projectId))) {
-    throw new NotFoundError('Project not found')
+  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(yield* effectiveProjectRole(ctx, projectId))) {
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  const all = await fetchActivityRows(ctx, parsed.data)
+  const all = yield* fetchActivityRows(ctx, parsed)
   all.sort((left, right) => right.created_at - left.created_at)
   return Array.take(all, limit)
-}
+})

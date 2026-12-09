@@ -1,190 +1,164 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { and, asc, eq, sql } from 'drizzle-orm'
-import { Effect, Crypto, String, Array, Predicate, Number } from 'effect'
-import { flattenError } from 'zod'
+import { Array, Effect, Number, Predicate, Schema } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 import { ListMessagesSchema, PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochMilliseconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { d1Commands, sqlNullable } from '#db/reylo.ts'
 
 import { assertIssueAccess } from './access.ts'
 import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-identity.ts'
-import { ForbiddenError, ValidationError } from './errors.ts'
+import { ForbiddenError, NotFoundError } from './errors.ts'
+import findAgentMessageByIdQuery from './sql/find-agent-message-by-id.sql'
+import insertAgentMessageQuery from './sql/insert-agent-message.sql'
+import listAgentMessagesAfterCursorQuery from './sql/list-agent-messages-after-cursor.sql'
+import listAgentMessagesQuery from './sql/list-agent-messages.sql'
 import type { ServiceCtx } from './types.ts'
 
-const coordinationUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(
-  Effect.provide(BrowserCrypto.layer),
-)
+const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
 const MESSAGE_CURSOR_SEPARATOR = ':'
 const CURSOR_TIMESTAMP_START = 0
 const CURSOR_TIMESTAMP_RADIX = 10
 const LAST_ITEM_OFFSET = -1
 
-/*
- * PROJ-929: a post_message call that carries an already-live agentId implicitly
- * refreshes that session's heartbeat, same as claim_issue/claim_files. Gated on the
- * session being live ALREADY (status='active' AND heartbeat > cutoff) — see
- * touchAgentHeartbeatIfLive in agent-identity.ts for why an unconditional touch would
- * defeat PROJ-636 stale-holder reclaim.
- */
-const toD1Statement = function toD1Statement(
-  ctx: ServiceCtx,
-  query: Readonly<{ sql: string; params: unknown[] }>,
-): D1PreparedStatement {
-  return ctx.db.prepare(query.sql).bind(...query.params)
-}
-
-/*
- * Multi-row insert chunk size for agent_messages (6 columns/row), calibrated for D1's
- * 100-bound-param cap with headroom — unlike services/sql.ts#inChunks, which is calibrated
- * for single-param IN-list queries, not multi-column inserts.
- */
+// 6 cols/row x 10 rows = 60 params (< 100 D1 bind cap).
 const MESSAGE_INSERT_CHUNK_SIZE = 10
 
-/*
- * PROJ-864: batched variant of postMessage for callers that fold several coordination
- * messages into their own db.batch() (e.g. file-claims' force-override notifications).
- * Unlike postMessage, this does NOT re-validate scope/agentId against the workspace and
- * does not read the inserted rows back — every field here is server-generated from data
- * the caller already resolved and validated for its own use (the issueId(s) the scopes
- * name), so there's nothing untrusted to check and nothing DB-generated to read back.
- */
 export const buildPostMessageStatements = Effect.fn('buildPostMessageStatements')(function* (
   ctx: ServiceCtx,
-  orm: ReturnType<typeof drizzle>,
-  messages: Readonly<Readonly<{ scope: string; agentId?: string; body: string }>[]>,
-): Effect.fn.Return<D1PreparedStatement[], unknown> {
+  messages: Readonly<{ scope: string; agentId?: string; body: string }>[],
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
   if (Array.isReadonlyArrayEmpty(messages)) {
     return []
   }
   const now = currentEpochMilliseconds()
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const cryptoService = yield* SecureRandom.SecureRandom
   const rows = yield* Effect.forEach(messages, (message) =>
-    cryptoService.randomUUIDv4().pipe(
+    cryptoService.uuidV4().pipe(
       Effect.map((id) => ({
-        id,
-        workspaceId: ctx.workspaceId,
-        scope: message.scope,
-        agentId: message.agentId,
+        agentId: sqlNullable(message.agentId),
         body: message.body,
         createdAt: now,
+        id,
+        scope: message.scope,
+        workspaceId: ctx.workspaceId,
       })),
     ),
   )
   const batchCount = Math.ceil(rows.length / MESSAGE_INSERT_CHUNK_SIZE)
   return Array.makeBy(batchCount, (batchIndex): D1PreparedStatement => {
     const offset = batchIndex * MESSAGE_INSERT_CHUNK_SIZE
-    const chunk = rows.slice(offset, offset + MESSAGE_INSERT_CHUNK_SIZE)
-    const query = orm.insert(schema.agentMessages).values(chunk).toSQL()
-    return toD1Statement(ctx, query)
+    const rowChunk = rows.slice(offset, offset + MESSAGE_INSERT_CHUNK_SIZE)
+    const placeholders = rowChunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')
+    const params = rowChunk.flatMap((row) => [row.id, row.workspaceId, row.scope, row.agentId, row.body, row.createdAt])
+    return ctx.db
+      .prepare(
+        `INSERT INTO agent_messages (id, workspace_id, scope, agent_id, body, created_at) VALUES ${placeholders}`,
+      )
+      .bind(...params)
   })
 })
 
-type AgentMessage = Pick<
-  typeof schema.agentMessages.$inferSelect,
-  'id' | 'createdAt' | 'workspaceId' | 'scope' | 'agentId' | 'body'
->
+interface AgentMessageRow {
+  id: string | null
+  workspaceId: string
+  scope: string
+  agentId: string | null
+  body: string
+  createdAt: number
+}
+type AgentMessage = Omit<AgentMessageRow, 'id' | 'agentId'> & { id: string; agentId?: string }
+
+const readAgentMessage = ({ id, agentId, ...message }: AgentMessageRow): AgentMessage => ({
+  ...message,
+  id: id ?? '',
+  ...(Predicate.isNotNullish(agentId) && { agentId }),
+})
 
 interface MessagePage {
   items: AgentMessage[]
-  nextCursor: string | null
+  nextCursor?: string
 }
+
+const decodePostMessage = Schema.decodeUnknownResult(PostMessageSchema)
+const decodeListMessages = Schema.decodeUnknownResult(ListMessagesSchema)
 
 export const postMessage = Effect.fn('postMessage')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<AgentMessage | undefined, unknown> {
-  const result = PostMessageSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { scope, agentId, body } = result.data
-
-  const orm = drizzle(ctx.db, { schema })
+): Effect.fn.Return<AgentMessage, unknown, SecureRandom.SecureRandom> {
+  const { scope, agentId, body } = yield* decodeEffectWith(decodePostMessage, raw)
 
   if (scope.startsWith('issue:')) {
-    yield* Effect.promise(async () => assertIssueAccess(ctx, scope.slice('issue:'.length), 'edit'))
+    yield* assertIssueAccess(ctx, scope.slice('issue:'.length), 'edit')
   } else if (ctx.role !== 'owner' && ctx.role !== 'admin' && ctx.role !== 'member') {
     return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
 
-  // If agentId given, verify the agent session belongs to this workspace
-  if (Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)) {
-    yield* Effect.promise(async () => assertAgentSessionAccess(ctx, agentId))
-
-    // PROJ-929: refresh the poster's heartbeat, live sessions only.
-    yield* Effect.promise(async () => touchAgentHeartbeatIfLive(orm, ctx, agentId))
+  if (isNonEmptyText(agentId)) {
+    yield* assertAgentSessionAccess(ctx, agentId)
+    yield* touchAgentHeartbeatIfLive(ctx, agentId)
   }
 
   const id = yield* coordinationUuid
-  /*
-   * Millisecond precision: ensures unique ordering for messages posted in rapid
-   * succession (e.g., multiple SELF.fetch calls in tests within the same second).
-   */
   const now = currentEpochMilliseconds()
+  const commands = d1Commands(ctx.db)
 
-  yield* Effect.promise(async () =>
-    orm.insert(schema.agentMessages).values({
-      id,
-      workspaceId: ctx.workspaceId,
-      scope,
-      agentId,
-      body,
-      createdAt: now,
-    }),
-  )
+  yield* commands.run(insertAgentMessageQuery, {
+    agentId: sqlNullable(agentId),
+    body,
+    createdAt: now,
+    id,
+    scope,
+    workspaceId: ctx.workspaceId,
+  })
 
-  const row = yield* Effect.promise(async () =>
-    orm.select().from(schema.agentMessages).where(eq(schema.agentMessages.id, id)).get(),
-  )
-
-  return row
+  const row = yield* commands.run(findAgentMessageByIdQuery, { id })
+  if (!row) {
+    return yield* Effect.fail(new NotFoundError('Agent message not found'))
+  }
+  return readAgentMessage(row)
 }, Effect.uninterruptible)
 
-// Messages sharing a timestamp advance by ID in the same ascending order as the query.
-const afterMessageCursor = function afterMessageCursor(cursor?: string): ReturnType<typeof sql> | undefined {
-  if (Predicate.isNullish(cursor)) {
-    return undefined
-  }
+const parseMessageCursor = function parseMessageCursor(cursor: string): { cursorTime: number; cursorId: string } {
   const sep = cursor.lastIndexOf(MESSAGE_CURSOR_SEPARATOR)
-  const cursorTime = globalThis.Number.parseInt(cursor.slice(CURSOR_TIMESTAMP_START, sep), CURSOR_TIMESTAMP_RADIX)
-  const cursorId = cursor.slice(sep + MESSAGE_CURSOR_SEPARATOR.length)
-  return sql`(${schema.agentMessages.createdAt} > ${cursorTime} OR
-				(${schema.agentMessages.createdAt} = ${cursorTime} AND ${schema.agentMessages.id} > ${cursorId}))`
+  return {
+    cursorId: cursor.slice(sep + MESSAGE_CURSOR_SEPARATOR.length),
+    cursorTime: globalThis.Number.parseInt(cursor.slice(CURSOR_TIMESTAMP_START, sep), CURSOR_TIMESTAMP_RADIX),
+  }
 }
 
-export const listMessages = async function listMessages(ctx: ServiceCtx, raw: unknown): Promise<MessagePage> {
-  const result = ListMessagesSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const { scope, cursor, limit } = result.data
+export const listMessages = Effect.fn('listMessages')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<MessagePage, unknown> {
+  const { scope, cursor, limit } = yield* decodeEffectWith(decodeListMessages, raw)
   if (scope.startsWith('issue:')) {
-    await assertIssueAccess(ctx, scope.slice('issue:'.length), 'read')
+    yield* assertIssueAccess(ctx, scope.slice('issue:'.length), 'read')
   }
 
-  const orm = drizzle(ctx.db, { schema })
-
-  const rows = await orm
-    .select()
-    .from(schema.agentMessages)
-    .where(
-      and(
-        eq(schema.agentMessages.workspaceId, ctx.workspaceId),
-        eq(schema.agentMessages.scope, scope),
-        afterMessageCursor(cursor),
-      ),
-    )
-    .orderBy(asc(schema.agentMessages.createdAt), asc(schema.agentMessages.id))
-    .limit(Number.increment(limit))
+  const commands = d1Commands(ctx.db)
+  const queryLimit = Number.increment(limit)
+  const rows = Predicate.isNotNullish(cursor)
+    ? yield* commands.run(listAgentMessagesAfterCursorQuery, {
+        ...parseMessageCursor(cursor),
+        limit: queryLimit,
+        scope,
+        workspaceId: ctx.workspaceId,
+      })
+    : yield* commands.run(listAgentMessagesQuery, {
+        limit: queryLimit,
+        scope,
+        workspaceId: ctx.workspaceId,
+      })
 
   const hasMore = rows.length > limit
   const items = hasMore ? Array.take(rows, limit) : rows
   const lastItem = items.at(LAST_ITEM_OFFSET)
   return {
-    items,
-    // oxlint-disable-next-line unicorn/no-null -- Message pagination returns nextCursor as null on the final page.
-    nextCursor: hasMore && lastItem ? `${lastItem.createdAt}:${lastItem.id}` : null,
+    items: items.map((row) => readAgentMessage(row)),
+    ...(hasMore && lastItem && { nextCursor: `${lastItem.createdAt}:${lastItem.id}` }),
   }
-}
+})

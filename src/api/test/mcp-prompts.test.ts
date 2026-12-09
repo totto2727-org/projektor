@@ -1,25 +1,29 @@
-import { assert, describe, expect, test } from 'vite-plus/test'
-import { z } from 'zod'
+import { assert, describe, expect, test } from '@effect/vitest'
+import { Result, Schema } from 'effect'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture } from './helpers.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 
-const promptArgument = z.object({ name: z.string(), required: z.boolean() })
-const promptDefinition = z.object({ name: z.string(), arguments: z.array(promptArgument) })
-const promptListResult = z.object({ prompts: z.array(promptDefinition) })
-const promptsList = z.object({ result: promptListResult })
-const promptContent = z.object({ type: z.string(), text: z.string() })
-const message = z.object({ role: z.string(), content: promptContent })
-const messagesResult = z.object({ messages: z.array(message) })
-const promptMessages = z.object({ result: messagesResult })
-const promptError = z.object({
-  error: z.object({ code: z.number(), message: z.string(), data: z.unknown().optional() }),
+const promptArgument = Schema.Struct({ name: Schema.String, required: Schema.Boolean })
+const promptDefinition = Schema.Struct({ name: Schema.String, arguments: Schema.Array(promptArgument) })
+const promptListResult = Schema.Struct({ prompts: Schema.Array(promptDefinition) })
+const promptsList = Schema.Struct({ result: promptListResult })
+const promptContent = Schema.Struct({ type: Schema.String, text: Schema.String })
+const message = Schema.Struct({ role: Schema.String, content: promptContent })
+const messagesResult = Schema.Struct({ messages: Schema.Array(message) })
+const promptMessages = Schema.Struct({ result: messagesResult })
+const promptError = Schema.Struct({
+  error: Schema.Struct({ code: Schema.Finite, message: Schema.String, data: Schema.optionalKey(Schema.Unknown) }),
 })
+
+const decodePromptsList = Schema.decodeUnknownResult(promptsList)
+const decodePromptMessages = Schema.decodeUnknownResult(promptMessages)
+const decodePromptError = Schema.decodeUnknownResult(promptError)
 
 type PromptFixture = Readonly<{
   epicNumber: number
-  mcpCall: (method: string, params: unknown) => Promise<unknown>
+  mcpCall: (method: string, params?: unknown) => Promise<unknown>
 }>
 
 const seedPromptFixture = async function seedPromptFixture(): Promise<PromptFixture> {
@@ -36,12 +40,11 @@ const seedPromptFixture = async function seedPromptFixture(): Promise<PromptFixt
   assert.exists(row)
   const epicNumber = row.number
 
-  const mcpCall = async function mcpCall(method: string, params: unknown): Promise<unknown> {
-    const res = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+  const mcpCall = async function mcpCall(method: string, params?: unknown): Promise<unknown> {
+    const res = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest(method, params, authHeaders(token, slug)),
+    )
     return res.json()
   }
   return { epicNumber, mcpCall }
@@ -50,10 +53,11 @@ const seedPromptFixture = async function seedPromptFixture(): Promise<PromptFixt
 describe('covers MCP prompts', () => {
   test('prompts/list returns the epic-goal prompt with its arguments', async () => {
     const { mcpCall } = await seedPromptFixture()
-    const json = promptsList.parse(await mcpCall('prompts/list', {}))
+    const json = Result.getOrThrow(decodePromptsList(await mcpCall('prompts/list')))
     const prompt = json.result.prompts.find((listedPrompt) => listedPrompt.name === 'epic-goal')
     assert.isDefined(prompt)
     const argNames = prompt.arguments.map((argument) => argument.name)
+
     expect(argNames).toStrictEqual(['epicRef', 'variant', 'reviewModel', 'cadence', 'checkpointInterval'])
     expect(prompt.arguments.find((argument) => argument.name === 'epicRef')?.required).toBe(true)
     expect(prompt.arguments.find((argument) => argument.name === 'variant')?.required).toBe(false)
@@ -61,12 +65,15 @@ describe('covers MCP prompts', () => {
 
   test('prompts/get with only epicRef returns the composed directive as a user message', async () => {
     const { epicNumber, mcpCall } = await seedPromptFixture()
-    const json = promptMessages.parse(
-      await mcpCall('prompts/get', {
-        name: 'epic-goal',
-        arguments: { epicRef: `PROJ-${epicNumber}` },
-      }),
+    const json = Result.getOrThrow(
+      decodePromptMessages(
+        await mcpCall('prompts/get', {
+          name: 'epic-goal',
+          arguments: { epicRef: `PROJ-${epicNumber}` },
+        }),
+      ),
     )
+
     expect(json.result.messages).toMatchObject([{ role: 'user', content: { type: 'text' } }])
     expect(json.result.messages[0].content.text).toContain('Ship the widget')
     expect(json.result.messages[0].content.text).toContain('Self-feed (bounded)')
@@ -76,46 +83,70 @@ describe('covers MCP prompts', () => {
 
   test('prompts/get honors string-valued variant/reviewModel/cadence/checkpointInterval arguments', async () => {
     const { epicNumber, mcpCall } = await seedPromptFixture()
-    const json = promptMessages.parse(
-      await mcpCall('prompts/get', {
-        name: 'epic-goal',
-        arguments: {
-          epicRef: `PROJ-${epicNumber}`,
-          variant: 'full',
-          reviewModel: 'sonnet',
-          cadence: '5',
-          checkpointInterval: '3',
-        },
-      }),
+    const json = Result.getOrThrow(
+      decodePromptMessages(
+        await mcpCall('prompts/get', {
+          name: 'epic-goal',
+          arguments: {
+            epicRef: `PROJ-${epicNumber}`,
+            variant: 'full',
+            reviewModel: 'sonnet',
+            cadence: '5',
+            checkpointInterval: '3',
+          },
+        }),
+      ),
     )
     const { text } = json.result.messages[0].content
+
     expect(text).toContain('Self-feed (full)')
     expect(text).toContain('every 5 completed tickets')
     expect(text).toContain('adversarial sonnet review')
     expect(text).toContain('every 3 completed tickets')
   })
 
+  test('prompts/get treats empty count arguments as omitted', async () => {
+    const { epicNumber, mcpCall } = await seedPromptFixture()
+    const json = Result.getOrThrow(
+      decodePromptMessages(
+        await mcpCall('prompts/get', {
+          name: 'epic-goal',
+          arguments: { epicRef: `PROJ-${epicNumber}`, cadence: '', checkpointInterval: '' },
+        }),
+      ),
+    )
+    const { text } = json.result.messages[0].content
+
+    expect(text).toContain('every 2 completed tickets')
+    expect(text).toContain('every 10 completed tickets')
+  })
+
   test('prompts/get on an unresolvable epicRef surfaces the compose error', async () => {
     const { mcpCall } = await seedPromptFixture()
-    const json = promptError.parse(
-      await mcpCall('prompts/get', {
-        arguments: { epicRef: 'PROJ-999999' },
-        name: 'epic-goal',
-      }),
+    const json = Result.getOrThrow(
+      decodePromptError(
+        await mcpCall('prompts/get', {
+          arguments: { epicRef: 'PROJ-999999' },
+          name: 'epic-goal',
+        }),
+      ),
     )
-    expect(json.error.code).toBe(-32_000)
+
+    expect(json.error.code).toBe(-32_603)
     expect(json.error.message).toContain('not found')
   })
 
-  test('prompts/get on an unknown prompt name errors, naming valid options', async () => {
+  test('prompts/get on an unknown prompt name reports invalid parameters', async () => {
     const { mcpCall } = await seedPromptFixture()
-    const json = promptError.parse(
-      await mcpCall('prompts/get', {
-        arguments: {},
-        name: 'does-not-exist',
-      }),
+    const json = Result.getOrThrow(
+      decodePromptError(
+        await mcpCall('prompts/get', {
+          name: 'does-not-exist',
+        }),
+      ),
     )
+
     expect(json.error.message).toContain('does-not-exist')
-    expect(json.error.data).toHaveProperty('validNames', expect.arrayContaining(['epic-goal']))
+    expect(json.error.code).toBe(-32_602)
   })
 })

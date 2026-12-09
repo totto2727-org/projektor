@@ -11,17 +11,13 @@
  * Runs in node (reads source off disk) — hence the .node.test.ts suffix.
  */
 
-// oxlint-disable-next-line rules/no-node-imports -- Read root SQL in directory order at registration. During the test, report an unreadable cleanup declaration by its reference.
-import { readdir, readFile } from 'node:fs/promises'
-// oxlint-disable-next-line rules/no-node-imports -- Resolve SQL from the root migrations directory and cleanup declarations from their separate src/api base.
-import nodePath from 'node:path'
-
-import { Iterable, Predicate, String } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
+import { Array, Effect, FileSystem, Iterable, Predicate, String } from 'effect'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 
 import { FK_CLEANUP_ALLOWLIST } from './fk-cleanup-allowlist.ts'
+import { paths, readSourceText, runSourceEffect } from './source-files.ts'
 
 const CREATE_TABLE_PATTERN = new RegExp(
   `${asciiCaseInsensitiveSource('create table')}\\s+(?:${asciiCaseInsensitiveSource('if not exists')}\\s+)?[\`"]?(?<name>\\w+)[\`"]?`,
@@ -36,14 +32,21 @@ const FOREIGN_KEY_PATTERN = new RegExp(
   'gu',
 )
 
-const API_SRC = nodePath.join(import.meta.dirname, '..', '..')
-const MIGRATIONS = nodePath.join(import.meta.dirname, '..', '..', '..', '..', 'migrations')
+const API_SRC = paths.join(import.meta.dirname, '../..')
+const MIGRATIONS = paths.join(import.meta.dirname, '../../../../migrations')
 
 const declaredFkActions = async function declaredFkActions(): Promise<Set<string>> {
   const keys = new Set<string>()
-  const entries = await readdir(MIGRATIONS)
-  const files = entries.filter((file) => file.endsWith('.sql'))
-  const migrations = await Promise.all(files.map(async (file) => readFile(nodePath.join(MIGRATIONS, file), 'utf8')))
+  const migrations = await runSourceEffect(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const entries = yield* fs.readDirectory(MIGRATIONS)
+      return yield* Effect.forEach(
+        entries.filter((file) => file.endsWith('.sql')),
+        (file) => readSourceText(paths.join(MIGRATIONS, file)),
+      )
+    }),
+  )
   Iterable.forEach(migrations, (migration): void => {
     const sql = migration.replaceAll(/--[^\n]*/gu, '')
     Iterable.forEach(sql.split(';'), (stmt) => {
@@ -63,13 +66,17 @@ const declaredFkActions = async function declaredFkActions(): Promise<Set<string
   return keys
 }
 
+const SQL_IMPORT_PATTERN = /^import\s+(?<ident>\w+)\s+from\s+['"](?<rel>\.[^'"]+\.sql)['"]/gmu
+
 /*
  * The source text of a top-level declaration (function or const): from its declaration
- * line up to the next top-level declaration.
+ * line up to the next top-level declaration, plus the SQL of any local .sql query
+ * modules that declaration references.
  */
 const declarationSource = async function declarationSource(ref: string): Promise<string | undefined> {
   const [file, name] = ref.split('#')
-  const text = await readFile(nodePath.join(API_SRC, file), 'utf8').catch(() => '')
+  const filePath = paths.join(API_SRC, file)
+  const text = await runSourceEffect(readSourceText(filePath).pipe(Effect.orElseSucceed(() => '')))
   if (String.isEmpty(text)) {
     return undefined
   }
@@ -79,14 +86,26 @@ const declarationSource = async function declarationSource(ref: string): Promise
   }
   const rest = text.slice(start.index + start[0].length)
   const next = /^(?:export |async function |function |const |let |type |interface )/mu.exec(rest)
-  return start[0] + (next ? rest.slice(0, next.index) : rest)
+  const body = start[0] + (next ? rest.slice(0, next.index) : rest)
+
+  const dir = paths.dirname(filePath)
+  const sqlFiles = [...text.matchAll(SQL_IMPORT_PATTERN)]
+    .filter((match) => Boolean(match.groups && new RegExp(`\\b${match.groups.ident}\\b`, 'u').test(body)))
+    .map((match) => paths.join(dir, match.groups?.rel ?? ''))
+  if (Array.isArrayEmpty(sqlFiles)) {
+    return body
+  }
+  const sqlTexts = await Promise.all(
+    sqlFiles.map(async (sqlPath) => runSourceEffect(readSourceText(sqlPath).pipe(Effect.orElseSucceed(() => '')))),
+  )
+  return [body, ...sqlTexts].join('\n')
 }
 
 const camel = function camel(snake: string): string {
   return snake.replaceAll(/_(?<letter>[a-z])/gu, (_match, letter: string) => letter.toUpperCase())
 }
 
-const cleanupProblems = async (key: string, refs: Readonly<string[]>): Promise<string[]> => {
+const cleanupProblems = async (key: string, refs: string[]): Promise<string[]> => {
   const [child] = key.split(' -> ')
   const sources = await Promise.all(refs.map(async (ref) => ({ ref, src: await declarationSource(ref) })))
   const problems = sources.filter(({ src }) => Predicate.isNullish(src)).map(({ ref }) => `${key}: ${ref} not found`)
@@ -111,6 +130,7 @@ describe('covers PROJ-923: FK ON DELETE actions have explicit app cleanup', asyn
 
   test('every FK with ON DELETE has an allowlist entry', () => {
     const missing = [...declared].filter((declarationKey) => !(declarationKey in FK_CLEANUP_ALLOWLIST))
+
     expect(
       missing,
       "New FK with ON DELETE: D1 won't reliably run it. Clean up explicitly in the parent's delete path and add an entry to fk-cleanup-allowlist.ts (AGENTS.md: 'Deletes never rely on FK cascades').",
@@ -128,6 +148,7 @@ describe('covers PROJ-923: FK ON DELETE actions have explicit app cleanup', asyn
   test('every cleanedBy reference exists and mentions the child table', async () => {
     const results = await Promise.all(cleanupReferences.map(async ({ key, refs }) => cleanupProblems(key, refs)))
     const problems = results.flat()
+
     expect(problems).toStrictEqual([])
   })
 })

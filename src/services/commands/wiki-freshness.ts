@@ -12,30 +12,19 @@
 import { Predicate } from 'effect'
 
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
-
-export type WikiFreshnessState = 'fresh' | 'stale' | 'unverified'
-
-export interface WikiFreshness {
-  state: WikiFreshnessState
-  /*
-   * Unix seconds the page became (or would become) stale — the verify_interval due
-   * date, when that's what drove the "stale" state. null when staleness came from an
-   * explicit status (no time-based due date to report) or the state isn't "stale".
-   */
-  staleSince: number | null
-}
+import type { WikiFreshness } from '#contracts/wiki-freshness.ts'
 
 export interface ComputeFreshnessInput {
-  verifiedAt: number | null
-  verifyInterval: number | null
-  status: string | null
+  verifiedAt: number | undefined
+  verifyInterval: number | undefined
+  status: string | undefined
   // Unix seconds; defaults to the real current time. Overridable for tests.
   now?: number
 }
 
 const computeDueAt = function computeDueAt(
-  verifiedAt: number | null,
-  verifyInterval: number | null,
+  verifiedAt: number | undefined,
+  verifyInterval: number | undefined,
 ): number | undefined {
   if (Predicate.isNullish(verifyInterval) || Predicate.isNullish(verifiedAt)) {
     return undefined
@@ -43,38 +32,15 @@ const computeDueAt = function computeDueAt(
   return verifiedAt + verifyInterval * SECONDS_PER_DAY
 }
 
-/*
- * A verify_interval/verifiedAt due date reached-or-passed, once there's no explicit
- * status override (see computeFreshness) and the page has been verified at least once.
- */
-const computeTimeBasedFreshness = function computeTimeBasedFreshness(
-  dueAt: number | undefined,
-  now: number,
-): WikiFreshness {
-  if (Predicate.isNotNullish(dueAt) && dueAt <= now) {
-    return { state: 'stale', staleSince: dueAt }
-  }
-  // oxlint-disable-next-line unicorn/no-null -- Wiki freshness responses use null when no staleness timestamp exists.
-  return { state: 'fresh', staleSince: null }
-}
-
-/*
- * PROJ-489: null means the page carries neither frontmatter signal (no verify_interval,
- * no status) at all — never fabricate a freshness state for a page that never opted
- * into verification tracking. This mirrors the "field present but null, never
- * fabricated" convention the pre-R7 placeholder in wiki.test.ts established for the
- * `freshness` response field, which this function's return value now serializes into
- * directly (`freshness: computeFreshness(...)`).
- */
-export const computeFreshness = function computeFreshness(input: ComputeFreshnessInput): WikiFreshness | null {
+export const computeFreshness = function computeFreshness(input: ComputeFreshnessInput): WikiFreshness | undefined {
   const { verifiedAt, verifyInterval, status } = input
   if (Predicate.isNullish(status) && Predicate.isNullish(verifyInterval)) {
-    // oxlint-disable-next-line unicorn/no-null -- Pages without verification settings expose null freshness in detail and search responses.
-    return null
+    return undefined
   }
 
   const now = input.now ?? currentEpochSeconds()
   const dueAt = computeDueAt(verifiedAt, verifyInterval)
+  const overdue = Predicate.isNotNullish(dueAt) && dueAt <= now ? dueAt : undefined
 
   /*
    * PRD R7: "status: stale/deprecated" is an independent, explicit staleness signal —
@@ -83,8 +49,7 @@ export const computeFreshness = function computeFreshness(input: ComputeFreshnes
    * scheduled re-verification).
    */
   if (status === 'stale' || status === 'deprecated') {
-    // oxlint-disable-next-line unicorn/no-null -- Wiki freshness responses use null when no staleness timestamp exists.
-    return { state: 'stale', staleSince: Predicate.isNotNullish(dueAt) && dueAt <= now ? dueAt : null }
+    return Predicate.isNotNullish(overdue) ? { state: 'stale', staleSince: overdue } : { state: 'stale' }
   }
 
   /*
@@ -92,9 +57,15 @@ export const computeFreshness = function computeFreshness(input: ComputeFreshnes
    * distinct from "verified, but overdue" (below).
    */
   if (Predicate.isNotNullish(verifyInterval) && Predicate.isNullish(verifiedAt)) {
-    // oxlint-disable-next-line unicorn/no-null -- Wiki freshness responses use null when no staleness timestamp exists.
-    return { state: 'unverified', staleSince: null }
+    return { state: 'unverified' }
   }
 
-  return computeTimeBasedFreshness(dueAt, now)
+  return Predicate.isNotNullish(overdue) ? { state: 'stale', staleSince: overdue } : { state: 'fresh' }
+}
+
+export const wikiRowFreshness = function wikiRowFreshness(
+  row: { verified_at?: number; verify_interval?: number; status?: string },
+  now?: number,
+): WikiFreshness | undefined {
+  return computeFreshness({ verifiedAt: row.verified_at, verifyInterval: row.verify_interval, status: row.status, now })
 }

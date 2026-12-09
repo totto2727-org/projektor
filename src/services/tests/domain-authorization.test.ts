@@ -1,16 +1,15 @@
+import { assert, describe, expect, onTestFinished, test } from '@effect/vitest'
 import { Array, Iterable, Predicate } from 'effect'
-import { assert, describe, expect, onTestFinished, test } from 'vite-plus/test'
 
 import { addComment, deleteComment, updateComment } from '#commands/comments.ts'
 import { getFeedbackSource } from '#commands/feedback-sources.ts'
 import { listLinksForIssue } from '#commands/issue-links.ts'
 import { getIssue } from '#commands/issues.ts'
-import { listProjects } from '#commands/projects.ts'
+import { getProject, listProjects, updateProject } from '#commands/projects.ts'
 import { updateTaskStatus } from '#commands/task-statuses.ts'
 import { updateTaskType } from '#commands/task-types.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -86,11 +85,72 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> & { ct
   return { ...database, ctx, binds }
 }
 
+describe('project metadata updates', () => {
+  test('preserves project overrides on unrelated updates and clears them only on request', async () => {
+    const testFixture = fixture()
+    const ctx: ServiceCtx = { ...testFixture.ctx, role: 'owner' }
+    await runTestEffect(updateProject(ctx, 'p', { agentWipLimit: 5 }))
+    await runTestEffect(updateProject(ctx, 'p', { description: 'Notes' }))
+
+    await expect(
+      runTestEffect(updateProject(ctx, 'p', { agentWipLimit: 3, clear: ['agentWipLimit'] })),
+    ).rejects.toMatchObject({
+      kind: 'validation',
+    })
+    await expect(runTestEffect(getProject(ctx, 'p'))).resolves.toMatchObject({ agentWipLimit: 5, description: 'Notes' })
+
+    await runTestEffect(updateProject(ctx, 'p', { clear: ['agentWipLimit'] }))
+    const project = await runTestEffect(getProject(ctx, 'p'))
+
+    expect(project).toMatchObject({ description: 'Notes' })
+    expect(project).not.toHaveProperty('agentWipLimit')
+  })
+
+  test('rejects a PATCH without a change before touching the project or activity', async () => {
+    const { ctx, sqlite } = fixture()
+
+    await expect(
+      runTestEffect(updateProject({ ...ctx, role: 'owner' }, 'p', { name: undefined })),
+    ).rejects.toMatchObject({
+      kind: 'validation',
+    })
+
+    const row = sqlite
+      .prepare(`SELECT updated_at, (SELECT COUNT(*) FROM activity) AS activity_count
+      FROM projects WHERE id = 'p'`)
+      .get()
+
+    expect({ ...row }).toStrictEqual({ updated_at: 1, activity_count: 0 })
+  })
+
+  test('records the stored archive timestamp in history and omits it on restore', async () => {
+    const { ctx, sqlite } = fixture()
+    const owner: ServiceCtx = { ...ctx, role: 'owner' }
+    const latest = sqlite.prepare(`SELECT
+      p.archived_at IS NULL AS active,
+      json_extract(a.diff, '$.archivedAt') = p.archived_at AS timestamp_matches,
+      json_type(a.diff, '$.archivedAt') IS NULL AS timestamp_omitted,
+      json_type(a.diff, '$.archived') AS archive_action
+      FROM projects p JOIN activity a ON a.entity_id = p.id AND a.workspace_id = p.workspace_id
+      WHERE p.id = 'p' AND a.entity_type = 'project' AND a.action = 'updated'
+      ORDER BY a.rowid DESC LIMIT 1`)
+
+    await runTestEffect(updateProject(owner, 'p', { archived: true }))
+
+    expect(latest.get()).toMatchObject({ active: 0, timestamp_matches: 1, timestamp_omitted: 0 })
+
+    await runTestEffect(updateProject(owner, 'p', { archived: false }))
+
+    expect(latest.get()).toMatchObject({ active: 1, timestamp_omitted: 1, archive_action: 'false' })
+  })
+})
+
 describe('current effective grants at shared command boundaries', () => {
   test('normalizes MCP project archive booleans rather than treating string false as truthy', async () => {
     const testFixture = fixture()
     testFixture.sqlite.exec(`UPDATE projects SET archived_at = 1 WHERE id = 'hidden';
       INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('g','hidden','member')`)
+
     await expect(runTestEffect(listProjects(testFixture.ctx, { includeArchived: 'false' }))).resolves.toHaveLength(1)
     await expect(runTestEffect(listProjects(testFixture.ctx, { includeArchived: false }))).resolves.toHaveLength(1)
     await expect(runTestEffect(listProjects(testFixture.ctx, { includeArchived: 'true' }))).resolves.toHaveLength(2)
@@ -103,17 +163,18 @@ describe('current effective grants at shared command boundaries', () => {
 
   test('rejects every comment write after downgrade, including the existing author', async () => {
     const testFixture = fixture()
-    const { id } = await runTestCrypto(addComment(testFixture.ctx, { issueId: 'i', body: 'Original' }))
+    const { id } = await runTestEffect(addComment(testFixture.ctx, { issueId: 'i', body: 'Original' }))
     testFixture.sqlite.exec("UPDATE group_project_grants SET role = 'viewer'")
-    await expect(runTestCrypto(addComment(testFixture.ctx, { issueId: 'i', body: 'New' }))).rejects.toMatchObject({
+
+    await expect(runTestEffect(addComment(testFixture.ctx, { issueId: 'i', body: 'New' }))).rejects.toMatchObject({
       kind: 'forbidden',
     })
     await expect(
-      updateComment(testFixture.ctx, { issueId: 'i', commentId: id, body: 'Changed' }),
+      runTestEffect(updateComment(testFixture.ctx, { issueId: 'i', commentId: id, body: 'Changed' })),
     ).rejects.toMatchObject({
       kind: 'forbidden',
     })
-    await expect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id })).rejects.toMatchObject({
+    await expect(runTestEffect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id }))).rejects.toMatchObject({
       kind: 'forbidden',
     })
     expect(testFixture.sqlite.prepare('SELECT body FROM issue_comments WHERE id = ?').get(id)).toMatchObject({
@@ -125,17 +186,22 @@ describe('current effective grants at shared command boundaries', () => {
   test('permits a workspace viewer with a project member grant, but never the public identity', async () => {
     const testFixture = fixture()
     testFixture.ctx.role = 'viewer'
-    const { id } = await runTestCrypto(addComment(testFixture.ctx, { issueId: 'i', body: 'Allowed' }))
-    await updateComment(testFixture.ctx, { issueId: 'i', commentId: id, body: 'Updated' })
+    const { id } = await runTestEffect(addComment(testFixture.ctx, { issueId: 'i', body: 'Allowed' }))
+    await runTestEffect(updateComment(testFixture.ctx, { issueId: 'i', commentId: id, body: 'Updated' }))
     testFixture.ctx.auth = { kind: 'human', method: 'public' }
-    await expect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id })).rejects.toMatchObject({
+
+    await expect(runTestEffect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id }))).rejects.toMatchObject({
       kind: 'forbidden',
     })
+
     testFixture.ctx.auth = { kind: 'human', method: 'access' }
-    await deleteComment(testFixture.ctx, { issueId: 'i', commentId: id })
+    await runTestEffect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id }))
+
     expect(testFixture.sqlite.prepare('SELECT id FROM issue_comments').get()).toBeUndefined()
   })
+})
 
+describe('current effective grants at shared command boundaries (continued)', () => {
   test('removes hidden linked metadata from both link and embedded issue reads after revocation', async () => {
     const testFixture = fixture()
     testFixture.sqlite.exec(`
@@ -143,16 +209,21 @@ describe('current effective grants at shared command boundaries', () => {
       INSERT INTO issue_links (id,workspace_id,source_issue_id,target_issue_id,type,created_by_id,created_at)
         VALUES ('link','w','i','secret','blocks','u',1);
     `)
+
     await expect(runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: 'i' }))).resolves.toMatchObject([
       { linkedIssueTitle: 'Secret title' },
     ])
+
     testFixture.sqlite.exec("DELETE FROM group_project_grants WHERE project_id = 'hidden'")
+
     await expect(runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: 'i' }))).resolves.toStrictEqual([])
-    await expect(getIssue(testFixture.ctx, { id: 'i' })).resolves.toMatchObject({ links: [] })
+    await expect(runTestEffect(getIssue(testFixture.ctx, { id: 'i' }))).resolves.toMatchObject({ links: [] })
     await expect(runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: 'secret' }))).rejects.toMatchObject({
       kind: 'not_found',
     })
+
     testFixture.ctx.role = 'admin'
+
     await expect(runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: 'i' }))).resolves.toHaveLength(1)
   })
 
@@ -161,21 +232,28 @@ describe('current effective grants at shared command boundaries', () => {
     testFixture.sqlite.exec(`INSERT INTO feedback_sources
       (id,workspace_id,project_id,name,token_hash,created_by,created_at)
       VALUES ('source','w','hidden','Secret source','hash','u',1)`)
-    await expect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' })).rejects.toMatchObject({
+
+    await expect(runTestEffect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' }))).rejects.toMatchObject({
       kind: 'not_found',
     })
+
     testFixture.sqlite.exec(
       "INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('g','hidden','member')",
     )
-    await expect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' })).rejects.toMatchObject({
+
+    await expect(runTestEffect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' }))).rejects.toMatchObject({
       kind: 'forbidden',
     })
+
     testFixture.ctx.role = 'admin'
-    await expect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' })).resolves.toMatchObject({
+
+    await expect(runTestEffect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' }))).resolves.toMatchObject({
       name: 'Secret source',
     })
+
     testFixture.ctx.workspaceId = 'other'
-    await expect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' })).rejects.toMatchObject({
+
+    await expect(runTestEffect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' }))).rejects.toMatchObject({
       kind: 'not_found',
     })
   })
@@ -193,12 +271,15 @@ describe('bounded and atomic shared mutations', () => {
     })
     insert.run('foreign-user', 'w', 'other')
     insert.run('foreign-tenant', 'other', 'u')
-    await markWikiNotificationsRead(testFixture.ctx, { ids })
+    await runTestEffect(markWikiNotificationsRead(testFixture.ctx, { ids }))
+
     expect(
       testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM wiki_notifications WHERE read_at IS NOT NULL').get(),
     ).toMatchObject({ n: count })
     expect(Math.max(...testFixture.binds)).toBeLessThanOrEqual(100)
-    await markWikiNotificationsRead(testFixture.ctx, { all: true })
+
+    await runTestEffect(markWikiNotificationsRead(testFixture.ctx, { all: true }))
+
     expect(
       testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM wiki_notifications WHERE read_at IS NULL').get(),
     ).toMatchObject({
@@ -217,14 +298,23 @@ describe('bounded and atomic shared mutations', () => {
       testFixture.sqlite.exec(`INSERT INTO ${table} (id,workspace_id,key,name,is_default${categoryColumn})
       VALUES ('old','w','old','Old',1${categoryValue}),('target','w','target','Target',0${categoryValue})`)
       const defaultIds = testFixture.sqlite.prepare(`SELECT id FROM ${table} WHERE is_default = 1`)
-      await expect(update(testFixture.ctx, 'missing', { isDefault: true })).rejects.toMatchObject({ kind: 'not_found' })
+
+      await expect(runTestEffect(update(testFixture.ctx, 'missing', { isDefault: true }))).rejects.toMatchObject({
+        kind: 'not_found',
+      })
       expect(defaultIds.all()).toMatchObject([{ id: 'old' }])
+
       testFixture.sqlite.exec(`CREATE TRIGGER fail_default BEFORE UPDATE ON ${table} WHEN NEW.id = 'target'
       BEGIN SELECT RAISE(ABORT, 'injected failure'); END`)
-      await expect(update(testFixture.ctx, 'target', { isDefault: true })).rejects.toThrow('injected failure')
+
+      await expect(runTestEffect(update(testFixture.ctx, 'target', { isDefault: true }))).rejects.toThrow(
+        'injected failure',
+      )
       expect(defaultIds.all()).toMatchObject([{ id: 'old' }])
+
       testFixture.sqlite.exec('DROP TRIGGER fail_default')
-      await update(testFixture.ctx, 'target', { isDefault: true })
+      await runTestEffect(update(testFixture.ctx, 'target', { isDefault: true }))
+
       expect(defaultIds.all()).toMatchObject([{ id: 'target' }])
     },
   )

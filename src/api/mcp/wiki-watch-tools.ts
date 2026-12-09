@@ -1,17 +1,38 @@
-import { Predicate, String } from 'effect'
+import { Effect, Number, Predicate, Schema, String } from 'effect'
 
 import * as wikiWatchersService from '#api/services/wiki-watchers.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { EMPTY_OBJECT_INPUT_SCHEMA, EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import {
+  ListWikiChangesInputSchema,
+  ListWikiNotificationsInputSchema,
+  MarkWikiNotificationsReadFields,
+  WatchWikiPageInputSchema,
+} from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import { capPage, toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
 
-const DEFAULT_WIKI_NOTIFICATIONS_LIMIT = 50
-const DEFAULT_WIKI_NOTIFICATIONS_OFFSET = 0
-const DEFAULT_WIKI_CHANGES_LIMIT = 100
+const WikiSlugInput = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug' }),
+})
+const WatchWikiPageMcpSchema = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug' }),
+  ...WatchWikiPageInputSchema.fields,
+})
+const ListWikiChangesMcpSchema = Schema.Struct({
+  since: Schema.optionalKey(ListWikiChangesInputSchema.fields.since),
+  cursor: Schema.optionalKey(
+    Schema.String.annotate({ description: "Pass the previous page's `next` unchanged (replaces `since`)" }),
+  ),
+  limit: ListWikiChangesInputSchema.fields.limit,
+  projectId: ListWikiChangesInputSchema.fields.projectId,
+  watchedOnly: ListWikiChangesInputSchema.fields.watchedOnly,
+})
+
+const decodeWikiSlug = Schema.decodeUnknownResult(WikiSlugInput)
 
 export const wikiWatchTools: MCPTool[] = [
   {
@@ -25,39 +46,35 @@ export const wikiWatchTools: MCPTool[] = [
       'for the same page updates the subtree flag rather than creating a duplicate watch. ' +
       'Template pages (frontmatter template: true) never generate notifications even if ' +
       'watched directly or via a subtree.',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; remaining watch options stay unknown for downstream validation.
-      const { slug, ...rest } = input as { slug: string; [key: string]: unknown }
-      return wikiWatchersService.watchWikiPage(ctx, slug, rest)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        const { slug: _slug, ...rest } = input
+        return yield* wikiWatchersService.watchWikiPage(ctx, slug, rest)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], {
-      slug: describedInputProperty('string', 'Page ID or slug'),
-      subtree: {
-        type: 'boolean',
-        default: false,
-        description: "Also watch this page's current and future descendant pages",
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(WatchWikiPageMcpSchema).schema,
     name: 'watch_wiki_page',
   },
   {
     annotations: PLAIN_WRITE,
     description: 'Stop watching a wiki page by id or slug (a no-op if not currently watched).',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiWatchersService.unwatchWikiPage(ctx, slug)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiWatchersService.unwatchWikiPage(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiSlugInput).schema,
     name: 'unwatch_wiki_page',
   },
   {
     annotations: READ,
     description: 'List the pages the calling user is currently watching.',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return wikiWatchersService.listWikiWatches(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'list_wiki_watches',
   },
   {
@@ -67,26 +84,19 @@ export const wikiWatchTools: MCPTool[] = [
       'records the page (denormalised slug/title, so a notification about a page ' +
       "that's since been deleted still shows what it was about), the action " +
       "(created|updated|deleted), the actor, and whether it's been read.",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiWatchersService.listWikiNotifications(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      unreadOnly: { type: 'boolean', default: false },
-      limit: { type: 'number', default: DEFAULT_WIKI_NOTIFICATIONS_LIMIT },
-      offset: { type: 'number', default: DEFAULT_WIKI_NOTIFICATIONS_OFFSET },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListWikiNotificationsInputSchema).schema,
     name: 'list_wiki_notifications',
   },
   {
     annotations: PLAIN_WRITE,
     description: 'Mark wiki notifications as read, by id, or all: true for every unread one.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiWatchersService.markWikiNotificationsRead(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      ids: { type: 'array', items: { type: 'string' }, description: 'Notification IDs to mark read' },
-      all: { type: 'boolean', default: false, description: "Mark all of the caller's notifications read" },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(MarkWikiNotificationsReadFields).schema,
     name: 'mark_wiki_notifications_read',
   },
   {
@@ -101,45 +111,39 @@ export const wikiWatchTools: MCPTool[] = [
       'list_wiki_pages/search_wiki) — pass watchedOnly=true to narrow to pages the caller ' +
       "is watching (directly or via a subtree watch). A `deleted` entry's slug/title/" +
       'projectId reflect the page as it was just before deletion (the row itself is gone).',
-    async handler(input, ctx) {
-      const { cursor, ...rest } = Predicate.isObject(input) ? input : {}
-      // Null / "" mean "no cursor", not "since the epoch".
-      if (Predicate.isNotNullish(cursor) && !(Predicate.isString(cursor) && String.isEmpty(cursor))) {
-        rest.since = Number(cursor)
-      }
-      if (Predicate.isNullish(rest.since) || Number.isNaN(rest.since)) {
-        throw new ValidationError(
-          validationIssues([], { since: ['pass since (unix seconds) or cursor from a previous `next`'] }),
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { cursor, ...rest } = input
+        // Null / "" mean "no cursor", not "since the epoch".
+        const filters =
+          Predicate.isNullish(cursor) || (Predicate.isString(cursor) && String.isEmpty(cursor))
+            ? rest
+            : { ...rest, since: globalThis.Number(cursor) }
+        if (Predicate.isNullish(filters.since) || globalThis.Number.isNaN(filters.since)) {
+          return yield* Effect.fail(
+            new ValidationError(
+              validationIssues([], { since: ['pass since (unix seconds) or cursor from a previous `next`'] }),
+            ),
+          )
+        }
+        const result = yield* wikiWatchersService.listWikiChanges(ctx, filters)
+        /*
+         * `next` is present whenever the cursor moved (even if every row in the batch was filtered
+         * out, so a poller keeps advancing); the feed is drained when it is absent.
+         */
+        const events = result.changes
+        const page = toPage(events, result.nextSince > globalThis.Number(filters.since) ? result.nextSince : undefined)
+        // `since` is exclusive, so a cut must not split events sharing one second.
+        return capPage(
+          page,
+          fieldsInOrder([
+            ['cursorOf', (index: number) => globalThis.String(events[index].createdAt)],
+            ['canCutAt', (kept: number) => events[Number.decrement(kept)].createdAt !== events[kept]?.createdAt],
+          ]),
         )
-      }
-      const result = await wikiWatchersService.listWikiChanges(ctx, rest)
-      /*
-       * `next` is present whenever the cursor moved (even if every row in the batch was filtered
-       * out, so a poller keeps advancing); the feed is drained when it is absent.
-       */
-      const events = result.changes
-      const page = toPage(events, result.nextSince > Number(rest.since) ? result.nextSince : undefined)
-      // `since` is exclusive, so a cut must not split events sharing one second.
-      return capPage(
-        page,
-        fieldsInOrder([
-          ['cursorOf', (index: number) => globalThis.String(events[index].createdAt)],
-          // oxlint-disable-next-line eslint/no-magic-numbers -- Compare the last kept event with the next event to avoid splitting a second.
-          ['canCutAt', (kept: number) => events[kept - 1].createdAt !== events[kept]?.createdAt],
-        ]),
-      )
+      })
     },
-    inputSchema: objectInputSchema({
-      since: describedInputProperty('number', 'Unix seconds; only changes strictly after this are returned'),
-      cursor: describedInputProperty('string', "Pass the previous page's `next` unchanged (replaces `since`)"),
-      limit: { type: 'number', default: DEFAULT_WIKI_CHANGES_LIMIT },
-      projectId: describedInputProperty('string', 'Restrict to changes on pages in this project'),
-      watchedOnly: {
-        type: 'boolean',
-        default: false,
-        description: 'Restrict to pages the caller is watching (directly or via subtree)',
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListWikiChangesMcpSchema).schema,
     name: 'list_wiki_changes',
   },
 ]

@@ -1,21 +1,20 @@
-import type { D1Database } from '@cloudflare/workers-types'
-import { Predicate } from 'effect'
-import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, beforeEach, describe, expect, test, vi } from '@effect/vitest'
+import { Data, Predicate } from 'effect'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import { visibleProjectPredicate } from '#core/web/data-context.ts'
 import { decodeAuthSession, decodeProjectCatalog, readProjectHint, resolveScope } from '#core/web/scope.ts'
 import type { AuthSession, ProjectSummary, RequestScope } from '#core/web/scope.ts'
-import { schema } from '#db'
 import { listProjects } from '#services'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import type { BrowserAuthEnvironment } from '#services/authentication.ts'
-import { parseStoredJson } from '#tests/kv-json.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 import { loadRequestScope } from './request-context.ts'
-import { testEnvironment } from './test/resources.ts'
+import { inMemoryKV, testEnvironment } from './test/resources.ts'
+
+class FixtureSqlFailure extends Data.TaggedError('FixtureSqlFailure')<{ message: string }> {}
 
 const session: AuthSession = {
   user: { id: 'user-a', email: 'a@example.test', name: 'A' },
@@ -30,15 +29,11 @@ const project: ProjectSummary = {
   key: 'ALPHA',
   slug: 'alpha-project',
   name: 'Project A',
-  // oxlint-disable-next-line unicorn/no-null -- The project DTO explicitly lacks a description.
-  description: null,
   workspace_id: 'workspace-a',
   workspace_slug: 'alpha',
   workspace_name: 'Alpha',
   open_issue_count: 3,
   backlog_issue_count: 1,
-  // oxlint-disable-next-line unicorn/no-null -- A non-archived project has a null archive time.
-  archived_at: null,
   created_at: 1,
   updated_at: 2,
 }
@@ -106,6 +101,7 @@ describe('request scope selection', () => {
 
   test('distinguishes empty selection from ambiguity', () => {
     const noMemberships = { ...session, workspaces: [] }
+
     expect(
       resolveScope(noMemberships, [], { url: page('/settings/groups'), options: { requireWorkspace: true } }).selection,
     ).toStrictEqual({
@@ -151,6 +147,7 @@ describe('request scope access boundaries', () => {
 
   test('requires selection when project keys collide across workspaces', () => {
     const collision = { ...otherProject, key: 'ALPHA' }
+
     expect(resolveScope(session, [project, collision], { url: page('/issues?project=ALPHA') }).selection).toStrictEqual(
       {
         kind: 'selection-required',
@@ -191,6 +188,7 @@ describe('request scope route hints', () => {
     expect(readProjectHint(page('/projects/%E0%A4/issues/12/title'))).toBeUndefined()
   })
 })
+
 interface ScopeLoaderFixture extends Pick<ReturnType<typeof createTestDatabase>, 'db' | 'sqlite'> {
   catalogReads: () => number
   env: BrowserAuthEnvironment
@@ -210,6 +208,7 @@ const verifyPreAuthRejection = async function verifyPreAuthRejection(
   authorization: string,
 ): Promise<void> {
   const operation = load(new Request(page('/'), { headers: { authorization, 'cf-access-jwt-assertion': 'access' } }))
+
   await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
   await expect(operation).rejects.toMatchObject({ status: 403 })
   expect(externalFetch).not.toHaveBeenCalled()
@@ -217,28 +216,9 @@ const verifyPreAuthRejection = async function verifyPreAuthRejection(
 }
 
 const createScopeEnvironment = function createScopeEnvironment(db: D1Database): BrowserAuthEnvironment {
-  const cache = new Map<string, string>()
   return {
     DB: db,
-    KV: {
-      // oxlint-disable-next-line typescript/require-await -- KVNamespace.get is Promise-based; this in-memory adapter reads its Map synchronously.
-      get: async (key: string, type?: string) => {
-        const value = cache.get(key)
-        if (Predicate.isNullish(value)) {
-          // oxlint-disable-next-line unicorn/no-null -- Missing KV entries use the native null result required by the binding contract.
-          return null
-        }
-        if (type === 'json') {
-          return parseStoredJson(value)
-        }
-        return value
-      },
-      // oxlint-disable-next-line typescript/require-await -- KVNamespace.put is Promise-based; this in-memory adapter stores values synchronously.
-      put: async (key: string, value: string) => {
-        cache.set(key, value)
-      },
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The scope fixture implements only the KV methods exercised by its tests.
-    } as unknown as KVNamespace,
+    KV: inMemoryKV(),
     ENVIRONMENT: 'development',
     DEV_USER_EMAIL: session.user.email,
     CF_ACCESS_TEAM_DOMAIN: 'team.example.test',
@@ -271,8 +251,7 @@ const setupScopeLoader = function setupScopeLoader(context: ScopeLoaderTestConte
       INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('group-a','user-a','user-a',1);
       INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('group-a','project-a','viewer');
     `)
-  // oxlint-disable-next-line rules/require-tagged-error -- Native fetch rejects ordinary Error values; the fixture detects any unexpected network path.
-  const externalFetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('No external/API fetch'))
+  const externalFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.error())
   context.restoreFetch = () => {
     externalFetch.mockRestore()
   }
@@ -287,7 +266,7 @@ const setupScopeLoader = function setupScopeLoader(context: ScopeLoaderTestConte
       const result = await runTestEffect(
         loadRequestScope(
           new URL(request.url),
-          {},
+          { requireWorkspace: false, requireProject: false },
           { request, env: testEnvironment(database, env.DEV_USER_EMAIL, env) },
         ),
       )
@@ -308,6 +287,7 @@ const cleanupScopeLoader = function cleanupScopeLoader({ closeDatabase, restoreF
 
 describe('browser catalog loading', () => {
   beforeEach<ScopeLoaderTestContext>(setupScopeLoader)
+
   afterEach<ScopeLoaderTestContext>(cleanupScopeLoader)
 
   test<ScopeLoaderTestContext>('verifies browser auth then reads only granted projects directly, without inherited workspace header', async ({
@@ -316,6 +296,7 @@ describe('browser catalog loading', () => {
     const scope = await load(
       new Request(page('/issues?projectId=project-a'), { headers: { 'x-workspace-slug': 'unrelated' } }),
     )
+
     expect(scope).toMatchObject({
       selection: { kind: 'project', project: { id: 'project-a' } },
       projects: [{ id: 'project-a' }],
@@ -331,22 +312,39 @@ describe('browser catalog loading', () => {
   }) => {
     sqlite.exec("UPDATE projects SET archived_at = 42 WHERE id = 'project-a'")
     const result = await load()
+
     expect(result.projects).toStrictEqual([])
+
     prepare.mockClear()
     const scope = await load(new Request(page('/issues?projectId=project-a')))
+
     expect(scope.selection).toMatchObject({ kind: 'project', project: { archived_at: 42, id: 'project-a' } })
     expect(catalogReads()).toBe(2)
+  })
+
+  test<ScopeLoaderTestContext>('omits unstored project metadata from both catalog and selected scope', async ({
+    scopeFixture: { load, sqlite },
+  }) => {
+    sqlite.exec("UPDATE projects SET slug = NULL WHERE id = 'project-a'")
+    const scope = await load(new Request(page('/issues?projectId=project-a')))
+    const { slug: _slug, ...summary } = project
+    const actual = { ...summary, open_issue_count: 0, backlog_issue_count: 0 }
+
+    expect(scope.projects).toStrictEqual([actual])
+    expect(scope.selection).toStrictEqual({ kind: 'project', project: actual, workspace: session.workspaces[0] })
   })
 })
 
 describe('browser authentication rejection', () => {
   beforeEach<ScopeLoaderTestContext>(setupScopeLoader)
+
   afterEach<ScopeLoaderTestContext>(cleanupScopeLoader)
 
   test<ScopeLoaderTestContext>('rejects Authorization Bearer workspace-restricted before auth or DB even with Access credentials', async ({
     scopeFixture,
   }) => {
     expect.hasAssertions()
+
     await verifyPreAuthRejection(scopeFixture, 'Bearer workspace-restricted')
   })
 
@@ -354,6 +352,7 @@ describe('browser authentication rejection', () => {
     scopeFixture,
   }) => {
     expect.hasAssertions()
+
     await verifyPreAuthRejection(scopeFixture, 'Bearer read-restricted')
   })
 
@@ -361,6 +360,7 @@ describe('browser authentication rejection', () => {
     scopeFixture,
   }) => {
     expect.hasAssertions()
+
     await verifyPreAuthRejection(scopeFixture, 'Basic other')
   })
 
@@ -368,6 +368,7 @@ describe('browser authentication rejection', () => {
     scopeFixture,
   }) => {
     expect.hasAssertions()
+
     await verifyPreAuthRejection(scopeFixture, '')
   })
 
@@ -375,6 +376,7 @@ describe('browser authentication rejection', () => {
     scopeFixture: { externalFetch, load, prepare },
   }) => {
     const operation = load(new Request(page('/'), { headers: { cookie: 'CF_Authorization=invalid-token' } }))
+
     await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
     await expect(operation).rejects.toMatchObject({ message: 'Invalid Access token', status: 401 })
     expect(prepare).not.toHaveBeenCalled()
@@ -386,6 +388,7 @@ describe('browser authentication rejection', () => {
   }) => {
     env.DEV_USER_EMAIL = 'public-viewer@projektor.local'
     const operation = load()
+
     await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
     await expect(operation).rejects.toMatchObject({ status: 403 })
     expect(catalogReads()).toBe(0)
@@ -394,20 +397,26 @@ describe('browser authentication rejection', () => {
 
 describe('browser grant visibility', () => {
   beforeEach<ScopeLoaderTestContext>(setupScopeLoader)
+
   afterEach<ScopeLoaderTestContext>(cleanupScopeLoader)
 
   test<ScopeLoaderTestContext>('uses actual membership roles and refreshes grant visibility each request', async ({
     scopeFixture: { load, sqlite },
   }) => {
     const result = await load()
+
     expect(result.projects.map((item) => item.id)).toStrictEqual(['project-a'])
+
     sqlite.exec(
       "DELETE FROM group_project_grants; UPDATE workspace_members SET role='admin' WHERE workspace_id='workspace-b'",
     )
     const updated = await load()
+
     expect(updated.projects.map((item) => item.id)).toStrictEqual(['project-b'])
     expect(updated.workspaces.find((workspace) => workspace.id === 'workspace-b')?.role).toBe('admin')
+
     const operation = load(new Request(page('/issues?projectId=project-hidden')))
+
     await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
     await expect(operation).rejects.toMatchObject({ status: 404 })
   })
@@ -417,6 +426,7 @@ describe('browser grant visibility', () => {
   }) => {
     sqlite.exec('DELETE FROM workspace_members')
     const resolvedValue = await load()
+
     expect(resolvedValue.projects).toStrictEqual([])
   })
 
@@ -426,33 +436,39 @@ describe('browser grant visibility', () => {
     const scope = await load()
     const rows = await runTestEffect(
       listProjects(db, 'workspace-a', {
-        visibility: visibleProjectPredicate(scope, 'workspace-a', schema.projects.id),
+        visibility: visibleProjectPredicate(scope, 'workspace-a', 'projects.id'),
       }),
     )
+
     expect(rows.map((row) => row.id)).toStrictEqual(['project-a'])
+
     sqlite.exec('DELETE FROM user_group_members')
     const hiddenProjects = runTestEffect(
       listProjects(db, 'workspace-a', {
-        visibility: visibleProjectPredicate(scope, 'workspace-a', schema.projects.id),
+        visibility: visibleProjectPredicate(scope, 'workspace-a', 'projects.id'),
       }),
     )
+
     await expect(hiddenProjects).resolves.toStrictEqual([])
   })
 })
 
 describe('browser database and decoding failures', () => {
   beforeEach<ScopeLoaderTestContext>(setupScopeLoader)
+
   afterEach<ScopeLoaderTestContext>(cleanupScopeLoader)
 
   test<ScopeLoaderTestContext>('fails closed on missing or incomplete DB bindings', async ({
     scopeFixture: { load },
   }) => {
-    // oxlint-disable-next-line unicorn/no-null, typescript/no-unsafe-type-assertion -- Exercise the public request failure when the D1 binding is missing.
+    // oxlint-disable-next-line unicorn/no-null -- Exercise the public request failure when the D1 binding is missing.
     const missingDatabase = load(new Request(page('/')), null as unknown as D1Database)
+
     await expect(missingDatabase).rejects.toHaveProperty('_tag', 'ApiError')
     await expect(missingDatabase).rejects.toMatchObject({ kind: 'request', status: 500 })
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Exercise runtime validation of an incomplete D1 binding.
-    const incompleteDatabase = load(new Request(page('/')), {} as D1Database)
+
+    const incompleteDatabase = load(new Request(page('/')), { prepare: undefined } as unknown as D1Database)
+
     await expect(incompleteDatabase).rejects.toHaveProperty('_tag', 'ApiError')
     await expect(incompleteDatabase).rejects.toMatchObject({ kind: 'request', status: 500 })
   })
@@ -461,12 +477,12 @@ describe('browser database and decoding failures', () => {
     scopeFixture: { load, prepare },
   }) => {
     prepare.mockImplementationOnce(() => {
-      // oxlint-disable-next-line rules/require-tagged-error -- SQLite driver failures are ordinary native Error values; this verifies credentials remain redacted.
-      throw new Error('secret SQL credential')
+      throw new FixtureSqlFailure({ message: 'secret SQL credential' })
     })
     const [result] = await Promise.allSettled([load()])
     assert(result.status === 'rejected', 'Expected the SQL failure to reject the request')
     const failure: unknown = result.reason
+
     expect(failure).toHaveProperty('_tag', 'ApiError')
     expect(failure).toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
     expect(JSON.stringify(failure)).not.toContain('secret SQL credential')

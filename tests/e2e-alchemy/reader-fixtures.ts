@@ -1,9 +1,9 @@
-// oxlint-disable-next-line rules/no-node-imports -- Playwright's multipart upload fixture requires a Node Buffer.
 import * as nodeBuffer from 'node:buffer'
 
 import { expect } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { Predicate } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 import { HTTP_CREATED, HTTP_NOT_FOUND, HTTP_NO_CONTENT, HTTP_OK } from '#contracts/http-status.ts'
 import { SECONDS_PER_WEEK, currentEpochSeconds } from '#contracts/time.ts'
@@ -39,14 +39,13 @@ type ReaderFixtures = Readonly<{
   shareToken: string
   sourceId: string
   sourceName: string
-  sprints: Readonly<{ status: string; name: string }[]>
+  sprints: { status: string; name: string }[]
   user: Readonly<{ email: string }>
   wiki: Readonly<{ slug: string; title?: string }>
 }>
 
 export const createFixtureSuffix = (): string =>
-  // oxlint-disable-next-line rules/no-raw-crypto -- Synchronous fixture naming supplies unique keys before Playwright posts each record.
-  globalThis.crypto.randomUUID().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH).toLowerCase()
+  SecureRandom.uuidV4Unsafe().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH)
 
 const headers = { 'X-Workspace-Slug': 'projektor' }
 
@@ -105,7 +104,6 @@ const createReaderSprints = async (
     }
     if (status === 'completed') {
       const completed = await request.post(`http://127.0.0.1:4392/api/sprints/${sprint.id}/complete`, {
-        data: {},
         headers,
       })
       expect(completed.status()).toBe(HTTP_OK)
@@ -216,7 +214,6 @@ export const createReaderFixtures = async function createReaderFixtures(
   const group = await readAcceptanceJson(createdGroup, 'group')
   const sprints = await createReaderSprints(request, project.id, suffix)
   const createdShare = await request.post(`http://127.0.0.1:4392/api/issues/${issue.id}/share`, {
-    data: {},
     headers,
   })
   expect(createdShare.status()).toBe(HTTP_CREATED)

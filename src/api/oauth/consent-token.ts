@@ -1,5 +1,7 @@
 import type { AuthRequest } from '@cloudflare/workers-oauth-provider'
-import { Result, String } from 'effect'
+import { Effect, Option, Schema, String } from 'effect'
+import { Mac } from 'effect/crypto'
+import type { CryptoError } from 'effect/crypto'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -23,18 +25,32 @@ const DECODED_BYTE_INDEX = 0
 const BASE64_QUANTUM_WIDTH = 4
 const CONSENT_TTL_SECS = 600
 
-export interface ConsentPayload {
-  /** The user the token was issued to. A different session cannot spend it. */
-  userId: string
-  workspaceId: string
-  scopes: string[]
-  authRequest: AuthRequest
-  exp: number
-}
+const StringList = Schema.mutable(Schema.Array(Schema.String))
+const AuthRequestSchema = Schema.Struct({
+  responseType: Schema.String,
+  clientId: Schema.String,
+  redirectUri: Schema.String,
+  scope: StringList,
+  state: Schema.String,
+  codeChallenge: Schema.optionalKey(Schema.String),
+  codeChallengeMethod: Schema.optionalKey(Schema.String),
+  resource: Schema.optionalKey(Schema.Union([Schema.String, StringList])),
+  issuer: Schema.optionalKey(Schema.String),
+}) satisfies Schema.Schema<AuthRequest>
+const ConsentPayloadSchema = Schema.Struct({
+  userId: Schema.String,
+  workspaceId: Schema.String,
+  scopes: StringList,
+  authRequest: AuthRequestSchema,
+  exp: Schema.Finite,
+})
+type ConsentPayload = typeof ConsentPayloadSchema.Type
+
+const decodeConsentPayload = Schema.decodeEffect(Schema.fromJsonString(ConsentPayloadSchema))
 
 const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
   const binary = bytes.reduce((text, byte) => text + globalThis.String.fromCodePoint(byte), '')
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '')
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/[=]+$/u, '')
 }
 
 const b64urlDecode = function b64urlDecode(value: string): Uint8Array<ArrayBuffer> {
@@ -43,74 +59,50 @@ const b64urlDecode = function b64urlDecode(value: string): Uint8Array<ArrayBuffe
   return Uint8Array.from(atob(padded), (ch) => ch.codePointAt(DECODED_BYTE_INDEX) ?? Number.NaN)
 }
 
-const hmacKey = async function hmacKey(secret: string): Promise<CryptoKey> {
-  // oxlint-disable-next-line rules/no-raw-crypto -- The Worker imports the shared consent secret as a non-extractable HMAC-SHA-256 key for issuance and verification.
-  return crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
-    'sign',
-    'verify',
-  ])
-}
-
-export const signConsentToken = async function signConsentToken(
+export const signConsentToken = (
   payload: Omit<ConsentPayload, 'exp'>,
   secret: string,
-): Promise<string> {
-  const full: ConsentPayload = {
-    ...payload,
-    exp: currentEpochSeconds() + CONSENT_TTL_SECS,
-  }
-  const body = b64urlEncode(new TextEncoder().encode(JSON.stringify(full)))
-  // oxlint-disable-next-line rules/no-raw-crypto -- Sign the encoded body bytes with the same HMAC format already issued to consent forms.
-  const sig = await crypto.subtle.sign('HMAC', await hmacKey(secret), new TextEncoder().encode(body))
-  return `${body}.${b64urlEncode(new Uint8Array(sig))}`
-}
+): Effect.Effect<string, CryptoError.CryptoError, Mac.Mac> =>
+  Effect.gen(function* () {
+    const encoder = new TextEncoder()
+    const full = { ...payload, exp: currentEpochSeconds() + CONSENT_TTL_SECS }
+    const body = b64urlEncode(encoder.encode(JSON.stringify(full)))
+    const mac = yield* Mac.Mac
+    const key = yield* Mac.key(Mac.hmacSha256, encoder.encode(secret))
+    const tag = yield* mac.sign(key, encoder.encode(body))
+    return `${body}.${b64urlEncode(tag)}`
+  })
 
 /**
- * Returns the payload, or undefined for anything that is not a live, intact, own-session token.
+ * Returns the payload, or none for anything that is not a live, intact, own-session token.
  *
  * @param {string} token The signed consent field received from the form.
  * @param {string} userId The authenticated user who submitted the form.
  * @param {string} secret The server secret used to verify the signature.
- * @returns {Promise<ConsentPayload | undefined>} The verified consent payload, or undefined if any check fails.
+ * @returns {Effect.Effect<Option.Option<ConsentPayload>, never, Mac.Mac>} The verified payload, or none if any check fails.
  */
-export const verifyConsentToken = async function verifyConsentToken(
+export const verifyConsentToken = (
   token: string,
   userId: string,
   secret: string,
-): Promise<ConsentPayload | undefined> {
-  const [body, sig] = token.split('.')
-  if (!body || !sig) {
-    return undefined
-  }
-
-  try {
-    // oxlint-disable-next-line rules/no-raw-crypto -- Native HMAC verification authenticates the original encoded bytes before the JSON is decoded.
-    const valid = await crypto.subtle.verify(
-      'HMAC',
-      await hmacKey(secret),
-      b64urlDecode(sig),
-      new TextEncoder().encode(body),
-    )
-    if (!valid) {
-      return undefined
+): Effect.Effect<Option.Option<ConsentPayload>, never, Mac.Mac> =>
+  Effect.gen(function* () {
+    const [body, sig] = token.split('.')
+    if (!body || !sig) {
+      return Option.none()
     }
-  } catch {
-    return undefined
-  }
 
-  const decoded = Result.try(() => {
-    // oxlint-disable-next-line typescript/no-unsafe-assignment -- Issuance signs this JSON shape; historical signed forms are checked below for expiry and session without revalidating AuthRequest.
-    const payload: ConsentPayload = JSON.parse(new TextDecoder().decode(b64urlDecode(body)))
-    return payload
-  })
-  if (Result.isFailure(decoded)) {
-    return undefined
-  }
-  const payload = decoded.success
-  // The signature proves the payload is ours; this proves it is *this* session's.
-  // Without it a token phished from one user could be replayed by another.
-  if (payload.exp < currentEpochSeconds() || payload.userId !== userId) {
-    return undefined
-  }
-  return payload
-}
+    const encoder = new TextEncoder()
+    const mac = yield* Mac.Mac
+    const key = yield* Mac.key(Mac.hmacSha256, encoder.encode(secret))
+    const tag = yield* Effect.try(() => b64urlDecode(sig))
+    const valid = yield* mac.verify(key, tag, encoder.encode(body))
+    if (!valid) {
+      return Option.none()
+    }
+
+    const json = yield* Effect.try(() => new TextDecoder().decode(b64urlDecode(body)))
+    const payload = yield* decodeConsentPayload(json)
+    // A live token is only valid in the session it was issued to.
+    return payload.exp < currentEpochSeconds() || payload.userId !== userId ? Option.none() : Option.some(payload)
+  }).pipe(Effect.orElseSucceed(Option.none))

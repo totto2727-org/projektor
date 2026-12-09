@@ -1,12 +1,13 @@
-import { Hono } from 'hono'
-import type { Context } from 'hono'
+import { Effect, Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+import type { HttpServerResponse } from 'effect/http'
 
-import { jsonBody } from '#api/http/body.ts'
 import { coreFileRequest } from '#api/http/core-files.ts'
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
+import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
+import type { WorkspaceInput } from '#api/http/route.ts'
 import { requireInteractiveHuman } from '#api/middleware/auth.ts'
 import { listConnectorGrants, revokeConnectorGrant } from '#api/services/oauth.ts'
-import { ctxFromHono } from '#api/services/types.ts'
+import { serviceContext } from '#api/services/types.ts'
 import {
   createToken,
   deleteWorkspace,
@@ -23,57 +24,8 @@ import {
   updateWorkspaceBrand,
 } from '#api/services/workspaces.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
-import type { HonoEnv } from '#types'
-
-export const workspacesRouter = new Hono<HonoEnv>()
 
 // GET / and POST / are handled inline in worker.ts (no workspace context yet at that point)
-
-workspacesRouter.get('/:slug', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const workspace = httpContext.get('workspace')
-  try {
-    return httpContext.json(await getWorkspaceWithMembers(ctx, workspace))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-workspacesRouter.patch('/:slug', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await updateWorkspace(ctx, await jsonBody(httpContext)))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-workspacesRouter.post('/:slug/members', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await inviteMember(ctx, await jsonBody(httpContext)), HTTP_CREATED)
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-workspacesRouter.delete('/:slug/members/:userId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await removeMember(ctx, httpContext.req.param('userId')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-workspacesRouter.patch('/:slug/members/:userId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await updateMemberRole(ctx, httpContext.req.param('userId'), await jsonBody(httpContext)))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
 
 /*
  * PROJ-917: workspace tokens follow the same rule as personal access tokens
@@ -87,41 +39,6 @@ workspacesRouter.patch('/:slug/members/:userId', async (httpContext) => {
 const WORKSPACE_TOKEN_HUMAN_ONLY =
   'Workspace tokens can only be created or revoked from a signed-in browser session, not with an API token or connected app.'
 
-workspacesRouter.post('/:slug/tokens', async (httpContext) => {
-  const denied = requireInteractiveHuman(httpContext, WORKSPACE_TOKEN_HUMAN_ONLY)
-  if (denied) {
-    return denied
-  }
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await createToken(ctx, await jsonBody(httpContext)), HTTP_CREATED)
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-workspacesRouter.get('/:slug/tokens', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await listTokens(ctx))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-workspacesRouter.delete('/:slug/tokens/:tokenId', async (httpContext) => {
-  const denied = requireInteractiveHuman(httpContext, WORKSPACE_TOKEN_HUMAN_ONLY)
-  if (denied) {
-    return denied
-  }
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await revokeToken(ctx, httpContext.req.param('tokenId')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
 /*
  * PROJ-659. Deliberately not mirrored as MCP tools: withdrawing a credential is a
  * sensitive operation, and one a connector should not be able to perform on itself.
@@ -132,93 +49,158 @@ workspacesRouter.delete('/:slug/tokens/:tokenId', async (httpContext) => {
  * (routes/oauth.ts), which makes the list provably empty today — but that is an
  * invariant enforced two files away, and this endpoint should not depend on it.
  */
-const connectorsDenied = function connectorsDenied(httpContext: Context<HonoEnv>): Response | undefined {
+const connectorsDenied = function connectorsDenied(
+  httpContext: WorkspaceInput,
+): HttpServerResponse.HttpServerResponse | undefined {
   return requireInteractiveHuman(
-    httpContext,
+    httpContext.identity.principal.auth,
     'Connectors are personal credentials and need a signed-in browser session, not an API token or connected app',
   )
 }
 
-workspacesRouter.get('/:slug/connectors', async (httpContext) => {
-  const denied = connectorsDenied(httpContext)
-  if (denied) {
-    return denied
-  }
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await listConnectorGrants(ctx))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+export const workspacesRoutes = [
+  workspaceRoute('GET', '/api/workspaces/:slug', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const { workspace } = httpContext
 
-workspacesRouter.delete('/:slug/connectors/:grantId', async (httpContext) => {
-  const denied = connectorsDenied(httpContext)
-  if (denied) {
-    return denied
-  }
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await revokeConnectorGrant(ctx, httpContext.req.param('grantId')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* getWorkspaceWithMembers(ctx, workspace))
+    }),
+  ),
+  workspaceRoute('PATCH', '/api/workspaces/:slug', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* updateWorkspace(ctx, payload))
+      }),
+  }),
+  workspaceRoute('POST', '/api/workspaces/:slug/members', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* inviteMember(ctx, payload), HTTP_CREATED)
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/workspaces/:slug/members/:userId', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-workspacesRouter.delete('/:slug', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(
-      await deleteWorkspace(ctx, httpContext.req.param('slug'), httpContext.env.DEFAULT_WORKSPACE_SLUG ?? 'projektor'),
-    )
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* removeMember(ctx, pathParam(httpContext, 'userId')))
+    }),
+  ),
+  workspaceRoute('PATCH', '/api/workspaces/:slug/members/:userId', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* updateMemberRole(ctx, pathParam(httpContext, 'userId'), payload))
+      }),
+  }),
+  workspaceRoute('POST', '/api/workspaces/:slug/tokens', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const denied = requireInteractiveHuman(httpContext.identity.principal.auth, WORKSPACE_TOKEN_HUMAN_ONLY)
+        if (denied) {
+          return denied
+        }
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* createToken(ctx, payload), HTTP_CREATED)
+      }),
+  }),
+  workspaceRoute('GET', '/api/workspaces/:slug/tokens', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-workspacesRouter.get('/:slug/brand', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const workspace = httpContext.get('workspace') as { slug: string }
-  try {
-    return httpContext.json(await getWorkspaceBrand(ctx, workspace.slug))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* listTokens(ctx))
+    }),
+  ),
+  workspaceRoute('DELETE', '/api/workspaces/:slug/tokens/:tokenId', (httpContext) =>
+    Effect.gen(function* () {
+      const denied = requireInteractiveHuman(httpContext.identity.principal.auth, WORKSPACE_TOKEN_HUMAN_ONLY)
+      if (denied) {
+        return denied
+      }
+      const ctx = serviceContext(httpContext)
 
-workspacesRouter.patch('/:slug/brand', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const workspace = httpContext.get('workspace') as { slug: string }
-  try {
-    return httpContext.json(await updateWorkspaceBrand(ctx, workspace.slug, await jsonBody(httpContext)))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* revokeToken(ctx, pathParam(httpContext, 'tokenId')))
+    }),
+  ),
+  workspaceRoute('GET', '/api/workspaces/:slug/connectors', (httpContext) =>
+    Effect.gen(function* () {
+      const denied = connectorsDenied(httpContext)
+      if (denied) {
+        return denied
+      }
+      const ctx = serviceContext(httpContext)
 
-workspacesRouter.post('/:slug/brand/logo', async (httpContext) =>
-  coreFileRequest(httpContext, '/workspace-logo', httpContext.req.raw),
-)
+      return jsonResponse(yield* listConnectorGrants(ctx))
+    }),
+  ),
+  workspaceRoute('DELETE', '/api/workspaces/:slug/connectors/:grantId', (httpContext) =>
+    Effect.gen(function* () {
+      const denied = connectorsDenied(httpContext)
+      if (denied) {
+        return denied
+      }
+      const ctx = serviceContext(httpContext)
 
-workspacesRouter.delete('/:slug/brand/logo', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    await deleteWorkspaceLogo(ctx)
-    return new Response(undefined, { status: 204 })
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* revokeConnectorGrant(ctx, pathParam(httpContext, 'grantId')))
+    }),
+  ),
+  workspaceRoute('DELETE', '/api/workspaces/:slug', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-workspacesRouter.get('/:slug/brand/logo', async (httpContext) => coreFileRequest(httpContext, '/workspace-logo'))
+      return jsonResponse(
+        yield* deleteWorkspace(
+          ctx,
+          pathParam(httpContext, 'slug'),
+          httpContext.env.DEFAULT_WORKSPACE_SLUG ?? 'projektor',
+        ),
+      )
+    }),
+  ),
+  workspaceRoute('GET', '/api/workspaces/:slug/brand', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const { workspace } = httpContext
 
-workspacesRouter.get('/:slug/mcp-info', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const workspace = httpContext.get('workspace')
-  const { origin } = new URL(httpContext.req.url)
-  try {
-    return httpContext.json(await getWorkspaceMcpInfo(ctx, workspace, origin))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* getWorkspaceBrand(ctx, workspace.slug))
+    }),
+  ),
+  workspaceRoute('PATCH', '/api/workspaces/:slug/brand', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        const { workspace } = httpContext
+        return jsonResponse(yield* updateWorkspaceBrand(ctx, workspace.slug, payload))
+      }),
+  }),
+  workspaceRoute('POST', '/api/workspaces/:slug/brand/logo', (httpContext) =>
+    coreFileRequest(httpContext, '/workspace-logo', httpContext.request),
+  ),
+  workspaceRoute('DELETE', '/api/workspaces/:slug/brand/logo', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+
+      yield* deleteWorkspaceLogo(ctx)
+      return new Response(undefined, { status: 204 })
+    }),
+  ),
+  workspaceRoute('GET', '/api/workspaces/:slug/brand/logo', (httpContext) =>
+    coreFileRequest(httpContext, '/workspace-logo'),
+  ),
+  workspaceRoute('GET', '/api/workspaces/:slug/mcp-info', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const { workspace } = httpContext
+      const { origin } = new URL(httpContext.request.url)
+
+      return jsonResponse(yield* getWorkspaceMcpInfo(ctx, workspace, origin))
+    }),
+  ),
+]

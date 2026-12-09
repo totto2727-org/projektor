@@ -1,5 +1,6 @@
-import type { HttpEffect, WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
+import type { HttpEffect, WorkerEnvironment } from '@alchemy.run/cloudflare/Workers'
 import { Predicate, Cause, Console, Data, Effect, Result, Schema } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 
@@ -16,15 +17,12 @@ type ClientShape<T> = Readonly<{
 export type CoreRpcShape = ClientShape<ApiCoreRpcShape & WebCoreRpcShape>
 type InvocationShape<T> = Readonly<{
   [K in keyof T]: T[K] extends (...args: infer Args) => Effect.Effect<infer A, infer E, infer R>
-    ? (...args: Args) => Effect.Effect<A, E, R | WorkerEnvironment | WorkerExecutionContext>
+    ? (...args: Args) => Effect.Effect<A, E, R | WorkerEnvironment>
     : never
 }>
 export type CoreShape = InvocationShape<CoreRpcShape> & Readonly<{ fetch: HttpEffect }>
 
-// oxlint-disable-next-line eslint/no-redeclare -- CoreProblem is both the RPC problem schema and its decoded problem type under the same import name.
-export type CoreProblem = typeof CoreProblem.Type
-
-export const CoreProblem = Schema.Struct({
+const CoreProblemSchema = Schema.Struct({
   status: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 400, maximum: 599 })),
   message: Schema.String,
   occurrenceId: Schema.String.check(Schema.isPattern(/^urn:uuid:[0-9a-f-]{36}$/iu)),
@@ -33,24 +31,25 @@ export const CoreProblem = Schema.Struct({
   retryAfter: Schema.optional(Schema.Number),
 })
 
+export type CoreProblem = typeof CoreProblemSchema.Type
+
 export type CoreReply<R, S extends Schema.Top = never> = Effect.Effect<
   string,
   never,
-  R | (typeof CoreProblem | S)['EncodingServices']
+  R | (typeof CoreProblemSchema | S)['EncodingServices']
 >
 
 /** Only explicitly selected public data may cross the native binding. */
 export class CorePublicError extends Data.TaggedError('CorePublicError')<CoreProblem> {}
 
 export const newCoreOccurrenceId = function newCoreOccurrenceId(): string {
-  // oxlint-disable-next-line rules/no-raw-crypto -- Core problem occurrence IDs must be fresh UUID URNs.
-  return `urn:uuid:${crypto.randomUUID()}`
+  return `urn:uuid:${SecureRandom.uuidV4Unsafe()}`
 }
 
 export const coreFailure = function coreFailure(
   status: number,
   message: string,
-  metadata: Pick<CoreProblem, 'kind' | 'details' | 'retryAfter'> = {},
+  metadata?: Pick<CoreProblem, 'kind' | 'details' | 'retryAfter'>,
 ): CorePublicError {
   return new CorePublicError({ status, message, occurrenceId: newCoreOccurrenceId(), ...metadata })
 }
@@ -60,8 +59,8 @@ export const coreFailureFromStatus = (failure: Pick<CoreProblem, 'status' | 'mes
 
 export const coreReplyCodec = <S extends Schema.Top>(
   success: S,
-): Schema.fromJsonString<Schema.toCodecJson<Schema.Result<S, typeof CoreProblem>>> =>
-  Schema.fromJsonString(Schema.toCodecJson(Schema.Result(success, CoreProblem)))
+): Schema.fromJsonString<Schema.toCodecJson<Schema.Result<S, typeof CoreProblemSchema>>> =>
+  Schema.fromJsonString(Schema.toCodecJson(Schema.Result(success, CoreProblemSchema)))
 
 /**
  * Encode the outcome in the originating Worker so only validated public fields cross the binding.
@@ -98,9 +97,9 @@ export const coreReply = function coreReply<E, R, S extends Schema.Top>(
             status: problem.status,
             message: problem.message,
             occurrenceId: problem.occurrenceId,
-            ...(Predicate.isNullish(problem.kind) ? {} : { kind: problem.kind }),
-            ...(Predicate.isNullish(problem.details) ? {} : { details: problem.details }),
-            ...(Predicate.isNullish(problem.retryAfter) ? {} : { retryAfter: problem.retryAfter }),
+            ...(Predicate.isNullish(problem.kind) ? undefined : { kind: problem.kind }),
+            ...(Predicate.isNullish(problem.details) ? undefined : { details: problem.details }),
+            ...(Predicate.isNullish(problem.retryAfter) ? undefined : { retryAfter: problem.retryAfter }),
           }),
         ).pipe(
           Effect.catchCause((encodingCause) => {

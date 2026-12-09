@@ -1,11 +1,34 @@
-import type { SQL } from 'drizzle-orm'
-
-import type { schema } from '#db'
+import type { WorkspaceBrand } from '#db'
+import type { SqlPredicate } from '#db/reylo.ts'
 import type { Role } from '#types'
 
-export type Project = typeof schema.projects.$inferSelect
-export type Workspace = typeof schema.workspaces.$inferSelect
-export type WorkspaceMemberRelation = typeof schema.workspaceMembers.$inferSelect
+export interface Project {
+  id: string
+  workspaceId: string
+  name: string
+  key: string
+  slug: string | null
+  description: string | null
+  archivedAt: number | null
+  agentWipLimit: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface Workspace {
+  id: string
+  name: string
+  slug: string
+  createdAt: number
+  brand: WorkspaceBrand
+}
+
+export interface WorkspaceMemberRelation {
+  workspaceId: string
+  userId: string
+  role: Role
+  joinedAt: number
+}
 
 /** Relational projection, retaining the existing catalog column names. */
 export interface ProjectSummary {
@@ -26,8 +49,8 @@ export interface ProjectSummary {
 
 export interface ProjectListOptions {
   includeArchived?: boolean
-  /** An app-authorized predicate against schema.projects, not a role decision. */
-  visibility?: SQL
+  /** An app-authorized predicate against projects, not a role decision. */
+  visibility?: SqlPredicate
 }
 
 /**
@@ -37,7 +60,7 @@ export interface ProjectListOptions {
  */
 export interface ProjectSummaryVisibility {
   sql: string
-  bindings: Readonly<string[]>
+  bindings: string[]
 }
 
 export interface WorkspaceMembership {
@@ -57,7 +80,11 @@ export interface WorkspaceMember {
   joinedAt: number
 }
 
-export type WorkspaceTokenMetadata = Pick<
-  typeof schema.apiTokens.$inferSelect,
-  'id' | 'name' | 'scopes' | 'lastUsedAt' | 'expiresAt' | 'createdAt'
->
+export interface WorkspaceTokenMetadata {
+  id: string
+  name: string
+  scopes: string[]
+  createdAt: number
+  lastUsedAt?: number
+  expiresAt?: number
+}

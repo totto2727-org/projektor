@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0050 from '#migrations/0050_wiki_slug_slash_backfill.sql?raw'
@@ -70,11 +70,13 @@ describe('0050 wiki slug slash backfill', () => {
     await runMigration0050()
 
     const page = await env.DB.prepare('SELECT slug FROM wiki_pages WHERE id = ?').bind(pageId).first<{ slug: string }>()
+
     expect(page?.slug).toBe('docs-setup')
 
     const redirect = await env.DB.prepare('SELECT page_id FROM wiki_redirects WHERE workspace_id = ? AND old_slug = ?')
       .bind(workspaceId, 'docs/setup')
       .first<{ page_id: string }>()
+
     expect(redirect?.page_id).toBe(pageId)
   })
 
@@ -90,6 +92,7 @@ describe('0050 wiki slug slash backfill', () => {
       .bind(firstId, secondId)
       .all<{ id: string; slug: string }>()
     const bySlug = new Map(rows.results.map((result) => [result.id, result.slug]))
+
     expect(bySlug.get(firstId)).toBe('a-b-c')
     expect(bySlug.get(secondId)).toBe(`a-b-c-${secondId.slice(0, 8)}`)
   })
@@ -105,6 +108,7 @@ describe('0050 wiki slug slash backfill', () => {
     const page = await env.DB.prepare('SELECT slug FROM wiki_pages WHERE id = ?')
       .bind(slashyId)
       .first<{ slug: string }>()
+
     expect(page?.slug).toBe(`docs-faq-${slashyId.slice(0, 8)}`)
   })
 
@@ -125,6 +129,7 @@ describe('0050 wiki slug slash backfill', () => {
     const redirect = await env.DB.prepare('SELECT page_id FROM wiki_redirects WHERE workspace_id = ? AND old_slug = ?')
       .bind(workspaceId, 'legacy/page')
       .first<{ page_id: string }>()
+
     expect(redirect?.page_id).toBe(pageId)
   })
 
@@ -143,6 +148,7 @@ describe('0050 wiki slug slash backfill', () => {
     const page = await env.DB.prepare('SELECT slug FROM wiki_pages WHERE id = ?')
       .bind(slashyId)
       .first<{ slug: string }>()
+
     expect(page?.slug).toBe(`${candidate.slice(0, 191)}-${slashyId.slice(0, 8)}`)
     expect(page?.slug).toHaveLength(200)
   })

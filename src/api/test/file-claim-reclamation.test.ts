@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -33,10 +33,12 @@ describe('covers PROJ-636: stale-holder reclaim', () => {
     // 200s > the 120s TTL. Status stays 'active' — that is the whole point.
     const dead = await seedSession({ token, workspaceId }, { heartbeatAgeSecs: 200 })
     const result = await claimFiles({ issueId, agentId: dead, paths: ['src/abandoned.ts'] }, { slug, token })
+
     expect(result.status).toBe(201)
 
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Takes over' })
     const res = await claimFiles({ issueId: issue2.id, paths: ['src/abandoned.ts'] }, { slug, token })
+
     expect(res.status).toBe(201)
 
     const bodyShape = Schema.Struct({
@@ -46,6 +48,7 @@ describe('covers PROJ-636: stale-holder reclaim', () => {
       ),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.created[0].issueId).toBe(issue2.id)
     /*
      * Reported, not silent: an agent that took over an abandoned path should be able to
@@ -70,6 +73,7 @@ describe('covers PROJ-636: stale-holder reclaim', () => {
     )
       .bind('src/reason.ts')
       .first<{ release_reason: string }>()
+
     /*
      * Not 'agent_ended' — the factory-health tile uses that to mean a clean exit, and a
      * crash reported as a clean exit would hide exactly the failure this ticket is about.
@@ -89,9 +93,12 @@ describe('covers PROJ-636: stale-holder reclaim', () => {
 
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Blocked' })
     const resolvedValue = await claimFiles({ issueId: issue2.id, paths: ['src/held.ts'] }, { slug, token })
+
     expect(resolvedValue.status).toBe(409)
-    // oxlint-disable-next-line unicorn/no-null -- An active claim has an explicit null release timestamp.
-    await expect(claimRow(workspaceId, 'src/held.ts')).resolves.toMatchObject({ released_at: null })
+
+    const held = await claimRow(workspaceId, 'src/held.ts')
+
+    expect(held?.released_at).toBeNull()
   })
 })
 
@@ -109,6 +116,7 @@ describe('blocking and conflict records for live holders', () => {
     await claimFiles({ issueId, paths: ['src/no-agent.ts'] }, { slug, token })
 
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Blocked' })
+
     await expect(
       claimFiles({ issueId: issue2.id, paths: ['src/no-agent.ts'] }, { slug, token }),
     ).resolves.toHaveProperty('status', 409)
@@ -129,6 +137,7 @@ describe('blocking and conflict records for live holders', () => {
     const conflicts = await env.DB.prepare('SELECT COUNT(*) AS n FROM claim_conflicts WHERE path = ?')
       .bind('src/no-conflict.ts')
       .first<{ n: number }>()
+
     expect(conflicts?.n).toBe(0)
   })
 
@@ -148,9 +157,11 @@ describe('blocking and conflict records for live holders', () => {
     const conflicts = await env.DB.prepare('SELECT COUNT(*) AS n FROM claim_conflicts WHERE path = ?')
       .bind('src/live-conflict.ts')
       .first<{ n: number }>()
+
     expect(conflicts?.n).toBe(1)
   })
 })
+
 describe('mixed claims and heartbeat renewal', () => {
   beforeEach<FileClaimTestContext>(setupClaimFixture)
 
@@ -176,11 +187,13 @@ describe('mixed claims and heartbeat renewal', () => {
       },
       { slug, token },
     )
+
     expect(res.status).toBe(409)
 
     // The live path is untouched.
-    // oxlint-disable-next-line unicorn/no-null -- An active claim has an explicit null release timestamp.
-    await expect(claimRow(workspaceId, 'src/live-path.ts')).resolves.toMatchObject({ released_at: null })
+    const held = await claimRow(workspaceId, 'src/live-path.ts')
+
+    expect(held?.released_at).toBeNull()
     /*
      * The dead one was released on the way through. Documenting the actual behaviour
      * rather than asserting the tidier alternative: reclaim happens before conflict
@@ -210,6 +223,7 @@ describe('mixed claims and heartbeat renewal', () => {
     })
     const body = await readNativeJson(listRes, bodyShape)
     const byPath = new Map(body.items.map((item) => [item.path, item.live]))
+
     expect(byPath.get('src/listed-dead.ts')).toBe(false)
     expect(byPath.get('src/listed-live.ts')).toBe(true)
   })
@@ -226,6 +240,7 @@ describe('mixed claims and heartbeat renewal', () => {
     const liveRow = await env.DB.prepare('SELECT last_heartbeat_at FROM agent_sessions WHERE id = ?')
       .bind(live)
       .first<{ last_heartbeat_at: number }>()
+
     expect(liveRow?.last_heartbeat_at).toBeGreaterThan(currentEpochSeconds() - 5)
 
     const dead = await seedSession({ token, workspaceId }, { heartbeatAgeSecs: 200 })
@@ -237,9 +252,11 @@ describe('mixed claims and heartbeat renewal', () => {
     const deadAfter = await env.DB.prepare('SELECT last_heartbeat_at FROM agent_sessions WHERE id = ?')
       .bind(dead)
       .first<{ last_heartbeat_at: number }>()
+
     expect(deadAfter?.last_heartbeat_at).toBe(deadBefore?.last_heartbeat_at)
   })
 })
+
 /*
  * PROJ-928: an agentless claim has no heartbeat to judge staleness by, so it is judged
  * by claim age against a configurable TTL (FILE_CLAIM_TTL_SECONDS, default 24h) instead —
@@ -256,13 +273,16 @@ describe('covers PROJ-928: agentless claim TTL', () => {
 
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Takes over' })
     const res = await claimFiles({ issueId: issue2.id, paths: ['src/ttl-expired.ts'] }, { slug, token })
+
     expect(res.status).toBe(201)
+
     const bodyShape = Schema.Struct({
       reclaimed: Schema.Array(Schema.Struct({ path: Schema.String, releaseReason: Schema.String })).pipe(
         Schema.mutable,
       ),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.reclaimed.map((fileClaim) => fileClaim.path)).toStrictEqual(['src/ttl-expired.ts'])
     expect(body.reclaimed[0].releaseReason).toBe('expired')
   })
@@ -279,6 +299,7 @@ describe('covers PROJ-928: agentless claim TTL', () => {
 
       const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Takes over' })
       const res = await claimFiles({ issueId: issue2.id, paths: ['src/ttl-short.ts'] }, { slug, token })
+
       expect(res.status).toBe(201)
     } finally {
       env.FILE_CLAIM_TTL_SECONDS = previous

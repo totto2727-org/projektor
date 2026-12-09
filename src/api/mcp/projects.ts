@@ -1,80 +1,77 @@
+import { Effect, Schema } from 'effect'
+
 import { createProject, deleteProject, getProject, listProjects, updateProject } from '#api/services/projects.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import { CreateProjectSchema, ListProjectsOptionsSchema, UpdateProjectFields } from '#contracts/inputs/projects.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
+
+const ProjectIdInput = Schema.Struct({
+  id: EntityIdSchema.annotate({ description: 'Project ID' }),
+})
+const UpdateProjectMcpInput = Schema.Struct({
+  id: EntityIdSchema.annotate({ description: 'Project ID' }),
+  ...UpdateProjectFields.fields,
+})
+
+const decodeProjectId = Schema.decodeUnknownResult(ProjectIdInput)
 
 export const projectsTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List projects in the workspace. Archived projects are excluded by default.',
-    async handler(input, ctx) {
-      const { includeArchived } = (input ?? {}) as { includeArchived?: boolean }
-      return listProjects(ctx, { includeArchived })
+    handler(input, ctx) {
+      return listProjects(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      includeArchived: describedInputProperty('boolean', 'Include archived projects in the results (default false)'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListProjectsOptionsSchema).schema,
     name: 'list_projects',
   },
   {
     annotations: CREATE,
     description: 'Create a new project in the workspace',
-    async handler(input, ctx) {
-      const result = await createProject(ctx, input)
-      return result
+    handler(input, ctx) {
+      return createProject(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(
-      ['name', 'key'],
-      fieldsInOrder([
-        ['name', describedInputProperty('string', 'Project name, max 100 characters')],
-        ['key', describedInputProperty('string', 'Short uppercase identifier, e.g. PROJ (max 10 chars, A-Z0-9)')],
-        ['description', describedInputProperty('string', 'Optional description, max 500 characters')],
-      ]),
-    ),
+    inputSchema: Schema.toJsonSchemaDocument(CreateProjectSchema).schema,
     name: 'create_project',
   },
   {
     annotations: READ,
     description: 'Get a project by ID',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string project id; direct calls still forward their supplied id.
-      const { id } = input as { id: string }
-      return getProject(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeProjectId, input)
+        return yield* getProject(ctx, id)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Project ID') }),
+    inputSchema: Schema.toJsonSchemaDocument(ProjectIdInput).schema,
     name: 'get_project',
   },
   {
     annotations: IDEMPOTENT_WRITE,
     description:
-      'Update a project name, description, or archived state (owner/admin only). Set archived: true to hide it from the default project list, false to restore it.',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string project id; remaining update fields reach service validation.
-      const { id, ...fields } = input as { id: string; [k: string]: unknown }
-      return updateProject(ctx, id, fields)
+      'Update a project name, description, agent WIP limit, or archived state (owner/admin only). Set archived: true to hide it from the default project list, false to restore it.',
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeProjectId, input)
+        const { id: _id, ...fields } = input
+        return yield* updateProject(ctx, id, fields)
+      })
     },
-    inputSchema: requiredObjectInputSchema(
-      ['id'],
-      fieldsInOrder([
-        ['id', describedInputProperty('string', 'Project ID')],
-        ['name', describedInputProperty('string', 'New project name')],
-        ['description', describedInputProperty('string', 'New description')],
-        ['archived', describedInputProperty('boolean', 'Archive (true) or unarchive (false)')],
-      ]),
-    ),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateProjectMcpInput).schema,
     name: 'update_project',
   },
   {
     annotations: DESTRUCTIVE,
     description: 'Delete a project and all its issues (owner only)',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string project id; direct calls still forward their supplied id.
-      const { id } = input as { id: string }
-      return deleteProject(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeProjectId, input)
+        return yield* deleteProject(ctx, id)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Project ID') }),
+    inputSchema: Schema.toJsonSchemaDocument(ProjectIdInput).schema,
     name: 'delete_project',
   },
 ]

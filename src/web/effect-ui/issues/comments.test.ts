@@ -1,0 +1,134 @@
+import { describe, expect, test } from '@effect/vitest'
+
+import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { sqliteRowFields } from '#tests/sqlite-records.ts'
+
+import { DELETE_COMMENT_PATH, EDIT_COMMENT_PATH, issueCommentsAnchor } from './comments-contract.ts'
+import { HTTP_SEE_OTHER } from './contract.ts'
+import { detailPath, fixture, postFields, issueIdentity, readPage } from './test-fixture.ts'
+import type { Fixture } from './test-fixture.ts'
+
+const commentsLocation = `${detailPath}#${issueCommentsAnchor}`
+const foreignAuthor = 'other-user'
+const commentIdentity = { ...issueIdentity, commentId: 'comment-a' }
+const storedComment = ({ sqlite }: Fixture): unknown =>
+  sqliteRowFields(sqlite.prepare("SELECT body FROM issue_comments WHERE id = 'comment-a'").get())
+const directCommentPost = (fields: Partial<Record<'body' | 'commentId' | 'workspaceSlug', string>>): RequestInit =>
+  postFields({ ...commentIdentity, ...fields })
+
+describe('native issue comment controls', () => {
+  test('updates and deletes the signed-in author’s comment through the issue endpoints', async () => {
+    const database = fixture()
+    const { request } = database
+    const edit = postFields({ ...commentIdentity, body: '**Edited comment**' })
+    const saved = await request(EDIT_COMMENT_PATH, edit)
+
+    expect([saved.status, saved.headers.get('location'), storedComment(database)]).toStrictEqual([
+      HTTP_SEE_OTHER,
+      commentsLocation,
+      { body: '**Edited comment**' },
+    ])
+
+    const updated = await readPage(request(detailPath))
+
+    expect(updated).toContain('<strong>Edited comment</strong>')
+
+    const removed = await request(DELETE_COMMENT_PATH, postFields(commentIdentity))
+
+    expect([removed.status, removed.headers.get('location'), storedComment(database)]).toStrictEqual([
+      HTTP_SEE_OTHER,
+      commentsLocation,
+      undefined,
+    ])
+  })
+
+  test('leaves storage unchanged on invalid input and recovers exact text after a real SQLite failure', async () => {
+    const database = fixture()
+    const { request, sqlite } = database
+    const blank = postFields({ ...commentIdentity, body: '   \n' })
+    const invalid = await request(EDIT_COMMENT_PATH, blank)
+
+    expect([invalid.status, storedComment(database)]).toStrictEqual([HTTP_BAD_REQUEST, { body: 'Existing comment' }])
+
+    sqlite.exec(
+      "CREATE TRIGGER reject_comment_update BEFORE UPDATE ON issue_comments BEGIN SELECT RAISE(ABORT, 'private DB details'); END",
+    )
+    const body = '  Revised text <tag>\n'
+    const edit = postFields({ ...commentIdentity, body })
+    const failed = await request(EDIT_COMMENT_PATH, edit)
+    const recovered = await failed.text()
+
+    expect(recovered).toMatch(/<textarea\b[^>]* name="body"[^>]*> {2}Revised text &lt;tag&gt;\n<\/textarea>/u)
+    expect(recovered).toContain(`href="${commentsLocation}">Return to comments</a>`)
+    expect({
+      status: failed.status,
+      leaked: recovered.includes('private DB details'),
+      stored: storedComment(database),
+    }).toStrictEqual({
+      status: HTTP_INTERNAL_SERVER_ERROR,
+      leaked: false,
+      stored: { body: 'Existing comment' },
+    })
+
+    sqlite.exec('DROP TRIGGER reject_comment_update')
+    const retried = await request(EDIT_COMMENT_PATH, postFields({ ...commentIdentity, body }))
+
+    expect([retried.status, storedComment(database)]).toStrictEqual([HTTP_SEE_OTHER, { body: body.trim() }])
+  })
+})
+
+describe('native issue comment authorization', () => {
+  test('rejects cross-origin and cross-issue requests and verifies comment ownership in Core', async () => {
+    const database = fixture()
+    const { request, sqlite } = database
+    sqlite.exec(`
+      INSERT INTO users (id,email,name,created_at) VALUES ('${foreignAuthor}','other@example.test','Other author',1);
+      UPDATE issue_comments SET author_id = '${foreignAuthor}' WHERE id = 'comment-a';
+      INSERT INTO issue_comments (id,issue_id,author_id,body,created_at,updated_at) VALUES ('comment-b','issue-b','user-a','Other issue comment',1,1);
+    `)
+    const page = await readPage(request(detailPath))
+
+    expect({
+      edit: page.includes(`action="${EDIT_COMMENT_PATH}"`),
+      remove: page.includes(`action="${DELETE_COMMENT_PATH}"`),
+    }).toStrictEqual({ edit: false, remove: false })
+
+    const edit = await request(EDIT_COMMENT_PATH, directCommentPost({ body: 'Not my comment' }))
+    const remove = await request(DELETE_COMMENT_PATH, postFields(commentIdentity))
+    const wrongIssue = await request(DELETE_COMMENT_PATH, directCommentPost({ commentId: 'comment-b' }))
+    const foreign = await request(EDIT_COMMENT_PATH, {
+      ...directCommentPost({ body: 'Wrong origin' }),
+      headers: { origin: 'https://untrusted.example' },
+    })
+
+    expect([edit.status, remove.status, wrongIssue.status, foreign.status, storedComment(database)]).toStrictEqual([
+      HTTP_FORBIDDEN,
+      HTTP_FORBIDDEN,
+      HTTP_NOT_FOUND,
+      HTTP_FORBIDDEN,
+      { body: 'Existing comment' },
+    ])
+  })
+
+  test('workspace moderation can delete another author’s comment but cannot edit it', async () => {
+    const database = fixture()
+    const { request, sqlite } = database
+    sqlite.exec(`
+      INSERT INTO users (id,email,name,created_at) VALUES ('${foreignAuthor}','other@example.test','Other author',1);
+      UPDATE issue_comments SET author_id = '${foreignAuthor}' WHERE id = 'comment-a';
+      UPDATE workspace_members SET role = 'admin' WHERE workspace_id = 'workspace-a' AND user_id = 'user-a';
+    `)
+    const entry = await readPage(request(detailPath))
+
+    expect(entry).not.toContain(`action="${EDIT_COMMENT_PATH}"`)
+
+    const edited = await request(EDIT_COMMENT_PATH, directCommentPost({ body: 'Moderator attempted edit' }))
+    const removed = await request(DELETE_COMMENT_PATH, postFields(commentIdentity))
+
+    expect([edited.status, removed.status, storedComment(database)]).toStrictEqual([
+      HTTP_FORBIDDEN,
+      HTTP_SEE_OTHER,
+      undefined,
+    ])
+  })
+})

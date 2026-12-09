@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Data, Iterable, Predicate, Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -38,7 +38,7 @@ const parseEvents = function parseEvents(res: typeof McpRpcResponse.Type): typeo
 const seedSprint = async function seedSprint(
   workspaceId: string,
   projectId: string,
-  opts: Readonly<{ name?: string; status?: string; startDate?: number; endDate?: number }> = {},
+  opts?: Readonly<{ name?: string; status?: string; startDate?: number; endDate?: number }>,
 ): Promise<{ id: string; name: string }> {
   const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
@@ -50,27 +50,27 @@ const seedSprint = async function seedSprint(
       id,
       workspaceId,
       projectId,
-      opts.name ?? 'Sprint 1',
-      opts.status ?? 'planned',
+      opts?.name ?? 'Sprint 1',
+      opts?.status ?? 'planned',
       // oxlint-disable-next-line unicorn/no-null -- D1 stores an absent startDate timestamp as SQL NULL.
-      opts.startDate ?? null,
+      opts?.startDate ?? null,
       // oxlint-disable-next-line unicorn/no-null -- D1 stores an absent endDate timestamp as SQL NULL.
-      opts.endDate ?? null,
+      opts?.endDate ?? null,
       now,
       now,
     )
     .run()
-  return { id, name: opts.name ?? 'Sprint 1' }
+  return { id, name: opts?.name ?? 'Sprint 1' }
 }
 
 const seedWikiPage = async function seedWikiPage(
   { workspaceId, projectId, userId: authorId }: Readonly<{ workspaceId: string; projectId: string; userId: string }>,
-  opts: Readonly<{ title?: string; slug?: string; updatedAt?: number; deletedAt?: number }> = {},
+  opts?: Readonly<{ title?: string; slug?: string; updatedAt?: number; deletedAt?: number }>,
 ): Promise<{ id: string; slug: string }> {
   const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
-  const slug = opts.slug ?? (opts.title ?? 'test-page').toLowerCase().replaceAll(/\s+/gu, '-')
-  const updatedAt = opts.updatedAt ?? now
+  const slug = opts?.slug ?? (opts?.title ?? 'test-page').toLowerCase().replaceAll(/\s+/gu, '-')
+  const updatedAt = opts?.updatedAt ?? now
   await env.DB.prepare(
     `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id,
        created_at, updated_at, deleted_at)
@@ -81,13 +81,13 @@ const seedWikiPage = async function seedWikiPage(
       workspaceId,
       projectId,
       slug,
-      opts.title ?? 'Test Page',
+      opts?.title ?? 'Test Page',
       authorId,
       authorId,
       now,
       updatedAt,
       // oxlint-disable-next-line unicorn/no-null -- D1 stores an absent deletedAt timestamp as SQL NULL.
-      opts.deletedAt ?? null,
+      opts?.deletedAt ?? null,
     )
     .run()
   return { id, slug }
@@ -113,6 +113,7 @@ describe('list_project_activity MCP tool', () => {
     const { headers, projectId, workspaceId } = await seedTestData()
     const res = await callProjectActivity(workspaceId, { projectId }, headers)
     const events = parseEvents(res)
+
     expect(Array.isArray(events)).toBe(true)
     expect(events).toHaveLength(0)
   })
@@ -125,6 +126,7 @@ describe('list_project_activity MCP tool', () => {
     const events = parseEvents(res)
 
     const created = events.filter((selectedEvent) => selectedEvent.type === 'issue_created')
+
     expect(created).toHaveLength(1)
     expect(created[0].summary).toBe('My Issue')
     expect(created[0].entity_type).toBe('issue')
@@ -141,6 +143,7 @@ describe('list_project_activity MCP tool', () => {
     const events = parseEvents(res)
 
     const commented = events.filter((selectedEvent) => selectedEvent.type === 'issue_commented')
+
     expect(commented).toHaveLength(1)
     expect(commented[0].actor).toBe(userId)
   })
@@ -153,12 +156,15 @@ describe('list_project_activity MCP tool', () => {
     const events = parseEvents(res)
 
     const wikiCreated = events.filter((selectedEvent) => selectedEvent.type === 'wiki_page_created')
+
     expect(wikiCreated).toHaveLength(1)
     expect(wikiCreated[0].summary).toBe('Design Doc')
     expect(wikiCreated[0].entity_type).toBe('wiki_page')
     expect(wikiCreated[0].entity_ref).toBe('design-doc')
   })
+})
 
+describe('list_project_activity MCP tool (continued)', () => {
   test('returns wiki_page_edited events when updated_at differs from created_at', async () => {
     const { headers, projectId, userId, workspaceId } = await seedTestData()
     await seedWikiPage(
@@ -173,6 +179,7 @@ describe('list_project_activity MCP tool', () => {
     const events = parseEvents(res)
 
     const edited = events.filter((selectedEvent) => selectedEvent.type === 'wiki_page_edited')
+
     expect(edited).toHaveLength(1)
   })
 
@@ -184,6 +191,7 @@ describe('list_project_activity MCP tool', () => {
     const events = parseEvents(res)
 
     const edited = events.filter((selectedEvent) => selectedEvent.type === 'wiki_page_edited')
+
     expect(edited).toHaveLength(0)
   })
 
@@ -220,9 +228,11 @@ describe('sprint activity events', () => {
     const events = parseEvents(res)
 
     const started = events.filter((selectedEvent) => selectedEvent.type === 'sprint_started')
+
     expect(started).toHaveLength(1)
     expect(started[0].summary).toContain('Sprint Alpha')
     expect(started[0].entity_type).toBe('sprint')
+    expect(started[0]).not.toHaveProperty('actor')
   })
 
   test('returns sprint_completed events for completed sprints', async () => {
@@ -239,10 +249,12 @@ describe('sprint activity events', () => {
     const events = parseEvents(res)
 
     const completed = events.filter((selectedEvent) => selectedEvent.type === 'sprint_completed')
+
     expect(completed).toHaveLength(1)
     expect(completed[0].summary).toContain('Sprint Beta')
 
     const started = events.filter((selectedEvent) => selectedEvent.type === 'sprint_started')
+
     expect(started).toHaveLength(1)
   })
 })
@@ -256,6 +268,7 @@ describe('project activity pagination and access', () => {
 
     const res = await callProjectActivity(workspaceId, { projectId, limit: 2 }, headers)
     const events = parseEvents(res)
+
     expect(events).toHaveLength(2)
   })
 
@@ -269,6 +282,7 @@ describe('project activity pagination and access', () => {
     const events = parseEvents(res)
 
     const titles = events.map((selectedEvent) => selectedEvent.summary)
+
     expect(titles).toContain('New issue')
     expect(titles).not.toContain('Old issue')
   })
@@ -283,6 +297,7 @@ describe('project activity pagination and access', () => {
     const events = parseEvents(res)
 
     const created = events.filter((selectedEvent) => ['Older', 'Newer'].includes(selectedEvent.summary))
+
     expect(created[0].summary).toBe('Newer')
     expect(created[1].summary).toBe('Older')
   })
@@ -297,6 +312,7 @@ describe('project activity pagination and access', () => {
     const events = parseEvents(res)
 
     const summaries = events.map((selectedEvent) => selectedEvent.summary)
+
     expect(summaries).toContain('This project issue')
     expect(summaries).not.toContain('Other project issue')
   })
@@ -305,18 +321,22 @@ describe('project activity pagination and access', () => {
     const { headers, workspaceId } = await seedTestData()
     const res = await callProjectActivity(workspaceId, { projectId: await runTestEffect(fixtureUuid) }, headers)
     const err = toolError(res)
+
     expect(err?.code).toBe('not_found')
     expect(err?.message).toMatch(/not found/iu)
   })
 
   test('returns error when projectId is missing', async () => {
     const { headers, workspaceId } = await seedTestData()
+    // oxlint-disable-next-line rules/no-empty-object -- The missing required projectId must be tested with a valid MCP argument object.
     const res = await callProjectActivity(workspaceId, {}, headers)
+
     expect(toolError(res)?.code).toBe('validation')
   })
 
   test('response shape is flat (no nested objects)', async () => {
     expect.hasAssertions()
+
     const { headers, projectId, userId, workspaceId } = await seedTestData()
     await seedIssue(workspaceId, projectId, userId, { title: 'Flat check' })
 
@@ -337,8 +357,11 @@ describe('handles GET /api/projects/:id/activity (PROJ-245)', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${projectId}/activity`, {
       headers,
     })
+
     expect(res.status).toBe(200)
+
     const events = await readNativeJson(res, JsonListResponse)
+
     expect(events).toStrictEqual([])
   })
 
@@ -349,9 +372,12 @@ describe('handles GET /api/projects/:id/activity (PROJ-245)', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${projectId}/activity`, {
       headers,
     })
+
     expect(res.status).toBe(200)
+
     const events = await readNativeJson(res, ApiResults.apiListProjectActivity)
     const created = events.filter((selectedEvent) => selectedEvent.type === 'issue_created')
+
     expect(created).toHaveLength(1)
     expect(created[0].summary).toBe('REST activity issue')
   })
@@ -366,6 +392,7 @@ describe('handles GET /api/projects/:id/activity (PROJ-245)', () => {
       headers,
     })
     const events = await readNativeJson(res, JsonListResponse)
+
     expect(events).toHaveLength(2)
   })
 
@@ -374,6 +401,7 @@ describe('handles GET /api/projects/:id/activity (PROJ-245)', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${await runTestEffect(fixtureUuid)}/activity`, {
       headers,
     })
+
     expect(res.status).toBe(404)
   })
 })

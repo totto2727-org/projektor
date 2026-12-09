@@ -1,5 +1,5 @@
+import { describe, test, expect } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { describe, test, expect } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -8,7 +8,7 @@ import { runTestEffect } from '#tests/run-effect.ts'
 
 import { seedFlowMetricsFixture } from './flow-metrics-test-fixture.ts'
 import { seedIssue, authHeaders, seedComment } from './helpers.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { readNativeJson, RpcTextResponse, readNativeMcpResultText, parseNativeMcpText } from './response-json.ts'
 
 const scenarios: [title: string, run: () => Promise<void>][] = [
@@ -55,16 +55,14 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       })
       const restBody = await readNativeJson(restRes, ApiResults.apiGetFlowMetrics)
 
-      const mcpRes = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-        body: JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: { projectId }, name: 'get_flow_metrics' },
-        }),
-        headers: authHeaders(token, slug),
-        method: 'POST',
-      })
+      const mcpRes = await fetchNativeApi(
+        `http://localhost/mcp/${workspaceId}`,
+        nativeMcpRequest(
+          'tools/call',
+          { arguments: { projectId }, name: 'get_flow_metrics' },
+          authHeaders(token, slug),
+        ),
+      )
       const mcpJson = await readNativeJson(mcpRes, RpcTextResponse)
       const mcpText = readNativeMcpResultText(mcpJson.result)
       const mcpBody = parseNativeMcpText(mcpText, ApiResults.apiGetFlowMetrics)
@@ -80,6 +78,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const res = await fetchNativeApi('http://localhost/api/projects/does-not-exist/flow-metrics', {
         headers: authHeaders(token, slug),
       })
+
       expect(res.status).toBe(404)
     },
   ],
@@ -107,7 +106,9 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         `http://localhost/api/projects/${projectId}/flow-metrics?since=${since}&until=${until}`,
         { headers: authHeaders(token, slug) },
       )
+
       expect(res.status).toBe(200)
+
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
       expect(metrics.cycleTime.count).toBe(1)
@@ -140,17 +141,15 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
   ],
 
   [
-    'returns null (not NaN/throw) percentiles for a project with zero issues (PROJ-301)',
+    'omits unavailable percentiles for a project with zero issues (PROJ-301)',
     async (): Promise<void> => {
       expect.hasAssertions()
+
       const { getFlowMetrics } = await seedFlowMetricsFixture()
       const metrics = await getFlowMetrics()
 
       Iterable.forEach([metrics.leadTime, metrics.cycleTime, metrics.reviewLatency], (dist) => {
-        expect(dist.count).toBe(0)
-        expect(dist.avg).toBeNull()
-        expect(dist.p50).toBeNull()
-        expect(dist.p90).toBeNull()
+        expect(dist).toStrictEqual({ count: 0 })
       })
     },
   ],
@@ -265,9 +264,11 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
     },
   ],
 ]
+
 describe('flow metrics (PROJ-252)', () => {
   test.for(scenarios)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -35,6 +35,7 @@ describe('active and ended sessions', () => {
       items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
     })
     const withoutBody = await readNativeJson(withoutFlag, withoutBodyShape)
+
     expect(withoutBody.items.some((selectedItem) => selectedItem.id === session.id)).toBe(false)
 
     const withFlag = await listAgents({ slug, token }, { includeStale: 'true' })
@@ -43,6 +44,7 @@ describe('active and ended sessions', () => {
     })
     const withBody = await readNativeJson(withFlag, withBodyShape)
     const item = withBody.items.find((selectedItem) => selectedItem.id === session.id)
+
     expect(item).toBeDefined()
     expect(item?.live).toBe(false)
   })
@@ -64,6 +66,7 @@ describe('active and ended sessions', () => {
       items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
     })
     const withoutBody = await readNativeJson(withoutFlag, withoutBodyShape)
+
     expect(withoutBody.items.some((item) => item.id === session.id)).toBe(false)
 
     const withFlag = await listAgents({ slug, token }, { includeStale: 'true' })
@@ -71,6 +74,7 @@ describe('active and ended sessions', () => {
       items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
     })
     const withBody = await readNativeJson(withFlag, withBodyShape)
+
     expect(withBody.items.some((item) => item.id === session.id)).toBe(false)
   })
 
@@ -83,13 +87,15 @@ describe('active and ended sessions', () => {
       items: Schema.Array(Schema.Struct({ id: Schema.String, live: Schema.Boolean })).pipe(Schema.mutable),
     })
     const body = await readNativeJson(listRes, bodyShape)
+
     expect(body.items.find((item) => item.id === session.id)?.live).toBe(true)
   })
 })
+
 describe('session issue references and project access', () => {
   beforeEach<AgentApiTestContext>(seedAgentContext)
 
-  test<AgentApiTestContext>("carries the linked issue's issueRef; null when unlinked", async ({
+  test<AgentApiTestContext>('includes the issue reference only for a linked session', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Linked' })
@@ -99,14 +105,16 @@ describe('session issue references and project access', () => {
     const unlinkedSession = await readNativeJson(unlinked, IdResponse)
 
     const res = await listAgents({ slug, token })
-    const sessionRef = Schema.Struct({ id: Schema.String, issueRef: Schema.NullOr(Schema.String) })
+    const sessionRef = Schema.Struct({ id: Schema.String, issueRef: Schema.optionalKey(Schema.String) })
     const bodyShape = Schema.Struct({
       items: Schema.Array(sessionRef).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
-    const byId = new Map(body.items.map((item) => [item.id, item.issueRef]))
-    expect(byId.get(linkedSession.id)).toBe(`${projectKey}-${issue.number}`)
-    expect(byId.get(unlinkedSession.id)).toBeNull()
+    const byId = new Map(body.items.map((item) => [item.id, item]))
+
+    expect(byId.get(linkedSession.id)?.issueRef).toBe(`${projectKey}-${issue.number}`)
+    expect(byId.get(unlinkedSession.id)).toBeDefined()
+    expect(byId.get(unlinkedSession.id)).not.toHaveProperty('issueRef')
   })
 
   /*
@@ -132,12 +140,14 @@ describe('session issue references and project access', () => {
     const byKey = await listAgents({ slug, token }, { projectId: projectKey })
     const byKeyBody = await readNativeJson(byKey, sessionListShape)
     const byKeyIds = byKeyBody.items.map((item) => item.id)
+
     expect(byKeyIds).toContain(linkedASession.id)
     expect(byKeyIds).not.toContain(linkedBSession.id)
 
     const byUuid = await listAgents({ slug, token }, { projectId })
     const byUuidBody = await readNativeJson(byUuid, sessionListShape)
     const byUuidIds = byUuidBody.items.map((item) => item.id)
+
     expect(byUuidIds).toContain(linkedASession.id)
     expect(byUuidIds).not.toContain(linkedBSession.id)
   })
@@ -152,10 +162,12 @@ describe('session issue references and project access', () => {
 
     const byKey = await listAgents({ slug, token }, { projectId: 'HIDN' })
     const byKeyBody = await readNativeJson(byKey, ItemsResponse)
+
     expect(byKeyBody.items).toHaveLength(0)
 
     const byUuid = await listAgents({ slug, token }, { projectId: hidden.id })
     const byUuidBody = await readNativeJson(byUuid, ItemsResponse)
+
     expect(byUuidBody.items).toHaveLength(0)
   })
 })

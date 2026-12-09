@@ -1,4 +1,4 @@
-import { Data, Iterable, Predicate, Schema } from 'effect'
+import { Data, Predicate, Schema } from 'effect'
 
 import api, { scheduled } from '#api/worker.ts'
 import type { ApiEnv } from '#types'
@@ -21,19 +21,22 @@ type FixtureEnvironment = ApiEnv &
 
 const isFixtureSetting = Schema.is(Schema.NullOr(Schema.String))
 
-const configuration = function configuration(value: string | undefined): FixtureConfiguration {
-  const parsed: unknown = Predicate.isNullish(value) ? {} : JSON.parse(value)
+const configuration = function configuration(value: string | undefined): FixtureConfiguration | undefined {
+  if (Predicate.isNullish(value)) {
+    return undefined
+  }
+  const parsed: unknown = JSON.parse(value)
   if (!Predicate.isObject(parsed)) {
     throw new FixturePolicyError({ message: 'Invalid native API fixture policy' })
   }
-  const settings: Record<string, string | null> = {}
-  Iterable.forEach(Object.entries(parsed), ([key, item]) => {
-    if (!isFixtureSetting(item)) {
-      throw new FixturePolicyError({ message: `Invalid fixture policy: ${key}` })
-    }
-    settings[key] = item
-  })
-  return settings
+  return Object.fromEntries(
+    Object.entries(parsed).map(([key, item]) => {
+      if (!isFixtureSetting(item)) {
+        throw new FixturePolicyError({ message: `Invalid fixture policy: ${key}` })
+      }
+      return [key, item] as const
+    }),
+  )
 }
 
 /**
@@ -48,13 +51,11 @@ const requestEnvironment = async function requestEnvironment(env: FixtureEnviron
   const core = await env.CORE.fixtureSession(configuration(env.CORE_FIXTURE_CONFIGURATION))
   return { ...env, CORE: core }
 }
-
-// oxlint-disable-next-line import/no-default-export -- Workerd loads the native test API fetch handler from the default export.
 export default {
   async fetch(request: Request, env: FixtureEnvironment, context: ExecutionContext): Promise<Response> {
     return api.fetch(request, await requestEnvironment(env), context)
   },
   async scheduled(controller: ScheduledController, env: FixtureEnvironment, context: ExecutionContext): Promise<void> {
-    return scheduled(controller, await requestEnvironment(env), context)
+    scheduled(controller, await requestEnvironment(env), context)
   },
 } satisfies ExportedHandler<FixtureEnvironment>

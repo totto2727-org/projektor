@@ -1,9 +1,9 @@
+import { afterEach, assert, describe, expect, test, vi } from '@effect/vitest'
 import { Array, Iterable, Predicate } from 'effect'
-import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { seedDefaultCustomFields } from '#commands/custom-fields.ts'
-import { createWorkspace } from '#commands/workspaces.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
+import { initializeWorkspace } from '#commands/workspaces.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
@@ -56,7 +56,10 @@ describe('atomic workspace provisioning', () => {
 
   test('creates ownership and complete default configuration in one batch', async () => {
     const testFixture = fixture()
-    const workspace = await createWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' })
+    const workspace = await runTestEffect(
+      initializeWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' }),
+    )
+
     expect(testFixture.batches()).toBe(1)
     expect(testFixture.count('workspaces')).toBe(1)
     expect(
@@ -69,19 +72,24 @@ describe('atomic workspace provisioning', () => {
       wikiPages: testFixture.count('wiki_pages'),
       indexedPages: testFixture.count('wiki_fts'),
     }).toStrictEqual({ types: 4, statuses: 6, customFields: 1, wikiPages: 4, indexedPages: 1 })
-    await runTestCrypto(seedDefaultCustomFields(testFixture.db, workspace.id))
-    await runTestCrypto(seedDefaultCustomFields(testFixture.db, workspace.id))
+
+    await runTestEffect(seedDefaultCustomFields(testFixture.db, workspace.id))
+    await runTestEffect(seedDefaultCustomFields(testFixture.db, workspace.id))
+
     expect(testFixture.count('custom_field_definitions')).toBe(1)
   })
 
   test('rolls back every earlier seed when a late wiki template fails and permits retry', async () => {
     expect.hasAssertions()
+
     const testFixture = fixture()
     testFixture.sqlite.exec(`CREATE TRIGGER fail_template BEFORE INSERT ON wiki_pages WHEN NEW.is_template=1
       BEGIN SELECT RAISE(ABORT,'template failure'); END;`)
-    await expect(createWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' })).rejects.toThrow(
-      'template failure',
-    )
+
+    await expect(
+      runTestEffect(initializeWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' })),
+    ).rejects.toThrow('template failure')
+
     Iterable.forEach(
       [
         'workspaces',
@@ -97,19 +105,21 @@ describe('atomic workspace provisioning', () => {
       },
     )
     testFixture.sqlite.exec('DROP TRIGGER fail_template')
-    await expect(createWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' })).resolves.toMatchObject(
-      {
-        slug: 'workspace',
-      },
-    )
+
+    await expect(
+      runTestEffect(initializeWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' })),
+    ).resolves.toMatchObject({
+      slug: 'workspace',
+    })
     expect(testFixture.count('workspaces')).toBe(1)
   })
 
   test('does not leave a tenant when its owner does not exist', async () => {
     const testFixture = fixture()
-    await expect(createWorkspace(testFixture.db, 'missing', { name: 'Workspace', slug: 'workspace' })).rejects.toThrow(
-      'FOREIGN KEY constraint failed',
-    )
+
+    await expect(
+      runTestEffect(initializeWorkspace(testFixture.db, 'missing', { name: 'Workspace', slug: 'workspace' })),
+    ).rejects.toThrow('FOREIGN KEY constraint failed')
     expect(testFixture.count('workspaces')).toBe(0)
     expect(testFixture.count('workspace_members')).toBe(0)
   })
