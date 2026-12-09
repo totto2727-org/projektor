@@ -242,5 +242,5 @@ export const listLinksForIssue = Effect.fn('listLinksForIssue')(function* (ctx: 
     }
   }
 
-  return yield* queryLinks(ctx, issueId, visibleProjectPredicate(ctx, schema.projects.id))
+  return yield* queryLinks(ctx, issueId, visibleProjectPredicate(ctx, 'projects.id'))
 })

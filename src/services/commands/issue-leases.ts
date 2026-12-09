@@ -7,7 +7,7 @@ import { ClaimIssueSchema, ReleaseIssueSchema } from '#contracts/inputs/issue-le
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 import { isUniqueConstraintError } from '#services/errors.ts'
-import { liveCutoff, liveSessionConditions } from '#services/issue-lease-queries.ts'
+import { liveCutoff } from '#services/issue-lease-queries.ts'
 
 import { assertIssueAccess } from './access.ts'
 import { assertAgentSessionAccess, resolveAgentSessionId } from './agent-identity.ts'
@@ -24,6 +24,9 @@ const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuid
 
 const DEFAULT_AGENT_WIP_LIMIT = 3
 const NO_ROWS_INSERTED = 0
+
+const liveSessionConditions = (cutoff = liveCutoff()) =>
+  [eq(schema.agentSessions.status, 'active'), gt(schema.agentSessions.lastHeartbeatAt, cutoff)] as const
 
 type IssueLeaseRow = typeof schema.issueLeases.$inferSelect
 type IssueLease = Omit<IssueLeaseRow, 'releasedAt' | 'releaseReason'> & { releasedAt?: number; releaseReason?: string }

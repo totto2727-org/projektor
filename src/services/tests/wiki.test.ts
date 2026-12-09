@@ -1,5 +1,4 @@
 import { onTestFinished, describe, expect, test } from '@effect/vitest'
-import { eq, isNull, or } from 'drizzle-orm'
 import { Result, Schema } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
@@ -8,7 +7,6 @@ import { parseWikiFrontmatter, setWikiFrontmatterFields, stripTemplateFlag } fro
 import { readWikiPage } from '#commands/wiki-page-read.ts'
 import * as apiWiki from '#commands/wiki.ts'
 import { PatchWikiPageInputSchema, UpdatePageSchema, VersionedWikiDraftInputSchema } from '#contracts/inputs/wiki.ts'
-import { schema } from '#db'
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { DataQueryError } from '#services/errors.ts'
 import * as wiki from '#services/wiki.ts'
@@ -68,7 +66,7 @@ describe('pure wiki reads', () => {
 
   test('accepts app-authorized visibility and includes workspace pages only when requested', async () => {
     const { db } = wikiReadFixture()
-    const visibility = or(isNull(schema.wikiPages.projectId), eq(schema.wikiPages.projectId, 'other'))
+    const visibility = { params: ['other'], sql: '(wiki_pages.project_id IS NULL OR wiki_pages.project_id = ?)' }
     const visiblePages = await runTestEffect(wiki.listWikiPages(db, 'wa', { visibility }))
 
     expect(visiblePages.map((page) => page.id)).toStrictEqual(['root'])

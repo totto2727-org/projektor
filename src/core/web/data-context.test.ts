@@ -2,7 +2,6 @@ import { assert, describe, expect, test } from '@effect/vitest'
 import { Iterable, Result } from 'effect'
 
 import { ApiError } from '#contracts/errors.ts'
-import { schema } from '#db'
 import { createTestDatabase } from '@/test/database.ts'
 
 import {
@@ -86,15 +85,15 @@ describe('frontend application data authorization', () => {
 describe('frontend application data authorization (continued)', () => {
   test('keeps role/grant predicate policy in the web app with owner/admin bypass only', () => {
     expect.hasAssertions()
-    expect(visibleProjectPredicate(scope, 'wa', schema.issues.projectId)).toBeDefined()
+    expect(visibleProjectPredicate(scope, 'wa', 'issues.project_id')).toBeDefined()
 
     Iterable.forEach(['owner', 'admin'] as const, (role) => {
       expect(
-        visibleProjectPredicate({ ...scope, workspaces: [{ ...workspace, role }] }, 'wa', schema.issues.projectId),
+        visibleProjectPredicate({ ...scope, workspaces: [{ ...workspace, role }] }, 'wa', 'issues.project_id'),
       ).toBeUndefined()
     })
 
-    expect(() => visibleProjectPredicate(scope, 'other', schema.issues.projectId)).toThrow(
+    expect(() => visibleProjectPredicate(scope, 'other', 'issues.project_id')).toThrow(
       'Selected workspace is not accessible.',
     )
   })

@@ -72,7 +72,7 @@ export const listProjects = Effect.fn('listProjects')(function* (
 ): Effect.fn.Return<Project[], unknown> {
   const parsed = yield* decodeEffectWith(decodeListProjects, opts)
   // PROJ-311: owner/admin share the cached workspace list; others get an uncached per-user set.
-  const visible = visibleProjectPredicate(ctx, schema.projects.id)
+  const visible = visibleProjectPredicate(ctx, 'projects.id')
   const includeArchived = parsed?.includeArchived ?? false
   const options = visible ? { includeArchived, visibility: visible } : { includeArchived }
   const rows =

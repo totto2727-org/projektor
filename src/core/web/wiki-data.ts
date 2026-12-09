@@ -1,7 +1,4 @@
-import { sql } from 'drizzle-orm'
-import type { QueryWithTypings, SQL } from 'drizzle-orm'
-import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
-import { Iterable, Effect, Schema, String, Predicate } from 'effect'
+import { Effect, Iterable, Predicate, Schema, String } from 'effect'
 
 import { sanitizeFtsQuery } from '#commands/sql.ts'
 import { readWikiDraftState } from '#commands/wiki-drafts.ts'
@@ -23,7 +20,7 @@ import {
 } from '#contracts/web-schemas/wiki.ts'
 import { MAX_WIKI_TAG_COUNT, MAX_WIKI_TYPE_LENGTH } from '#contracts/wiki-limits.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { schema } from '#db'
+import type { SqlPredicate } from '#db/reylo.ts'
 import { listAttachments } from '#services/files.ts'
 import * as wikiData from '#services/wiki.ts'
 
@@ -106,19 +103,20 @@ const wikiQueryVisibility = function wikiQueryVisibility(
   scope: RequestScope,
   workspaceId: string,
   projectId: string,
-): Effect.Effect<{ search: QueryWithTypings; linkedWiki: QueryWithTypings | undefined }, ApiError | ScopeError> {
+): Effect.Effect<{ search: SqlPredicate; linkedWiki: SqlPredicate | undefined }, ApiError | ScopeError> {
   return Effect.try({
     catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
     try: () => {
       const search = listedProjectPredicate(scope, workspaceId, {
-        column: sql`p.project_id`,
+        column: 'p.project_id',
         selectedProjectId: projectId,
       })
-      const linkedWiki = visibleProjectPredicate(scope, workspaceId, sql`w.project_id`)
-      const dialect = new SQLiteSyncDialect()
+      const linkedWiki = visibleProjectPredicate(scope, workspaceId, 'w.project_id')
       return {
-        search: dialect.sqlToQuery(sql`(p.project_id IS NULL OR ${search})`),
-        linkedWiki: linkedWiki ? dialect.sqlToQuery(sql`(w.project_id IS NULL OR ${linkedWiki})`) : undefined,
+        linkedWiki: linkedWiki
+          ? { params: linkedWiki.params, sql: `(w.project_id IS NULL OR ${linkedWiki.sql})` }
+          : undefined,
+        search: { params: search.params, sql: `(p.project_id IS NULL OR ${search.sql})` },
       }
     },
   })
@@ -184,16 +182,16 @@ const wikiPageVisibility = function wikiPageVisibility(
   scope: RequestScope,
   workspaceId: string,
   projectId: string,
-): Effect.Effect<SQL, ApiError | ScopeError> {
+): Effect.Effect<SqlPredicate, ApiError | ScopeError> {
   return Effect.try({
     catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
     try: () => {
       if (projectId) {
         requireDataProject(scope, projectId, workspaceId)
       }
-      const column = schema.wikiPages.projectId
+      const column = 'wiki_pages.project_id'
       const predicate = listedProjectPredicate(scope, workspaceId, { column, selectedProjectId: projectId })
-      return sql`(${column} IS NULL OR ${predicate})`
+      return { params: predicate.params, sql: `(${column} IS NULL OR ${predicate.sql})` }
     },
   })
 }
@@ -253,9 +251,9 @@ interface WikiReadContext {
   db: ReturnType<typeof requireDataDatabase>
   route: ReturnType<typeof wikiRouteInput>
   projectId: string
-  visibility: SQL
+  visibility: SqlPredicate
   now: number
-  options: { projectId?: string; includeWorkspacePages?: boolean; visibility: SQL }
+  options: { projectId?: string; includeWorkspacePages?: boolean; visibility: SqlPredicate }
   filters: Effect.Success<ReturnType<typeof readWikiFilters>>
 }
 const wikiReadContext = function wikiReadContext(

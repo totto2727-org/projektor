@@ -4,7 +4,7 @@ import { String, Array, Iterable, Predicate } from 'effect'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
-import { FILE_CLAIM_COLUMNS, readFileClaim } from '#services/file-claim-queries.ts'
+import { readFileClaim } from '#services/file-claim-queries.ts'
 import type { FileClaim, ReleasedClaim } from '#services/file-claim-queries.ts'
 
 import { assertIssueAccess, assertProjectAccess } from './access.ts'
@@ -14,6 +14,15 @@ import { prepareQuery, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 type ProjectClaim = FileClaim & { projectId: string }
+
+const FILE_CLAIM_COLUMNS = {
+  id: schema.issueFileClaims.id,
+  workspaceId: schema.issueFileClaims.workspaceId,
+  issueId: schema.issueFileClaims.issueId,
+  agentId: schema.issueFileClaims.agentId,
+  path: schema.issueFileClaims.path,
+  claimedAt: schema.issueFileClaims.claimedAt,
+}
 
 // Single-param-per-item IN-list chunk size for id-keyed UPDATEs, mirroring services/sql.ts.
 const ID_CHUNK_SIZE = 90

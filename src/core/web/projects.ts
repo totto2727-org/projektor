@@ -1,4 +1,3 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
 import type { Types } from 'effect'
 import { Array, DateTime, Effect, Predicate } from 'effect'
 
@@ -17,11 +16,11 @@ import {
 import type { Project, RecentIssue } from '#contracts/web-schemas/projects.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { drizzle, schema } from '#db'
-import { queryEffect } from '#services/errors.ts'
+import { runDynamicD1All } from '#db/reylo.ts'
 import type { DataQueryError } from '#services/errors.ts'
 import { getFlowMetrics } from '#services/flow-metrics.ts'
 import { findProjectById } from '#services/projects.ts'
+import type { Project as StoredProject } from '#services/projects.ts'
 import type { WikiListOptions } from '#services/wiki.ts'
 import { listWikiPages } from '#services/wiki.ts'
 
@@ -58,12 +57,15 @@ interface RecentProjectIssueOptions {
   scope: RequestScope
 }
 
-type RecentProjectIssueRow = Pick<typeof schema.issues.$inferSelect, 'id' | 'number' | 'title'> & {
-  project_key: typeof schema.projects.$inferSelect.key | null
-  status_name: typeof schema.taskStatuses.$inferSelect.name | null
-  status_key: typeof schema.taskStatuses.$inferSelect.key | null
-  status_category: typeof schema.taskStatuses.$inferSelect.category | null
-  updated_at: typeof schema.issues.$inferSelect.updatedAt
+interface RecentProjectIssueRow {
+  id: string
+  number: number
+  title: string
+  project_key: string | null
+  status_name: string | null
+  status_key: string | null
+  status_category: string | null
+  updated_at: number
 }
 
 const projectForBrowser = function projectForBrowser({
@@ -76,7 +78,7 @@ const projectForBrowser = function projectForBrowser({
   workspaceId,
   createdAt,
   updatedAt,
-}: typeof schema.projects.$inferSelect): Project {
+}: StoredProject): Project {
   return {
     id,
     name,
@@ -137,33 +139,32 @@ const listRecentProjectIssues = function listRecentProjectIssues(
   db: CoreEnvironment['DB'],
   { workspaceId, projectId, scope }: RecentProjectIssueOptions,
 ): Effect.Effect<RecentIssue[], DataQueryError> {
-  const orm = drizzle(db, { schema })
-  return queryEffect('recently-updated-project-issues', async () =>
-    orm
-      .select({
-        id: schema.issues.id,
-        number: schema.issues.number,
-        title: schema.issues.title,
-        project_key: schema.projects.key,
-        status_name: schema.taskStatuses.name,
-        status_key: schema.taskStatuses.key,
-        status_category: schema.taskStatuses.category,
-        updated_at: schema.issues.updatedAt,
-      })
-      .from(schema.issues)
-      .leftJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-      .leftJoin(schema.taskStatuses, eq(schema.issues.statusId, schema.taskStatuses.id))
-      .where(
-        and(
-          eq(schema.issues.workspaceId, workspaceId),
-          eq(schema.issues.projectId, projectId),
-          visibleProjectPredicate(scope, workspaceId, schema.issues.projectId),
-        ),
-      )
-      .orderBy(desc(schema.issues.updatedAt), desc(schema.issues.id))
-      .limit(RECENT_PROJECT_ITEM_LIMIT)
-      .all(),
-  ).pipe(Effect.map((rows) => rows.map((row) => recentIssueForBrowser(row))))
+  const vis = visibleProjectPredicate(scope, workspaceId, 'issues.project_id')
+  const clauses = ['issues.workspace_id = ?', 'issues.project_id = ?']
+  const params: unknown[] = [workspaceId, projectId]
+  if (vis) {
+    clauses.push(`(${vis.sql})`)
+    params.push(...vis.params)
+  }
+  params.push(RECENT_PROJECT_ITEM_LIMIT)
+  return runDynamicD1All<RecentProjectIssueRow>(db, 'recently-updated-project-issues', {
+    params,
+    sql: `SELECT
+      issues.id,
+      issues.number,
+      issues.title,
+      projects.key AS project_key,
+      task_statuses.name AS status_name,
+      task_statuses.key AS status_key,
+      task_statuses.category AS status_category,
+      issues.updated_at
+    FROM issues
+    LEFT JOIN projects ON issues.project_id = projects.id
+    LEFT JOIN task_statuses ON issues.status_id = task_statuses.id
+    WHERE ${clauses.join(' AND ')}
+    ORDER BY issues.updated_at DESC, issues.id DESC
+    LIMIT ?`,
+  }).pipe(Effect.map((rows) => rows.map((row) => recentIssueForBrowser(row))))
 }
 
 export const makeProjectHandlers = <R>(
@@ -197,7 +198,7 @@ export const makeProjectHandlers = <R>(
                 listRecentProjectIssues(env.DB, { workspaceId, projectId, scope }),
                 listRecentProjectWikiPages(env.DB, workspaceId, {
                   projectId,
-                  visibility: visibleProjectPredicate(scope, workspaceId, sql`wiki_pages.project_id`),
+                  visibility: visibleProjectPredicate(scope, workspaceId, 'wiki_pages.project_id'),
                 }),
                 getFlowMetrics(env.DB, workspaceId, { projectId, ...sixWeekRange(), granularity: 'week' }),
               ],

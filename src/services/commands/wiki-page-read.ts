@@ -1,5 +1,4 @@
 import { and, eq, isNull } from 'drizzle-orm'
-import type { SQL } from 'drizzle-orm'
 import { Array, Effect, Iterable, Predicate, Schema, String, identity } from 'effect'
 
 import { decodeEffectWith, decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
@@ -17,6 +16,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
 import type { WikiFreshness } from '#contracts/wiki-freshness.ts'
 import { drizzle, schema } from '#db'
+import type { SqlPredicate } from '#db/reylo.ts'
 import * as wikiData from '#services/wiki.ts'
 
 import { hasProjectAccess, visibleProjectOrWorkspacePredicate, visibleProjectSqlFragment } from './access.ts'
@@ -63,8 +63,8 @@ type WikiRevisionList = Effect.Success<ReturnType<typeof wikiData.listWikiRevisi
 
 type WikiRevisionRead = NonNullable<Effect.Success<ReturnType<typeof wikiData.getWikiRevision>>>
 // The app composes its authorization policy, including workspace-level pages.
-export const wikiReadVisibility = function wikiReadVisibility(ctx: ServiceCtx): SQL | undefined {
-  return visibleProjectOrWorkspacePredicate(ctx, schema.wikiPages.projectId)
+export const wikiReadVisibility = function wikiReadVisibility(ctx: ServiceCtx): SqlPredicate | undefined {
+  return visibleProjectOrWorkspacePredicate(ctx, 'wiki_pages.project_id')
 }
 
 const decodeListPages = Schema.decodeUnknownResult(ListPagesInputSchema)

@@ -1,5 +1,4 @@
 import { assert, onTestFinished, describe, expect, test, vi } from '@effect/vitest'
-import { eq } from 'drizzle-orm'
 import { Iterable, Effect } from 'effect'
 
 import { NotFoundError, ValidationError } from '#commands/errors.ts'
@@ -8,7 +7,6 @@ import type { ServiceCtx } from '#commands/types.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { coreReply } from '#core/contract.ts'
-import { schema } from '#db'
 import { readMigration } from '#db/test/helpers.ts'
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { listComments } from '#services/comments.ts'
@@ -96,7 +94,7 @@ describe('issue and related pure data queries', () => {
 
   test('preserves pagination tie-break, body omission and optional fields and rollups', async () => {
     const { db } = await seedDatabase()
-    const visibility = eq(schema.issues.projectId, 'pa')
+    const visibility = { params: ['pa'], sql: 'issues.project_id = ?' }
     const page = await runTestEffect(issues.listIssues(db, 'wa', { limit: 1, includeRollups: true, visibility }))
     const [issue] = page.items
 
@@ -118,7 +116,7 @@ describe('issue and related pure data queries', () => {
 
   test('projects body and custom fields on the next page and skips its total', async () => {
     const { db } = await seedDatabase()
-    const visibility = eq(schema.issues.projectId, 'pa')
+    const visibility = { params: ['pa'], sql: 'issues.project_id = ?' }
     const next = await runTestEffect(
       issues.listIssues(db, 'wa', { limit: 1, cursor: { createdAt: 100, id: 'i2' }, includeBody: true, visibility }),
     )
@@ -322,7 +320,7 @@ describe('issue filters, references and associations', () => {
       issues.getIssuesBatch(db, 'wa', {
         refs: ['A-02', 'A-999', 'H-1'],
         ids: ['i1', 'i2', 'other'],
-        visibility: eq(schema.issues.projectId, 'pa'),
+        visibility: { params: ['pa'], sql: 'issues.project_id = ?' },
       }),
     )
 
@@ -440,7 +438,7 @@ describe('issue query limits and failure handling', () => {
     const all = await runTestEffect(listCustomFieldDefs(db, 'wa'))
     const selected = await runTestEffect(listCustomFieldDefs(db, 'wa', { projectId: 'pa' }))
     const visible = await runTestEffect(
-      listCustomFieldDefs(db, 'wa', { visibility: eq(schema.customFieldDefinitions.projectId, 'pa') }),
+      listCustomFieldDefs(db, 'wa', { visibility: { params: ['pa'], sql: 'custom_field_definitions.project_id = ?' } }),
     )
 
     expect(all.map((field) => field.key)).toStrictEqual(['size', 'visible', 'hidden'])
@@ -477,15 +475,15 @@ describe('issue query limits and failure handling (continued)', () => {
     const { sqlite, db } = await seedDatabase()
     const ids = Array.from({ length: 195 }, (_value, index) => `missing-${index}`)
     const inputs = [...ids, 'i1']
-    const batches = vi.spyOn(db, 'batch')
+    const prepares = vi.spyOn(db, 'prepare')
     const fields = await runTestEffect(batchLoadCustomFields(db, 'wa', inputs))
 
     expect({
-      calls: batches.mock.calls.map(([statements]) => statements.length),
+      reads: prepares.mock.calls.length,
       values: fields.i1.map((field) => field.value),
-    }).toStrictEqual({ calls: [3], values: ['10'] })
+    }).toStrictEqual({ reads: 1, values: ['10'] })
 
-    const prepares = vi.spyOn(db, 'prepare')
+    prepares.mockClear()
     const rollups = await runTestEffect(issues.getChildRollups(db, 'wa', inputs))
 
     expect({

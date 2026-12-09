@@ -1,9 +1,10 @@
-import { and, sql } from 'drizzle-orm'
-import { Array, Predicate, Effect } from 'effect'
+import { Array, Effect, Predicate } from 'effect'
 
 import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { andPredicates } from '#db/reylo.ts'
+import type { SqlPredicate } from '#db/reylo.ts'
 import { listProjects } from '#services/projects.ts'
 import * as wikiData from '#services/wiki.ts'
 
@@ -25,7 +26,7 @@ interface AuthorizedWikiPage {
 const requireVisibleWikiProject = function requireVisibleWikiProject(
   db: WikiDatabase,
   workspaceId: string,
-  visibility: ReturnType<typeof and>,
+  visibility: SqlPredicate | undefined,
 ): Effect.Effect<void, ApiError | ScopeError> {
   return Effect.gen(function* () {
     const projects = yield* listProjects(db, workspaceId, { includeArchived: true, visibility }).pipe(
@@ -70,7 +71,10 @@ export const readAuthorizedWikiPage = function readAuthorizedWikiPage(
         const visibility = yield* Effect.try({
           catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
           try: () =>
-            and(sql`projects.id = ${projectId}`, visibleProjectPredicate(scope, workspace.id, sql`projects.id`)),
+            andPredicates(
+              { params: [projectId], sql: 'projects.id = ?' },
+              visibleProjectPredicate(scope, workspace.id, 'projects.id'),
+            ),
         })
         yield* requireVisibleWikiProject(db, workspace.id, visibility)
       }

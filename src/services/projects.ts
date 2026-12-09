@@ -1,28 +1,34 @@
-import { and, asc, eq, isNull } from 'drizzle-orm'
-import type { Effect } from 'effect'
+import { Effect } from 'effect'
 
-import { drizzle, schema } from '#db'
+import { d1Queries, runDynamicD1All } from '#db/reylo.ts'
+import type { SqlPredicate } from '#db/reylo.ts'
 
-import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
+import findProjectByIdSql from './sql/find-project-by-id.sql'
+import findProjectBySlugSql from './sql/find-project-by-slug.sql'
+import findProjectIdByKeySql from './sql/find-project-id-by-key.sql'
 import type { Project, ProjectListOptions, ProjectSummary, ProjectSummaryVisibility } from './types.ts'
 
 export type { Project, ProjectListOptions, ProjectSummary, ProjectSummaryVisibility } from './types.ts'
 
-/**
- * Trusted application policy for project catalogs across workspace memberships.
- * The generic summary query still applies membership and archive filtering itself.
- *
- * @param {string} userId The authenticated user whose project grants are visible.
- * @returns {ProjectSummaryVisibility} The bound owner/admin and group-grant predicate.
- */
+const PROJECT_SELECT_COLUMNS = `id,
+  workspace_id AS workspaceId,
+  name,
+  key,
+  slug,
+  description,
+  archived_at AS archivedAt,
+  agent_wip_limit AS agentWipLimit,
+  created_at AS createdAt,
+  updated_at AS updatedAt`
+
 export const projectSummaryVisibility = function projectSummaryVisibility(userId: string): ProjectSummaryVisibility {
   return {
+    bindings: [userId],
     sql: `wm.role IN ('owner','admin') OR EXISTS (
       SELECT 1 FROM user_group_members ugm
       JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
       WHERE ugm.user_id = ? AND gpg.project_id = p.id)`,
-    bindings: [userId],
   }
 }
 
@@ -31,21 +37,20 @@ export const listProjects = function listProjects(
   workspaceId: string,
   opts?: ProjectListOptions,
 ): Effect.Effect<Project[], DataQueryError> {
-  return queryEffect('listProjects', () => {
-    const orm = drizzle(db, { schema })
-    const conditions = [eq(schema.projects.workspaceId, workspaceId)]
-    if (opts?.visibility) {
-      conditions.push(opts.visibility)
-    }
-    if (opts?.includeArchived !== true) {
-      conditions.push(isNull(schema.projects.archivedAt))
-    }
-    return orm
-      .select()
-      .from(schema.projects)
-      .where(and(...conditions))
-      .orderBy(asc(schema.projects.name))
-  })
+  const clauses = ['projects.workspace_id = ?']
+  const params: unknown[] = [workspaceId]
+  if (opts?.visibility) {
+    clauses.push(`(${opts.visibility.sql})`)
+    params.push(...opts.visibility.params)
+  }
+  if (opts?.includeArchived !== true) {
+    clauses.push('projects.archived_at IS NULL')
+  }
+  const statement: SqlPredicate = {
+    params,
+    sql: `SELECT ${PROJECT_SELECT_COLUMNS} FROM projects WHERE ${clauses.join(' AND ')} ORDER BY projects.name ASC`,
+  }
+  return runDynamicD1All<Project>(db, 'listProjects', statement)
 }
 
 export const findProjectById = function findProjectById(
@@ -53,13 +58,9 @@ export const findProjectById = function findProjectById(
   workspaceId: string,
   id: string,
 ): Effect.Effect<Project | undefined, DataQueryError> {
-  return queryEffect('findProjectById', async () =>
-    drizzle(db, { schema })
-      .select()
-      .from(schema.projects)
-      .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, workspaceId)))
-      .get(),
-  )
+  return d1Queries(db)
+    .run('findProjectById', findProjectByIdSql, { id, workspaceId })
+    .pipe(Effect.map((row) => row ?? undefined))
 }
 
 export const findProjectBySlug = function findProjectBySlug(
@@ -67,13 +68,9 @@ export const findProjectBySlug = function findProjectBySlug(
   workspaceId: string,
   slug: string,
 ): Effect.Effect<Project | undefined, DataQueryError> {
-  return queryEffect('findProjectBySlug', async () =>
-    drizzle(db, { schema })
-      .select()
-      .from(schema.projects)
-      .where(and(eq(schema.projects.slug, slug), eq(schema.projects.workspaceId, workspaceId)))
-      .get(),
-  )
+  return d1Queries(db)
+    .run('findProjectBySlug', findProjectBySlugSql, { slug, workspaceId })
+    .pipe(Effect.map((row) => row ?? undefined))
 }
 
 export const findProjectIdByKey = function findProjectIdByKey(
@@ -81,13 +78,9 @@ export const findProjectIdByKey = function findProjectIdByKey(
   workspaceId: string,
   key: string,
 ): Effect.Effect<{ id: string } | undefined, DataQueryError> {
-  return queryEffect('findProjectIdByKey', async () =>
-    drizzle(db, { schema })
-      .select({ id: schema.projects.id })
-      .from(schema.projects)
-      .where(and(eq(schema.projects.key, key), eq(schema.projects.workspaceId, workspaceId)))
-      .get(),
-  )
+  return d1Queries(db)
+    .run('findProjectIdByKey', findProjectIdByKeySql, { key, workspaceId })
+    .pipe(Effect.map((row) => row ?? undefined))
 }
 
 export const listProjectSummaries = function listProjectSummaries(
@@ -98,9 +91,9 @@ export const listProjectSummaries = function listProjectSummaries(
     includeArchived = false,
   }: Pick<ProjectListOptions, 'includeArchived'> & { visibility: ProjectSummaryVisibility },
 ): Effect.Effect<ProjectSummary[], DataQueryError> {
-  return queryEffect('listProjectSummaries', async () => {
-    const rows = await db
-      .prepare(`SELECT
+  const statement: SqlPredicate = {
+    params: [userId, ...visibility.bindings],
+    sql: `SELECT
         p.id,
         p.name,
         p.key,
@@ -125,9 +118,7 @@ export const listProjectSummaries = function listProjectSummaries(
         ${includeArchived ? '' : 'AND p.archived_at IS NULL'}
       GROUP BY p.id, p.name, p.key, p.slug, p.description, p.archived_at, p.created_at, p.updated_at,
                w.id, w.name, w.slug
-      ORDER BY w.slug, p.name`)
-      .bind(userId, ...visibility.bindings)
-      .all<ProjectSummary>()
-    return rows.results
-  })
+      ORDER BY w.slug, p.name`,
+  }
+  return runDynamicD1All<ProjectSummary>(db, 'listProjectSummaries', statement)
 }

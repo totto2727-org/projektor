@@ -179,7 +179,7 @@ const resolveModule = Effect.fn('coreBoundary.resolveModule')(function* (
   if (Predicate.isNullish(target) || String.isEmpty(target)) {
     return Option.none()
   }
-  if (/\.(?:css|json|svg|png|webp|woff2)$/u.test(target)) {
+  if (/\.(?:css|json|png|sql|svg|webp|woff2)$/u.test(target)) {
     const fs = yield* FileSystem.FileSystem
     if (yield* fs.exists(target).pipe(Effect.orElseSucceed(() => false))) {
       return Option.none()

@@ -1,8 +1,6 @@
 import { onTestFinished, describe, expect, test, vi } from '@effect/vitest'
-import { eq } from 'drizzle-orm'
 import { Effect, Function } from 'effect'
 
-import { schema } from '#db'
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import {
   DataQueryError,
@@ -70,7 +68,7 @@ describe('project/workspace pure queries', () => {
 
     const visibleProjects = await runTestEffect(
       listProjects(db, 'wa', {
-        visibility: eq(schema.projects.id, 'p1'),
+        visibility: { params: ['p1'], sql: 'projects.id = ?' },
       }),
     )
 

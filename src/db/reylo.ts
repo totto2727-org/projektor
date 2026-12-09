@@ -1,6 +1,6 @@
 import type { ParamsArg, StandardQueryV1 } from '@totto2727/reylo'
 import * as QueryEffect from '@totto2727/reylo/effect'
-import { Effect, Layer } from 'effect'
+import { Array, Effect, Layer, Predicate } from 'effect'
 
 import { DataQueryError } from '#services/errors.ts'
 
@@ -8,6 +8,33 @@ import { DataQueryError } from '#services/errors.ts'
 export const SQL_NULL = null
 
 export const sqlNullable = <T>(value: T | null | undefined): T | null => value ?? SQL_NULL
+
+export type SqlPredicate = Readonly<{
+  sql: string
+  params: unknown[]
+}>
+
+export const andPredicates = (...predicates: (SqlPredicate | undefined)[]): SqlPredicate | undefined => {
+  const present = predicates.filter((predicate) => Predicate.isNotNullish(predicate))
+  if (Array.isArrayEmpty(present)) {
+    return undefined
+  }
+  return {
+    params: present.flatMap((predicate) => predicate.params),
+    sql: present.map((predicate) => `(${predicate.sql})`).join(' AND '),
+  }
+}
+
+export const orPredicates = (...predicates: (SqlPredicate | undefined)[]): SqlPredicate | undefined => {
+  const present = predicates.filter((predicate) => Predicate.isNotNullish(predicate))
+  if (Array.isArrayEmpty(present)) {
+    return undefined
+  }
+  return {
+    params: present.flatMap((predicate) => predicate.params),
+    sql: present.map((predicate) => `(${predicate.sql})`).join(' OR '),
+  }
+}
 
 export const d1QueryExecutorLayer = (db: D1Database): Layer.Layer<QueryEffect.QueryExecutor> =>
   Layer.succeed(
@@ -45,6 +72,54 @@ export const executeD1Batch = (
   Effect.tryPromise({
     catch: (cause) => new DataQueryError({ cause, operation }),
     try: async () => db.batch([...statements]),
+  })
+
+const toPlainRow = <Row>(row: Row): Row => ({ ...row })
+
+export const runDynamicD1All = <Row>(
+  db: D1Database,
+  operation: string,
+  statement: SqlPredicate,
+): Effect.Effect<Row[], DataQueryError> =>
+  Effect.tryPromise({
+    catch: (cause) => new DataQueryError({ cause, operation }),
+    try: async () => {
+      const result = await db
+        .prepare(statement.sql)
+        .bind(...statement.params)
+        .all<Row>()
+      return result.results.map((row) => toPlainRow(row))
+    },
+  })
+
+export const runDynamicD1First = <Row>(
+  db: D1Database,
+  operation: string,
+  statement: SqlPredicate,
+): Effect.Effect<Row | undefined, DataQueryError> =>
+  Effect.tryPromise({
+    catch: (cause) => new DataQueryError({ cause, operation }),
+    try: async () => {
+      const row = await db
+        .prepare(statement.sql)
+        .bind(...statement.params)
+        .first<Row>()
+      return row === SQL_NULL ? undefined : toPlainRow(row)
+    },
+  })
+
+export const runDynamicD1Run = (
+  db: D1Database,
+  operation: string,
+  statement: SqlPredicate,
+): Effect.Effect<D1Result, DataQueryError> =>
+  Effect.tryPromise({
+    catch: (cause) => new DataQueryError({ cause, operation }),
+    try: async () =>
+      db
+        .prepare(statement.sql)
+        .bind(...statement.params)
+        .run(),
   })
 
 export type D1QueryRunner = Readonly<{

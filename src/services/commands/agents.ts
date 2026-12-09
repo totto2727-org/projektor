@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { Array, Effect, Predicate, Schema, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
@@ -15,6 +15,8 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { agentSessionHeartbeatCutoff, currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
+import { runDynamicD1All } from '#db/reylo.ts'
+import type { SqlPredicate } from '#db/reylo.ts'
 
 import { assertIssueAccess, visibleProjectPredicate } from './access.ts'
 import { agentSessionCredential, assertAgentSessionAccess, resolveAgentSessionId } from './agent-identity.ts'
@@ -336,6 +338,56 @@ export const finishWork = Effect.fn('finishWork')(function* (
  * @returns {Effect.Effect<{ items: ActiveAgent[] }, unknown>} The visible agent sessions.
  * Visible active sessions with current liveness and issue references.
  */
+const buildActiveAgentsQuery = (
+  ctx: ServiceCtx,
+  {
+    cutoff,
+    includeStale,
+    issueId,
+    projectId,
+  }: Readonly<{ cutoff: number; includeStale?: boolean; issueId?: string; projectId?: string }>,
+): SqlPredicate => {
+  const clauses = ['agent_sessions.workspace_id = ?', "agent_sessions.status = 'active'"]
+  const params: unknown[] = [ctx.workspaceId]
+  if (includeStale !== true) {
+    clauses.push('agent_sessions.last_heartbeat_at > ?')
+    params.push(cutoff)
+  }
+  if (isNonEmptyText(issueId)) {
+    clauses.push('agent_sessions.issue_id = ?')
+    params.push(issueId)
+  }
+  if (isNonEmptyText(projectId)) {
+    clauses.push('issues.project_id = ?')
+    params.push(projectId)
+  }
+  const vis = visibleProjectPredicate(ctx, 'issues.project_id')
+  if (vis) {
+    clauses.push(`(agent_sessions.issue_id IS NULL OR (${vis.sql}))`)
+    params.push(...vis.params)
+  }
+  return {
+    params: [ctx.workspaceId, ...params],
+    sql: `SELECT
+      agent_sessions.id,
+      agent_sessions.workspace_id AS workspaceId,
+      agent_sessions.issue_id AS issueId,
+      agent_sessions.token_id AS tokenId,
+      agent_sessions.name,
+      agent_sessions.status,
+      agent_sessions.started_at AS startedAt,
+      agent_sessions.last_heartbeat_at AS lastHeartbeatAt,
+      agent_sessions.ended_at AS endedAt,
+      projects.key AS projectKey,
+      issues.number AS issueNumber
+    FROM agent_sessions
+    LEFT JOIN issues ON agent_sessions.issue_id = issues.id AND issues.workspace_id = ?
+    LEFT JOIN projects ON issues.project_id = projects.id
+    WHERE ${clauses.join(' AND ')}
+    ORDER BY agent_sessions.started_at DESC`,
+  }
+}
+
 export const listActiveAgents = Effect.fn('listActiveAgents')(function* (
   ctx: ServiceCtx,
   raw: unknown,
@@ -344,58 +396,11 @@ export const listActiveAgents = Effect.fn('listActiveAgents')(function* (
   const { issueId, includeStale } = data
   const projectId = isNonEmptyText(data.projectId) ? yield* resolveVisibleProject(ctx, data.projectId) : undefined
 
-  const orm = drizzle(ctx.db, { schema })
   const cutoff = agentSessionHeartbeatCutoff()
-
-  /*
-   * `status='active'` is unconditional — an ended session is never returned, whether or
-   * not includeStale is set. includeStale only lifts the heartbeat-freshness check below.
-   */
-  const conditions = [eq(schema.agentSessions.workspaceId, ctx.workspaceId), eq(schema.agentSessions.status, 'active')]
-  if (includeStale !== true) {
-    conditions.push(gt(schema.agentSessions.lastHeartbeatAt, cutoff))
-  }
-
-  if (isNonEmptyText(issueId)) {
-    conditions.push(eq(schema.agentSessions.issueId, issueId))
-  }
-  /*
-   * PROJ-932: a session with no issue link has no project to check, so it's excluded
-   * once a projectId filter is given (see the list_active_agents tool description).
-   */
-  if (isNonEmptyText(projectId)) {
-    conditions.push(eq(schema.issues.projectId, projectId))
-  }
-
-  /*
-   * PROJ-316: a non-admin member only sees agents working an issue in a project
-   * they can access. Agents not tied to any issue carry no project, so they stay
-   * workspace-visible. Owner/admin (predicate undefined) see every agent. The LEFT
-   * JOIN to issues below lets the predicate take the joined project id column
-   * directly instead of a correlated subquery.
-   */
-  const vis = visibleProjectPredicate(ctx, schema.issues.projectId)
-  if (vis) {
-    conditions.push(or(isNull(schema.agentSessions.issueId), vis) ?? vis)
-  }
-
-  const rows = yield* Effect.promise(async () =>
-    orm
-      .select({
-        ...AGENT_SESSION_COLUMNS,
-        ...fieldsInOrder([
-          ['projectKey', schema.projects.key],
-          ['issueNumber', schema.issues.number],
-        ]),
-      })
-      .from(schema.agentSessions)
-      .leftJoin(
-        schema.issues,
-        and(eq(schema.agentSessions.issueId, schema.issues.id), eq(schema.issues.workspaceId, ctx.workspaceId)),
-      )
-      .leftJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-      .where(and(...conditions))
-      .orderBy(desc(schema.agentSessions.startedAt)),
+  const rows = yield* runDynamicD1All<AgentSessionRow & { projectKey: string | null; issueNumber: number | null }>(
+    ctx.db,
+    'listActiveAgents',
+    buildActiveAgentsQuery(ctx, { cutoff, includeStale, issueId, projectId }),
   )
 
   const items = rows.map(({ projectKey, issueNumber, ...session }): ActiveAgent => {

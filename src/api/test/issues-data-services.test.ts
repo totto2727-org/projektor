@@ -1,10 +1,8 @@
 import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
-import { eq } from 'drizzle-orm'
 import { Predicate } from 'effect'
 import type { Effect, Schema } from 'effect'
 
 import { ApiResults } from '#contracts/api-results.ts'
-import { schema } from '#db'
 import * as queries from '#services'
 import { searchIssues } from '#services/issue-search.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -162,7 +160,7 @@ describe('shared issue queries over the API D1 pool', () => {
       queries.listIssues(env.DB, scenario.fixture.workspaceId, {
         limit: 30,
         customField: { id: field.id, op: 'gte', value: '5' },
-        visibility: eq(schema.issues.projectId, scenario.fixture.projectId),
+        visibility: { params: [scenario.fixture.projectId], sql: 'issues.project_id = ?' },
       }),
     )
 

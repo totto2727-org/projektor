@@ -331,7 +331,7 @@ export const claimFiles = Effect.fn('claimFiles')(function* (
 
   // Pre-check all paths for active claims — all-or-nothing on conflict.
   const now = currentEpochSeconds()
-  const claimsByPath = yield* Effect.promise(async () => loadActiveClaimsByPath(ctx, paths, now))
+  const claimsByPath = yield* loadActiveClaimsByPath(ctx, paths, now)
 
   yield* Effect.promise(async () => authorizeClaimHolders(ctx, claimsByPath, force))
 
@@ -431,7 +431,7 @@ export const listFileClaims = Effect.fn('listFileClaims')(function* (ctx: Servic
   const data = yield* decodeEffectWith(decodeListFileClaims, raw)
   const { issueId, path, includeStale } = data
   const projectId = isNonEmptyText(data.projectId) ? yield* resolveVisibleProject(ctx, data.projectId) : undefined
-  return yield* Effect.promise(async () => listFileClaimsQuery(ctx, { issueId, path, includeStale, projectId }))
+  return yield* listFileClaimsQuery(ctx, { includeStale, issueId, path, projectId })
 })
 
 export const releaseFiles = Effect.fn('releaseFiles')(function* (

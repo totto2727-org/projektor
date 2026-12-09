@@ -8,7 +8,7 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { agentSessionHeartbeatCutoff } from '#contracts/time.ts'
 import { issuePath } from '#contracts/urls.ts'
-import { schema, SQLITE_TRUE } from '#db'
+import { SQLITE_TRUE } from '#db'
 import { searchIssues as searchIssueRows } from '#services/issue-search.ts'
 import type { IssueSearchRow } from '#services/issue-search.ts'
 import * as issueQueries from '#services/issues.ts'
@@ -70,7 +70,7 @@ export const listIssues = Effect.fn('listIssues')(function* (
   const page = yield* issueQueries.listIssues(ctx.db, ctx.workspaceId, {
     ...filters,
     customField: field ? { id: field.id, op: filters.cfOp, value: filters.cfValue } : undefined,
-    visibility: visibleProjectPredicate(ctx, schema.issues.projectId),
+    visibility: visibleProjectPredicate(ctx, 'issues.project_id'),
   })
   return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
 })

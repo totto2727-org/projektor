@@ -1,10 +1,9 @@
-import { and, countDistinct, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
-import { Array, Effect, Predicate, Schema, String, identity } from 'effect'
+import { Array, Effect, Predicate, Schema, String } from 'effect'
 
 import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ListBrokenWikiLinksInputSchema } from '#contracts/inputs/wiki.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
-import { drizzle, schema } from '#db'
+import { runDynamicD1All } from '#db/reylo.ts'
 
 import {
   hasProjectAccess,
@@ -12,6 +11,7 @@ import {
   visibleProjectOrWorkspacePredicate,
   visibleProjectPredicate,
 } from './access.ts'
+import listBacklinksForPageSql from './sql/list-backlinks-for-page.sql'
 import type { ServiceCtx } from './types.ts'
 import { linkTargetSet } from './wiki-link-index.ts'
 
@@ -19,11 +19,6 @@ const NO_BACKLINK_SOURCES = 0
 const MISSING_SNIPPET_MATCH = -1
 const SNIPPET_START_OFFSET = 0
 
-/*
- * PROJ-485: count of distinct pages that link to any page in `pageIds`, for delete
- * warnings ("N pages link here"). Must be read BEFORE the delete runs — target_page_id
- * is ON DELETE SET NULL, so the count would read as 0 afterwards.
- */
 export const countBacklinkSources = async function countBacklinkSources(
   ctx: ServiceCtx,
   pageIds: string[],
@@ -31,34 +26,30 @@ export const countBacklinkSources = async function countBacklinkSources(
   if (Array.isArrayEmpty(pageIds)) {
     return NO_BACKLINK_SOURCES
   }
-  const orm = drizzle(ctx.db, { schema })
-  /*
-   * PROJ-818: only count linking pages the caller can see — the count must not reveal
-   * pages in projects hidden from them.
-   */
-  const visibleSource = visibleProjectOrWorkspacePredicate(ctx, schema.wikiPages.projectId)
-  const targets = linkTargetSet(pageIds)
-  const [row] = await orm
-    .select({ sources: countDistinct(schema.wikiLinks.sourcePageId) })
-    .from(schema.wikiLinks)
-    .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiLinks.sourcePageId))
-    .where(
-      and(
-        eq(schema.wikiLinks.workspaceId, ctx.workspaceId),
-        inArray(schema.wikiLinks.targetPageId, targets),
-        notInArray(schema.wikiLinks.sourcePageId, targets),
-        visibleSource,
-      ),
+  const visibleSource = visibleProjectOrWorkspacePredicate(ctx, 'wiki_pages.project_id')
+  const targetsJson = JSON.stringify(linkTargetSet(pageIds))
+  const clauses = [
+    'wiki_links.workspace_id = ?',
+    'wiki_links.target_page_id IN (SELECT value FROM json_each(?))',
+    'wiki_links.source_page_id NOT IN (SELECT value FROM json_each(?))',
+  ]
+  const params: unknown[] = [ctx.workspaceId, targetsJson, targetsJson]
+  if (visibleSource) {
+    clauses.push(`(${visibleSource.sql})`)
+    params.push(...visibleSource.params)
+  }
+  const row = await ctx.db
+    .prepare(
+      `SELECT COUNT(DISTINCT wiki_links.source_page_id) AS sources
+      FROM wiki_links
+      INNER JOIN wiki_pages ON wiki_pages.id = wiki_links.source_page_id
+      WHERE ${clauses.join(' AND ')}`,
     )
-  return row.sources
+    .bind(...params)
+    .first<{ sources: number }>()
+  return row?.sources ?? NO_BACKLINK_SOURCES
 }
 
-/*
- * PROJ-485: best-effort citing context for a backlink — the raw text surrounding the
- * first occurrence of the link syntax in the source page's current content. Returns
- * undefined if the exact text cannot be located (e.g. content changed
- * since the link was indexed).
- */
 const extractSnippet = function extractSnippet(content: string, targetTitle: string): string | undefined {
   const marker = `[[${targetTitle.toLowerCase()}`
   const idx = content.toLowerCase().indexOf(marker)
@@ -81,7 +72,6 @@ export interface WikiBacklink {
   snippet?: string
 }
 
-// Resolves which of `rows` (all project-scoped) the caller has an effective grant on.
 const visibleSourcePageIds = async function visibleSourcePageIds(
   ctx: ServiceCtx,
   rows: { pageId: string; projectId: string | null }[],
@@ -103,46 +93,12 @@ const visibleSourcePageIds = async function visibleSourcePageIds(
     .map((row) => row.pageId)
 }
 
-/**
- * Pages that link to an already-resolved+visibility-checked page, via target_page_id
- * (id-backed — a rename of the target never breaks this). Called by
- * services/wiki.ts#getWikiBacklinks after it resolves idOrSlug and checks the caller
- * can see the target page itself.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {Readonly<{id: string}>} page The target page after the caller's visibility check.
- * @returns {Promise<WikiBacklink[]>} The visible links from live pages to the target page.
- */
 export const backlinksForResolvedPage = async function backlinksForResolvedPage(
   ctx: ServiceCtx,
   page: Readonly<{ id: string }>,
 ): Promise<WikiBacklink[]> {
-  const orm = drizzle(ctx.db, { schema })
-  const rows = await orm
-    .select({
-      linkId: schema.wikiLinks.id,
-      targetTitle: schema.wikiLinks.targetTitle,
-      pageId: schema.wikiPages.id,
-      slug: schema.wikiPages.slug,
-      title: schema.wikiPages.title,
-      content: schema.wikiPages.content,
-      projectId: schema.wikiPages.projectId,
-    })
-    .from(schema.wikiLinks)
-    .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiLinks.sourcePageId))
-    .where(
-      and(
-        eq(schema.wikiLinks.workspaceId, ctx.workspaceId),
-        eq(schema.wikiLinks.targetPageId, page.id),
-        // PROJ-496: a trashed page's outgoing links don't count as backlinks anymore.
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
+  const rows = await listBacklinksForPageSql.run(ctx.db, { pageId: page.id, workspaceId: ctx.workspaceId })
 
-  /*
-   * PROJ-311: a backlink from a project-scoped page the caller can't see shouldn't
-   * leak that page's existence.
-   */
   const visibleSourceIds = new Set(
     isWorkspaceAdmin(ctx.role)
       ? rows.map((row) => row.pageId)
@@ -157,9 +113,9 @@ export const backlinksForResolvedPage = async function backlinksForResolvedPage(
     linkId: row.linkId,
     pageId: row.pageId,
     slug: row.slug,
+    snippet: extractSnippet(row.content, row.targetTitle),
     title: row.title,
     url: wikiPagePath(row.slug),
-    snippet: extractSnippet(row.content, row.targetTitle),
   }))
 }
 
@@ -171,13 +127,11 @@ export interface BrokenWikiLink {
   targetTitle: string
 }
 
-/**
- * All unresolved (target_page_id null) wiki_links in the workspace, optionally scoped to a project.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} input The request containing an optional source project filter.
- * @returns {Effect.Effect<BrokenWikiLink[], unknown>} The visible links whose targets are missing, trashed or hidden.
- */
+interface BrokenWikiLinkRow extends BrokenWikiLink {
+  targetText: string | null
+  hidden: number
+}
+
 const decodeListBrokenWikiLinks = Schema.decodeUnknownResult(ListBrokenWikiLinksInputSchema)
 
 export const listBrokenWikiLinks = Effect.fn('listBrokenWikiLinks')(function* (
@@ -186,79 +140,48 @@ export const listBrokenWikiLinks = Effect.fn('listBrokenWikiLinks')(function* (
 ): Effect.fn.Return<BrokenWikiLink[], unknown> {
   const { projectId } = yield* decodeEffectWith(decodeListBrokenWikiLinks, input)
 
-  const orm = drizzle(ctx.db, { schema })
-  /*
-   * PROJ-818: a link whose target lives in a project the caller can't see is reported
-   * as broken, exactly as if no such page existed — otherwise "is this link broken?"
-   * answers "does a page with this title exist in a project hidden from me?".
-   * (Resolution itself is shared, stored data and stays visibility-agnostic; every read
-   * of it is filtered for the caller instead: here, backlinks, backlink counts.)
-   */
-  const targetVisible = visibleProjectPredicate(ctx, sql`tp.project_id`)
-  const targetHidden = targetVisible
-    ? sql`EXISTS (SELECT 1 FROM wiki_pages tp WHERE tp.id = ${schema.wikiLinks.targetPageId}
-				AND tp.project_id IS NOT NULL AND NOT ${targetVisible})`
-    : sql`0`
-  const conditions = [
-    eq(schema.wikiLinks.workspaceId, ctx.workspaceId),
-    /*
-     * PROJ-496: a link is "broken" both when its target was hard-cleared (targetPageId
-     * IS NULL, e.g. after purge) AND when its target still resolves to an id but that
-     * page is now trashed — target_page_id isn't cleared until purge time anymore, so
-     * without this second clause a link to a trashed-but-not-yet-purged page would
-     * silently stop being reported as broken.
-     */
-    or(
-      isNull(schema.wikiLinks.targetPageId),
-      sql`EXISTS (SELECT 1 FROM wiki_pages tp WHERE tp.id = ${schema.wikiLinks.targetPageId}
-				AND tp.deleted_at IS NOT NULL)`,
-      targetHidden,
-    ),
-    /*
-     * PROJ-496: a trashed source page's broken links aren't a maintenance concern
-     * anymore — they'll be purged along with the page.
-     */
-    isNull(schema.wikiPages.deletedAt),
+  const targetVisible = visibleProjectPredicate(ctx, 'tp.project_id')
+  const targetHiddenSql = targetVisible
+    ? `EXISTS (SELECT 1 FROM wiki_pages tp WHERE tp.id = wiki_links.target_page_id AND tp.project_id IS NOT NULL AND NOT (${targetVisible.sql}))`
+    : '0'
+  const targetHiddenParams = targetVisible ? targetVisible.params : []
+
+  const selectParams: unknown[] = [...targetHiddenParams]
+  const clauses = [
+    'wiki_links.workspace_id = ?',
+    `(wiki_links.target_page_id IS NULL OR EXISTS (SELECT 1 FROM wiki_pages tp WHERE tp.id = wiki_links.target_page_id AND tp.deleted_at IS NOT NULL) OR ${targetHiddenSql})`,
+    'wiki_pages.deleted_at IS NULL',
   ]
+  const whereParams: unknown[] = [ctx.workspaceId, ...targetHiddenParams]
+
   if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
-    conditions.push(eq(schema.wikiPages.projectId, projectId))
+    clauses.push('wiki_pages.project_id = ?')
+    whereParams.push(projectId)
   }
 
-  /*
-   * PROJ-311: same visibility filter as listWikiPages — hide project-scoped source
-   * pages the caller isn't granted, workspace-level pages stay visible to everyone.
-   */
-  const visible = visibleProjectOrWorkspacePredicate(ctx, schema.wikiPages.projectId)
+  const visible = visibleProjectOrWorkspacePredicate(ctx, 'wiki_pages.project_id')
   if (visible) {
-    conditions.push(visible)
+    clauses.push(`(${visible.sql})`)
+    whereParams.push(...visible.params)
   }
 
-  const rows = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .select({
-          linkId: schema.wikiLinks.id,
-          sourcePageId: schema.wikiPages.id,
-          sourceSlug: schema.wikiPages.slug,
-          sourceTitle: schema.wikiPages.title,
-          targetTitle: schema.wikiLinks.targetTitle,
-          targetText: schema.wikiLinks.targetText,
-          hidden: sql<number>`${targetHidden}`,
-        })
-        .from(schema.wikiLinks)
-        .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiLinks.sourcePageId))
-        .where(and(...conditions)),
+  const rows = yield* runDynamicD1All<BrokenWikiLinkRow>(ctx.db, 'listBrokenWikiLinks', {
+    params: [...selectParams, ...whereParams],
+    sql: `SELECT
+      wiki_links.id AS linkId,
+      wiki_pages.id AS sourcePageId,
+      wiki_pages.slug AS sourceSlug,
+      wiki_pages.title AS sourceTitle,
+      wiki_links.target_title AS targetTitle,
+      wiki_links.target_text AS targetText,
+      ${targetHiddenSql} AS hidden
+    FROM wiki_links
+    INNER JOIN wiki_pages ON wiki_pages.id = wiki_links.source_page_id
+    WHERE ${clauses.join(' AND ')}`,
   })
 
-  // For a hidden target, show the link as written, never the hidden page's own title
-  // (a slug link's target_title is the resolved page's title).
-  return rows.map(({ targetText, hidden, ...columns }) =>
+  return rows.map(({ hidden, targetText, ...columns }) =>
     Object.assign(columns, {
-      /*
-       * A legacy resolved row has no target_text, and its target_title may be the hidden
-       * page's own title — show nothing rather than leak it.
-       */
       targetTitle: hidden ? (targetText ?? '') : columns.targetTitle,
     }),
   )

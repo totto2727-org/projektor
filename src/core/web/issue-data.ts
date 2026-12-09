@@ -1,6 +1,4 @@
-import { sql } from 'drizzle-orm'
-import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
-import { String, Predicate, Effect, Schema } from 'effect'
+import { Effect, Predicate, Schema, String } from 'effect'
 
 import { ScopeError } from '#contracts/errors.ts'
 import type { ApiError } from '#contracts/errors.ts'
@@ -10,7 +8,6 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
 import { WikiSearchResultsSchema } from '#contracts/web-schemas/issue-actions.ts'
 import type { Attachment, Comment, Issue, IssueLink, IssuePage } from '#contracts/web-schemas/issues.ts'
-import { schema } from '#db'
 import { listComments } from '#services/comments.ts'
 import { listAttachments, listIssueReviewTargets } from '#services/files.ts'
 import { listLinksForIssue } from '#services/issue-links.ts'
@@ -107,7 +104,7 @@ export const readDataIssuePage = function readDataIssuePage(
     }
     const visibility = yield* checkedPageRead(() =>
       listedProjectPredicate(scope, workspaceId, {
-        column: schema.issues.projectId,
+        column: 'issues.project_id',
         selectedProjectId: options.projectId,
       }),
     )
@@ -141,10 +138,9 @@ export const searchDataIssues = function searchDataIssues(
     if (!query.length) {
       return yield* new ScopeError(HTTP_BAD_REQUEST, 'A search query is required.')
     }
-    const predicate = yield* checkedPageRead(() =>
-      listedProjectPredicate(scope, workspaceId, { column: sql`i.project_id`, selectedProjectId: projectId }),
+    const visibility = yield* checkedPageRead(() =>
+      listedProjectPredicate(scope, workspaceId, { column: 'i.project_id', selectedProjectId: projectId }),
     )
-    const visibility = new SQLiteSyncDialect().sqlToQuery(predicate)
     const rows = yield* searchIssues(db, workspaceId, {
       query,
       projectId,
@@ -169,9 +165,7 @@ export const readDataLinks = function readDataLinks(
   issue: Issue,
 ): IssueRead<IssueLink[]> {
   return Effect.gen(function* () {
-    const visibility = yield* checkedPageRead(() =>
-      visibleProjectPredicate(scope, workspaceId, schema.issues.projectId),
-    )
+    const visibility = yield* checkedPageRead(() => visibleProjectPredicate(scope, workspaceId, 'issues.project_id'))
     return yield* listLinksForIssue({ db, workspaceId }, issue.id, visibility).pipe(Effect.mapError(dataError))
   })
 }
@@ -181,8 +175,9 @@ export const readDataAttachments = function readDataAttachments(
   issue: Issue,
 ): IssueRead<Attachment[]> {
   return Effect.gen(function* () {
-    const predicate = yield* checkedPageRead(() => visibleProjectPredicate(scope, workspaceId, sql`w.project_id`))
-    const linkedWikiVisibility = predicate ? new SQLiteSyncDialect().sqlToQuery(predicate) : undefined
+    const linkedWikiVisibility = yield* checkedPageRead(() =>
+      visibleProjectPredicate(scope, workspaceId, 'w.project_id'),
+    )
     const rows = yield* listAttachments(db, workspaceId, {
       entityType: 'issue',
       entityId: issue.id,
@@ -215,9 +210,9 @@ export const searchDataWikiAttachments = function searchDataWikiAttachments(
       return []
     }
     const predicate = yield* checkedPageRead(() =>
-      listedProjectPredicate(scope, workspaceId, { column: sql`p.project_id` }),
+      listedProjectPredicate(scope, workspaceId, { column: 'p.project_id' }),
     )
-    const visibilitySql = new SQLiteSyncDialect().sqlToQuery(sql`p.project_id IS NULL OR ${predicate}`)
+    const visibilitySql = { params: predicate.params, sql: `p.project_id IS NULL OR ${predicate.sql}` }
     const rows = yield* searchWiki(db, workspaceId, {
       limit: 10,
       offset: 0,

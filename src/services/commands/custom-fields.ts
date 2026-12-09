@@ -22,7 +22,7 @@ export const listCustomFieldDefs = function listCustomFieldDefs(
 ): ReturnType<typeof fieldQueries.listCustomFieldDefs> {
   return fieldQueries.listCustomFieldDefs(ctx.db, ctx.workspaceId, {
     projectId,
-    visibility: visibleProjectFilter(ctx, schema.customFieldDefinitions.projectId),
+    visibility: visibleProjectFilter(ctx, 'custom_field_definitions.project_id'),
   })
 }
 

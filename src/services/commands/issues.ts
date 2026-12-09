@@ -282,7 +282,7 @@ export const getIssuesBatch = Effect.fn('getIssuesBatch')(function* (
     includeBody,
     ...(refs ? { refs: [...refs] } : undefined),
     ...(ids ? { ids: [...ids] } : undefined),
-    visibility: visibleProjectPredicate(ctx, schema.issues.projectId),
+    visibility: visibleProjectPredicate(ctx, 'issues.project_id'),
   })
   return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
 })

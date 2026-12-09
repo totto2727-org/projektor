@@ -1,5 +1,4 @@
-import { and, eq } from 'drizzle-orm'
-import { Array, Predicate, Effect } from 'effect'
+import { Array, Effect, Predicate } from 'effect'
 import type { Schema, Types } from 'effect'
 
 import * as groups from '#commands/groups.ts'
@@ -22,7 +21,7 @@ import type { CorePublicError, CoreReply } from '#core/contract.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { schema } from '#db'
+import { andPredicates } from '#db/reylo.ts'
 import { apiOrigin } from '#deployment'
 import type { DataQueryError } from '#services/errors.ts'
 import * as groupQueries from '#services/groups.ts'
@@ -113,7 +112,10 @@ const authorizeGrantProject = function authorizeGrantProject(
 ): Effect.Effect<void, ScopeError | ApiError | DataQueryError | CorePublicError> {
   return Effect.gen(function* () {
     const visibility = yield* checkedPageRead(() =>
-      and(visibleProjectPredicate(scope, ctx.workspaceId, schema.projects.id), eq(schema.projects.id, projectId)),
+      andPredicates(visibleProjectPredicate(scope, ctx.workspaceId, 'projects.id'), {
+        params: [projectId],
+        sql: 'projects.id = ?',
+      }),
     )
     const projects = yield* listProjects(ctx.db, ctx.workspaceId, { includeArchived: true, visibility })
     if (Array.isArrayEmpty(projects)) {

@@ -5,7 +5,6 @@ import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import { visibleProjectPredicate } from '#core/web/data-context.ts'
 import { decodeAuthSession, decodeProjectCatalog, readProjectHint, resolveScope } from '#core/web/scope.ts'
 import type { AuthSession, ProjectSummary, RequestScope } from '#core/web/scope.ts'
-import { schema } from '#db'
 import { listProjects } from '#services'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import type { BrowserAuthEnvironment } from '#services/authentication.ts'
@@ -437,7 +436,7 @@ describe('browser grant visibility', () => {
     const scope = await load()
     const rows = await runTestEffect(
       listProjects(db, 'workspace-a', {
-        visibility: visibleProjectPredicate(scope, 'workspace-a', schema.projects.id),
+        visibility: visibleProjectPredicate(scope, 'workspace-a', 'projects.id'),
       }),
     )
 
@@ -446,7 +445,7 @@ describe('browser grant visibility', () => {
     sqlite.exec('DELETE FROM user_group_members')
     const hiddenProjects = runTestEffect(
       listProjects(db, 'workspace-a', {
-        visibility: visibleProjectPredicate(scope, 'workspace-a', schema.projects.id),
+        visibility: visibleProjectPredicate(scope, 'workspace-a', 'projects.id'),
       }),
     )
 
