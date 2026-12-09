@@ -2,8 +2,7 @@ import { assert, describe, expect, test } from '@effect/vitest'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle } from '#db'
-import { feedback } from '#db/schema/feedback.ts'
+import { sqlNullable } from '#db/reylo.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
@@ -37,20 +36,23 @@ const seedFeedbackRow = async function seedFeedbackRow(
 ): Promise<string> {
   const id = await runTestEffect(fixtureUuid)
   const now = opts.createdAt ?? currentEpochSeconds()
-  await drizzle(env.DB)
-    .insert(feedback)
-    .values({
+  await env.DB.prepare(
+    `INSERT INTO feedback (
+      id, source_id, workspace_id, project_id, rating, rating_scale, body, app_version, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
       id,
       sourceId,
       workspaceId,
       projectId,
-      rating: opts.rating,
-      ratingScale: opts.ratingScale,
-      body: opts.body,
-      appVersion: opts.appVersion,
-      status: 'new',
-      createdAt: now,
-    })
+      sqlNullable(opts.rating),
+      sqlNullable(opts.ratingScale),
+      sqlNullable(opts.body),
+      sqlNullable(opts.appVersion),
+      'new',
+      now,
+    )
     .run()
   return id
 }

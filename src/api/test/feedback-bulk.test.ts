@@ -1,8 +1,7 @@
 import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema, Iterable } from 'effect'
 
-import { drizzle } from '#db'
-import { feedback } from '#db/schema/feedback.ts'
+import { sqlNullable } from '#db/reylo.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
@@ -33,21 +32,24 @@ const seedFeedbackRow = async function seedFeedbackRow(
   }>,
 ): Promise<string> {
   const id = await runTestEffect(fixtureUuid)
-  await drizzle(env.DB)
-    .insert(feedback)
-    .values({
+  await env.DB.prepare(
+    `INSERT INTO feedback (
+      id, source_id, workspace_id, project_id, rating, rating_scale, body, submitter_label, status, linked_issue_id, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
       id,
       sourceId,
       workspaceId,
       projectId,
-      rating: opts?.rating,
-      ratingScale: opts?.ratingScale,
-      body: opts?.body,
-      submitterLabel: opts?.submitterLabel,
-      status: opts?.status ?? 'new',
-      linkedIssueId: opts?.linkedIssueId,
-      createdAt: 100,
-    })
+      sqlNullable(opts?.rating),
+      sqlNullable(opts?.ratingScale),
+      sqlNullable(opts?.body),
+      sqlNullable(opts?.submitterLabel),
+      opts?.status ?? 'new',
+      sqlNullable(opts?.linkedIssueId),
+      100,
+    )
     .run()
   return id
 }

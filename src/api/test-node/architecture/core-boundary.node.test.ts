@@ -240,7 +240,7 @@ const violations = Effect.fn('coreBoundary.violations')(function* (
             )
             return
           }
-          if (/^(?:drizzle-orm(?:\/|$)|node:sqlite$)/u.test(specifier)) {
+          if (/^(?:@totto2727\/reylo(?:\/|$)|node:sqlite$)/u.test(specifier)) {
             failures.push(`${next.join(' -> ')} -> ${specifier}: database runtime imported by a public adapter`)
             return
           }
