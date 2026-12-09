@@ -1,4 +1,4 @@
-import { Number, Predicate, String } from 'effect'
+import { Effect, Number, Predicate, String, identity } from 'effect'
 
 import type { PageRevision, ParentMove } from '#contracts/inputs/wiki.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -12,18 +12,18 @@ import { isIdShapedSlug, WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
 import type { resolvePageByIdOrSlug } from './wiki-page-resolve.ts'
 import { assertNoUpdateConflict } from './wiki-page-revision-check.ts'
 
-export const requireWikiWrite = async function requireWikiWrite(
+export const requireWikiWrite = Effect.fn('requireWikiWrite')(function* (
   ctx: ServiceCtx,
   projectId: string | null | undefined,
-): Promise<void> {
+) {
   if (Predicate.isNullish(projectId)) {
     if (ctx.role === 'viewer') {
-      throw new ForbiddenError('Insufficient permissions')
+      yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
     }
     return
   }
-  await assertProjectAccess(ctx, projectId, { mode: 'edit', notFoundMessage: 'Wiki page not found' })
-}
+  yield* assertProjectAccess(ctx, projectId, { mode: 'edit', notFoundMessage: 'Wiki page not found' })
+})
 
 export const slugify = function slugify(title: string): string {
   return title
@@ -49,14 +49,19 @@ export const RESERVED_WIKI_SLUGS: ReadonlySet<string> = new Set([
   'export',
 ])
 
-export const assertSlugNotIdShaped = function assertSlugNotIdShaped(slug: string): void {
+export const assertSlugNotIdShaped = function assertSlugNotIdShaped(
+  slug: string,
+): Effect.Effect<void, ValidationError> {
   if (isIdShapedSlug(slug)) {
-    throw new ValidationError(
-      validationIssues([`Slug '${slug}' looks like a page id and cannot be used`], {
-        slug: ['Slug cannot look like a page id'],
-      }),
+    return Effect.fail(
+      new ValidationError(
+        validationIssues([`Slug '${slug}' looks like a page id and cannot be used`], {
+          slug: ['Slug cannot look like a page id'],
+        }),
+      ),
     )
   }
+  return Effect.void
 }
 
 export const assertSlugAvailable = async function assertSlugAvailable(
@@ -174,26 +179,29 @@ const validateUpdatedPageParent = async function validateUpdatedPageParent(
   await validateParentDepth(ctx, parentId, page.id)
 }
 
-export const authorizeWikiPageCreate = async function authorizeWikiPageCreate(
+export const authorizeWikiPageCreate = Effect.fn('authorizeWikiPageCreate')(function* (
   ctx: ServiceCtx,
   { parentId, projectId }: { parentId: string | undefined; projectId: string | undefined },
-): Promise<void> {
-  await requireWikiWrite(ctx, projectId)
+): Effect.fn.Return<void, unknown> {
+  yield* requireWikiWrite(ctx, projectId)
   if (Predicate.isNotNullish(parentId) && String.isNonEmpty(parentId)) {
-    await validateNewPageParent(ctx, parentId, projectId)
+    yield* Effect.tryPromise({ catch: identity, try: async () => validateNewPageParent(ctx, parentId, projectId) })
   }
-}
+})
 
-export const authorizeWikiPageUpdate = async function authorizeWikiPageUpdate(
+export const authorizeWikiPageUpdate = Effect.fn('authorizeWikiPageUpdate')(function* (
   ctx: ServiceCtx,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
   { baseRevision, parent }: { baseRevision?: PageRevision; parent?: ParentMove },
-): Promise<{ now: number }> {
-  await requireWikiWrite(ctx, page.projectId)
+): Effect.fn.Return<{ now: number }, unknown> {
+  yield* requireWikiWrite(ctx, page.projectId)
   const now = currentEpochSeconds()
-  await assertNoUpdateConflict(ctx.db, page, baseRevision)
+  yield* Effect.tryPromise({ catch: identity, try: async () => assertNoUpdateConflict(ctx.db, page, baseRevision) })
   if (parent?.kind === 'page') {
-    await validateUpdatedPageParent(ctx, parent.parentId, page)
+    yield* Effect.tryPromise({
+      catch: identity,
+      try: async () => validateUpdatedPageParent(ctx, parent.parentId, page),
+    })
   }
   return { now }
-}
+})

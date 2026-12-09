@@ -1,8 +1,8 @@
-import { Array, Cause, Order, Predicate, Schema } from 'effect'
+import { Array, Cause, Effect, Order, Predicate, Schema } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { ProjectRoleSchema, WorkspaceRoleSchema } from '#db/decoders.ts'
-import { runD1Query } from '#db/reylo.ts'
+import { d1Commands } from '#db/reylo.ts'
 import type { SqlPredicate } from '#db/reylo.ts'
 import type { Role } from '#types'
 
@@ -35,15 +35,15 @@ const grantOrder = Order.mapInput(
   (grant: { role: keyof typeof PROJECT_ROLE_RANK }) => PROJECT_ROLE_RANK[grant.role],
 )
 
-export const effectiveProjectRole = async function effectiveProjectRole(
+export const effectiveProjectRole = Effect.fn('effectiveProjectRole')(function* (
   ctx: ServiceCtx,
   projectId: string,
-): Promise<Role | undefined> {
+): Effect.fn.Return<Role | undefined> {
   if (isWorkspaceAdmin(ctx.role)) {
     return ctx.role
   }
 
-  const rawRows = await runD1Query(ctx.db, listUserProjectGrantsSql, { projectId, userId: ctx.userId })
+  const rawRows = yield* d1Commands(ctx.db).run(listUserProjectGrantsSql, { projectId, userId: ctx.userId })
   const rows = rawRows.flatMap((row) => (isProjectRole(row.role) ? [{ role: row.role }] : []))
 
   if (!Array.isArrayNonEmpty(rows)) {
@@ -53,32 +53,32 @@ export const effectiveProjectRole = async function effectiveProjectRole(
     return 'viewer'
   }
   return Array.max(rows, grantOrder).role
-}
+})
 
-export const requireProjectAccess = async function requireProjectAccess(
+export const requireProjectAccess = Effect.fn('requireProjectAccess')(function* (
   ctx: ServiceCtx,
   projectId: string,
-): Promise<Role> {
-  const role = await effectiveProjectRole(ctx, projectId)
+): Effect.fn.Return<Role, NotFoundError> {
+  const role = yield* effectiveProjectRole(ctx, projectId)
   if (Predicate.isNullish(role)) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
   return role
-}
+})
 
 export const canWriteProject = function canWriteProject(role: Role): boolean {
   return role !== 'viewer'
 }
 
-export const requireProjectInWorkspace = async function requireProjectInWorkspace(
+export const requireProjectInWorkspace = Effect.fn('requireProjectInWorkspace')(function* (
   ctx: ServiceCtx,
   projectId: string,
-): Promise<void> {
-  const project = await runD1Query(ctx.db, findProjectInWorkspaceSql, { projectId, workspaceId: ctx.workspaceId })
+): Effect.fn.Return<void, NotFoundError> {
+  const project = yield* d1Commands(ctx.db).run(findProjectInWorkspaceSql, { projectId, workspaceId: ctx.workspaceId })
   if (!project) {
-    throw new NotFoundError('Project not found')
+    yield* Effect.fail(new NotFoundError('Project not found'))
   }
-}
+})
 
 export type AccessMode = 'read' | 'edit'
 
@@ -88,60 +88,56 @@ export interface AssertProjectAccessOptions {
   projectLoadedFromWorkspaceRow?: boolean
 }
 
-export const assertProjectAccess = async function assertProjectAccess(
+export const assertProjectAccess = Effect.fn('assertProjectAccess')(function* (
   ctx: ServiceCtx,
   projectId: string,
   opts: AssertProjectAccessOptions,
-): Promise<Role> {
+): Effect.fn.Return<Role, NotFoundError | ForbiddenError> {
   const notFound = opts.notFoundMessage ?? 'Not found'
   if (opts.projectLoadedFromWorkspaceRow !== true) {
-    try {
-      await requireProjectInWorkspace(ctx, projectId)
-    } catch {
-      throw new NotFoundError(notFound)
-    }
+    yield* requireProjectInWorkspace(ctx, projectId).pipe(Effect.mapError(() => new NotFoundError(notFound)))
   }
-  const role = await effectiveProjectRole(ctx, projectId)
+  const role = yield* effectiveProjectRole(ctx, projectId)
   if (Predicate.isNullish(role)) {
-    throw new NotFoundError(notFound)
+    return yield* Effect.fail(new NotFoundError(notFound))
   }
   if (opts.mode === 'edit' && !canWriteProject(role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
   return role
-}
+})
 
-export const assertIssueAccess = async function assertIssueAccess(
+export const assertIssueAccess = Effect.fn('assertIssueAccess')(function* (
   ctx: ServiceCtx,
   issueId: string,
   mode: AccessMode,
-): Promise<string> {
-  const issue = await runD1Query(ctx.db, findIssueProjectSql, { issueId, workspaceId: ctx.workspaceId })
+): Effect.fn.Return<string, NotFoundError | ForbiddenError> {
+  const issue = yield* d1Commands(ctx.db).run(findIssueProjectSql, { issueId, workspaceId: ctx.workspaceId })
   if (!issue) {
-    throw new NotFoundError('Issue not found')
+    return yield* Effect.fail(new NotFoundError('Issue not found'))
   }
-  await assertProjectAccess(ctx, issue.projectId, {
+  yield* assertProjectAccess(ctx, issue.projectId, {
     mode,
     notFoundMessage: 'Issue not found',
     projectLoadedFromWorkspaceRow: true,
   })
   return issue.projectId
-}
+})
 
-export const hasProjectAccess = async function hasProjectAccess(
+export const hasProjectAccess = Effect.fn('hasProjectAccess')(function* (
   ctx: ServiceCtx,
   projectId: string,
   mode: AccessMode = 'read',
-): Promise<boolean> {
+): Effect.fn.Return<boolean> {
   if (isWorkspaceAdmin(ctx.role)) {
     return true
   }
-  const role = await effectiveProjectRole(ctx, projectId)
+  const role = yield* effectiveProjectRole(ctx, projectId)
   if (Predicate.isNullish(role)) {
     return false
   }
   return mode === 'read' || canWriteProject(role)
-}
+})
 
 const COLUMN_EXPR = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/u
 
@@ -205,47 +201,51 @@ export const visibleProjectSqlFragment = function visibleProjectSqlFragment(
   return projectGrantVisibilityPredicate(ctx.role, () => ctx.userId, column)
 }
 
-export const visibleProjectIds = async function visibleProjectIds(ctx: ServiceCtx): Promise<string[]> {
+export const visibleProjectIds = Effect.fn('visibleProjectIds')(function* (
+  ctx: ServiceCtx,
+): Effect.fn.Return<string[]> {
   if (isWorkspaceAdmin(ctx.role)) {
-    const rows = await runD1Query(ctx.db, listWorkspaceProjectIdsSql, { workspaceId: ctx.workspaceId })
+    const rows = yield* d1Commands(ctx.db).run(listWorkspaceProjectIdsSql, { workspaceId: ctx.workspaceId })
     return rows.map((row) => row.id)
   }
 
-  const rows = await runD1Query(ctx.db, listGrantedProjectIdsSql, {
+  const rows = yield* d1Commands(ctx.db).run(listGrantedProjectIdsSql, {
     userId: ctx.userId,
     workspaceId: ctx.workspaceId,
   })
   return rows.map((row) => row.id)
-}
+})
 
-export const requireWorkspaceMember = async function requireWorkspaceMember(
+export const requireWorkspaceMember = Effect.fn('requireWorkspaceMember')(function* (
   ctx: Pick<ServiceCtx, 'db' | 'workspaceId'>,
   userId: string,
   field = 'assigneeId',
-): Promise<void> {
-  const member = await runD1Query(ctx.db, findWorkspaceMemberIdSql, { userId, workspaceId: ctx.workspaceId })
+): Effect.fn.Return<void, ValidationError> {
+  const member = yield* d1Commands(ctx.db).run(findWorkspaceMemberIdSql, { userId, workspaceId: ctx.workspaceId })
   if (!member) {
-    throw new ValidationError(validationIssues([], { [field]: ['User is not a member of this workspace'] }))
+    yield* Effect.fail(
+      new ValidationError(validationIssues([], { [field]: ['User is not a member of this workspace'] })),
+    )
   }
-}
+})
 
-export const usersWithProjectReadAccess = async function usersWithProjectReadAccess(
+export const usersWithProjectReadAccess = Effect.fn('usersWithProjectReadAccess')(function* (
   ctx: Pick<ServiceCtx, 'db' | 'workspaceId'>,
   projectId: string | null | undefined,
   userIds: string[],
-): Promise<Set<string>> {
+): Effect.fn.Return<Set<string>> {
   if (Array.isReadonlyArrayEmpty(userIds)) {
     return new Set()
   }
   const userIdsJson = JSON.stringify(userIds)
   if (Predicate.isNullish(projectId)) {
-    const members = await runD1Query(ctx.db, listWorkspaceMembersByIdsSql, {
+    const members = yield* d1Commands(ctx.db).run(listWorkspaceMembersByIdsSql, {
       userIdsJson,
       workspaceId: ctx.workspaceId,
     })
     return new Set(members.map((member) => member.userId))
   }
-  const members = await runD1Query(ctx.db, listWorkspaceMembersWithProjectGrantSql, {
+  const members = yield* d1Commands(ctx.db).run(listWorkspaceMembersWithProjectGrantSql, {
     projectId,
     userIdsJson,
     workspaceId: ctx.workspaceId,
@@ -255,4 +255,4 @@ export const usersWithProjectReadAccess = async function usersWithProjectReadAcc
       .filter((member) => (isWorkspaceRole(member.role) && isWorkspaceAdmin(member.role)) || Boolean(member.hasGrant))
       .map((member) => member.userId),
   )
-}
+})

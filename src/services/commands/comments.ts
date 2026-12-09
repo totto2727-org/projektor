@@ -1,4 +1,4 @@
-import { Effect, Result, Schema, identity } from 'effect'
+import { Effect, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 
 import { AddCommentSchema, DeleteCommentSchema, UpdateCommentSchema } from '#contracts/inputs/comments.ts'
@@ -47,10 +47,7 @@ export const addComment = Effect.fn('addComment')(function* (
 ): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
   const { issueId, body } = yield* decodeAdd(input).pipe(Effect.mapError(ValidationError.fromSchemaError))
 
-  const projectId = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => assertIssueAccess(ctx, issueId, 'edit'),
-  })
+  const projectId = yield* assertIssueAccess(ctx, issueId, 'edit')
 
   const id = yield* commandUuid
   const now = currentEpochSeconds()
@@ -73,12 +70,11 @@ export const updateComment = Effect.fn('updateComment')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ ok: true }, unknown> {
-  const { issueId, commentId, body } = Result.getOrThrowWith(decodeUpdate(input), ValidationError.fromSchemaError)
+  const { issueId, commentId, body } = yield* Effect.fromResult(decodeUpdate(input)).pipe(
+    Effect.mapError(ValidationError.fromSchemaError),
+  )
 
-  const projectId = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => assertIssueAccess(ctx, issueId, 'edit'),
-  })
+  const projectId = yield* assertIssueAccess(ctx, issueId, 'edit')
 
   const queries = d1Queries(ctx.db)
   const comment = yield* queries.run('updateComment.find', findIssueCommentQuery, { commentId, issueId })
@@ -107,12 +103,11 @@ export const deleteComment = Effect.fn('deleteComment')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ ok: true }, unknown> {
-  const { issueId, commentId } = Result.getOrThrowWith(decodeDelete(input), ValidationError.fromSchemaError)
+  const { issueId, commentId } = yield* Effect.fromResult(decodeDelete(input)).pipe(
+    Effect.mapError(ValidationError.fromSchemaError),
+  )
 
-  const projectId = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => assertIssueAccess(ctx, issueId, 'edit'),
-  })
+  const projectId = yield* assertIssueAccess(ctx, issueId, 'edit')
 
   const queries = d1Queries(ctx.db)
   const comment = yield* queries.run('deleteComment.find', findIssueCommentQuery, { commentId, issueId })

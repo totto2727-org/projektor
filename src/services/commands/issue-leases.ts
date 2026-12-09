@@ -1,4 +1,4 @@
-import { Effect, Predicate, Schema, String, identity } from 'effect'
+import { Effect, Predicate, Schema, String } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
 import { decodeEffectWith } from '#contracts/inputs/common.ts'
@@ -154,14 +154,8 @@ export const claimIssue = Effect.fn('claimIssue')(function* (
 ): Effect.fn.Return<IssueLease, unknown, SecureRandom.SecureRandom> {
   const data = yield* decodeEffectWith(decodeClaimIssue, raw)
   const { issueId } = data
-  const projectId = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => assertIssueAccess(ctx, issueId, 'edit'),
-  })
-  const agentId = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => resolveAgentSessionId(ctx, data.agentId, { idField: 'agentId' }),
-  })
+  const projectId = yield* assertIssueAccess(ctx, issueId, 'edit')
+  const agentId = yield* resolveAgentSessionId(ctx, data.agentId, { idField: 'agentId' })
 
   const cutoff = yield* assertLiveAndTouchAgentSession(ctx, agentId)
   const cap = yield* Effect.promise(async () => fetchAgentWipCap(ctx.db, ctx.workspaceId, projectId))
@@ -212,10 +206,7 @@ export const releaseIssue = Effect.fn('releaseIssue')(function* (
   raw: unknown,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
   const { issueId, agentId } = yield* decodeEffectWith(decodeReleaseIssue, raw)
-  const projectId = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => assertIssueAccess(ctx, issueId, 'edit'),
-  })
+  const projectId = yield* assertIssueAccess(ctx, issueId, 'edit')
 
   const commands = d1Commands(ctx.db)
   const now = currentEpochSeconds()
@@ -234,10 +225,7 @@ export const releaseIssue = Effect.fn('releaseIssue')(function* (
   if (!active || Predicate.isNullish(active.id)) {
     return yield* Effect.fail(new NotFoundError('No active lease on this issue'))
   }
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => assertAgentSessionAccess(ctx, active.agentSessionId, { allowAdministrativeOverride: true }),
-  })
+  yield* assertAgentSessionAccess(ctx, active.agentSessionId, { allowAdministrativeOverride: true })
 
   yield* commands.run(releaseIssueLeaseByIdQuery, {
     id: active.id,

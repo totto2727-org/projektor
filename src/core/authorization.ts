@@ -42,13 +42,14 @@ export interface CorePrincipal {
 export const requireCoreCapability = function requireCoreCapability(
   principal: CorePrincipal,
   requiredCapability: Capability,
-): void {
+): Effect.Effect<void, ReturnType<typeof coreFailure>> {
   if (Predicate.isNotNullish(principal.tokenScopes) && !tokenAllows(principal.tokenScopes, requiredCapability)) {
-    throw coreFailure(HTTP_FORBIDDEN, `Token lacks '${requiredCapability}' scope`)
+    return Effect.fail(coreFailure(HTTP_FORBIDDEN, `Token lacks '${requiredCapability}' scope`))
   }
   if (principal.auth.method === 'public' && requiredCapability !== 'read') {
-    throw coreFailure(HTTP_FORBIDDEN, 'Forbidden')
+    return Effect.fail(coreFailure(HTTP_FORBIDDEN, 'Forbidden'))
   }
+  return Effect.void
 }
 
 const OAUTH_BEARER_PART_COUNT = 3
@@ -257,12 +258,7 @@ export const resolveCoreServiceCtx = function resolveCoreServiceCtx(
     if (Predicate.isNotNullish(principal.tokenWorkspaceId) && principal.tokenWorkspaceId !== workspaceId) {
       return yield* Effect.fail(coreFailure(HTTP_FORBIDDEN, 'Forbidden'))
     }
-    yield* Effect.try({
-      try: () => {
-        requireCoreCapability(principal, requiredCapability)
-      },
-      catch: identity,
-    })
+    yield* requireCoreCapability(principal, requiredCapability)
     const row = yield* Effect.tryPromise({
       try: async () =>
         env.DB.prepare(`SELECT w.id, m.role FROM workspaces w LEFT JOIN workspace_members m

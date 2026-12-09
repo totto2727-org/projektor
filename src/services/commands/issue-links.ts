@@ -29,7 +29,7 @@ const requireIssueProjectWrite = Effect.fn('requireIssueProjectWrite')(function*
   if (isWorkspaceAdmin(ctx.role)) {
     return
   }
-  const role = yield* Effect.promise(async () => effectiveProjectRole(ctx, projectId))
+  const role = yield* effectiveProjectRole(ctx, projectId)
   if (Predicate.isNullish(role)) {
     yield* Effect.fail(new NotFoundError(notFoundLabel))
     return
@@ -49,23 +49,23 @@ const canonicalize = function canonicalize(
   source: string,
   target: string,
   type: (typeof CreateIssueLinkSchema.Type)['type'],
-): { source: string; target: string; type: StoredLinkType } {
+): Effect.Effect<{ source: string; target: string; type: StoredLinkType }, ValidationError> {
   if (source === target) {
-    throw new ValidationError(validationIssues(['An issue cannot link to itself']))
+    return Effect.fail(new ValidationError(validationIssues(['An issue cannot link to itself'])))
   }
   if (type === 'blocked_by') {
-    return { source: target, target: source, type: 'blocks' }
+    return Effect.succeed({ source: target, target: source, type: 'blocks' })
   }
   if (type === 'relates_to' || type === 'duplicates') {
     const [firstId, secondId] = source < target ? [source, target] : [target, source]
-    return { source: firstId, target: secondId, type }
+    return Effect.succeed({ source: firstId, target: secondId, type })
   }
-  return { source, target, type }
+  return Effect.succeed({ source, target, type })
 }
 
 const requireWritableLinkEndpoints = Effect.fn('requireWritableLinkEndpoints')(function* (
   ctx: ServiceCtx,
-  canon: ReturnType<typeof canonicalize>,
+  canon: Effect.Success<ReturnType<typeof canonicalize>>,
 ): Effect.fn.Return<void, ForbiddenError | NotFoundError> {
   const commands = d1Commands(ctx.db)
   const [src, tgt] = yield* Effect.all([
@@ -95,7 +95,7 @@ export const createLink = Effect.fn('createLink')(function* (
   const sourceIssueId = yield* resolveIssueReference(ctx, data.sourceIssueId, 'Source issue not found')
   const targetIssueId = yield* resolveIssueReference(ctx, data.targetIssueId, 'Target issue not found')
 
-  const canon = canonicalize(sourceIssueId, targetIssueId, data.type)
+  const canon = yield* canonicalize(sourceIssueId, targetIssueId, data.type)
   yield* requireWritableLinkEndpoints(ctx, canon)
 
   const commands = d1Commands(ctx.db)
@@ -167,7 +167,7 @@ export const listLinksForIssue = Effect.fn('listLinksForIssue')(function* (ctx: 
 
   if (!isWorkspaceAdmin(ctx.role)) {
     const issue = yield* d1Commands(ctx.db).run(findIssueProjectQuery, { issueId, workspaceId: ctx.workspaceId })
-    if (!issue || Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, issue.projectId)))) {
+    if (!issue || Predicate.isNullish(yield* effectiveProjectRole(ctx, issue.projectId))) {
       return yield* Effect.fail(new NotFoundError('Issue not found'))
     }
   }

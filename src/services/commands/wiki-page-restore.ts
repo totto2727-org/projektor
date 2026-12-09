@@ -1,4 +1,5 @@
 import { Array, Effect, Predicate, Schema, String, identity } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
 import { decodeEffectWith, decodeEntityId, decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
 import { ListWikiTrashInputSchema } from '#contracts/inputs/wiki.ts'
@@ -9,7 +10,7 @@ import { SQLITE_TRUE } from '#db'
 import * as wikiData from '#services/wiki.ts'
 
 import { hasProjectAccess } from './access.ts'
-import { recordActivity } from './activity.ts'
+import { insertActivity } from './activity.ts'
 import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import findWikiPageForRestoreQuery from './sql/find-wiki-page-for-restore.sql'
 import listWikiDescendantsMetaQuery from './sql/list-wiki-descendants-meta.sql'
@@ -42,7 +43,7 @@ const assertRestoreSlugsAvailable = async function assertRestoreSlugsAvailable(
   )
 }
 
-const finalizeWikiPageRestore = async function finalizeWikiPageRestore(
+const finalizeWikiPageRestore = Effect.fn('finalizeWikiPageRestore')(function* (
   ctx: ServiceCtx,
   {
     page,
@@ -56,8 +57,8 @@ const finalizeWikiPageRestore = async function finalizeWikiPageRestore(
     descendantRows: { id: string; slug: string; title: string; isTemplate: boolean }[]
     restoredCount: number
   },
-): Promise<void> {
-  await recordActivity(ctx, {
+): Effect.fn.Return<void, never, SecureRandom.SecureRandom> {
+  yield* insertActivity(ctx, {
     entityType: 'wiki_page',
     entityId: page.id,
     action: 'updated',
@@ -70,7 +71,7 @@ const finalizeWikiPageRestore = async function finalizeWikiPageRestore(
     ]),
   })
   if (!page.isTemplate) {
-    await notifyWikiWatchers(ctx, {
+    yield* notifyWikiWatchers(ctx, {
       pageId: page.id,
       parentId: page.parentId,
       slug: page.slug,
@@ -79,9 +80,9 @@ const finalizeWikiPageRestore = async function finalizeWikiPageRestore(
     })
   }
   if (Array.isArrayNonEmpty(descendantRows)) {
-    await notifyCascadeDescendantWatchers(ctx, descendantRows, 'updated')
+    yield* notifyCascadeDescendantWatchers(ctx, descendantRows, 'updated')
   }
-}
+})
 
 interface TrashedWikiPage {
   id: string
@@ -143,27 +144,31 @@ const resolveRestoredWikiLinks = async function resolveRestoredWikiLinks(
   ])
 }
 
-const restoreWikiPageSubtree = async function restoreWikiPageSubtree(
+const restoreWikiPageSubtree = Effect.fn('restoreWikiPageSubtree')(function* (
   ctx: ServiceCtx,
   id: string,
-): Promise<RestoredWikiPage> {
-  const page = await loadTrashedWikiPage(ctx, id)
-  await requireWikiDelete(ctx, page.projectId)
-  const descendantIds = await collectDescendantIds(
-    ctx.db,
-    page.id,
-    fieldsInOrder([
-      ['kind', 'trashBatch'],
-      ['workspaceId', ctx.workspaceId],
-      ['trashBatchId', page.trashBatchId],
-    ]),
+): Effect.fn.Return<RestoredWikiPage, unknown, SecureRandom.SecureRandom> {
+  const page = yield* Effect.tryPromise({ catch: identity, try: async () => loadTrashedWikiPage(ctx, id) })
+  yield* requireWikiDelete(ctx, page.projectId)
+  const descendantIds = yield* Effect.promise(async () =>
+    collectDescendantIds(
+      ctx.db,
+      page.id,
+      fieldsInOrder([
+        ['kind', 'trashBatch'],
+        ['workspaceId', ctx.workspaceId],
+        ['trashBatchId', page.trashBatchId],
+      ]),
+    ),
   )
   const allIds = [page.id, ...descendantIds]
   const rawDescendants = Array.isArrayNonEmpty(descendantIds)
-    ? await listWikiDescendantsMetaQuery.run(ctx.db, {
-        pageIdsJson: JSON.stringify(descendantIds),
-        workspaceId: ctx.workspaceId,
-      })
+    ? yield* Effect.promise(async () =>
+        listWikiDescendantsMetaQuery.run(ctx.db, {
+          pageIdsJson: JSON.stringify(descendantIds),
+          workspaceId: ctx.workspaceId,
+        }),
+      )
     : []
   const descendantRows = rawDescendants.map((row) => ({
     id: row.id,
@@ -171,14 +176,19 @@ const restoreWikiPageSubtree = async function restoreWikiPageSubtree(
     slug: row.slug,
     title: row.title,
   }))
-  await assertRestoreSlugsAvailable(ctx, { page, descendants: descendantRows })
-  await restoreWikiPagesByIdsQuery.run(ctx.db, {
-    pageIdsJson: JSON.stringify(allIds),
-    updatedAt: currentEpochSeconds(),
-    updatedById: ctx.userId,
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => assertRestoreSlugsAvailable(ctx, { page, descendants: descendantRows }),
   })
-  await resolveRestoredWikiLinks(ctx, page, descendantRows)
-  await finalizeWikiPageRestore(ctx, { page, descendantRows, restoredCount: allIds.length })
+  yield* Effect.promise(async () =>
+    restoreWikiPagesByIdsQuery.run(ctx.db, {
+      pageIdsJson: JSON.stringify(allIds),
+      updatedAt: currentEpochSeconds(),
+      updatedById: ctx.userId,
+    }),
+  )
+  yield* Effect.promise(async () => resolveRestoredWikiLinks(ctx, page, descendantRows))
+  yield* finalizeWikiPageRestore(ctx, { page, descendantRows, restoredCount: allIds.length })
   return fieldsInOrder([
     ['ok', true],
     ['id', page.id],
@@ -186,17 +196,17 @@ const restoreWikiPageSubtree = async function restoreWikiPageSubtree(
     ['url', wikiPagePath(page.slug)],
     ['restoredCount', allIds.length],
   ])
-}
+})
 
 const decodeListWikiTrash = Schema.decodeUnknownResult(ListWikiTrashInputSchema)
 
 export const undeleteWikiPage = Effect.fn('undeleteWikiPage')(function* (
   ctx: ServiceCtx,
   id: string,
-): Effect.fn.Return<RestoredWikiPage, unknown> {
+): Effect.fn.Return<RestoredWikiPage, unknown, SecureRandom.SecureRandom> {
   yield* decodeEffectWith(decodeEntityId, id)
 
-  return yield* Effect.tryPromise({ catch: identity, try: async () => restoreWikiPageSubtree(ctx, id) })
+  return yield* restoreWikiPageSubtree(ctx, id)
 })
 
 const MISSING_DELETION_TIMESTAMP = 0
@@ -208,11 +218,7 @@ export const listWikiTrash = Effect.fn('listWikiTrash')(function* (
   const data = yield* decodeOptionalEffectWith(decodeListWikiTrash, input)
   const { projectId } = data
 
-  if (
-    Predicate.isNotNullish(projectId) &&
-    String.isNonEmpty(projectId) &&
-    !(yield* Effect.promise(async () => hasProjectAccess(ctx, projectId)))
-  ) {
+  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) && !(yield* hasProjectAccess(ctx, projectId))) {
     return []
   }
 

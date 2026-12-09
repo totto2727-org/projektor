@@ -40,10 +40,11 @@ const decodeUpdateCustomFieldDef = Schema.decodeUnknownResult(UpdateCustomFieldD
 const assertOptionsAllowedForType = function assertOptionsAllowedForType(
   type: string,
   options: CustomFieldOptions,
-): void {
+): Effect.Effect<void, ValidationError> {
   if (type !== 'select' && options && Array.isReadonlyArrayNonEmpty(options)) {
-    throw new ValidationError(validationIssues(['options can only be set for select fields']))
+    return Effect.fail(new ValidationError(validationIssues(['options can only be set for select fields'])))
   }
+  return Effect.void
 }
 
 const assertCustomFieldKeyAvailable = Effect.fn('assertCustomFieldKeyAvailable')(function* (
@@ -97,7 +98,7 @@ export const createCustomFieldDef = Effect.fn('createCustomFieldDef')(function* 
   const data = yield* decodeEffectWith(decodeCreateCustomFieldDef, raw)
   const { key, label, type, options, projectId } = data
 
-  assertOptionsAllowedForType(type, options)
+  yield* assertOptionsAllowedForType(type, options)
 
   const commands = d1Commands(ctx.db)
   yield* assertCustomFieldKeyAvailable(commands, ctx.workspaceId, data)
@@ -134,7 +135,7 @@ export const updateCustomFieldDef = Effect.fn('updateCustomFieldDef')(function* 
   if (!existing) {
     return yield* Effect.fail(new NotFoundError('Custom field not found'))
   }
-  assertOptionsAllowedForType(existing.type, data.options)
+  yield* assertOptionsAllowedForType(existing.type, data.options)
 
   const setClause = buildUpdateSet([
     ['label', data.label],

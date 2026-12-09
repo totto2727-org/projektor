@@ -20,8 +20,7 @@ export const runProjectMetricQuery = function runProjectMetricQuery<Input extend
     // PROJ-311: a non-admin without a grant can't see the project's metrics.
     if (
       !project ||
-      (!isWorkspaceAdmin(ctx.role) &&
-        Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, input.projectId))))
+      (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(yield* effectiveProjectRole(ctx, input.projectId)))
     ) {
       return yield* Effect.fail(new NotFoundError('Project not found'))
     }

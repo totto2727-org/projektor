@@ -1,4 +1,4 @@
-import { Array, Effect, Iterable, Predicate, Schema, String, identity } from 'effect'
+import { Array, Effect, Iterable, Predicate, Schema, String } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
 import { MAX_MESSAGE_LENGTH } from '#contracts/inputs/agent-messages.ts'
@@ -143,15 +143,17 @@ const buildClaimInsertStatements = function buildClaimInsertStatements(
   })
 }
 
-const authorizeClaimHolders = async function authorizeClaimHolders(
+const authorizeClaimHolders = Effect.fn('authorizeClaimHolders')(function* (
   ctx: ServiceCtx,
   claimsByPath: Map<string, ActiveClaim>,
   force: boolean | undefined,
-): Promise<void> {
-  await globalThis.Array.fromAsync(new Set(claimsByPath.values().map((claim) => claim.issueId)), async (issue) =>
-    assertIssueAccess(ctx, issue, force === true ? 'edit' : 'read'),
+) {
+  yield* Effect.forEach(
+    new Set(claimsByPath.values().map((claim) => claim.issueId)),
+    (issue) => assertIssueAccess(ctx, issue, force === true ? 'edit' : 'read'),
+    { discard: true },
   )
-}
+})
 
 const rejectContendedClaims = Effect.fn('rejectContendedClaims')(function* (
   ctx: ServiceCtx,
@@ -264,15 +266,12 @@ const prepareStaleReleases = function prepareStaleReleases(
   return { reclaimed, statements }
 }
 
-const authorizeClaimAgent = async function authorizeClaimAgent(
-  ctx: ServiceCtx,
-  agentId: string | undefined,
-): Promise<void> {
+const authorizeClaimAgent = Effect.fn('authorizeClaimAgent')(function* (ctx: ServiceCtx, agentId: string | undefined) {
   if (Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)) {
-    await assertAgentSessionAccess(ctx, agentId)
-    await touchAgentHeartbeatIfLive(ctx, agentId)
+    yield* assertAgentSessionAccess(ctx, agentId)
+    yield* touchAgentHeartbeatIfLive(ctx, agentId)
   }
-}
+})
 
 const createClaimRows = Effect.fn('createClaimRows')(function* (
   workspaceId: string,
@@ -306,16 +305,13 @@ export const claimFiles = Effect.fn('claimFiles')(function* (
   const { issueId, agentId, force } = data
   const paths = [...new Set(data.paths)]
 
-  const projectId = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => assertIssueAccess(ctx, issueId, 'edit'),
-  })
-  yield* Effect.tryPromise({ catch: identity, try: async () => authorizeClaimAgent(ctx, agentId) })
+  const projectId = yield* assertIssueAccess(ctx, issueId, 'edit')
+  yield* authorizeClaimAgent(ctx, agentId)
 
   const now = currentEpochSeconds()
   const claimsByPath = yield* loadActiveClaimsByPath(ctx, paths, now)
 
-  yield* Effect.tryPromise({ catch: identity, try: async () => authorizeClaimHolders(ctx, claimsByPath, force) })
+  yield* authorizeClaimHolders(ctx, claimsByPath, force)
 
   const { reclaimed, statements } = prepareStaleReleases(ctx, { claimsByPath, now })
 
@@ -376,10 +372,7 @@ export const listFileClaims = Effect.fn('listFileClaims')(function* (ctx: Servic
 export const releaseFiles = Effect.fn('releaseFiles')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<Awaited<ReturnType<typeof releaseValidatedFiles>>, unknown> {
+): Effect.fn.Return<Effect.Success<ReturnType<typeof releaseValidatedFiles>>, unknown> {
   const data = yield* decodeEffectWith(decodeReleaseFiles, raw)
-  return yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => releaseValidatedFiles(ctx, { ...data, paths: [...data.paths] }),
-  })
+  return yield* releaseValidatedFiles(ctx, { ...data, paths: [...data.paths] })
 })

@@ -12,7 +12,7 @@ import { decodeStringArrayJson } from '#db/decoders.ts'
 import { d1Commands } from '#db/reylo.ts'
 import { isUniqueConstraintError } from '#services/errors.ts'
 
-import { recordActivity } from './activity.ts'
+import { insertActivity } from './activity.ts'
 import { ConflictError, NotFoundError } from './errors.ts'
 import findUserEmailByIdQuery from './sql/find-user-email-by-id.sql'
 import findWikiPageTagsQuery from './sql/find-wiki-page-tags.sql'
@@ -157,7 +157,7 @@ const writeUpdateWikiPageBatch = async function writeUpdateWikiPageBatch(
   }
 }
 
-const finalizeWikiPageUpdate = async function finalizeWikiPageUpdate(
+const finalizeWikiPageUpdate = Effect.fn('finalizeWikiPageUpdate')(function* (
   ctx: ServiceCtx,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
   fields: Readonly<{
@@ -167,9 +167,9 @@ const finalizeWikiPageUpdate = async function finalizeWikiPageUpdate(
     slug: string | undefined
     meta: ReturnType<typeof parseWikiFrontmatter> | undefined
   }>,
-): Promise<void> {
+): Effect.fn.Return<void, never, SecureRandom.SecureRandom> {
   const { title, content, parent, slug, meta } = fields
-  await recordActivity(ctx, {
+  yield* insertActivity(ctx, {
     entityType: 'wiki_page',
     entityId: page.id,
     action: 'updated',
@@ -179,7 +179,7 @@ const finalizeWikiPageUpdate = async function finalizeWikiPageUpdate(
   const isTemplate = meta?.isTemplate ?? page.isTemplate
   if (!isTemplate) {
     const watcherParentId = parent?.kind === 'root' ? undefined : (parent?.parentId ?? page.parentId)
-    await notifyWikiWatchers(ctx, {
+    yield* notifyWikiWatchers(ctx, {
       pageId: page.id,
       parentId: watcherParentId,
       slug: slug ?? page.slug,
@@ -187,7 +187,7 @@ const finalizeWikiPageUpdate = async function finalizeWikiPageUpdate(
       action: 'updated',
     })
   }
-}
+})
 
 const appendWikiIncomingLinkUpdates = async function appendWikiIncomingLinkUpdates(
   ctx: ServiceCtx,
@@ -242,16 +242,13 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
     catch: identity,
     try: async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId),
   })
-  const { now } = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => authorizeWikiPageUpdate(ctx, page, data),
-  })
+  const { now } = yield* authorizeWikiPageUpdate(ctx, page, data)
 
   const meta = Predicate.isNotNullish(content) ? parseWikiFrontmatter(content) : undefined
 
   const isRename = Predicate.isNotNullish(slug) && slug !== page.slug
   if (isRename) {
-    assertSlugNotIdShaped(slug)
+    yield* assertSlugNotIdShaped(slug)
     yield* Effect.tryPromise({
       catch: identity,
       try: async () => assertSlugAvailable(ctx.db, ctx.workspaceId, { slug, excludePageId: page.id }),
@@ -265,7 +262,7 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
   yield* Effect.promise(async () => appendWikiIncomingLinkUpdates(ctx, page, { title, slug, isRename, statements }))
 
   yield* Effect.tryPromise({ catch: identity, try: async () => writeUpdateWikiPageBatch(ctx, edit, statements) })
-  yield* Effect.promise(async () => finalizeWikiPageUpdate(ctx, page, { content, meta, parent, slug, title }))
+  yield* finalizeWikiPageUpdate(ctx, page, { content, meta, parent, slug, title })
 
   return { ok: true, url: wikiPagePath(slug ?? page.slug) }
 }, Effect.uninterruptible)
@@ -306,7 +303,7 @@ export const verifyWikiPage = Effect.fn('verifyWikiPage')(function* (
     catch: identity,
     try: async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId),
   })
-  yield* Effect.tryPromise({ catch: identity, try: async () => requireWikiWrite(ctx, page.projectId) })
+  yield* requireWikiWrite(ctx, page.projectId)
 
   const user = yield* d1Commands(ctx.db).run(findUserEmailByIdQuery, { id: ctx.userId })
   if (!user) {

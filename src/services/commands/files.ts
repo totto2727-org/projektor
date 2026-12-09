@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate, Schema, identity } from 'effect'
+import { Effect, Option, Predicate, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 
 import { BYTES_PER_GIBIBYTE, BYTES_PER_MEBIBYTE, MAX_UPLOAD_SIZE } from '#contracts/file-limits.ts'
@@ -27,10 +27,8 @@ import setAttachmentReviewStatusQuery from './sql/set-attachment-review-status.s
 import type { ServiceCtx } from './types.ts'
 import { readWikiPage } from './wiki-page-read.ts'
 
-const requireAttachmentWrite = function requireAttachmentWrite(ctx: ServiceCtx): void {
-  if (ctx.role === 'viewer') {
-    throw new ForbiddenError('Insufficient permissions')
-  }
+const requireAttachmentWrite = function requireAttachmentWrite(ctx: ServiceCtx): Effect.Effect<void, ForbiddenError> {
+  return ctx.role === 'viewer' ? Effect.fail(new ForbiddenError('Insufficient permissions')) : Effect.void
 }
 
 const ownerVisibleFilter = function ownerVisibleFilter(
@@ -61,25 +59,27 @@ const attachmentVisibility = function attachmentVisibility(ctx: ServiceCtx): att
   }
 }
 
-const assertEntityWritable = async function assertEntityWritable(
+const assertEntityWritable = Effect.fn('assertEntityWritable')(function* (
   ctx: ServiceCtx,
   entityType: 'issue' | 'wiki_page',
   entityId: string,
-): Promise<void> {
+): Effect.fn.Return<void, ForbiddenError | NotFoundError> {
   const table = entityType === 'issue' ? 'issues' : 'wiki_pages'
-  const row = await ctx.db
-    .prepare(`SELECT project_id FROM ${table} WHERE id = ? AND workspace_id = ?`)
-    .bind(entityId, ctx.workspaceId)
-    .first<{ project_id: string | null }>()
+  const row = yield* Effect.promise(async () =>
+    ctx.db
+      .prepare(`SELECT project_id FROM ${table} WHERE id = ? AND workspace_id = ?`)
+      .bind(entityId, ctx.workspaceId)
+      .first<{ project_id: string | null }>(),
+  )
 
   if (!isNonEmptyText(row?.project_id)) {
-    requireAttachmentWrite(ctx)
+    yield* requireAttachmentWrite(ctx)
     return
   }
-  if (!canWriteProject(await requireProjectAccess(ctx, row.project_id))) {
-    throw new ForbiddenError('Insufficient permissions')
+  if (!canWriteProject(yield* requireProjectAccess(ctx, row.project_id))) {
+    yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
-}
+})
 
 type AttachmentDto = Omit<attachmentData.AttachmentMetadata, 'wikiPage'> & {
   wikiPage?: { id: string; title: string; url: string }
@@ -138,7 +138,7 @@ export const setAttachmentReviewStatus = Effect.fn('setAttachmentReviewStatus')(
   input: unknown,
 ): Effect.fn.Return<{ ok: true }, unknown> {
   const { issueId, attachmentId, action } = yield* decodeStrictEffectWith(decodeSetAttachmentReviewStatus, input)
-  yield* Effect.tryPromise({ catch: identity, try: async () => assertIssueAccess(ctx, issueId, 'edit') })
+  yield* assertIssueAccess(ctx, issueId, 'edit')
   const updated = yield* d1Commands(ctx.db).run(setAttachmentReviewStatusQuery, {
     attachmentId,
     issueId,
@@ -159,7 +159,7 @@ export const createLinkAttachment = Effect.fn('createLinkAttachment')(function* 
 ): Effect.fn.Return<{ id: string; kind: 'wiki_ref' | 'url' }, unknown, SecureRandom.SecureRandom> {
   const data = yield* decodeEffectWith(decodeCreateLinkAttachment, input)
 
-  yield* Effect.promise(async () => assertEntityWritable(ctx, data.entityType, data.entityId))
+  yield* assertEntityWritable(ctx, data.entityType, data.entityId)
 
   if (data.kind === 'wiki_ref') {
     yield* readWikiPage(ctx, data.wikiPageId)
@@ -206,24 +206,26 @@ const workspaceStorageUsageBytes = async function workspaceStorageUsageBytes(ctx
   return row?.total ?? EMPTY_STORAGE_USAGE_BYTES
 }
 
-export const assertUploadAllowed = async function assertUploadAllowed(
+export const assertUploadAllowed = Effect.fn('assertUploadAllowed')(function* (
   ctx: ServiceCtx,
   params: Readonly<{ size: number; contentType: string; quotaBytes?: number }>,
-): Promise<void> {
+): Effect.fn.Return<void, PayloadTooLargeError | UnsupportedMediaTypeError> {
   if (params.size > MAX_UPLOAD_SIZE) {
-    throw new PayloadTooLargeError('File too large (max 50 MB)')
+    yield* Effect.fail(new PayloadTooLargeError('File too large (max 50 MB)'))
+    return
   }
   if (!params.contentType || !ALLOWED_UPLOAD_TYPES.has(params.contentType)) {
-    throw new UnsupportedMediaTypeError('File type not allowed')
+    yield* Effect.fail(new UnsupportedMediaTypeError('File type not allowed'))
+    return
   }
 
   const quota = params.quotaBytes ?? DEFAULT_STORAGE_QUOTA_BYTES
-  const bytesUsed = await workspaceStorageUsageBytes(ctx)
+  const bytesUsed = yield* Effect.promise(async () => workspaceStorageUsageBytes(ctx))
   if (bytesUsed + params.size > quota) {
     const quotaMb = Math.round(quota / BYTES_PER_MEBIBYTE)
-    throw new PayloadTooLargeError(`Workspace storage quota exceeded (${quotaMb} MB)`)
+    yield* Effect.fail(new PayloadTooLargeError(`Workspace storage quota exceeded (${quotaMb} MB)`))
   }
-}
+})
 
 export const recordUpload = Effect.fn('recordUpload')(function* (
   ctx: ServiceCtx,
@@ -235,7 +237,7 @@ export const recordUpload = Effect.fn('recordUpload')(function* (
     input,
   )
 
-  yield* Effect.promise(async () => assertEntityWritable(ctx, entityType, entityId))
+  yield* assertEntityWritable(ctx, entityType, entityId)
 
   const id = yield* commandUuid
   const now = currentEpochSeconds()
@@ -285,8 +287,8 @@ export const uploadStoredAttachment = Effect.fn('uploadStoredAttachment')(functi
   SecureRandom.SecureRandom
 > {
   const { file, entityType, entityId } = input
-  yield* Effect.promise(async () => assertEntityWritable(ctx, entityType, entityId))
-  yield* Effect.promise(async () => assertUploadAllowed(ctx, { size: file.size, contentType: file.type, quotaBytes }))
+  yield* assertEntityWritable(ctx, entityType, entityId)
+  yield* assertUploadAllowed(ctx, { size: file.size, contentType: file.type, quotaBytes })
   const contentType = file.type || 'application/octet-stream'
   const r2Key = `${ctx.workspaceId}/${yield* commandUuid}`
   yield* Effect.promise(async () => ctx.r2.put(r2Key, file.stream(), { httpMetadata: { contentType } }))
@@ -383,10 +385,7 @@ export const deleteAttachment = Effect.fn('deleteAttachment')(function* (
   if (!row) {
     return yield* Effect.fail(new NotFoundError('Not found'))
   }
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => assertEntityWritable(ctx, row.entity_type, row.entity_id),
-  })
+  yield* assertEntityWritable(ctx, row.entity_type, row.entity_id)
   if (row.r2_key) {
     yield* Effect.promise(async () => ctx.r2.delete(row.r2_key))
   }

@@ -1,4 +1,4 @@
-import { Array, Effect, Predicate, Schema, identity } from 'effect'
+import { Array, Effect, Predicate, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -86,10 +86,7 @@ export const registerAgent = Effect.fn('registerAgent')(function* (
   const { issueId, name } = yield* decodeStrictEffectWith(decodeRegisterAgent, raw)
 
   if (isNonEmptyText(issueId)) {
-    yield* Effect.tryPromise({
-      catch: identity,
-      try: async () => assertIssueAccess(ctx, issueId, 'edit'),
-    })
+    yield* assertIssueAccess(ctx, issueId, 'edit')
   }
 
   const id = yield* coordinationUuid
@@ -116,14 +113,10 @@ export const endAgent = Effect.fn('endAgent')(function* (
   raw: unknown,
 ): Effect.fn.Return<AgentSession, unknown> {
   const data = yield* decodeStrictEffectWith(decodeAgentSessionId, raw)
-  const id = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      resolveAgentSessionId(ctx, data.id, {
-        idField: 'id',
-        includeStale: true,
-        allowAdministrativeOverride: true,
-      }),
+  const id = yield* resolveAgentSessionId(ctx, data.id, {
+    idField: 'id',
+    includeStale: true,
+    allowAdministrativeOverride: true,
   })
 
   const commands = d1Commands(ctx.db)
@@ -194,10 +187,7 @@ export const heartbeatAgent = Effect.fn('heartbeatAgent')(function* (
   raw: unknown,
 ): Effect.fn.Return<AgentSession, unknown> {
   const data = yield* decodeStrictEffectWith(decodeAgentSessionId, raw)
-  const id = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => resolveAgentSessionId(ctx, data.id, { idField: 'id', includeStale: true }),
-  })
+  const id = yield* resolveAgentSessionId(ctx, data.id, { idField: 'id', includeStale: true })
 
   const commands = d1Commands(ctx.db)
   const existing = yield* commands.run(findActiveAgentSessionIdQuery, { id, workspaceId: ctx.workspaceId })
@@ -223,8 +213,8 @@ export const finishWork = Effect.fn('finishWork')(function* (
   raw: unknown,
 ): Effect.fn.Return<AgentSession, unknown, SecureRandom.SecureRandom> {
   const { sessionId, issue: issueId, completionReport, status } = yield* decodeStrictEffectWith(decodeFinishWork, raw)
-  yield* Effect.tryPromise({ catch: identity, try: async () => assertIssueAccess(ctx, issueId, 'edit') })
-  yield* Effect.tryPromise({ catch: identity, try: async () => assertAgentSessionAccess(ctx, sessionId) })
+  yield* assertIssueAccess(ctx, issueId, 'edit')
+  yield* assertAgentSessionAccess(ctx, sessionId)
 
   if (Predicate.isNotNullish(status) || Predicate.isNotNullish(completionReport)) {
     yield* updateIssue(ctx, issueId, {

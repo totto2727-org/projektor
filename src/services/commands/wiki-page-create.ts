@@ -10,7 +10,7 @@ import { SQLITE_FALSE, SQLITE_TRUE } from '#db'
 import { sqlNullable } from '#db/reylo.ts'
 import { isUniqueConstraintError } from '#services/errors.ts'
 
-import { recordActivity } from './activity.ts'
+import { insertActivity } from './activity.ts'
 import { ConflictError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 import { parseWikiFrontmatter, stripTemplateFlag } from './wiki-frontmatter.ts'
@@ -37,27 +37,28 @@ type CreatedWikiPage = WikiFrontmatterMeta & {
   url: string
 }
 
-const resolveTemplateContent = async function resolveTemplateContent(
+const resolveTemplateContent = Effect.fn('resolveTemplateContent')(function* (
   ctx: ServiceCtx,
   templateSlug: string,
-): Promise<string> {
-  const template = await resolvePageByIdOrSlug(ctx.db, templateSlug, ctx.workspaceId).catch((caughtError: unknown) => {
-    if (caughtError instanceof NotFoundError) {
-      throw new ValidationError(
-        validationIssues([`templateSlug '${templateSlug}' does not resolve to an existing page`]),
-      )
-    }
-    throw caughtError
+): Effect.fn.Return<string, unknown> {
+  const template = yield* Effect.tryPromise({
+    catch: (caughtError) =>
+      caughtError instanceof NotFoundError
+        ? new ValidationError(validationIssues([`templateSlug '${templateSlug}' does not resolve to an existing page`]))
+        : caughtError,
+    try: async () => resolvePageByIdOrSlug(ctx.db, templateSlug, ctx.workspaceId),
   })
-  await assertWikiPageVisible(ctx, template.projectId)
+  yield* assertWikiPageVisible(ctx, template.projectId)
   const meta = parseWikiFrontmatter(template.content)
   if (!meta.isTemplate) {
-    throw new ValidationError(
-      validationIssues([`Page '${templateSlug}' is not a template (missing frontmatter template: true)`]),
+    return yield* Effect.fail(
+      new ValidationError(
+        validationIssues([`Page '${templateSlug}' is not a template (missing frontmatter template: true)`]),
+      ),
     )
   }
   return stripTemplateFlag(template.content)
-}
+})
 
 const PREFIX_START_INDEX = 0
 const RANDOM_SLUG_SUFFIX_LENGTH = 8
@@ -139,7 +140,7 @@ const writeCreateWikiPageBatch = async function writeCreateWikiPageBatch(
   }
 }
 
-const finalizeWikiPageCreate = async function finalizeWikiPageCreate(
+const finalizeWikiPageCreate = Effect.fn('finalizeWikiPageCreate')(function* (
   ctx: ServiceCtx,
   fields: Readonly<{
     id: string
@@ -148,15 +149,15 @@ const finalizeWikiPageCreate = async function finalizeWikiPageCreate(
     title: string
     meta: ReturnType<typeof parseWikiFrontmatter>
   }>,
-): Promise<void> {
+): Effect.fn.Return<void, never, SecureRandom.SecureRandom> {
   const { id, parentId, slug, title, meta } = fields
-  await recordActivity(ctx, { action: 'created', entityId: id, entityType: 'wiki_page' })
+  yield* insertActivity(ctx, { action: 'created', entityId: id, entityType: 'wiki_page' })
   if (!meta.isTemplate) {
-    await notifyWikiWatchers(ctx, { action: 'created', pageId: id, parentId, slug, title })
+    yield* notifyWikiWatchers(ctx, { action: 'created', pageId: id, parentId, slug, title })
   }
-}
+})
 
-const prepareWikiPageContent = async function prepareWikiPageContent(
+const prepareWikiPageContent = Effect.fn('prepareWikiPageContent')(function* (
   ctx: ServiceCtx,
   {
     parentId,
@@ -169,13 +170,13 @@ const prepareWikiPageContent = async function prepareWikiPageContent(
     templateSlug: string | undefined
     content: string | undefined
   },
-): Promise<string> {
-  await authorizeWikiPageCreate(ctx, { parentId, projectId })
+): Effect.fn.Return<string, unknown> {
+  yield* authorizeWikiPageCreate(ctx, { parentId, projectId })
 
   return Predicate.isNotNullish(templateSlug) && String.isNonEmpty(templateSlug)
-    ? resolveTemplateContent(ctx, templateSlug)
+    ? yield* resolveTemplateContent(ctx, templateSlug)
     : (content ?? '')
-}
+})
 
 const insertWikiPage = async function insertWikiPage(
   ctx: ServiceCtx,
@@ -231,19 +232,15 @@ export const createWikiPage = Effect.fn('createWikiPage')(function* (
   const data = yield* decodeEffectWith(decodeCreatePage, input)
   const { title, projectId, parentId, slug: customSlug, templateSlug } = data
 
-  const content = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      prepareWikiPageContent(ctx, {
-        parentId,
-        projectId,
-        templateSlug,
-        content: data.content,
-      }),
+  const content = yield* prepareWikiPageContent(ctx, {
+    parentId,
+    projectId,
+    templateSlug,
+    content: data.content,
   })
 
   if (Predicate.isNotNullish(customSlug)) {
-    assertSlugNotIdShaped(customSlug)
+    yield* assertSlugNotIdShaped(customSlug)
   }
   const slug = customSlug ?? (yield* deriveSlugFromTitle(title))
   yield* Effect.tryPromise({ catch: identity, try: async () => assertSlugAvailable(ctx.db, ctx.workspaceId, { slug }) })
@@ -255,7 +252,7 @@ export const createWikiPage = Effect.fn('createWikiPage')(function* (
     catch: identity,
     try: async () => insertWikiPage(ctx, { content, id, meta, now, parentId, projectId, slug, title }),
   })
-  yield* Effect.promise(async () => finalizeWikiPageCreate(ctx, { id, meta, parentId, slug, title }))
+  yield* finalizeWikiPageCreate(ctx, { id, meta, parentId, slug, title })
   return {
     ...fieldsInOrder([
       ['id', id],

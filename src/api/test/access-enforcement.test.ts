@@ -2,6 +2,7 @@ import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
 
 import { visibleProjectIds } from '#commands/access.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedGroupGrant, seedIssue, seedProject, seedWorkspaceRoles } from './helpers.ts'
@@ -209,12 +210,12 @@ describe('visibleProjectIds helper', () => {
       role: 'owner' as const,
     }
 
-    const ids = await visibleProjectIds(ownerCtx)
+    const ids = await runTestEffect(visibleProjectIds(ownerCtx))
 
     expect(ids.toSorted()).toStrictEqual([p1.id, p2.id].toSorted())
 
     const adminCtx = { ...ownerCtx, userId: roles.owner.user.id, role: 'admin' as const }
-    const result = await visibleProjectIds(adminCtx)
+    const result = await runTestEffect(visibleProjectIds(adminCtx))
 
     expect(result.toSorted()).toStrictEqual([p1.id, p2.id].toSorted())
   })
@@ -234,7 +235,7 @@ describe('visibleProjectIds helper', () => {
       role: 'member' as const,
     }
 
-    const ids = await visibleProjectIds(ctx)
+    const ids = await runTestEffect(visibleProjectIds(ctx))
 
     expect(ids).toStrictEqual([granted.id])
   })
@@ -252,7 +253,7 @@ describe('visibleProjectIds helper', () => {
       role: 'member' as const,
     }
 
-    const ids = await visibleProjectIds(ctx)
+    const ids = await runTestEffect(visibleProjectIds(ctx))
 
     expect(ids).toStrictEqual([])
   })

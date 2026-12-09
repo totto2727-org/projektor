@@ -82,17 +82,17 @@ const { computeChildRollup } = issueQueries
  * user's groups (owner/admin bypass). Throw the issue-not-found error rather than a
  * project one so an invisible issue's existence never leaks.
  */
-const assertIssueProjectVisible = async function assertIssueProjectVisible(
+const assertIssueProjectVisible = Effect.fn('assertIssueProjectVisible')(function* (
   ctx: ServiceCtx,
   projectId: string,
-): Promise<void> {
+): Effect.fn.Return<void, NotFoundError> {
   if (isWorkspaceAdmin(ctx.role)) {
     return
   }
-  if (Predicate.isNullish(await effectiveProjectRole(ctx, projectId))) {
-    throw new NotFoundError('Issue not found')
+  if (Predicate.isNullish(yield* effectiveProjectRole(ctx, projectId))) {
+    yield* Effect.fail(new NotFoundError('Issue not found'))
   }
-}
+})
 
 /*
  * PROJ-863: what the KV cache holds for an issue — only data owned by the issue itself
@@ -141,14 +141,14 @@ export const getIssue = Effect.fn('getIssue')(function* (
     String.isNonEmpty(ref) &&
     !ISSUE_REF_PATTERN.test(ref)
   ) {
-    throw new ValidationError(validationIssues(['ref must be in format KEY-NUMBER']))
+    return yield* Effect.fail(new ValidationError(validationIssues(['ref must be in format KEY-NUMBER'])))
   }
   const issue = yield* issueQueries.getIssue(ctx.db, ctx.workspaceId, { id, ref })
   if (!issue) {
     return yield* Effect.fail(new NotFoundError('Issue not found'))
   }
 
-  yield* Effect.promise(async () => assertIssueProjectVisible(ctx, issue.project_id))
+  yield* assertIssueProjectVisible(ctx, issue.project_id)
   const issueId = issue.id
 
   const { rollup, customFields } = yield* loadIssueExtras(ctx, issueId)

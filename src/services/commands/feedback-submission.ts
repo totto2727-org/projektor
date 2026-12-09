@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 
-import { decodeWith } from '#contracts/inputs/common.ts'
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { SubmitFeedbackSchema } from '#contracts/inputs/feedback.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { d1Commands, sqlNullable } from '#db/reylo.ts'
@@ -18,8 +18,15 @@ export interface FeedbackSubmissionSource {
   project_id: string
 }
 
-export const parseSubmitFeedbackBody = function parseSubmitFeedbackBody(rawBody: unknown): FeedbackSubmission {
-  return decodeWith(decodeSubmitFeedback, rawBody)
+export const parseSubmitFeedbackBody = function parseSubmitFeedbackBody(
+  rawBody: unknown,
+): Effect.Effect<
+  FeedbackSubmission,
+  ReturnType<typeof decodeEffectWith<typeof SubmitFeedbackSchema.Type>> extends Effect.Effect<unknown, infer E>
+    ? E
+    : never
+> {
+  return decodeEffectWith(decodeSubmitFeedback, rawBody)
 }
 
 export const insertFeedbackRow = Effect.fn('insertFeedbackRow')(function* (

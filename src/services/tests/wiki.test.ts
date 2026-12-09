@@ -156,7 +156,7 @@ describe('wiki absence contracts', () => {
       ('trashed','wa','wiki_page','trash','u','updated',NULL,20),
       ('historical','wa','wiki_page','child','u','deleted','{"slug":"old-child"}',30)`)
 
-    const { changes } = await listValidatedWikiChanges(ctx, { since: 0, limit: 10, watchedOnly: false })
+    const { changes } = await runTestEffect(listValidatedWikiChanges(ctx, { since: 0, limit: 10, watchedOnly: false }))
 
     expect(changes.map(({ id, slug }) => [id, slug])).toStrictEqual([
       ['live', 'root'],

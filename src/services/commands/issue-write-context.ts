@@ -60,22 +60,23 @@ export const buildActivityInsertStatement = Effect.fn('buildActivityInsertStatem
     )
 })
 
-export const requireIssueProjectWrite = async function requireIssueProjectWrite(
+export const requireIssueProjectWrite = Effect.fn('requireIssueProjectWrite')(function* (
   ctx: ServiceCtx,
   projectId: string,
   notFoundMessage: string,
-): Promise<void> {
+): Effect.fn.Return<void, ForbiddenError | NotFoundError> {
   if (isWorkspaceAdmin(ctx.role)) {
     return
   }
-  const role = await effectiveProjectRole(ctx, projectId)
+  const role = yield* effectiveProjectRole(ctx, projectId)
   if (Predicate.isNullish(role)) {
-    throw new NotFoundError(notFoundMessage)
+    yield* Effect.fail(new NotFoundError(notFoundMessage))
+    return
   }
   if (!canWriteProject(role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
-}
+})
 
 export const isDoneState = function isDoneState(
   category: string | null | undefined,

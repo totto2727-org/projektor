@@ -15,7 +15,7 @@ import type { DataQueryError } from '#services/errors.ts'
 import * as groupData from '#services/groups.ts'
 
 import { isWorkspaceAdmin } from './access.ts'
-import { insertActivity, recordActivity } from './activity.ts'
+import { insertActivity } from './activity.ts'
 import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import deleteGroupMemberQuery from './sql/delete-group-member.sql'
@@ -40,10 +40,8 @@ interface CreatedGroup {
   description?: string
 }
 
-const requireAdmin = function requireAdmin(ctx: ServiceCtx): void {
-  if (!isWorkspaceAdmin(ctx.role)) {
-    throw new ForbiddenError()
-  }
+const requireAdmin = function requireAdmin(ctx: ServiceCtx): Effect.Effect<void, ForbiddenError> {
+  return isWorkspaceAdmin(ctx.role) ? Effect.void : Effect.fail(new ForbiddenError())
 }
 
 const findScopedGroup = (
@@ -127,7 +125,7 @@ export const createGroup = Effect.fn('createGroup')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<CreatedGroup, unknown, SecureRandom.SecureRandom> {
-  requireAdmin(ctx)
+  yield* requireAdmin(ctx)
   const { name, description } = yield* decodeEffectWith(decodeCreateGroup, input)
 
   const queries = d1Queries(ctx.db)
@@ -162,8 +160,8 @@ export const updateGroup = Effect.fn('updateGroup')(function* (
   ctx: ServiceCtx,
   groupId: string,
   input: unknown,
-): Effect.fn.Return<{ ok: boolean }, unknown> {
-  requireAdmin(ctx)
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
+  yield* requireAdmin(ctx)
   const parsed = yield* decodeEffectWith(decodeUpdateGroup, input)
   const { name, description, clear } = parsed
 
@@ -190,21 +188,19 @@ export const updateGroup = Effect.fn('updateGroup')(function* (
     })
   }
 
-  yield* Effect.promise(async () =>
-    recordActivity(ctx, {
-      action: 'updated',
-      diff: parsed,
-      entityId: groupId,
-      entityType: 'group',
-    }),
-  )
+  yield* insertActivity(ctx, {
+    action: 'updated',
+    diff: parsed,
+    entityId: groupId,
+    entityType: 'group',
+  })
   return { ok: true }
 }, Effect.uninterruptible)
 
 export const deleteGroup = Effect.fn('deleteGroup')(function* (
   ctx: ServiceCtx,
   groupId: string,
-): Effect.fn.Return<{ ok: boolean }, unknown> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   yield* requireAdminGroup(ctx, groupId)
 
   /*
@@ -217,7 +213,7 @@ export const deleteGroup = Effect.fn('deleteGroup')(function* (
     ctx.db.prepare('DELETE FROM user_groups WHERE id = ? AND workspace_id = ?').bind(groupId, ctx.workspaceId),
   ])
 
-  yield* Effect.promise(async () => recordActivity(ctx, { action: 'deleted', entityId: groupId, entityType: 'group' }))
+  yield* insertActivity(ctx, { action: 'deleted', entityId: groupId, entityType: 'group' })
   return { ok: true }
 }, Effect.uninterruptible)
 
@@ -225,8 +221,8 @@ export const addGroupMember = Effect.fn('addGroupMember')(function* (
   ctx: ServiceCtx,
   groupId: string,
   input: unknown,
-): Effect.fn.Return<{ ok: boolean }, unknown> {
-  requireAdmin(ctx)
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
+  yield* requireAdmin(ctx)
   const { userId } = yield* decodeEffectWith(decodeAddGroupMember, input)
 
   yield* loadGroup(ctx, groupId)
@@ -247,14 +243,12 @@ export const addGroupMember = Effect.fn('addGroupMember')(function* (
     userId,
   })
 
-  yield* Effect.promise(async () =>
-    recordActivity(ctx, {
-      action: 'updated',
-      diff: { addedMember: userId },
-      entityId: groupId,
-      entityType: 'group',
-    }),
-  )
+  yield* insertActivity(ctx, {
+    action: 'updated',
+    diff: { addedMember: userId },
+    entityId: groupId,
+    entityType: 'group',
+  })
   return { ok: true }
 }, Effect.uninterruptible)
 
@@ -262,19 +256,17 @@ export const removeGroupMember = Effect.fn('removeGroupMember')(function* (
   ctx: ServiceCtx,
   groupId: string,
   userId: string,
-): Effect.fn.Return<{ ok: boolean }, unknown> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   yield* requireAdminGroup(ctx, groupId)
 
   yield* d1Queries(ctx.db).run('removeGroupMember.delete', deleteGroupMemberQuery, { groupId, userId })
 
-  yield* Effect.promise(async () =>
-    recordActivity(ctx, {
-      action: 'updated',
-      diff: { removedMember: userId },
-      entityId: groupId,
-      entityType: 'group',
-    }),
-  )
+  yield* insertActivity(ctx, {
+    action: 'updated',
+    diff: { removedMember: userId },
+    entityId: groupId,
+    entityType: 'group',
+  })
   return { ok: true }
 }, Effect.uninterruptible)
 
@@ -282,8 +274,8 @@ export const setGroupGrant = Effect.fn('setGroupGrant')(function* (
   ctx: ServiceCtx,
   groupId: string,
   input: unknown,
-): Effect.fn.Return<{ ok: boolean }, unknown> {
-  requireAdmin(ctx)
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
+  yield* requireAdmin(ctx)
   const { projectId, role } = yield* decodeEffectWith(decodeSetGroupGrant, input)
 
   yield* loadGroup(ctx, groupId)
@@ -299,14 +291,12 @@ export const setGroupGrant = Effect.fn('setGroupGrant')(function* (
 
   yield* queries.run('setGroupGrant.upsert', upsertGroupProjectGrantQuery, { groupId, projectId, role })
 
-  yield* Effect.promise(async () =>
-    recordActivity(ctx, {
-      action: 'updated',
-      diff: { grant: { projectId, role } },
-      entityId: groupId,
-      entityType: 'group',
-    }),
-  )
+  yield* insertActivity(ctx, {
+    action: 'updated',
+    diff: { grant: { projectId, role } },
+    entityId: groupId,
+    entityType: 'group',
+  })
   return { ok: true }
 }, Effect.uninterruptible)
 
@@ -314,18 +304,16 @@ export const removeGroupGrant = Effect.fn('removeGroupGrant')(function* (
   ctx: ServiceCtx,
   groupId: string,
   projectId: string,
-): Effect.fn.Return<{ ok: boolean }, unknown> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   yield* requireAdminGroup(ctx, groupId)
 
   yield* d1Queries(ctx.db).run('removeGroupGrant.delete', deleteGroupProjectGrantQuery, { groupId, projectId })
 
-  yield* Effect.promise(async () =>
-    recordActivity(ctx, {
-      action: 'updated',
-      diff: { removedGrant: projectId },
-      entityId: groupId,
-      entityType: 'group',
-    }),
-  )
+  yield* insertActivity(ctx, {
+    action: 'updated',
+    diff: { removedGrant: projectId },
+    entityId: groupId,
+    entityType: 'group',
+  })
   return { ok: true }
 }, Effect.uninterruptible)

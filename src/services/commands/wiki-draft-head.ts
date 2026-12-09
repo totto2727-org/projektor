@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { WikiDraft } from '#services/wiki.ts'
@@ -55,8 +55,12 @@ export const readWikiDraftState = async function readWikiDraftState(
   return { kind: 'missing', revision }
 }
 
-export const requireAdvanced = function requireAdvanced(result: D1Result, revision: string): void {
+export const requireAdvanced = function requireAdvanced(
+  result: D1Result,
+  revision: string,
+): Effect.Effect<void, ConflictError> {
   if (!result.results.some((row) => Predicate.isObjectOrArray(row) && 'revision' in row && row.revision === revision)) {
-    throw new ConflictError('The saved draft changed. Reload its current state before saving again.')
+    return Effect.fail(new ConflictError('The saved draft changed. Reload its current state before saving again.'))
   }
+  return Effect.void
 }

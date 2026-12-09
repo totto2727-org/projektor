@@ -1,4 +1,4 @@
-import { Array, Effect, Number, Predicate, Schema, identity } from 'effect'
+import { Array, Effect, Number, Predicate, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
 import { ListMessagesSchema, PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
@@ -92,17 +92,14 @@ export const postMessage = Effect.fn('postMessage')(function* (
   const { scope, agentId, body } = yield* decodeEffectWith(decodePostMessage, raw)
 
   if (scope.startsWith('issue:')) {
-    yield* Effect.tryPromise({
-      catch: identity,
-      try: async () => assertIssueAccess(ctx, scope.slice('issue:'.length), 'edit'),
-    })
+    yield* assertIssueAccess(ctx, scope.slice('issue:'.length), 'edit')
   } else if (ctx.role !== 'owner' && ctx.role !== 'admin' && ctx.role !== 'member') {
     return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
 
   if (isNonEmptyText(agentId)) {
-    yield* Effect.tryPromise({ catch: identity, try: async () => assertAgentSessionAccess(ctx, agentId) })
-    yield* Effect.promise(async () => touchAgentHeartbeatIfLive(ctx, agentId))
+    yield* assertAgentSessionAccess(ctx, agentId)
+    yield* touchAgentHeartbeatIfLive(ctx, agentId)
   }
 
   const id = yield* coordinationUuid
@@ -139,10 +136,7 @@ export const listMessages = Effect.fn('listMessages')(function* (
 ): Effect.fn.Return<MessagePage, unknown> {
   const { scope, cursor, limit } = yield* decodeEffectWith(decodeListMessages, raw)
   if (scope.startsWith('issue:')) {
-    yield* Effect.tryPromise({
-      catch: identity,
-      try: async () => assertIssueAccess(ctx, scope.slice('issue:'.length), 'read'),
-    })
+    yield* assertIssueAccess(ctx, scope.slice('issue:'.length), 'read')
   }
 
   const commands = d1Commands(ctx.db)

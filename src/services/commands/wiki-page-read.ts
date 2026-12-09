@@ -104,10 +104,7 @@ export const searchWiki = Effect.fn('searchWiki')(function* (
     return []
   }
   const restrictedProject = restrictedWikiProject(projectId, includeWorkspacePages)
-  if (
-    Predicate.isNotNullish(restrictedProject) &&
-    !(yield* Effect.promise(async () => hasProjectAccess(ctx, restrictedProject)))
-  ) {
+  if (Predicate.isNotNullish(restrictedProject) && !(yield* hasProjectAccess(ctx, restrictedProject))) {
     return []
   }
   const now = currentEpochSeconds()
@@ -137,7 +134,7 @@ export const readWikiPage = Effect.fn('getWikiPage')(function* (
   if (!page) {
     return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
-  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.project_id) })
+  yield* assertWikiPageVisible(ctx, page.project_id)
   return {
     ...page,
     ...fieldsInOrder([
@@ -156,8 +153,8 @@ export const getWikiBacklinks = Effect.fn('getWikiBacklinks')(function* (
   if (!page) {
     return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
-  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.projectId) })
-  return yield* Effect.tryPromise({ catch: identity, try: async () => backlinksForResolvedPage(ctx, { id: page.id }) })
+  yield* assertWikiPageVisible(ctx, page.projectId)
+  return yield* backlinksForResolvedPage(ctx, { id: page.id })
 })
 
 export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
@@ -168,10 +165,7 @@ export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
   const { projectId, includeWorkspacePages } = data
 
   const restrictedProject = restrictedWikiProject(projectId, includeWorkspacePages)
-  if (
-    Predicate.isNotNullish(restrictedProject) &&
-    !(yield* Effect.promise(async () => hasProjectAccess(ctx, restrictedProject)))
-  ) {
+  if (Predicate.isNotNullish(restrictedProject) && !(yield* hasProjectAccess(ctx, restrictedProject))) {
     return []
   }
 
@@ -191,11 +185,7 @@ export const listWikiTemplates = Effect.fn('listWikiTemplates')(function* (
   const data = yield* decodeOptionalEffectWith(decodeListWikiTemplates, input)
   const { projectId } = data
 
-  if (
-    Predicate.isNotNullish(projectId) &&
-    String.isNonEmpty(projectId) &&
-    !(yield* Effect.promise(async () => hasProjectAccess(ctx, projectId)))
-  ) {
+  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) && !(yield* hasProjectAccess(ctx, projectId))) {
     return []
   }
 
@@ -264,7 +254,7 @@ export const listWikiRevisions = Effect.fn('listWikiRevisions')(function* (
     catch: identity,
     try: async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId),
   })
-  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.projectId) })
+  yield* assertWikiPageVisible(ctx, page.projectId)
   return yield* wikiData.listWikiRevisions(ctx.db, ctx.workspaceId, page.id)
 })
 
@@ -277,7 +267,7 @@ export const getWikiRevision = Effect.fn('getWikiRevision')(function* (
     catch: identity,
     try: async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId),
   })
-  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.projectId) })
+  yield* assertWikiPageVisible(ctx, page.projectId)
   return yield* readPageRevision(ctx, page.id, revisionId)
 })
 
@@ -294,7 +284,7 @@ export const getWikiRevisionDiff = Effect.fn('getWikiRevisionDiff')(function* (
     catch: identity,
     try: async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId),
   })
-  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.projectId) })
+  yield* assertWikiPageVisible(ctx, page.projectId)
   const fromRevision = yield* readPageRevision(ctx, page.id, revisionId)
   const target = against === 'current' ? page : yield* readPageRevision(ctx, page.id, against)
 

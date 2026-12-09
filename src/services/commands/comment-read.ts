@@ -5,6 +5,7 @@ import { listComments as queryComments } from '#services/comments.ts'
 import type { DataQueryError } from '#services/errors.ts'
 
 import { assertIssueAccess } from './access.ts'
+import type { ForbiddenError, NotFoundError } from './errors.ts'
 import { ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
@@ -14,9 +15,12 @@ const decodeList = Schema.decodeUnknownEffect(ListCommentsSchema)
 export const listComments = Effect.fn('listComments')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<Effect.Success<ReturnType<typeof queryComments>>, DataQueryError | ValidationError> {
+): Effect.fn.Return<
+  Effect.Success<ReturnType<typeof queryComments>>,
+  DataQueryError | ForbiddenError | NotFoundError | ValidationError
+> {
   const { issueId } = yield* decodeList(input).pipe(Effect.mapError(ValidationError.fromSchemaError))
 
-  yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'read'))
+  yield* assertIssueAccess(ctx, issueId, 'read')
   return yield* queryComments(ctx.db, ctx.workspaceId, issueId)
 })

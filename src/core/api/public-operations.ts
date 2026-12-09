@@ -1,4 +1,4 @@
-import { Cause, Effect, Option, identity } from 'effect'
+import { Effect, Option, identity } from 'effect'
 
 import { visibleProjectIds } from '#commands/access.ts'
 import { submitFeedback } from '#commands/feedback.ts'
@@ -39,10 +39,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
   const attempt = function attempt<A>(
     operation: (env: CoreEnvironment) => Effect.Effect<A, unknown, CorePlatformServices>,
   ): Effect.Effect<A, unknown, R | CorePlatformServices> {
-    return Effect.flatMap(envSource, operation).pipe(
-      Effect.catchDefect(Effect.fail),
-      Effect.mapError(publicDomainFailure),
-    )
+    return Effect.flatMap(envSource, operation).pipe(Effect.mapError(publicDomainFailure))
   }
   return {
     apiConsentWorkspace: (actor: CoreActor, workspaceId: string): CoreReply<R | CorePlatformServices> =>
@@ -52,7 +49,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
         attempt((env) =>
           Effect.gen(function* () {
             const principal = yield* resolveCorePrincipal(actor, env)
-            requireCoreCapability(principal, 'read')
+            yield* requireCoreCapability(principal, 'read')
             if (principal.auth.kind !== 'human' || !['access', 'dev'].includes(principal.auth.method)) {
               return yield* coreFailure(HTTP_FORBIDDEN, 'Connector authorization requires a signed-in browser session')
             }
@@ -69,11 +66,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
       coreReply(
         'apiSubmitFeedback',
         ApiSubmittedFeedback,
-        Effect.flatMap(envSource, (env) =>
-          submitFeedback(env.DB, { token, body, origin }).pipe(
-            Effect.catchCause((cause) => Effect.fail(publicDomainFailure(Cause.squash(cause)))),
-          ),
-        ),
+        attempt((env) => submitFeedback(env.DB, { token, body, origin })),
       ),
     apiGetSharedIssue: (token: string): CoreReply<R | CorePlatformServices> =>
       coreReply(
@@ -92,10 +85,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
               ['userId', ctx.userId],
               ['workspaceId', ctx.workspaceId],
               ['role', ctx.role ?? 'viewer'],
-              [
-                'visibleProjectIds',
-                yield* Effect.tryPromise({ try: async () => visibleProjectIds(ctx), catch: identity }),
-              ],
+              ['visibleProjectIds', yield* visibleProjectIds(ctx)],
             ])
           }),
         ),

@@ -24,10 +24,8 @@ const requireStoredBrand = (
     .readWorkspaceBrand(db, workspaceId)
     .pipe(Effect.filterOrFail(Predicate.isNotNullish, () => new NotFoundError('Workspace not found')))
 
-const requireBrandWrite = function requireBrandWrite(ctx: ServiceCtx): void {
-  if (ctx.role !== 'owner' && ctx.role !== 'admin') {
-    throw new ForbiddenError()
-  }
+const requireBrandWrite = function requireBrandWrite(ctx: ServiceCtx): Effect.Effect<void, ForbiddenError> {
+  return ctx.role !== 'owner' && ctx.role !== 'admin' ? Effect.fail(new ForbiddenError()) : Effect.void
 }
 
 const writeBrand = (ctx: ServiceCtx, brand: WorkspaceBrand): Effect.Effect<unknown, data.DataQueryError> =>
@@ -76,7 +74,7 @@ export const updateWorkspaceBrand = Effect.fn('updateWorkspaceBrand')(function* 
   workspaceSlug: string,
   input: unknown,
 ): Effect.fn.Return<WorkspaceBrandOverrides, unknown> {
-  requireBrandWrite(ctx)
+  yield* requireBrandWrite(ctx)
   const parsed = yield* decodeStrictEffectWith(decodeUpdateWorkspaceBrand, input)
 
   const current = yield* requireStoredBrand(ctx.db, ctx.workspaceId)
@@ -99,7 +97,7 @@ export const uploadWorkspaceLogo = Effect.fn('uploadWorkspaceLogo')(function* (
   ctx: ServiceCtx,
   file: Readonly<{ size: number; type: string; arrayBuffer: () => Promise<ArrayBuffer> }>,
 ): Effect.fn.Return<{ ok: true }, unknown, SecureRandom.SecureRandom> {
-  requireBrandWrite(ctx)
+  yield* requireBrandWrite(ctx)
   if (file.size > MAX_LOGO_SIZE) {
     return yield* Effect.fail(new PayloadTooLargeError('Logo too large (max 2 MB)'))
   }
@@ -132,7 +130,7 @@ export const uploadWorkspaceLogo = Effect.fn('uploadWorkspaceLogo')(function* (
 export const deleteWorkspaceLogo = Effect.fn('deleteWorkspaceLogo')(function* (
   ctx: ServiceCtx,
 ): Effect.fn.Return<{ ok: true }, unknown> {
-  requireBrandWrite(ctx)
+  yield* requireBrandWrite(ctx)
   const current = yield* requireStoredBrand(ctx.db, ctx.workspaceId)
   const logoKey = current.logoR2Key
   if (isNonEmptyText(logoKey)) {

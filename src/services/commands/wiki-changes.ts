@@ -1,4 +1,4 @@
-import { Array, Iterable, Number, Predicate, String } from 'effect'
+import { Array, Effect, Iterable, Number, Predicate, String } from 'effect'
 
 import type { ListWikiChangesInputSchema } from '#contracts/inputs/wiki.ts'
 import { SQLITE_TRUE } from '#db'
@@ -85,32 +85,32 @@ const eventFieldsFor = function eventFieldsFor(
   }
 }
 
-const isEventVisible = async function isEventVisible(
+const isEventVisible = Effect.fn('isEventVisible')(function* (
   projectId: string | undefined,
   eventProjectId: string | undefined,
-  canSeeProject: (id: string) => Promise<boolean>,
-): Promise<boolean> {
+  canSeeProject: (id: string) => Effect.Effect<boolean>,
+): Effect.fn.Return<boolean> {
   if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
     return eventProjectId === projectId
   }
   if (Predicate.isNullish(eventProjectId)) {
     return true
   }
-  return canSeeProject(eventProjectId)
-}
+  return yield* canSeeProject(eventProjectId)
+})
 
-const toWikiChangeEvent = async function toWikiChangeEvent(
+const toWikiChangeEvent = Effect.fn('toWikiChangeEvent')(function* (
   row: WikiActivityRow,
   projectId: string | undefined,
-  canSeeProject: (id: string) => Promise<boolean>,
-): Promise<WikiChangeEvent | undefined> {
+  canSeeProject: (id: string) => Effect.Effect<boolean>,
+): Effect.fn.Return<WikiChangeEvent | undefined> {
   const { action } = row
   if (action !== 'deleted' && Predicate.isNotNullish(row.pageDeletedAt)) {
     return undefined
   }
 
   const { slug, title, eventProjectId, deleted } = eventFieldsFor(action, row)
-  if (!(await isEventVisible(projectId, eventProjectId, canSeeProject))) {
+  if (!(yield* isEventVisible(projectId, eventProjectId, canSeeProject))) {
     return undefined
   }
 
@@ -126,7 +126,7 @@ const toWikiChangeEvent = async function toWikiChangeEvent(
     deletedPageIds: deleted?.deletedPageIds,
     deletedPageIdsTruncated: deleted?.deletedPageIdsTruncated ?? false,
   }
-}
+})
 
 const loadWikiWatchSets = async function loadWikiWatchSets(
   ctx: ServiceCtx,
@@ -218,48 +218,50 @@ const trimTrailingPartialSecond = function trimTrailingPartialSecond<T extends {
   return rows.filter((row) => row.createdAt < maxTs)
 }
 
-export const listValidatedWikiChanges = async function listValidatedWikiChanges(
+export const listValidatedWikiChanges = Effect.fn('listValidatedWikiChanges')(function* (
   ctx: ServiceCtx,
   input: typeof ListWikiChangesInputSchema.Type,
-): Promise<{
+): Effect.fn.Return<{
   changes: WikiChangeEvent[]
   nextSince: number
 }> {
   const { since, limit, projectId, watchedOnly } = input
 
-  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) && !(await hasProjectAccess(ctx, projectId))) {
+  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) && !(yield* hasProjectAccess(ctx, projectId))) {
     return { changes: [], nextSince: since }
   }
 
-  const rows = await listWikiChangesQuery.run(ctx.db, {
-    limit,
-    since,
-    workspaceId: ctx.workspaceId,
-  })
+  const rows = yield* Effect.promise(async () =>
+    listWikiChangesQuery.run(ctx.db, {
+      limit,
+      since,
+      workspaceId: ctx.workspaceId,
+    }),
+  )
 
   const batch = trimTrailingPartialSecond(rows, limit)
 
   const roleCache = new Map<string, boolean>()
-  const canSeeProject = async (id: string): Promise<boolean> => {
+  const canSeeProject = Effect.fn('canSeeProject')(function* (id: string): Effect.fn.Return<boolean> {
     const cached = roleCache.get(id)
     if (Predicate.isNotNullish(cached)) {
       return cached
     }
-    const visible = await hasProjectAccess(ctx, id)
+    const visible = yield* hasProjectAccess(ctx, id)
     roleCache.set(id, visible)
     return visible
-  }
+  })
 
   const nextSince = Array.isReadonlyArrayNonEmpty(batch) ? Array.lastNonEmpty(batch).createdAt : since
-  const changes = await globalThis.Array.fromAsync(batch, async (row) =>
-    toWikiChangeEvent(row, projectId, canSeeProject),
-  )
+  const changes = yield* Effect.forEach(batch, (row) => toWikiChangeEvent(row, projectId, canSeeProject))
   const events = changes.filter((event) => Predicate.isNotNullish(event))
 
   if (watchedOnly) {
-    const watched = await watchedPageIds(
-      ctx,
-      events.map((selectedEvent) => selectedEvent.pageId),
+    const watched = yield* Effect.promise(async () =>
+      watchedPageIds(
+        ctx,
+        events.map((selectedEvent) => selectedEvent.pageId),
+      ),
     )
     return {
       changes: events.filter((selectedEvent) => watched.has(selectedEvent.pageId)),
@@ -268,4 +270,4 @@ export const listValidatedWikiChanges = async function listValidatedWikiChanges(
   }
 
   return { changes: events, nextSince }
-}
+})

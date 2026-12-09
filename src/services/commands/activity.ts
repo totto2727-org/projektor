@@ -1,5 +1,5 @@
 import { Effect, Predicate } from 'effect'
-import { SecureRandom } from 'effect/crypto'
+import type { SecureRandom } from 'effect/crypto'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { d1Commands, sqlNullable } from '#db/reylo.ts'
@@ -42,11 +42,7 @@ const activityParams = (
 export const insertActivity = Effect.fn('insertActivity')(function* (
   ctx: ServiceCtx,
   opts: ActivityInput,
-): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
+): Effect.fn.Return<void, never, SecureRandom.SecureRandom> {
   const id = yield* commandUuid
   yield* d1Commands(ctx.db).run(insertActivityQuery, activityParams(ctx, opts, id))
 })
-
-export const recordActivity = async function recordActivity(ctx: ServiceCtx, opts: ActivityInput): Promise<void> {
-  await insertActivityQuery.run(ctx.db, activityParams(ctx, opts, SecureRandom.uuidV4Unsafe()))
-}

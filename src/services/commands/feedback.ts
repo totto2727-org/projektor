@@ -27,16 +27,16 @@ const CONVERTED_TITLE_MAX_LENGTH = 120
 const NO_RATINGS = 0
 const PERCENT_MULTIPLIER = 100
 
-const requireProjectWriteAccess = async function requireProjectWriteAccess(
+const requireProjectWriteAccess = Effect.fn('requireProjectWriteAccess')(function* (
   ctx: ServiceCtx,
   projectId: string,
-): Promise<void> {
-  await requireProjectInWorkspace(ctx, projectId)
-  const role = await requireProjectAccess(ctx, projectId)
+): Effect.fn.Return<void, ForbiddenError | NotFoundError> {
+  yield* requireProjectInWorkspace(ctx, projectId)
+  const role = yield* requireProjectAccess(ctx, projectId)
   if (!canWriteProject(role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
-}
+})
 
 const readAuthorizedProjectFeedback = function readAuthorizedProjectFeedback<A, E>(
   ctx: ServiceCtx,
@@ -44,8 +44,8 @@ const readAuthorizedProjectFeedback = function readAuthorizedProjectFeedback<A, 
   makeQuery: () => Effect.Effect<A, E>,
 ): Effect.Effect<A, unknown> {
   return Effect.gen(function* () {
-    yield* Effect.tryPromise({ try: async () => requireProjectInWorkspace(ctx, projectId), catch: Function.identity })
-    yield* Effect.tryPromise({ try: async () => requireProjectAccess(ctx, projectId), catch: Function.identity })
+    yield* requireProjectInWorkspace(ctx, projectId)
+    yield* requireProjectAccess(ctx, projectId)
     return yield* makeQuery()
   })
 }
@@ -60,37 +60,39 @@ interface SubmitSourceRow extends FeedbackSubmissionSource {
   revoked_at: number | null
 }
 
-const resolveFeedbackSource = async function resolveFeedbackSource(
+const resolveFeedbackSource = Effect.fn('resolveFeedbackSource')(function* (
   db: D1Database,
   tokenHash: string,
-): Promise<SubmitSourceRow> {
-  const source = await db
-    .prepare(
-      `SELECT id, workspace_id, project_id, is_active, allowed_origins, revoked_at
+): Effect.fn.Return<SubmitSourceRow, ForbiddenError | NotFoundError> {
+  const source = yield* Effect.promise(async () =>
+    db
+      .prepare(
+        `SELECT id, workspace_id, project_id, is_active, allowed_origins, revoked_at
        FROM feedback_sources WHERE token_hash = ?`,
-    )
-    .bind(tokenHash)
-    .first<SubmitSourceRow>()
+      )
+      .bind(tokenHash)
+      .first<SubmitSourceRow>(),
+  )
 
   // Unknown or revoked → treated as an invalid credential (route maps NotFound → 401).
   if (!source || Predicate.isNotNullish(source.revoked_at)) {
-    throw new NotFoundError('Invalid feedback token')
+    return yield* Effect.fail(new NotFoundError('Invalid feedback token'))
   }
   // Inactive → the credential is real but the source is paused (kill switch) → 403.
   if (source.is_active !== ACTIVE_SOURCE_FLAG) {
-    throw new ForbiddenError('Feedback source is inactive')
+    return yield* Effect.fail(new ForbiddenError('Feedback source is inactive'))
   }
 
   return source
-}
+})
 
 export const submitFeedback = Effect.fn('submitFeedback')(function* (
   db: D1Database,
   { token, body, origin }: { token: string; body: unknown; origin?: string },
 ) {
   const tokenHash = yield* hashFeedbackToken(token)
-  const source = yield* Effect.promise(async () => resolveFeedbackSource(db, tokenHash))
-  const input = parseSubmitFeedbackBody(body)
+  const source = yield* resolveFeedbackSource(db, tokenHash)
+  const input = yield* parseSubmitFeedbackBody(body)
   const allowedOrigins = yield* Effect.fromResult(readFeedbackOrigins(source.allowed_origins))
   const shouldReflectOrigin =
     Predicate.isNotNullish(origin) && String.isNonEmpty(origin) && allowedOrigins?.includes(origin) === true
@@ -148,27 +150,29 @@ export const listFeedback = Effect.fn('listFeedback')(function* (
 
 // REST always passes the URL path's projectId (scoping the lookup, 404 on mismatch);
 // MCP omits it and the row's own project_id is used instead.
-const requireWritableFeedbackProject = async function requireWritableFeedbackProject(
+const requireWritableFeedbackProject = Effect.fn('requireWritableFeedbackProject')(function* (
   ctx: ServiceCtx,
   feedbackId: string,
   projectId: string | undefined,
-): Promise<string> {
+): Effect.fn.Return<string, ForbiddenError | NotFoundError> {
   const clauses = ['id = ?', 'workspace_id = ?']
   const binds: unknown[] = [feedbackId, ctx.workspaceId]
   if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
     clauses.push('project_id = ?')
     binds.push(projectId)
   }
-  const feedbackProject = await ctx.db
-    .prepare(`SELECT project_id FROM feedback WHERE ${clauses.join(' AND ')}`)
-    .bind(...binds)
-    .first<string>('project_id')
+  const feedbackProject = yield* Effect.promise(async () =>
+    ctx.db
+      .prepare(`SELECT project_id FROM feedback WHERE ${clauses.join(' AND ')}`)
+      .bind(...binds)
+      .first<string>('project_id'),
+  )
   if (Predicate.isNullish(feedbackProject)) {
-    throw new NotFoundError('Feedback not found')
+    return yield* Effect.fail(new NotFoundError('Feedback not found'))
   }
-  await requireProjectWriteAccess(ctx, feedbackProject)
+  yield* requireProjectWriteAccess(ctx, feedbackProject)
   return feedbackProject
-}
+})
 
 export const updateFeedbackStatus = Effect.fn('updateFeedbackStatus')(function* (
   ctx: ServiceCtx,
@@ -176,10 +180,7 @@ export const updateFeedbackStatus = Effect.fn('updateFeedbackStatus')(function* 
 ): Effect.fn.Return<{ ok: true }, unknown> {
   const { projectId, feedbackId, status } = yield* decodeEffectWith(decodeUpdateFeedback, input)
 
-  yield* Effect.tryPromise({
-    catch: Function.identity,
-    try: async () => requireWritableFeedbackProject(ctx, feedbackId, projectId),
-  })
+  yield* requireWritableFeedbackProject(ctx, feedbackId, projectId)
 
   yield* Effect.tryPromise({
     catch: Function.identity,
@@ -222,10 +223,7 @@ export const convertFeedbackToIssue = Effect.fn('convertFeedbackToIssue')(functi
 ): Effect.fn.Return<{ id: string; number?: number }, unknown, SecureRandom.SecureRandom> {
   const { projectId, feedbackId } = yield* decodeEffectWith(decodeConvertFeedback, input)
 
-  const resolvedProjectId = yield* Effect.tryPromise({
-    try: async () => requireWritableFeedbackProject(ctx, feedbackId, projectId),
-    catch: Function.identity,
-  })
+  const resolvedProjectId = yield* requireWritableFeedbackProject(ctx, feedbackId, projectId)
 
   const fb = yield* Effect.promise(async () =>
     ctx.db
@@ -272,7 +270,7 @@ export const bulkMarkReviewed = Effect.fn('bulkMarkReviewed')(function* (
   const { projectId, feedbackIds: rawFeedbackIds } = yield* decodeEffectWith(decodeBulkFeedbackIds, input)
   const feedbackIds = [...rawFeedbackIds]
 
-  yield* Effect.tryPromise({ catch: Function.identity, try: async () => requireProjectWriteAccess(ctx, projectId) })
+  yield* requireProjectWriteAccess(ctx, projectId)
 
   const changes = yield* Effect.tryPromise({
     catch: Function.identity,
@@ -300,10 +298,7 @@ export const bulkConvertToIssue = Effect.fn('bulkConvertToIssue')(function* (
   const { projectId, feedbackIds: rawFeedbackIds } = yield* decodeEffectWith(decodeBulkFeedbackIds, input)
   const feedbackIds = [...rawFeedbackIds]
 
-  yield* Effect.tryPromise({
-    try: async () => requireProjectWriteAccess(ctx, projectId),
-    catch: Function.identity,
-  })
+  yield* requireProjectWriteAccess(ctx, projectId)
 
   // Each group keeps IN's duplicate handling before the public missing/linked checks.
   const reads = Array.chunksOf(feedbackIds, FEEDBACK_READ_GROUP_SIZE).map((chunk) => {

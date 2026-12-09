@@ -71,37 +71,37 @@ export interface WikiBacklink {
   snippet?: string
 }
 
-const visibleSourcePageIds = async function visibleSourcePageIds(
+const visibleSourcePageIds = Effect.fn('visibleSourcePageIds')(function* (
   ctx: ServiceCtx,
   rows: { pageId: string; projectId: string | null }[],
-): Promise<string[]> {
+): Effect.fn.Return<string[]> {
   if (Array.isReadonlyArrayEmpty(rows)) {
     return []
   }
   const uniqueProjectIds = [
     ...new Set(rows.map((row) => row.projectId).filter((projectId) => Predicate.isNotNullish(projectId))),
   ]
-  const accessByProject = new Map(
-    await globalThis.Array.fromAsync(
-      uniqueProjectIds,
-      async (projectId) => [projectId, await hasProjectAccess(ctx, projectId)] as const,
-    ),
+  const accessPairs = yield* Effect.forEach(uniqueProjectIds, (projectId) =>
+    Effect.map(hasProjectAccess(ctx, projectId), (visible) => [projectId, visible] as const),
   )
+  const accessByProject = new Map(accessPairs)
   return rows
     .filter((row) => Predicate.isNotNullish(row.projectId) && accessByProject.get(row.projectId) === true)
     .map((row) => row.pageId)
-}
+})
 
-export const backlinksForResolvedPage = async function backlinksForResolvedPage(
+export const backlinksForResolvedPage = Effect.fn('backlinksForResolvedPage')(function* (
   ctx: ServiceCtx,
   page: Readonly<{ id: string }>,
-): Promise<WikiBacklink[]> {
-  const rows = await listBacklinksForPageSql.run(ctx.db, { pageId: page.id, workspaceId: ctx.workspaceId })
+): Effect.fn.Return<WikiBacklink[]> {
+  const rows = yield* Effect.promise(async () =>
+    listBacklinksForPageSql.run(ctx.db, { pageId: page.id, workspaceId: ctx.workspaceId }),
+  )
 
   const visibleSourceIds = new Set(
     isWorkspaceAdmin(ctx.role)
       ? rows.map((row) => row.pageId)
-      : await visibleSourcePageIds(
+      : yield* visibleSourcePageIds(
           ctx,
           rows.filter((row) => Predicate.isNotNullish(row.projectId)),
         ),
@@ -116,7 +116,7 @@ export const backlinksForResolvedPage = async function backlinksForResolvedPage(
     title: row.title,
     url: wikiPagePath(row.slug),
   }))
-}
+})
 
 export interface BrokenWikiLink {
   linkId: string

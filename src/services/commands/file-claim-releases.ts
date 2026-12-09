@@ -1,4 +1,4 @@
-import { Array, Iterable, Predicate, String } from 'effect'
+import { Array, Effect, Iterable, Predicate, String } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -70,22 +70,26 @@ const findClaimsToRelease = async function findClaimsToRelease(
   )
 }
 
-const authorizeClaimsToRelease = async function authorizeClaimsToRelease(
+const authorizeClaimsToRelease = Effect.fn('authorizeClaimsToRelease')(function* (
   ctx: ServiceCtx,
   toRelease: Awaited<ReturnType<typeof findClaimsToRelease>>,
-): Promise<void> {
-  await globalThis.Array.fromAsync(new Set(toRelease.map((claim) => claim.projectId)), async (projectId) =>
-    assertProjectAccess(ctx, projectId, { mode: 'edit', projectLoadedFromWorkspaceRow: true }),
+) {
+  yield* Effect.forEach(
+    new Set(toRelease.map((claim) => claim.projectId)),
+    (projectId) => assertProjectAccess(ctx, projectId, { mode: 'edit', projectLoadedFromWorkspaceRow: true }),
+    { discard: true },
   )
   const agentIds = new Set(
     toRelease.flatMap(({ agentId }) =>
       Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId) ? [agentId] : [],
     ),
   )
-  await globalThis.Array.fromAsync(agentIds, async (agentId) =>
-    assertAgentSessionAccess(ctx, agentId, { allowAdministrativeOverride: true }),
+  yield* Effect.forEach(
+    agentIds,
+    (agentId) => assertAgentSessionAccess(ctx, agentId, { allowAdministrativeOverride: true }),
+    { discard: true },
   )
-}
+})
 
 const broadcastReleases = async function broadcastReleases(
   ctx: ServiceCtx,
@@ -132,40 +136,42 @@ const releasedClaimResults = function releasedClaimResults(releasedRows: Project
   }))
 }
 
-export const releaseValidatedFiles = async function releaseValidatedFiles(
+export const releaseValidatedFiles = Effect.fn('releaseValidatedFiles')(function* (
   ctx: ServiceCtx,
   { paths, issueId }: { paths: string[]; issueId?: string },
-): Promise<{ count: number; released: ReleasedClaim[] }> {
+) {
   if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
-    await assertIssueAccess(ctx, issueId, 'edit')
+    yield* assertIssueAccess(ctx, issueId, 'edit')
   }
 
   const now = currentEpochSeconds()
-  const toRelease = await findClaimsToRelease(ctx, { paths, issueId })
+  const toRelease = yield* Effect.promise(async () => findClaimsToRelease(ctx, { paths, issueId }))
 
   if (Array.isArrayEmpty(toRelease)) {
-    return { released: [], count: 0 }
+    return { released: [] as ReleasedClaim[], count: 0 }
   }
 
-  await authorizeClaimsToRelease(ctx, toRelease)
+  yield* authorizeClaimsToRelease(ctx, toRelease)
 
   const releaseStatements = buildReleaseByIdsStatements(ctx, {
     ids: toRelease.map((claim) => claim.id),
     releasedAt: now,
     releaseReason: 'released',
   })
-  const releasedIds = releasedIdsFrom(await ctx.db.batch<{ id: string }>(releaseStatements))
+  const releasedIds = releasedIdsFrom(
+    yield* Effect.promise(async () => ctx.db.batch<{ id: string }>(releaseStatements)),
+  )
 
   const releasedRows = toRelease.filter((row) => releasedIds.has(row.id))
   if (Array.isArrayEmpty(releasedRows)) {
-    return { released: [], count: 0 }
+    return { released: [] as ReleasedClaim[], count: 0 }
   }
   const released = releasedClaimResults(releasedRows, now)
 
-  await broadcastReleases(ctx, { releasedRows, issueId, paths, count: released.length })
+  yield* Effect.promise(async () => broadcastReleases(ctx, { releasedRows, issueId, paths, count: released.length }))
 
   return fieldsInOrder([
     ['released', released],
     ['count', released.length],
   ])
-}
+})

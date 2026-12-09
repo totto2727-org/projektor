@@ -9,7 +9,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
 import * as wikiData from '#services/wiki.ts'
 
-import { recordActivity } from './activity.ts'
+import { insertActivity } from './activity.ts'
 import { ConflictError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 import { parseWikiFrontmatter, setWikiFrontmatterFields } from './wiki-frontmatter.ts'
@@ -88,7 +88,7 @@ const patchWikiPageOnce = Effect.fn('patchWikiPageOnce')(function* (
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
   data: PatchWikiPageInput,
 ): Effect.fn.Return<{ ok: boolean; url: string }, unknown, SecureRandom.SecureRandom> {
-  yield* Effect.tryPromise({ catch: identity, try: async () => requireWikiWrite(ctx, page.projectId) })
+  yield* requireWikiWrite(ctx, page.projectId)
   const newContent = yield* Effect.tryPromise({
     catch: identity,
     try: async () => resolvePatchContent(ctx, page, data),
@@ -118,25 +118,21 @@ const patchWikiPageOnce = Effect.fn('patchWikiPageOnce')(function* (
     try: async () => batchGuarded(ctx, page, [revisionStatement, updateStatement, ...ftsStatements, ...linkStatements]),
   })
 
-  yield* Effect.promise(async () =>
-    recordActivity(ctx, {
-      entityType: 'wiki_page',
-      entityId: page.id,
-      action: 'updated',
-      diff: buildWikiPageUpdateDiff({ content: newContent }),
-    }),
-  )
+  yield* insertActivity(ctx, {
+    entityType: 'wiki_page',
+    entityId: page.id,
+    action: 'updated',
+    diff: buildWikiPageUpdateDiff({ content: newContent }),
+  })
 
   if (!meta.isTemplate) {
-    yield* Effect.promise(async () =>
-      notifyWikiWatchers(ctx, {
-        pageId: page.id,
-        parentId: page.parentId,
-        slug: page.slug,
-        title: page.title,
-        action: 'updated',
-      }),
-    )
+    yield* notifyWikiWatchers(ctx, {
+      pageId: page.id,
+      parentId: page.parentId,
+      slug: page.slug,
+      title: page.title,
+      action: 'updated',
+    })
   }
 
   return { ok: true, url: wikiPagePath(page.slug) }

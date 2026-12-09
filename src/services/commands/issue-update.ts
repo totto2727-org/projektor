@@ -308,12 +308,7 @@ const parseIssueUpdate = Effect.fn('parseIssueUpdate')(function* (
 
   const { parentId } = data
   if (isNonEmptyText(parentId)) {
-    yield* Effect.tryPromise({
-      catch: identity,
-      try: async () => {
-        await validateParent(ctx, parentId, id)
-      },
-    })
+    yield* validateParent(ctx, parentId, id)
   }
   return data
 })
@@ -339,21 +334,21 @@ const loadIssueForUpdate = Effect.fn('loadIssueForUpdate')(function* (
   }
 })
 
-const authorizeIssueUpdate = async function authorizeIssueUpdate(
+const authorizeIssueUpdate = Effect.fn('authorizeIssueUpdate')(function* (
   ctx: ServiceCtx,
   projectId: string,
   data: UpdateIssueData,
-): Promise<void> {
-  await requireIssueProjectWrite(ctx, projectId, 'Issue not found')
+) {
+  yield* requireIssueProjectWrite(ctx, projectId, 'Issue not found')
 
   if (isNonEmptyText(data.agentSessionId)) {
-    await assertAgentSessionAccess(ctx, data.agentSessionId)
+    yield* assertAgentSessionAccess(ctx, data.agentSessionId)
   }
 
   if (isNonEmptyText(data.assigneeId)) {
-    await requireWorkspaceMember(ctx, data.assigneeId)
+    yield* requireWorkspaceMember(ctx, data.assigneeId)
   }
-}
+})
 
 const issueHeartbeat = Effect.fn('issueHeartbeat')(function* (
   ctx: ServiceCtx,
@@ -449,7 +444,7 @@ export const updateIssue = Effect.fn('updateIssue')(function* (
   const data = yield* parseIssueUpdate(ctx, id, raw)
 
   const existing = yield* loadIssueForUpdate(ctx, id)
-  yield* Effect.tryPromise({ catch: identity, try: async () => authorizeIssueUpdate(ctx, existing.projectId, data) })
+  yield* authorizeIssueUpdate(ctx, existing.projectId, data)
 
   const diff = buildIssueActivityDiff(data)
   if (Option.isNone(diff)) {

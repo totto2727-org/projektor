@@ -103,7 +103,7 @@ export const createFeedbackSource = Effect.fn('createFeedbackSource')(function* 
 ): Effect.fn.Return<{ id: string; token: string }, unknown, SecureRandom.SecureRandom> {
   const { projectId, name, description, allowedOrigins } = yield* decodeEffectWith(decodeCreateFeedbackSource, input)
 
-  yield* Effect.tryPromise({ try: async () => requireProjectInWorkspace(ctx, projectId), catch: Function.identity })
+  yield* requireProjectInWorkspace(ctx, projectId)
   if (!isWorkspaceAdmin(ctx.role)) {
     return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
@@ -149,7 +149,7 @@ export const listFeedbackSources = Effect.fn('listFeedbackSources')(function* (
 ): Effect.fn.Return<FeedbackSourceView[], unknown> {
   const { projectId } = yield* decodeEffectWith(decodeListFeedbackSources, input)
 
-  yield* Effect.tryPromise({ try: async () => requireProjectInWorkspace(ctx, projectId), catch: Function.identity })
+  yield* requireProjectInWorkspace(ctx, projectId)
   if (!isWorkspaceAdmin(ctx.role)) {
     return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
@@ -169,14 +169,10 @@ export const getFeedbackSource = Effect.fn('getFeedbackSource')(function* (
   if (!row) {
     return yield* Effect.fail(new NotFoundError('Feedback source not found'))
   }
-  yield* Effect.tryPromise({
-    try: async () =>
-      assertProjectAccess(ctx, row.project_id, {
-        mode: 'read',
-        notFoundMessage: 'Feedback source not found',
-        projectLoadedFromWorkspaceRow: true,
-      }),
-    catch: Function.identity,
+  yield* assertProjectAccess(ctx, row.project_id, {
+    mode: 'read',
+    notFoundMessage: 'Feedback source not found',
+    projectLoadedFromWorkspaceRow: true,
   })
   if (!isWorkspaceAdmin(ctx.role)) {
     return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))

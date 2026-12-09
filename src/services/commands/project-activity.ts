@@ -219,12 +219,7 @@ export const listProjectActivity = Effect.fn('listProjectActivity')(function* (
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
   // PROJ-311: a non-admin without a grant can't see the project's activity feed.
-  if (
-    !isWorkspaceAdmin(ctx.role) &&
-    Predicate.isNullish(
-      yield* Effect.tryPromise({ catch: identity, try: async () => effectiveProjectRole(ctx, projectId) }),
-    )
-  ) {
+  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(yield* effectiveProjectRole(ctx, projectId))) {
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 

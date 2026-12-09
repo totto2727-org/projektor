@@ -1,4 +1,4 @@
-import { Array, Effect, Iterable, Number, Option, Predicate, Schema, identity } from 'effect'
+import { Array, Effect, Iterable, Number, Option, Predicate, Schema } from 'effect'
 import { Zip, ZipDeflate } from 'fflate'
 import { stringify as stringifyYaml } from 'yaml'
 
@@ -31,26 +31,34 @@ const EMPTY_EXPORT_BYTES = 0
 const MAX_EXPORT_ATTACHMENT_MEBIBYTES = 100
 const MAX_EXPORT_ATTACHMENT_BYTES = MAX_EXPORT_ATTACHMENT_MEBIBYTES * BYTES_PER_MEBIBYTE
 
-const assertPageCountAllowed = function assertPageCountAllowed(pageCount: number): void {
-  if (pageCount > MAX_EXPORT_PAGES) {
-    throw new ValidationError(
-      validationIssues([`Export exceeds the ${MAX_EXPORT_PAGES}-page limit (${pageCount} pages)`]),
-    )
-  }
+const assertPageCountAllowed = function assertPageCountAllowed(
+  pageCount: number,
+): Effect.Effect<void, ValidationError> {
+  return pageCount > MAX_EXPORT_PAGES
+    ? Effect.fail(
+        new ValidationError(
+          validationIssues([`Export exceeds the ${MAX_EXPORT_PAGES}-page limit (${pageCount} pages)`]),
+        ),
+      )
+    : Effect.void
 }
 
 const assertExportSizeAllowed = function assertExportSizeAllowed(
   pageCount: number,
   totalAttachmentBytes: number,
-): void {
-  assertPageCountAllowed(pageCount)
-  if (totalAttachmentBytes > MAX_EXPORT_ATTACHMENT_BYTES) {
-    throw new ValidationError(
-      validationIssues([
-        `Export attachments exceed the ${MAX_EXPORT_ATTACHMENT_BYTES}-byte limit (${totalAttachmentBytes} bytes)`,
-      ]),
-    )
-  }
+): Effect.Effect<void, ValidationError> {
+  return Effect.gen(function* () {
+    yield* assertPageCountAllowed(pageCount)
+    if (totalAttachmentBytes > MAX_EXPORT_ATTACHMENT_BYTES) {
+      yield* Effect.fail(
+        new ValidationError(
+          validationIssues([
+            `Export attachments exceed the ${MAX_EXPORT_ATTACHMENT_BYTES}-byte limit (${totalAttachmentBytes} bytes)`,
+          ]),
+        ),
+      )
+    }
+  })
 }
 
 /*
@@ -58,15 +66,12 @@ const assertExportSizeAllowed = function assertExportSizeAllowed(
  * page (projectId null) is visible to every member; a project-scoped page needs an
  * admin bypass or a group grant on that project.
  */
-const requireSpaceVisible = async function requireSpaceVisible(
-  ctx: ServiceCtx,
-  projectId?: string | null,
-): Promise<void> {
+const requireSpaceVisible = Effect.fn('requireSpaceVisible')(function* (ctx: ServiceCtx, projectId?: string | null) {
   if (Predicate.isNullish(projectId)) {
     return
   }
-  await assertProjectAccess(ctx, projectId, { mode: 'read', notFoundMessage: 'Project not found' })
-}
+  yield* assertProjectAccess(ctx, projectId, { mode: 'read', notFoundMessage: 'Project not found' })
+})
 
 /*
  * Mirrors wiki.ts's collectDescendantIds BFS over parent_id, chunked to stay under
@@ -95,7 +100,7 @@ const collectDescendantIds = function collectDescendantIds(
         const inScope = children.filter((child) => child.projectId === rootProjectId)
         const next = inScope.map((child) => child.id)
         descendants.push(...next)
-        assertPageCountAllowed(Number.increment(descendants.length))
+        yield* assertPageCountAllowed(Number.increment(descendants.length))
         yield* visit(next)
       })
     yield* visit([rootId])
@@ -163,9 +168,6 @@ const buildZip = function buildZip(
   pages: ExportedPage[],
   attachments: ExportedAttachment[],
 ): ReadableStream<Uint8Array> {
-  const totalAttachmentBytes = attachments.reduce((sum, attachment) => sum + attachment.size, EMPTY_EXPORT_BYTES)
-  assertExportSizeAllowed(pages.length, totalAttachmentBytes)
-
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const zip = new Zip((err, chunk, final) => {
@@ -218,6 +220,16 @@ const buildZip = function buildZip(
   })
 }
 
+const buildValidatedZip = Effect.fn('buildValidatedZip')(function* (
+  ctx: ServiceCtx,
+  pages: ExportedPage[],
+  attachments: ExportedAttachment[],
+) {
+  const totalAttachmentBytes = attachments.reduce((sum, attachment) => sum + attachment.size, EMPTY_EXPORT_BYTES)
+  yield* assertExportSizeAllowed(pages.length, totalAttachmentBytes)
+  return buildZip(ctx, pages, attachments)
+})
+
 const decodeExportWiki = Schema.decodeUnknownResult(ExportWikiInputSchema)
 
 export const exportWiki = Effect.fn('exportWiki')(function* (
@@ -227,13 +239,13 @@ export const exportWiki = Effect.fn('exportWiki')(function* (
   const data = yield* decodeEffectWith(decodeExportWiki, input)
 
   if (data.scope === 'space') {
-    yield* Effect.tryPromise({ catch: identity, try: async () => requireSpaceVisible(ctx, data.projectId) })
+    yield* requireSpaceVisible(ctx, data.projectId)
 
     const pages = yield* pagesInSpace(ctx, data.projectId, Number.increment(MAX_EXPORT_PAGES))
-    assertPageCountAllowed(pages.length)
+    yield* assertPageCountAllowed(pages.length)
 
     const attachments = yield* collectAttachments(ctx, pages)
-    const stream = buildZip(ctx, pages, attachments)
+    const stream = yield* buildValidatedZip(ctx, pages, attachments)
     const projectId = data.projectId ?? ''
     const filename = projectId ? `wiki-export-${projectId}.zip` : 'wiki-export-workspace.zip'
     return { filename, stream }
@@ -243,11 +255,11 @@ export const exportWiki = Effect.fn('exportWiki')(function* (
   if (!root) {
     return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
-  yield* Effect.tryPromise({ catch: identity, try: async () => requireSpaceVisible(ctx, root.projectId) })
+  yield* requireSpaceVisible(ctx, root.projectId)
   const descendantIds = yield* collectDescendantIds(ctx, root.id, root.projectId)
   const pages = yield* pagesByIds(ctx, [root.id, ...descendantIds])
 
   const attachments = yield* collectAttachments(ctx, pages)
-  const stream = buildZip(ctx, pages, attachments)
+  const stream = yield* buildValidatedZip(ctx, pages, attachments)
   return { filename: `wiki-export-${root.slug}.zip`, stream }
 })

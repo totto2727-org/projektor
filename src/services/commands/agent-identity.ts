@@ -1,8 +1,9 @@
-import { Array, Predicate, String } from 'effect'
+import { Array, Effect, Predicate, String } from 'effect'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { agentSessionHeartbeatCutoff, currentEpochSeconds } from '#contracts/time.ts'
+import { d1Commands } from '#db/reylo.ts'
 
 import { assertIssueAccess, isWorkspaceAdmin } from './access.ts'
 import { ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
@@ -22,14 +23,15 @@ export const agentSessionCredential = function agentSessionCredential(ctx: Servi
   return undefined
 }
 
-export const assertAgentSessionAccess = async function assertAgentSessionAccess(
+export const assertAgentSessionAccess = Effect.fn('assertAgentSessionAccess')(function* (
   ctx: ServiceCtx,
   id: string,
   options?: { allowAdministrativeOverride?: boolean },
-): Promise<void> {
-  const session = await findAgentSessionOwnershipQuery.run(ctx.db, { id, workspaceId: ctx.workspaceId })
+): Effect.fn.Return<void, ForbiddenError | NotFoundError> {
+  const session = yield* d1Commands(ctx.db).run(findAgentSessionOwnershipQuery, { id, workspaceId: ctx.workspaceId })
   if (!session) {
-    throw new NotFoundError('Agent session not found')
+    yield* Effect.fail(new NotFoundError('Agent session not found'))
+    return
   }
   if (!(options?.allowAdministrativeOverride === true && isWorkspaceAdmin(ctx.role))) {
     const credential = agentSessionCredential(ctx)
@@ -38,48 +40,52 @@ export const assertAgentSessionAccess = async function assertAgentSessionAccess(
       String.isEmpty(credential) ||
       credential !== (session.credentialId ?? session.tokenId)
     ) {
-      throw new ForbiddenError('Agent session belongs to another credential')
+      yield* Effect.fail(new ForbiddenError('Agent session belongs to another credential'))
+      return
     }
   }
   if (isNonEmptyText(session.issueId)) {
-    await assertIssueAccess(ctx, session.issueId, 'edit')
+    yield* assertIssueAccess(ctx, session.issueId, 'edit')
   }
-}
+})
 
-export const touchAgentHeartbeatIfLive = async function touchAgentHeartbeatIfLive(
+export const touchAgentHeartbeatIfLive = Effect.fn('touchAgentHeartbeatIfLive')(function* (
   ctx: ServiceCtx,
   id: string,
-): Promise<void> {
+): Effect.fn.Return<void> {
   const cutoff = agentSessionHeartbeatCutoff()
-  await touchLiveAgentHeartbeatQuery.run(ctx.db, {
+  yield* d1Commands(ctx.db).run(touchLiveAgentHeartbeatQuery, {
     agentId: id,
     cutoff,
     now: currentEpochSeconds(),
     workspaceId: ctx.workspaceId,
   })
-}
+})
 
-export const resolveAgentSessionId = async function resolveAgentSessionId(
+export const resolveAgentSessionId = Effect.fn('resolveAgentSessionId')(function* (
   ctx: ServiceCtx,
   provided: string | undefined,
   opts: { idField: 'id' | 'agentId'; includeStale?: boolean; allowAdministrativeOverride?: boolean },
-): Promise<string> {
+): Effect.fn.Return<string, ForbiddenError | NotFoundError | ValidationError> {
   if (Predicate.isNotNullish(provided) && String.isNonEmpty(provided)) {
-    await assertAgentSessionAccess(ctx, provided, opts)
+    yield* assertAgentSessionAccess(ctx, provided, opts)
     return provided
   }
 
   const credentialId = agentSessionCredential(ctx)
   if (Predicate.isNullish(credentialId) || String.isEmpty(credentialId)) {
-    throw new ValidationError(
-      validationIssues([], {
-        [opts.idField]: [`No session on this credential. Pass ${opts.idField} from register_agent`],
-      }),
+    return yield* Effect.fail(
+      new ValidationError(
+        validationIssues([], {
+          [opts.idField]: [`No session on this credential. Pass ${opts.idField} from register_agent`],
+        }),
+      ),
     )
   }
 
   const cutoff = agentSessionHeartbeatCutoff()
-  const live = await listLiveSessionsByCredentialQuery.run(ctx.db, {
+  const commands = d1Commands(ctx.db)
+  const live = yield* commands.run(listLiveSessionsByCredentialQuery, {
     credentialId,
     cutoff,
     tokenId: credentialId,
@@ -87,7 +93,7 @@ export const resolveAgentSessionId = async function resolveAgentSessionId(
   })
   const rows =
     Array.isArrayEmpty(live) && opts.includeStale === true
-      ? await listActiveSessionsByCredentialQuery.run(ctx.db, {
+      ? yield* commands.run(listActiveSessionsByCredentialQuery, {
           credentialId,
           tokenId: credentialId,
           workspaceId: ctx.workspaceId,
@@ -95,17 +101,12 @@ export const resolveAgentSessionId = async function resolveAgentSessionId(
       : live
 
   if (hasSingleItem(rows) && Predicate.isNotNullish(rows[0].id)) {
-    await assertAgentSessionAccess(ctx, rows[0].id, opts)
+    yield* assertAgentSessionAccess(ctx, rows[0].id, opts)
     return rows[0].id
   }
 
-  throw new ValidationError(
-    validationIssues([], {
-      [opts.idField]: [
-        Array.isArrayEmpty(rows)
-          ? `No live session on this credential. Pass ${opts.idField} from register_agent`
-          : `Several ${opts.includeStale === true ? 'active' : 'live'} sessions on this credential. Pass ${opts.idField} from register_agent`,
-      ],
-    }),
-  )
-}
+  const reason = Array.isArrayEmpty(rows)
+    ? `No live session on this credential. Pass ${opts.idField} from register_agent`
+    : `Several ${opts.includeStale === true ? 'active' : 'live'} sessions on this credential. Pass ${opts.idField} from register_agent`
+  return yield* Effect.fail(new ValidationError(validationIssues([], { [opts.idField]: [reason] })))
+})

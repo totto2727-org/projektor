@@ -58,12 +58,7 @@ const resolveUser = function resolveUser(
   env: CoreEnvironment,
   capability: 'read' | 'write',
 ): Effect.Effect<CorePrincipal, unknown, BrowserAuthServices> {
-  return resolveCorePrincipal(actor, env).pipe(
-    Effect.tap((principal) => {
-      requireCoreCapability(principal, capability)
-      return Effect.void
-    }),
-  )
+  return resolveCorePrincipal(actor, env).pipe(Effect.tap((principal) => requireCoreCapability(principal, capability)))
 }
 
 const requireInteractive = function requireInteractive(auth: { method: string; kind: string }): void {
@@ -150,10 +145,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
   const attempt = function attempt<A>(
     operation: (env: CoreEnvironment) => Effect.Effect<A, unknown, CorePlatformServices>,
   ): Effect.Effect<A, unknown, R | CorePlatformServices> {
-    return Effect.flatMap(envSource, operation).pipe(
-      Effect.catchDefect(Effect.fail),
-      Effect.mapError(publicDomainFailure),
-    )
+    return Effect.flatMap(envSource, operation).pipe(Effect.mapError(publicDomainFailure))
   }
   return {
     apiBootstrap: (provided: string | undefined, requestUrl: string): CoreReply<R | CorePlatformServices> =>
@@ -161,10 +153,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
         'apiBootstrap',
         ApiDevelopmentBootstrap,
         Effect.flatMap(envSource, (env) =>
-          bootstrapDevelopment(env, provided, requestUrl).pipe(
-            Effect.catchDefect(Effect.fail),
-            Effect.mapError(publicDomainFailure),
-          ),
+          bootstrapDevelopment(env, provided, requestUrl).pipe(Effect.mapError(publicDomainFailure)),
         ),
       ),
     apiAuthenticate: (actor: CoreActor): CoreReply<R | CorePlatformServices> =>
@@ -186,7 +175,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
           const env = yield* envSource
           const principal = yield* resolveUser(actor, env, 'read')
           return yield* listWorkspaces(env.DB, principal)
-        }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
+        }).pipe(Effect.mapError(publicDomainFailure)),
       ),
     apiUserBootstrap: (actor: CoreActor): CoreReply<R | CorePlatformServices> =>
       coreReply(
@@ -205,7 +194,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
           return Predicate.isNotNullish(principal.tokenWorkspaceId)
             ? projects.filter((project) => project.workspace_id === principal.tokenWorkspaceId)
             : projects
-        }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
+        }).pipe(Effect.mapError(publicDomainFailure)),
       ),
     apiCreateWorkspace: (actor: CoreActor, input: unknown): CoreReply<R | CorePlatformServices> =>
       coreReply(
@@ -215,18 +204,19 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
           const env = yield* envSource
           const principal = yield* resolveUser(actor, env, 'write')
           if (Predicate.isNotNullish(principal.tokenWorkspaceId)) {
-            throw coreFailure(HTTP_FORBIDDEN, 'Workspace-scoped credentials cannot create workspaces')
+            return yield* Effect.fail(
+              coreFailure(HTTP_FORBIDDEN, 'Workspace-scoped credentials cannot create workspaces'),
+            )
           }
           const create = initializeWorkspace(env.DB, principal.user.id, input)
           return yield* create
-        }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
+        }).pipe(Effect.mapError(publicDomainFailure)),
       ),
     apiCreateUserToken: (actor: CoreActor, input: unknown): CoreReply<R | CorePlatformServices> =>
       coreReply(
         'apiCreateUserToken',
         ApiResults.apiCreateUserToken,
         Effect.flatMap(envSource, (env) => mintPersonalToken(env, actor, input)).pipe(
-          Effect.catchDefect(Effect.fail),
           Effect.mapError(publicDomainFailure),
         ),
       ),

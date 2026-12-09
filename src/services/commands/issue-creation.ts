@@ -1,4 +1,4 @@
-import { Array, Effect, Iterable, Number, Option, Predicate, Schema, String, identity } from 'effect'
+import { Array, Effect, Option, Predicate, Schema, String, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
@@ -31,18 +31,20 @@ import type { ServiceCtx } from './types.ts'
 const FIRST_ANCESTOR_INDEX = 1
 const MAX_ISSUE_NESTING_DEPTH = 5
 
-export const validateParent = async function validateParent(
+export const validateParent = Effect.fn('validateParent')(function* (
   ctx: ServiceCtx,
   parentId: string,
   issueId?: string,
-): Promise<void> {
+): Effect.fn.Return<void, NotFoundError | ValidationError> {
   if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId) && parentId === issueId) {
-    throw new ValidationError(validationIssues(['An issue cannot be its own parent']))
+    yield* Effect.fail(new ValidationError(validationIssues(['An issue cannot be its own parent'])))
+    return
   }
 
-  const { results: chain } = await ctx.db
-    .prepare(
-      `WITH RECURSIVE chain(id, parent_id, project_id, depth) AS (
+  const { results: chain } = yield* Effect.promise(async () =>
+    ctx.db
+      .prepare(
+        `WITH RECURSIVE chain(id, parent_id, project_id, depth) AS (
 				SELECT id, parent_id, project_id, 0 FROM issues WHERE id = ? AND workspace_id = ?
 				UNION ALL
 				SELECT i.id, i.parent_id, i.project_id, c.depth + 1
@@ -51,29 +53,34 @@ export const validateParent = async function validateParent(
 				WHERE i.workspace_id = ? AND c.depth < 5
 			)
 			SELECT id, project_id, depth FROM chain ORDER BY depth ASC`,
-    )
-    .bind(parentId, ctx.workspaceId, ctx.workspaceId)
-    .all<{ id: string; project_id: string; depth: number }>()
+      )
+      .bind(parentId, ctx.workspaceId, ctx.workspaceId)
+      .all<{ id: string; project_id: string; depth: number }>(),
+  )
 
   const parentRow = Option.getOrUndefined(Array.head(chain))
   if (!parentRow) {
-    throw new NotFoundError('Parent issue not found')
+    yield* Effect.fail(new NotFoundError('Parent issue not found'))
+    return
   }
-  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, parentRow.project_id))) {
-    throw new NotFoundError('Parent issue not found')
+  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(yield* effectiveProjectRole(ctx, parentRow.project_id))) {
+    yield* Effect.fail(new NotFoundError('Parent issue not found'))
+    return
   }
 
-  Iterable.forEach(chain.slice(FIRST_ANCESTOR_INDEX), ({ id: ancestorId }, index) => {
-    if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId) && ancestorId === issueId) {
-      throw new ValidationError(validationIssues(['Setting this parent would create a cycle']))
-    }
-
-    const ancestorCount = Number.increment(index)
-    if (ancestorCount >= MAX_ISSUE_NESTING_DEPTH) {
-      throw new ValidationError(validationIssues(['Maximum nesting depth (5) exceeded']))
-    }
-  })
-}
+  const ancestors = chain.slice(FIRST_ANCESTOR_INDEX)
+  if (
+    Predicate.isNotNullish(issueId) &&
+    String.isNonEmpty(issueId) &&
+    ancestors.some(({ id: ancestorId }) => ancestorId === issueId)
+  ) {
+    yield* Effect.fail(new ValidationError(validationIssues(['Setting this parent would create a cycle'])))
+    return
+  }
+  if (ancestors.length >= MAX_ISSUE_NESTING_DEPTH) {
+    yield* Effect.fail(new ValidationError(validationIssues(['Maximum nesting depth (5) exceeded'])))
+  }
+})
 
 interface CreatedIssue {
   id: string
@@ -230,21 +237,33 @@ interface IssueCreationDependencies {
   cfWrites: Awaited<ReturnType<typeof validateCustomFields>>
 }
 
-const resolveCreateIssueDeps = async function resolveCreateIssueDeps(
+const resolveCreateIssueDeps = Effect.fn('resolveCreateIssueDeps')(function* (
   ctx: ServiceCtx,
   data: CreateIssueData,
-): Promise<IssueCreationDependencies> {
+): Effect.fn.Return<IssueCreationDependencies, unknown> {
   if (isNonEmptyText(data.parentId)) {
-    await validateParent(ctx, data.parentId)
+    yield* validateParent(ctx, data.parentId)
   }
 
-  const resolvedTypeId = await resolveCreateTypeId(ctx, data.typeId)
+  const resolvedTypeId = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => resolveCreateTypeId(ctx, data.typeId),
+  })
   const {
     id: resolvedStatusId,
     key: resolvedStatusKey,
     category: resolvedStatusCategory,
-  } = await resolveStatus(ctx, { statusId: data.statusId, legacyStatus: data.status })
-  const cfWrites = data.customFields ? await validateCustomFields(ctx.db, ctx.workspaceId, data.customFields) : []
+  } = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => resolveStatus(ctx, { statusId: data.statusId, legacyStatus: data.status }),
+  })
+  const { customFields } = data
+  const cfWrites = customFields
+    ? yield* Effect.tryPromise({
+        catch: identity,
+        try: async () => validateCustomFields(ctx.db, ctx.workspaceId, customFields),
+      })
+    : []
 
   return fieldsInOrder([
     ['resolvedTypeId', resolvedTypeId],
@@ -253,7 +272,7 @@ const resolveCreateIssueDeps = async function resolveCreateIssueDeps(
     ['resolvedStatusCategory', resolvedStatusCategory],
     ['cfWrites', cfWrites],
   ])
-}
+})
 
 const parseIssueCreation = Effect.fn('parseIssueCreation')(function* (
   ctx: ServiceCtx,
@@ -267,16 +286,16 @@ const parseIssueCreation = Effect.fn('parseIssueCreation')(function* (
   return { ...parsed, projectId, parentId }
 })
 
-const authorizeIssueCreation = async function authorizeIssueCreation(
+const authorizeIssueCreation = Effect.fn('authorizeIssueCreation')(function* (
   ctx: ServiceCtx,
   { projectId, assigneeId }: CreateIssueData,
-): Promise<void> {
-  await requireProjectInWorkspace(ctx, projectId)
-  await requireIssueProjectWrite(ctx, projectId, 'Project not found')
+) {
+  yield* requireProjectInWorkspace(ctx, projectId)
+  yield* requireIssueProjectWrite(ctx, projectId, 'Project not found')
   if (Predicate.isNotNullish(assigneeId) && String.isNonEmpty(assigneeId)) {
-    await requireWorkspaceMember(ctx, assigneeId)
+    yield* requireWorkspaceMember(ctx, assigneeId)
   }
-}
+})
 
 const buildIssueCreationStatements = Effect.fn('buildIssueCreationStatements')(function* (
   ctx: ServiceCtx,
@@ -319,10 +338,10 @@ const createIssueInternal = Effect.fn('createIssueInternal')(function* (
   const { projectId, parentId } = data
   const { title, body, priority, assigneeId, labels } = data
 
-  yield* Effect.tryPromise({ catch: identity, try: async () => authorizeIssueCreation(ctx, data) })
+  yield* authorizeIssueCreation(ctx, data)
 
   const { resolvedTypeId, resolvedStatusId, resolvedStatusKey, resolvedStatusCategory, cfWrites } =
-    yield* Effect.tryPromise({ catch: identity, try: async () => resolveCreateIssueDeps(ctx, data) })
+    yield* resolveCreateIssueDeps(ctx, data)
 
   const id = yield* commandUuid
   const nowTs = now()

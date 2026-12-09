@@ -50,7 +50,7 @@ export const getWikiDraft = Effect.fn('getWikiDraft')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
 ): Effect.fn.Return<DraftLookup, unknown> {
-  const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
+  const page = yield* resolveDraftTarget(ctx, idOrSlug)
   const draft = yield* getStoredWikiDraft(ctx.db, { workspaceId: ctx.workspaceId, pageId: page.id, userId: ctx.userId })
   return draft ? { kind: 'found', draft } : { kind: 'missing' }
 })
@@ -101,7 +101,7 @@ export const saveWikiDraft = Effect.fn('saveWikiDraft')(function* (
   input: unknown,
 ): Effect.fn.Return<SavedDraft, unknown, SecureRandom.SecureRandom> {
   const data = yield* decodeStrictEffectWith(decodeSaveWikiDraft, input)
-  const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
+  const page = yield* resolveDraftTarget(ctx, idOrSlug)
   const head = yield* newDraftHeadAdvance(data.draftPrecondition)
   const { revision } = head
   const now = currentEpochSeconds()
@@ -131,7 +131,7 @@ export const saveWikiDraft = Effect.fn('saveWikiDraft')(function* (
       ),
   ]
   const results = yield* Effect.promise(async () => ctx.db.batch(statements))
-  requireAdvanced(results[0], revision)
+  yield* requireAdvanced(results[0], revision)
   return { ok: true as const, pageId: page.id, updatedAt: now, revision }
 }, Effect.uninterruptible)
 
@@ -152,7 +152,7 @@ const discardResolvedDraft = Effect.fn('discardResolvedDraft')(function* (
         .bind(ctx.workspaceId, ctx.userId, pageId, ctx.workspaceId, ctx.userId, pageId, revision),
     ]),
   )
-  requireAdvanced(results[0], revision)
+  yield* requireAdvanced(results[0], revision)
   return { ok: true as const, revision }
 })
 
@@ -169,7 +169,7 @@ export const discardWikiDraft = Effect.fn('discardWikiDraft')(function* (
   input?: unknown,
 ): Effect.fn.Return<ChangedDraft, unknown, SecureRandom.SecureRandom> {
   const expected = expectedDraftRevision(input)
-  const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
+  const page = yield* resolveDraftTarget(ctx, idOrSlug)
   return yield* discardResolvedDraft(ctx, page.id, expected)
 }, Effect.uninterruptible)
 
@@ -179,11 +179,11 @@ export const beginWikiDraftPublish = Effect.fn('beginWikiDraftPublish')(function
   input: unknown,
 ): Effect.fn.Return<ReservedDraft, unknown, SecureRandom.SecureRandom> {
   const data = yield* decodeStrictEffectWith(decodeVersionedWikiDraft, input)
-  const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
+  const page = yield* resolveDraftTarget(ctx, idOrSlug)
   const head = yield* newDraftHeadAdvance(data.draftPrecondition)
   const { revision } = head
   const result = yield* Effect.promise(async () => advanceHead(ctx, page.id, head).all())
-  requireAdvanced(result, revision)
+  yield* requireAdvanced(result, revision)
   return { pageId: page.id, revision, input: data }
 }, Effect.uninterruptible)
 
@@ -192,11 +192,9 @@ export const finishWikiDraftPublish = Effect.fn('finishWikiDraftPublish')(functi
   pageId: string,
   reservedRevision: string,
 ): Effect.fn.Return<PublishedDraft, unknown, SecureRandom.SecureRandom> {
-  const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, pageId))
+  const page = yield* resolveDraftTarget(ctx, pageId)
   const result = yield* Effect.result(
-    discardResolvedDraft(ctx, page.id, { kind: 'matches', revisionId: reservedRevision }).pipe(
-      Effect.catchDefect(Effect.fail),
-    ),
+    discardResolvedDraft(ctx, page.id, { kind: 'matches', revisionId: reservedRevision }),
   )
   if (Result.isSuccess(result)) {
     return { ok: true, draftRevision: result.success.revision }

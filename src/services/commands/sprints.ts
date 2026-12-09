@@ -40,7 +40,7 @@ const requireSprintProjectWrite = Effect.fn('requireSprintProjectWrite')(functio
   if (isWorkspaceAdmin(ctx.role)) {
     return
   }
-  const role = yield* Effect.promise(async () => effectiveProjectRole(ctx, projectId))
+  const role = yield* effectiveProjectRole(ctx, projectId)
   if (Predicate.isNullish(role)) {
     yield* Effect.fail(new NotFoundError('Sprint not found'))
     return
@@ -62,7 +62,7 @@ export const listSprints = Effect.fn('listSprints')(function* (
   const { projectId } = yield* decodeEffectWith(decodeListSprints, raw)
 
   if (!isWorkspaceAdmin(ctx.role)) {
-    const role = yield* Effect.promise(async () => effectiveProjectRole(ctx, projectId))
+    const role = yield* effectiveProjectRole(ctx, projectId)
     if (Predicate.isNullish(role)) {
       return { items: [] }
     }
@@ -82,7 +82,7 @@ export const getSprint = Effect.fn('getSprint')(function* (
   if (!sprint) {
     return yield* Effect.fail(new NotFoundError('Sprint not found'))
   }
-  if (!(yield* Effect.promise(async () => hasProjectAccess(ctx, sprint.projectId)))) {
+  if (!(yield* hasProjectAccess(ctx, sprint.projectId))) {
     return yield* Effect.fail(new NotFoundError('Sprint not found'))
   }
   return sprint

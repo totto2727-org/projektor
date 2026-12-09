@@ -1,27 +1,28 @@
-import { Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_TRUE } from '#db'
 
 import { assertProjectAccess } from './access.ts'
+import type { ForbiddenError } from './errors.ts'
 import { NotFoundError } from './errors.ts'
 import findWikiPageByIdOrSlugQuery from './sql/find-wiki-page-by-id-or-slug.sql'
 import findWikiPageByRedirectSlugQuery from './sql/find-wiki-page-by-redirect-slug.sql'
 import type { ServiceCtx } from './types.ts'
 
-export const assertWikiPageVisible = async function assertWikiPageVisible(
+export const assertWikiPageVisible = Effect.fn('assertWikiPageVisible')(function* (
   ctx: ServiceCtx,
   projectId: string | null | undefined,
-): Promise<void> {
+): Effect.fn.Return<void, ForbiddenError | NotFoundError> {
   if (Predicate.isNullish(projectId)) {
     return
   }
-  await assertProjectAccess(ctx, projectId, {
+  yield* assertProjectAccess(ctx, projectId, {
     mode: 'read',
     notFoundMessage: 'Wiki page not found',
     projectLoadedFromWorkspaceRow: true,
   })
-}
+})
 
 export interface ResolvedWikiPage {
   id: string

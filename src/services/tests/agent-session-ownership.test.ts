@@ -252,7 +252,7 @@ describe('current grants and legacy session ownership', () => {
       status: 'ended',
     })
     await expect(
-      assertAgentSessionAccess({ ...testFixture.ctx, workspaceId: 'another' }, session.id),
+      runTestEffect(assertAgentSessionAccess({ ...testFixture.ctx, workspaceId: 'another' }, session.id)),
     ).rejects.toMatchObject({
       kind: 'not_found',
     })

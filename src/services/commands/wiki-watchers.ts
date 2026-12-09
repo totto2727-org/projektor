@@ -1,4 +1,4 @@
-import { Array, Effect, Iterable, Number, Predicate, Schema, identity } from 'effect'
+import { Array, Effect, Iterable, Number, Predicate, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
 import { decodeEffectWith, decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
@@ -33,39 +33,29 @@ import type { ServiceCtx } from './types.ts'
 import { listValidatedWikiChanges } from './wiki-changes.ts'
 import { WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
 
-interface ResolvedWatchTarget {
-  id: string
-  slug: string
-  title: string
-  projectId: string | null
-  parentId: string | null
-}
-
-const resolveWatchTarget = async function resolveWatchTarget(
-  ctx: ServiceCtx,
-  idOrSlug: string,
-): Promise<ResolvedWatchTarget> {
-  const direct = await findWikiPageByIdOrSlugQuery.run(ctx.db, { idOrSlug, workspaceId: ctx.workspaceId })
+const resolveWatchTarget = Effect.fn('resolveWatchTarget')(function* (ctx: ServiceCtx, idOrSlug: string) {
+  const commands = d1Commands(ctx.db)
+  const direct = yield* commands.run(findWikiPageByIdOrSlugQuery, { idOrSlug, workspaceId: ctx.workspaceId })
   const page =
     direct ??
-    (await findWikiPageByRedirectSlugQuery.run(ctx.db, {
+    (yield* commands.run(findWikiPageByRedirectSlugQuery, {
       oldSlug: idOrSlug,
       pageWorkspaceId: ctx.workspaceId,
       redirectWorkspaceId: ctx.workspaceId,
     }))
   if (!page) {
-    throw new NotFoundError('Wiki page not found')
+    return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
 
   if (Predicate.isNotNullish(page.projectId)) {
-    await assertProjectAccess(ctx, page.projectId, {
+    yield* assertProjectAccess(ctx, page.projectId, {
       mode: 'read',
       notFoundMessage: 'Wiki page not found',
       projectLoadedFromWorkspaceRow: true,
     })
   }
   return page
-}
+})
 
 const decodeWatchWikiPage = Schema.decodeUnknownResult(WatchWikiPageInputSchema)
 const decodeListWikiNotifications = Schema.decodeUnknownResult(ListWikiNotificationsInputSchema)
@@ -75,7 +65,7 @@ const decodeListWikiChanges = Schema.decodeUnknownResult(ListWikiChangesInputSch
 export const watchWikiPage = Effect.fn('watchWikiPage')(function* (ctx: ServiceCtx, idOrSlug: string, input: unknown) {
   const parsed = yield* decodeOptionalEffectWith(decodeWatchWikiPage, input)
   const subtree = parsed.subtree === true
-  const page = yield* Effect.tryPromise({ catch: identity, try: async () => resolveWatchTarget(ctx, idOrSlug) })
+  const page = yield* resolveWatchTarget(ctx, idOrSlug)
 
   const now = currentEpochSeconds()
   const cryptoService = yield* SecureRandom.SecureRandom
@@ -95,7 +85,7 @@ export const unwatchWikiPage = Effect.fn('unwatchWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const page = yield* Effect.tryPromise({ catch: identity, try: async () => resolveWatchTarget(ctx, idOrSlug) })
+  const page = yield* resolveWatchTarget(ctx, idOrSlug)
   yield* d1Commands(ctx.db).run(deleteWikiWatcherQuery, {
     pageId: page.id,
     userId: ctx.userId,
@@ -168,14 +158,14 @@ const ACTION_LABEL: Record<'created' | 'updated' | 'deleted', string> = {
   updated: 'Updated',
 }
 
-const filterRecipientsWithAccess = async function filterRecipientsWithAccess<
+const filterRecipientsWithAccess = Effect.fn('filterRecipientsWithAccess')(function* <
   E extends { userId: string; pageId: string },
->(ctx: ServiceCtx, entries: E[]): Promise<E[]> {
+>(ctx: ServiceCtx, entries: E[]): Effect.fn.Return<E[]> {
   const pageIds = [...new Set(entries.map((entry) => entry.pageId))]
   if (Array.isArrayEmpty(pageIds)) {
     return []
   }
-  const pages = await listWikiPageProjectsByIdsQuery.run(ctx.db, {
+  const pages = yield* d1Commands(ctx.db).run(listWikiPageProjectsByIdsQuery, {
     pageIdsJson: JSON.stringify(pageIds),
     workspaceId: ctx.workspaceId,
   })
@@ -191,12 +181,10 @@ const filterRecipientsWithAccess = async function filterRecipientsWithAccess<
     users.add(entry.userId)
     usersByProject.set(projectId, users)
   })
-  const allowedByProject = new Map(
-    await globalThis.Array.fromAsync(
-      usersByProject,
-      async ([projectId, users]) => [projectId, await usersWithProjectReadAccess(ctx, projectId, [...users])] as const,
-    ),
+  const allowedPairs = yield* Effect.forEach(usersByProject, ([projectId, users]) =>
+    Effect.map(usersWithProjectReadAccess(ctx, projectId, [...users]), (allowed) => [projectId, allowed] as const),
   )
+  const allowedByProject = new Map(allowedPairs)
 
   return entries.filter((entry) => {
     if (!projectOf.has(entry.pageId)) {
@@ -204,9 +192,9 @@ const filterRecipientsWithAccess = async function filterRecipientsWithAccess<
     }
     return allowedByProject.get(projectOf.get(entry.pageId))?.has(entry.userId) ?? false
   })
-}
+})
 
-const insertNotifications = async function insertNotifications(
+const insertNotifications = Effect.fn('insertNotifications')(function* (
   ctx: ServiceCtx,
   entries: {
     userId: string
@@ -215,59 +203,64 @@ const insertNotifications = async function insertNotifications(
     title: string
     action: 'created' | 'updated' | 'deleted'
   }[],
-): Promise<void> {
+): Effect.fn.Return<void, never, SecureRandom.SecureRandom> {
   if (Array.isReadonlyArrayEmpty(entries)) {
     return
   }
-  const deliverable = await filterRecipientsWithAccess(ctx, entries)
+  const deliverable = yield* filterRecipientsWithAccess(ctx, entries)
   if (Array.isArrayEmpty(deliverable)) {
     return
   }
   const now = currentEpochSeconds()
-  const values = deliverable.map((delivery) => ({
-    action: delivery.action,
-    actorId: ctx.userId,
-    createdAt: now,
-    id: SecureRandom.uuidV4Unsafe(),
-    pageId: delivery.pageId,
-    pageSlug: delivery.slug,
-    pageTitle: delivery.title,
-    summary: `${ACTION_LABEL[delivery.action]}: ${delivery.title}`,
-    userId: delivery.userId,
-    workspaceId: ctx.workspaceId,
-  }))
+  const cryptoService = yield* SecureRandom.SecureRandom
+  const values = yield* Effect.forEach(deliverable, (delivery) =>
+    Effect.map(cryptoService.uuidV4(), (id) => ({
+      action: delivery.action,
+      actorId: ctx.userId,
+      createdAt: now,
+      id,
+      pageId: delivery.pageId,
+      pageSlug: delivery.slug,
+      pageTitle: delivery.title,
+      summary: `${ACTION_LABEL[delivery.action]}: ${delivery.title}`,
+      userId: delivery.userId,
+      workspaceId: ctx.workspaceId,
+    })),
+  )
 
   // 10 cols/row x 8 rows = 80 params (< 100 D1 bind cap).
   const NOTIFICATION_INSERT_CHUNK_SIZE = 8
-  await globalThis.Array.fromAsync(Iterable.chunksOf(values, NOTIFICATION_INSERT_CHUNK_SIZE), async (batch) => {
-    const placeholders = batch.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')
-    const params = batch.flatMap((row) => [
-      row.id,
-      row.workspaceId,
-      row.userId,
-      row.pageId,
-      row.pageSlug,
-      row.pageTitle,
-      row.action,
-      sqlNullable(row.actorId),
-      row.summary,
-      row.createdAt,
-    ])
-    await ctx.db
-      .prepare(
-        `INSERT INTO wiki_notifications (id, workspace_id, user_id, page_id, page_slug, page_title, action, actor_id, summary, created_at) VALUES ${placeholders}`,
-      )
-      .bind(...params)
-      .run()
-  })
-}
+  yield* Effect.forEach(
+    Iterable.chunksOf(values, NOTIFICATION_INSERT_CHUNK_SIZE),
+    (batch) => {
+      const placeholders = batch.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')
+      const params = batch.flatMap((row) => [
+        row.id,
+        row.workspaceId,
+        row.userId,
+        row.pageId,
+        row.pageSlug,
+        row.pageTitle,
+        row.action,
+        sqlNullable(row.actorId),
+        row.summary,
+        row.createdAt,
+      ])
+      return d1Commands(ctx.db).runDynamic({
+        params,
+        sql: `INSERT INTO wiki_notifications (id, workspace_id, user_id, page_id, page_slug, page_title, action, actor_id, summary, created_at) VALUES ${placeholders}`,
+      })
+    },
+    { discard: true },
+  )
+})
 
-export const notifyWikiWatchers = async function notifyWikiWatchers(
+export const notifyWikiWatchers = Effect.fn('notifyWikiWatchers')(function* (
   ctx: ServiceCtx,
   opts: WikiPageChange,
-): Promise<void> {
-  const ancestorIds = await resolveAncestorChain(ctx, opts)
-  const rows = await listMatchingWikiWatchersQuery.run(ctx.db, {
+): Effect.fn.Return<void, never, SecureRandom.SecureRandom> {
+  const ancestorIds = yield* Effect.promise(async () => resolveAncestorChain(ctx, opts))
+  const rows = yield* d1Commands(ctx.db).run(listMatchingWikiWatchersQuery, {
     ancestorIdsJson: JSON.stringify(ancestorIds),
     pageId: opts.pageId,
     workspaceId: ctx.workspaceId,
@@ -278,7 +271,7 @@ export const notifyWikiWatchers = async function notifyWikiWatchers(
     return
   }
 
-  await insertNotifications(
+  yield* insertNotifications(
     ctx,
     userIds.map((userId) => ({
       userId,
@@ -288,19 +281,19 @@ export const notifyWikiWatchers = async function notifyWikiWatchers(
       action: opts.action,
     })),
   )
-}
+})
 
-export const notifyCascadeDescendantWatchers = async function notifyCascadeDescendantWatchers(
+export const notifyCascadeDescendantWatchers = Effect.fn('notifyCascadeDescendantWatchers')(function* (
   ctx: ServiceCtx,
   descendants: { id: string; slug: string; title: string; isTemplate: boolean }[],
   action: 'created' | 'updated' | 'deleted' = 'deleted',
-): Promise<void> {
+): Effect.fn.Return<void, never, SecureRandom.SecureRandom> {
   const pages = descendants.filter((page) => !page.isTemplate)
   if (Array.isArrayEmpty(pages)) {
     return
   }
 
-  const rows = await listDescendantWikiWatchersQuery.run(ctx.db, {
+  const rows = yield* d1Commands(ctx.db).run(listDescendantWikiWatchersQuery, {
     pageIdsJson: JSON.stringify(pages.map((page) => page.id)),
     workspaceId: ctx.workspaceId,
   })
@@ -324,8 +317,8 @@ export const notifyCascadeDescendantWatchers = async function notifyCascadeDesce
       ]
     })
 
-  await insertNotifications(ctx, entries)
-}
+  yield* insertNotifications(ctx, entries)
+})
 
 export const deleteWikiWatchersForPages = async function deleteWikiWatchersForPages(
   ctx: ServiceCtx,
@@ -412,8 +405,8 @@ export const markWikiNotificationsRead = Effect.fn('markWikiNotificationsRead')(
 export const listWikiChanges = Effect.fn('listWikiChanges')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<Awaited<ReturnType<typeof listValidatedWikiChanges>>, unknown> {
+): Effect.fn.Return<Effect.Success<ReturnType<typeof listValidatedWikiChanges>>, unknown> {
   const data = yield* decodeEffectWith(decodeListWikiChanges, input)
-  return yield* Effect.tryPromise({ catch: identity, try: async () => listValidatedWikiChanges(ctx, data) })
+  return yield* listValidatedWikiChanges(ctx, data)
 })
 export type { WikiChangeEvent } from './wiki-changes.ts'

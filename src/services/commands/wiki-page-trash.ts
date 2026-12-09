@@ -8,7 +8,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQLITE_TRUE } from '#db'
 import { d1Commands, sqlNullable } from '#db/reylo.ts'
 
-import { recordActivity } from './activity.ts'
+import { insertActivity } from './activity.ts'
 import listWikiDescendantsMetaQuery from './sql/list-wiki-descendants-meta.sql'
 import reparentLiveChildrenOfPageQuery from './sql/reparent-live-children-of-page.sql'
 import trashSingleWikiPageQuery from './sql/trash-single-wiki-page.sql'
@@ -44,15 +44,13 @@ const trashWikiSubtree = Effect.fn('trashWikiSubtree')(function* (
   const trashBatchId = yield* wikiWriteUuid
   const linkedByCount = yield* Effect.promise(async () => countBacklinkSources(ctx, allIds))
   if (!page.isTemplate) {
-    yield* Effect.promise(async () =>
-      notifyWikiWatchers(ctx, {
-        pageId: page.id,
-        parentId: page.parentId,
-        slug: page.slug,
-        title: page.title,
-        action: 'deleted',
-      }),
-    )
+    yield* notifyWikiWatchers(ctx, {
+      pageId: page.id,
+      parentId: page.parentId,
+      slug: page.slug,
+      title: page.title,
+      action: 'deleted',
+    })
   }
   const commands = d1Commands(ctx.db)
   if (Array.isArrayNonEmpty(descendantIds)) {
@@ -66,27 +64,25 @@ const trashWikiSubtree = Effect.fn('trashWikiSubtree')(function* (
       slug: row.slug,
       title: row.title,
     }))
-    yield* Effect.promise(async () => notifyCascadeDescendantWatchers(ctx, descendants))
+    yield* notifyCascadeDescendantWatchers(ctx, descendants)
   }
   yield* commands.run(trashWikiPagesByIdsQuery, {
     deletedAt: now,
     pageIdsJson: JSON.stringify(allIds),
     trashBatchId,
   })
-  yield* Effect.promise(async () =>
-    recordActivity(ctx, {
-      entityType: 'wiki_page',
-      entityId: page.id,
-      action: 'deleted',
-      diff: {
-        ...deleteDiffBase,
-        cascade: true,
-        deletedCount: allIds.length,
-        deletedPageIds: allIds.slice(PREFIX_START_INDEX, MAX_DELETED_PAGE_IDS),
-        deletedPageIdsTruncated: allIds.length > MAX_DELETED_PAGE_IDS,
-      },
-    }),
-  )
+  yield* insertActivity(ctx, {
+    entityType: 'wiki_page',
+    entityId: page.id,
+    action: 'deleted',
+    diff: {
+      ...deleteDiffBase,
+      cascade: true,
+      deletedCount: allIds.length,
+      deletedPageIds: allIds.slice(PREFIX_START_INDEX, MAX_DELETED_PAGE_IDS),
+      deletedPageIdsTruncated: allIds.length > MAX_DELETED_PAGE_IDS,
+    },
+  })
   return fieldsInOrder([
     ['ok', true],
     ['deletedCount', allIds.length],
@@ -106,24 +102,20 @@ const trashSingleWikiPage = Effect.fn('trashSingleWikiPage')(function* (
 
   const linkedByCount = yield* Effect.promise(async () => countBacklinkSources(ctx, [page.id]))
   if (!page.isTemplate) {
-    yield* Effect.promise(async () =>
-      notifyWikiWatchers(ctx, {
-        pageId: page.id,
-        parentId: page.parentId,
-        slug: page.slug,
-        title: page.title,
-        action: 'deleted',
-      }),
-    )
+    yield* notifyWikiWatchers(ctx, {
+      pageId: page.id,
+      parentId: page.parentId,
+      slug: page.slug,
+      title: page.title,
+      action: 'deleted',
+    })
   }
   yield* commands.run(trashSingleWikiPageQuery, {
     deletedAt: now,
     id: page.id,
     trashBatchId: yield* wikiWriteUuid,
   })
-  yield* Effect.promise(async () =>
-    recordActivity(ctx, { entityType: 'wiki_page', entityId: page.id, action: 'deleted', diff: deleteDiffBase }),
-  )
+  yield* insertActivity(ctx, { entityType: 'wiki_page', entityId: page.id, action: 'deleted', diff: deleteDiffBase })
   return fieldsInOrder([
     ['ok', true],
     ['deletedCount', SINGLE_WIKI_PAGE_DELETED],
@@ -155,7 +147,7 @@ export const deleteWikiPage = Effect.fn('deleteWikiPage')(function* (
     ['isTemplate', resolved.isTemplate],
   ])
 
-  yield* Effect.tryPromise({ catch: identity, try: async () => requireWikiDelete(ctx, page.projectId) })
+  yield* requireWikiDelete(ctx, page.projectId)
 
   const now = currentEpochSeconds()
   const deleteDiffBase = fieldsInOrder([

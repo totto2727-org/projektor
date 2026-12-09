@@ -1,4 +1,4 @@
-import { Effect, Iterable, Schema, identity } from 'effect'
+import { Effect, Predicate, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -35,17 +35,17 @@ const finishIssueDeletion = Effect.fn('finishIssueDeletion')(function* (
   )
 })
 
-const authorizeIssueDeletion = async function authorizeIssueDeletion(
+const authorizeIssueDeletion = Effect.fn('authorizeIssueDeletion')(function* (
   ctx: ServiceCtx,
   projectId: string,
-): Promise<void> {
+): Effect.fn.Return<void, ForbiddenError> {
   if (!isWorkspaceAdmin(ctx.role)) {
-    const projRole = await effectiveProjectRole(ctx, projectId)
+    const projRole = yield* effectiveProjectRole(ctx, projectId)
     if (projRole !== 'admin') {
-      throw new ForbiddenError('Insufficient permissions')
+      yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
     }
   }
-}
+})
 
 interface IssueDeletionTarget {
   id: string
@@ -107,7 +107,7 @@ export const deleteIssue = Effect.fn('deleteIssue')(function* (
 ): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   const { id, existing } = yield* readIssueForDeletion(ctx, rawId)
 
-  yield* Effect.tryPromise({ catch: identity, try: async () => authorizeIssueDeletion(ctx, existing.projectId) })
+  yield* authorizeIssueDeletion(ctx, existing.projectId)
 
   const r2Keys = yield* readIssueFileAttachmentKeys(ctx, id)
   const affected = yield* d1Commands(ctx.db).runDynamicAll<{ id: string }>({
@@ -152,11 +152,12 @@ export const getIssuesBatch = Effect.fn('getIssuesBatch')(function* (
   raw: unknown,
 ): Effect.fn.Return<BatchIssuesPage, unknown> {
   const data = yield* decodeStrictEffectWith(decodeGetIssuesBatch, raw)
-  Iterable.forEach(data.refs ?? [], (ref) => {
-    if (!ISSUE_REF_PATTERN.test(ref)) {
-      throw new ValidationError(validationIssues([`Invalid ref: ${ref} (expected KEY-NUMBER)`]))
-    }
-  })
+  const invalidRef = (data.refs ?? []).find((ref) => !ISSUE_REF_PATTERN.test(ref))
+  if (Predicate.isNotNullish(invalidRef)) {
+    return yield* Effect.fail(
+      new ValidationError(validationIssues([`Invalid ref: ${invalidRef} (expected KEY-NUMBER)`])),
+    )
+  }
   const { refs, ids, includeBody } = data
   const page = yield* issueQueries.getIssuesBatch(ctx.db, ctx.workspaceId, {
     includeBody,

@@ -1,4 +1,4 @@
-import { Array, Predicate } from 'effect'
+import { Array, Effect, Predicate } from 'effect'
 
 import { SECONDS_PER_DAY } from '#contracts/time.ts'
 
@@ -52,17 +52,17 @@ export const collectDescendantIds = async function collectDescendantIds(
   )
 }
 
-export const requireWikiDelete = async function requireWikiDelete(
+export const requireWikiDelete = Effect.fn('requireWikiDelete')(function* (
   ctx: ServiceCtx,
   projectId: string | null,
-): Promise<void> {
+): Effect.fn.Return<void, ForbiddenError> {
   if (Predicate.isNullish(projectId)) {
     if (ctx.role !== 'admin' && ctx.role !== 'owner') {
-      throw new ForbiddenError('Insufficient permissions')
+      yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
     }
     return
   }
-  if (!isWorkspaceAdmin(ctx.role) && (await effectiveProjectRole(ctx, projectId)) !== 'admin') {
-    throw new ForbiddenError('Insufficient permissions')
+  if (!isWorkspaceAdmin(ctx.role) && (yield* effectiveProjectRole(ctx, projectId)) !== 'admin') {
+    yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
-}
+})

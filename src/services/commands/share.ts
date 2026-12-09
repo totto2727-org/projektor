@@ -36,14 +36,10 @@ const assertIssueShareable = Effect.fn('assertIssueShareable')(function* (
     yield* Effect.fail(new NotFoundError('Issue not found'))
     return
   }
-  yield* Effect.tryPromise({
-    catch: Function.identity,
-    try: async () =>
-      assertProjectAccess(ctx, issue.project_id, {
-        mode: 'edit',
-        notFoundMessage: 'Issue not found',
-        projectLoadedFromWorkspaceRow: true,
-      }),
+  yield* assertProjectAccess(ctx, issue.project_id, {
+    mode: 'edit',
+    notFoundMessage: 'Issue not found',
+    projectLoadedFromWorkspaceRow: true,
   })
 })
 
@@ -115,11 +111,9 @@ const resolveLiveShareToken = Effect.fn('resolveLiveShareToken')(function* (
     return undefined
   }
 
-  const allowed = yield* Effect.tryPromise({
-    catch: Function.identity,
-    try: async () =>
-      usersWithProjectReadAccess({ db, workspaceId: row.workspace_id }, row.project_id, [row.created_by]),
-  })
+  const allowed = yield* usersWithProjectReadAccess({ db, workspaceId: row.workspace_id }, row.project_id, [
+    row.created_by,
+  ])
   if (!allowed.has(row.created_by)) {
     return undefined
   }

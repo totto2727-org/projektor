@@ -134,10 +134,10 @@ export const globalRead = function globalRead<Name extends GlobalReadOperations,
             Effect.gen(function* () {
               const env = yield* envSource
               const principal = yield* resolveCorePrincipal(actor, env)
-              requireCoreCapability(principal, 'read')
+              yield* requireCoreCapability(principal, 'read')
               const result = yield* Effect.try({ catch: identity, try: () => command(...args) })
               return Effect.isEffect(result) ? yield* result : result
-            }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
+            }).pipe(Effect.mapError(publicDomainFailure)),
           ),
     },
   ]

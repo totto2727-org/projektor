@@ -12,7 +12,7 @@ import * as data from '#services'
 import type { Project as ProjectRow, ProjectSummary as ProjectSummaryRow } from '#services/projects.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
-import { insertActivity, recordActivity } from './activity.ts'
+import { insertActivity } from './activity.ts'
 import { ConflictError, ForbiddenError, NotFoundError } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
 import findProjectIdBySlugQuery from './sql/find-project-id-by-slug.sql'
@@ -129,11 +129,7 @@ export const resolveVisibleProject = Effect.fn('resolveVisibleProject')(function
   }
 
   const row = yield* data.findProjectIdByKey(ctx.db, ctx.workspaceId, param)
-  if (
-    !row ||
-    (!isWorkspaceAdmin(ctx.role) &&
-      Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, row.id))))
-  ) {
+  if (!row || (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(yield* effectiveProjectRole(ctx, row.id)))) {
     return yield* projectUuid
   }
   return row.id
@@ -148,10 +144,7 @@ export const getProject = Effect.fn('getProject')(function* (
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  if (
-    !isWorkspaceAdmin(ctx.role) &&
-    Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, id)))
-  ) {
+  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(yield* effectiveProjectRole(ctx, id))) {
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
   return readProject(project)
@@ -166,10 +159,7 @@ export const getProjectBySlug = Effect.fn('getProjectBySlug')(function* (
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  if (
-    !isWorkspaceAdmin(ctx.role) &&
-    Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, project.id)))
-  ) {
+  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(yield* effectiveProjectRole(ctx, project.id))) {
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
   return readProject(project)
@@ -247,7 +237,7 @@ export const updateProject = Effect.fn('updateProject')(function* (
   ctx: ServiceCtx,
   id: string,
   input: unknown,
-): Effect.fn.Return<{ ok: boolean }, unknown> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
@@ -282,9 +272,7 @@ export const updateProject = Effect.fn('updateProject')(function* (
   }
 
   const diff = Predicate.isNullish(archivedAt) ? parsed : { ...parsed, archivedAt }
-  yield* Effect.promise(async () =>
-    recordActivity(ctx, { action: 'updated', diff, entityId: id, entityType: 'project' }),
-  )
+  yield* insertActivity(ctx, { action: 'updated', diff, entityId: id, entityType: 'project' })
   yield* Effect.promise(async () => invalidateProjectsCache(ctx))
 
   return { ok: true }
@@ -340,7 +328,7 @@ const PROJECT_CLEANUP_SQL: string[] = [
 export const deleteProject = Effect.fn('deleteProject')(function* (
   ctx: ServiceCtx,
   id: string,
-): Effect.fn.Return<{ ok: boolean }, unknown> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   yield* decodeEffectWith(decodeEntityId, id)
   if (ctx.role !== 'owner') {
     return yield* Effect.fail(new ForbiddenError())
@@ -376,7 +364,7 @@ export const deleteProject = Effect.fn('deleteProject')(function* (
     }),
   )
 
-  yield* Effect.promise(async () => recordActivity(ctx, { action: 'deleted', entityId: id, entityType: 'project' }))
+  yield* insertActivity(ctx, { action: 'deleted', entityId: id, entityType: 'project' })
   yield* Effect.promise(async () => invalidateProjectsCache(ctx))
   return { ok: true }
 }, Effect.uninterruptible)
