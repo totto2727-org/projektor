@@ -1,4 +1,5 @@
 import { Effect, Predicate, Schema } from 'effect'
+import type { Digest } from 'effect/crypto'
 
 import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { GetWorkflowSchema } from '#contracts/inputs/workflow.ts'
@@ -23,7 +24,9 @@ const VERSION_HASH_LENGTH = 12
  * @param {string} content The serialized workflow payload.
  * @returns {Effect.Effect<string, unknown>} The leading hexadecimal digits of its SHA-256 digest.
  */
-export const hashWorkflowContent = function hashWorkflowContent(content: string): Effect.Effect<string> {
+export const hashWorkflowContent = function hashWorkflowContent(
+  content: string,
+): Effect.Effect<string, never, Digest.Digest> {
   return sha256Hex(content, VERSION_HASH_LENGTH / HEX_DIGITS_PER_BYTE)
 }
 
@@ -50,7 +53,11 @@ const SERIALIZED_WORKFLOW = JSON.stringify(WORKFLOW_PAYLOAD)
 // A failed hash is not cached, so a transient failure doesn't stick for the isolate.
 const workflowVersions = new Map<string, string>()
 
-const getWorkflowVersion = Effect.fn('getWorkflowVersion')(function* (): Effect.fn.Return<string, unknown> {
+const getWorkflowVersion = Effect.fn('getWorkflowVersion')(function* (): Effect.fn.Return<
+  string,
+  unknown,
+  Digest.Digest
+> {
   const cached = workflowVersions.get(SERIALIZED_WORKFLOW)
   if (Predicate.isNotNullish(cached)) {
     return cached
@@ -62,7 +69,7 @@ const getWorkflowVersion = Effect.fn('getWorkflowVersion')(function* (): Effect.
 
 export const getWorkflow = Effect.fn('getWorkflow')(function* (
   raw?: unknown,
-): Effect.fn.Return<WorkflowResult, unknown> {
+): Effect.fn.Return<WorkflowResult, unknown, Digest.Digest> {
   const data = yield* decodeEffectWith(decodeWorkflowRequest, raw)
   const version = yield* getWorkflowVersion()
   if (data?.ifVersion === version) {

@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import type { Digest } from 'effect/crypto'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
@@ -19,7 +20,7 @@ export const browserEffectCommand = function browserEffectCommand<A, R>(
   env: CoreEnvironment,
   input: BrowserCommand,
   operation: (ctx: ServiceCtx) => Effect.Effect<A, unknown, R>,
-): Effect.Effect<A, unknown, R | BrowserAuthServices> {
+): Effect.Effect<A, unknown, R | BrowserAuthServices | Digest.Digest> {
   return Effect.gen(function* () {
     const proof = yield* decodeBrowserCommand(input).pipe(
       Effect.mapError(() => coreFailure(HTTP_BAD_REQUEST, 'Invalid browser command.')),

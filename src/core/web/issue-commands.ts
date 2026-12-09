@@ -1,6 +1,5 @@
 import { Effect } from 'effect'
 import type { Schema } from 'effect'
-import type { SecureRandom } from 'effect/crypto'
 
 import * as comments from '#commands/comments.ts'
 import * as files from '#commands/files.ts'
@@ -13,7 +12,6 @@ import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import type { CoreReply } from '#core/contract.ts'
 import { coreReply } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import type { BrowserAuthServices } from '#services/authentication.ts'
 
 import {
   CommandIdSchema,
@@ -46,8 +44,8 @@ export const makeIssueCommandHandlers = <R>(
   const reply = function reply<S extends Schema.Top, A>(
     { name, schema }: { name: string; schema: S },
     proof: BrowserCommand,
-    operation: (ctx: ServiceCtx) => Effect.Effect<A, unknown, SecureRandom.SecureRandom>,
-  ): CoreReply<R | BrowserAuthServices, S> {
+    operation: (ctx: ServiceCtx) => Effect.Effect<A, unknown, CorePlatformServices>,
+  ): CoreReply<R | CorePlatformServices, S> {
     return Effect.flatMap(envSource, (env) =>
       coreReply(
         name,

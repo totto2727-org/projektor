@@ -104,7 +104,7 @@ export const buildDefaultWikiTemplateStatements = Effect.fn('buildDefaultWikiTem
       )
       .bind(
         parentId,
-        newSearchRowid(),
+        yield* newSearchRowid(),
         workspaceId,
         'page-templates',
         'Templates',
@@ -139,7 +139,7 @@ export const buildDefaultWikiTemplateStatements = Effect.fn('buildDefaultWikiTem
             )
             .bind(
               yield* cryptoService.uuidV4(),
-              newSearchRowid(),
+              yield* newSearchRowid(),
               workspaceId,
               template.slug,
               template.title,

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Iterable, Predicate, Effect, Option, Schema, Function } from 'effect'
+import type { Digest } from 'effect/crypto'
 import { HttpEffect, HttpServerResponse } from 'effect/http'
 
 import { ApiRequest } from '#api/http/request.ts'
@@ -311,7 +312,7 @@ describe('rate limits through the API binding', () => {
     testFixture.env.RATE_LIMIT_AUTH_MAX = '1'
     vi.spyOn(Date, 'now').mockReturnValue(185_000)
     const input = { testPolicy: { authMax: '9999', epoch: 'untrusted', nowMs: '0', windowSecs: '1' } }
-    const checkLimit = (): Effect.Effect<typeof RateLimitResult.Type, CorePublicError> =>
+    const checkLimit = (): Effect.Effect<typeof RateLimitResult.Type, CorePublicError, Digest.Digest> =>
       decodeCoreReply(RateLimitResult, testFixture.handlers.apiCheckRateLimit(input))
     const allowedReply = await runTestEffect(testFixture.handlers.apiCheckRateLimit(input))
     const received = Effect.succeed(allowedReply)

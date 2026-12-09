@@ -1,4 +1,5 @@
 import { Effect, Predicate, Schema } from 'effect'
+import type { Digest } from 'effect/crypto'
 import { HttpIncomingMessage, HttpRouter, HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { HttpMethod } from 'effect/http'
 import { CorePublicError } from 'projektor/core-client'
@@ -114,7 +115,7 @@ export const authenticatedRoute = <R = never>(
   method: Method | RoutePolicy,
   path: HttpRouter.PathInput,
   handle: Handler<IdentityInput, R>,
-): HttpRouter.Route<never, ApiRequest | Exclude<Exclude<R, ApiIdentity>, HttpRouter.Provided>> => {
+): HttpRouter.Route<never, ApiRequest | Digest.Digest | Exclude<Exclude<R, ApiIdentity>, HttpRouter.Provided>> => {
   const policy = Predicate.isString(method) ? { method } : method
   const handler = runHandler(identityInput, handle)
   const response = policy.conditional === true ? etagMiddleware(handler) : handler
@@ -127,7 +128,7 @@ export const workspaceRoute = <R = never, A = never, D = never>(
   handle: Handler<WorkspaceInput, R> | PayloadHandler<WorkspaceInput, A, R, D>,
 ): HttpRouter.Route<
   never,
-  ApiRequest | Exclude<Exclude<Exclude<R | D, ApiWorkspaceContext>, ApiIdentity>, HttpRouter.Provided>
+  ApiRequest | Digest.Digest | Exclude<Exclude<Exclude<R | D, ApiWorkspaceContext>, ApiIdentity>, HttpRouter.Provided>
 > => {
   const policy = Predicate.isString(method) ? { method } : method
   const handler = runHandler(workspaceInput, handle)

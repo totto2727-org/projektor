@@ -3,7 +3,7 @@ import { SecureRandom, Signature } from 'effect/crypto'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { Jwk } from 'effect/jose'
 
-import { createLocalCache } from '#commands/cache.ts'
+import { createLocalCache, createScopedLocalCache } from '#commands/cache.ts'
 import { ensureUserProvisioned } from '#commands/provisioning.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED } from '#contracts/http-status.ts'
@@ -238,8 +238,9 @@ const getCfAccessKeys = Effect.fn('getCfAccessKeys')(function* (
   }
   return yield* fetchAndCacheCfAccessKeys(env)
 })
-const inMemoryUserCache = new Map<string, { user: AuthUser; expiresAt: number }>()
 const USER_LOCAL_TTL_MS = 300_000
+const USER_LOCAL_MAX_ENTRIES = 512
+const inMemoryUserCache = createScopedLocalCache<D1Database, AuthUser>(USER_LOCAL_TTL_MS, USER_LOCAL_MAX_ENTRIES)
 /**
  * Shared by Access/dev and the API-only opt-in public identity strategy.
  *
@@ -253,9 +254,9 @@ export const upsertUserByEmail = Effect.fn('upsertUserByEmail')(function* (
   db: D1Database,
   kv?: KVNamespace,
 ): Effect.fn.Return<AuthUser, unknown, SecureRandom.SecureRandom> {
-  const local = inMemoryUserCache.get(email)
-  if (local && local.expiresAt > currentEpochMilliseconds()) {
-    return local.user
+  const local = inMemoryUserCache.get(db, email)
+  if (local) {
+    return local
   }
   if (kv) {
     const user = yield* readCachedAuthValue(
@@ -263,7 +264,7 @@ export const upsertUserByEmail = Effect.fn('upsertUserByEmail')(function* (
       `[auth] failed to read user-by-email:${email} from KV, continuing:`,
     )
     if (user) {
-      inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })
+      inMemoryUserCache.set(db, email, user)
       return user
     }
   }
@@ -297,7 +298,7 @@ export const upsertUserByEmail = Effect.fn('upsertUserByEmail')(function* (
       }),
     )
   }
-  inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })
+  inMemoryUserCache.set(db, email, user)
   return user
 })
 export type BrowserAuthServices = HttpClient.HttpClient | Signature.Signature | SecureRandom.SecureRandom

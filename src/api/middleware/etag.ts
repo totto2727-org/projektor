@@ -1,6 +1,7 @@
 import * as CacheControl from '@totto2727/effect-http/cacheControl'
 import * as ConditionalRequest from '@totto2727/effect-http/conditionalRequest'
 import { Effect, Match, Option } from 'effect'
+import type { Digest } from 'effect/crypto'
 import { Headers, HttpServerResponse } from 'effect/http'
 
 import { ApiRequest } from '#api/http/request.ts'
@@ -13,7 +14,7 @@ const ETAG_DIGEST_PREFIX_BYTES = 16
 // PROJ-439: revalidate successful, authorized GETs without making personalized responses public.
 export const etagMiddleware = <E, R>(
   handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
-): Effect.Effect<HttpServerResponse.HttpServerResponse, E, ApiRequest | R> =>
+): Effect.Effect<HttpServerResponse.HttpServerResponse, E, ApiRequest | Digest.Digest | R> =>
   Effect.gen(function* () {
     const { request } = yield* ApiRequest
     const response = yield* handler

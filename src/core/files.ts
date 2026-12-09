@@ -14,8 +14,8 @@ import {
   HTTP_PAYLOAD_TOO_LARGE,
 } from '#contracts/http-status.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { withHttpBodyBudget } from '#contracts/structured-body-budget.ts'
-import type { BrowserAuthServices } from '#services/authentication.ts'
 
 import { decodeCoreActorHeader, resolveCoreServiceCtx } from './authorization.ts'
 import type { CoreActor } from './authorization.ts'
@@ -166,7 +166,7 @@ const fileTransferErrorResponse = function fileTransferErrorResponse(error: unkn
 export const handleCoreFileRequest = function handleCoreFileRequest(
   request: Request,
   env: CoreEnvironment,
-): Effect.Effect<Response, never, BrowserAuthServices> {
+): Effect.Effect<Response, never, CorePlatformServices> {
   return Effect.gen(function* () {
     const url = new URL(request.url)
     const download = /^\/files\/(?<id>[^/]+)$/u.exec(url.pathname)?.groups

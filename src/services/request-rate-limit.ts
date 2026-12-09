@@ -1,10 +1,11 @@
-import { Cause, Effect, MutableRef, Predicate, Result } from 'effect'
+import { Clock, Duration, Effect, MutableRef, Predicate, Random } from 'effect'
+import type { Digest } from 'effect/crypto'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { LIMITER_TIMEOUT_MS, parseRateLimitSetting, rateLimiterObjectName } from '#contracts/request-rate-limit.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
-import { MILLISECONDS_PER_SECOND, currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
+import { MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
 import type { Env } from '#types'
 
 export { LIMITER_TIMEOUT_MS, rateLimiterObjectName } from '#contracts/request-rate-limit.ts'
@@ -50,42 +51,45 @@ const warnedD1Fallback = MutableRef.make(false)
 const pruneStaleRateLimitRows = function pruneStaleRateLimitRows(
   db: D1Database,
   windowSecs: number,
+  nowSecs: number,
 ): D1PreparedStatement {
-  const cutoff = currentEpochSeconds() - windowSecs * PRUNE_RETENTION_WINDOWS
+  const cutoff = nowSecs - windowSecs * PRUNE_RETENTION_WINDOWS
   return db.prepare('DELETE FROM rate_limit WHERE window_start < ?').bind(cutoff)
 }
 
 const incrementD1Counter = (
   db: D1Database,
   key: string,
-  { slot, windowSecs }: { slot: number; windowSecs: number },
-): Effect.Effect<number, unknown> => {
-  /*
-   * PROJ-432: one transactional batch, with a SELECT because local D1 may not
-   * reliably return DML RETURNING values. Same slot increments, rollover resets.
-   */
-  const statements = [
-    db
-      .prepare(`
+  { slot, windowSecs, nowSecs }: { slot: number; windowSecs: number; nowSecs: number },
+): Effect.Effect<number, unknown> =>
+  Effect.gen(function* () {
+    /*
+     * PROJ-432: one transactional batch, with a SELECT because local D1 may not
+     * reliably return DML RETURNING values. Same slot increments, rollover resets.
+     */
+    const statements = [
+      db
+        .prepare(`
     INSERT INTO rate_limit (key, count, window_start) VALUES (?, 1, ?)
     ON CONFLICT(key) DO UPDATE SET
       count = CASE WHEN rate_limit.window_start = ? THEN rate_limit.count + 1 ELSE 1 END,
       window_start = ?
   `)
-      .bind(key, slot, slot, slot),
-    db.prepare('SELECT count FROM rate_limit WHERE key = ?').bind(key),
-  ]
+        .bind(key, slot, slot, slot),
+      db.prepare('SELECT count FROM rate_limit WHERE key = ?').bind(key),
+    ]
 
-  // Pruning is last and cannot delete the active counter.
-  if (Math.random() < PRUNE_PROBABILITY) {
-    statements.push(pruneStaleRateLimitRows(db, windowSecs))
-  }
+    // Pruning is last and cannot delete the active counter.
+    if ((yield* Random.next) < PRUNE_PROBABILITY) {
+      statements.push(pruneStaleRateLimitRows(db, windowSecs, nowSecs))
+    }
 
-  return Effect.tryPromise({
-    try: async () => db.batch<{ count: number }>(statements),
-    catch: (error) => error,
-  }).pipe(Effect.map(([, selected]) => selected.results[0]?.count ?? FIRST_WINDOW_COUNT))
-}
+    const [, selected] = yield* Effect.tryPromise({
+      try: async () => db.batch<{ count: number }>(statements),
+      catch: (error) => error,
+    })
+    return selected.results[0]?.count ?? FIRST_WINDOW_COUNT
+  })
 
 const incrementCounter = (
   env: RequestRateLimitEnv,
@@ -97,24 +101,10 @@ const incrementCounter = (
     return Effect.tryPromise({
       try: async () => {
         const stub = ns.get(ns.idFromName(rateLimiterObjectName(env, key)))
-        const timeout = Promise.withResolvers<never>()
-        const timer = Result.try(() =>
-          setTimeout(() => {
-            timeout.reject(new Cause.TimeoutError('rate limiter timed out'))
-          }, LIMITER_TIMEOUT_MS),
-        )
-        if (Result.isFailure(timer)) {
-          // Registration failure participates in the race with the RPC.
-          timeout.reject(timer.failure)
-        }
-        try {
-          return await Promise.race([stub.increment(windowSecs, nowSecs), timeout.promise])
-        } finally {
-          clearTimeout(Result.getOrUndefined(timer))
-        }
+        return stub.increment(windowSecs, nowSecs)
       },
       catch: (error) => error,
-    })
+    }).pipe(Effect.timeout(Duration.millis(LIMITER_TIMEOUT_MS)))
   }
   if (MutableRef.compareAndSet(warnedD1Fallback, false, true)) {
     hostDiagnostics.warn(
@@ -123,7 +113,7 @@ const incrementCounter = (
     )
   }
   const slot = Math.floor(nowSecs / windowSecs) * windowSecs
-  return Effect.map(incrementD1Counter(env.DB, key, { slot, windowSecs }), (count) => ({ count, slot }))
+  return Effect.map(incrementD1Counter(env.DB, key, { slot, windowSecs, nowSecs }), (count) => ({ count, slot }))
 }
 
 /*
@@ -134,14 +124,14 @@ const incrementCounter = (
 export const checkRateLimit = (
   request: Request,
   env: RequestRateLimitEnv,
-): Effect.Effect<{ retryAfter: number } | undefined> =>
+): Effect.Effect<{ retryAfter: number } | undefined, never, Digest.Digest> =>
   Effect.gen(function* () {
     const windowSecs = parseRateLimitSetting(env.RATE_LIMIT_WINDOW_SECS ?? '60')
     const testNow =
       env.ENVIRONMENT !== 'production' && isNonEmptyText(env.RATE_LIMIT_TEST_NOW_MS)
         ? Number(env.RATE_LIMIT_TEST_NOW_MS)
         : Number.NaN
-    const nowMs = Number.isFinite(testNow) ? testNow : currentEpochMilliseconds()
+    const nowMs = Number.isFinite(testNow) ? testNow : yield* Clock.currentTimeMillis
     const now = Math.floor(nowMs / MILLISECONDS_PER_SECOND)
 
     const authHeader = request.headers.get('Authorization')
@@ -184,4 +174,9 @@ export const bumpRateCounter = (
   key: string,
   windowSecs: number,
 ): Effect.Effect<number, unknown> =>
-  Effect.map(incrementCounter(env, key, { windowSecs, nowSecs: currentEpochSeconds() }), ({ count }) => count)
+  Clock.currentTimeMillis.pipe(
+    Effect.flatMap((nowMs) =>
+      incrementCounter(env, key, { windowSecs, nowSecs: Math.floor(nowMs / MILLISECONDS_PER_SECOND) }),
+    ),
+    Effect.map(({ count }) => count),
+  )

@@ -1,4 +1,5 @@
 import { Effect, Layer, Schema } from 'effect'
+import type { Digest } from 'effect/crypto'
 import { HttpServer, HttpServerResponse } from 'effect/http'
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/http-api'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
@@ -38,7 +39,11 @@ const projectsResponse = HttpServerResponse.schemaJson(ApiResults.apiListProject
 const respond = <E, R>(
   handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
   conditional = false,
-): Effect.Effect<HttpServerResponse.HttpServerResponse, never, ApiRequest | Exclude<R, ApiIdentity>> => {
+): Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  never,
+  ApiRequest | Digest.Digest | Exclude<R, ApiIdentity>
+> => {
   const response = Effect.matchEffect(handler, { onFailure: requestErrorResponse, onSuccess: Effect.succeed })
   return authMiddleware(conditional ? etagMiddleware(response) : response)
 }

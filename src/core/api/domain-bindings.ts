@@ -10,7 +10,6 @@ import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreReply } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import type { BrowserAuthServices } from '#services/authentication.ts'
 
 type ApiOperation = keyof typeof ApiResults
 type Capability = 'read' | 'write'
@@ -54,7 +53,7 @@ interface WorkspaceInvocation {
 const resolveWorkspace = (
   env: CoreEnvironment,
   { actor, workspaceId, capability }: WorkspaceInvocation,
-): Effect.Effect<ServiceCtx, unknown, BrowserAuthServices> =>
+): Effect.Effect<ServiceCtx, unknown, CorePlatformServices> =>
   resolveCoreServiceCtx(actor, { workspaceId, requiredCapability: capability }, env)
 
 export const effectOperation = function effectOperation<Name extends ApiOperation, Args extends unknown[], A>(

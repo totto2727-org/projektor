@@ -1,16 +1,26 @@
 import { Effect, Predicate } from 'effect'
+import { Digest } from 'effect/crypto'
 
-import { encodeHexBytes } from './hex.ts'
+const FIRST_HEX_CHAR = 0
+const HEX_CHARS_PER_BYTE = 2
 
-const FIRST_DIGEST_BYTE = 0
+const toBytes = (input: string | BufferSource): Uint8Array => {
+  if (Predicate.isString(input)) {
+    return new TextEncoder().encode(input)
+  }
+  return ArrayBuffer.isView(input)
+    ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+    : new Uint8Array(input)
+}
 
-export const sha256Hex = function sha256Hex(input: string | BufferSource, prefixBytes?: number): Effect.Effect<string> {
-  return Effect.promise(async () => {
-    // oxlint-disable-next-line rules/no-raw-crypto -- Accept the full Web Crypto BufferSource range, including offset views, and propagate native digest rejections to callers.
-    const digest = await crypto.subtle.digest(
-      'SHA-256',
-      Predicate.isString(input) ? new TextEncoder().encode(input) : input,
-    )
-    return encodeHexBytes(new Uint8Array(digest).subarray(FIRST_DIGEST_BYTE, prefixBytes))
-  })
+export const sha256Hex = function sha256Hex(
+  input: string | BufferSource,
+  prefixBytes?: number,
+): Effect.Effect<string, never, Digest.Digest> {
+  return Digest.Digest.use((service) => service.digestHex(Digest.sha256, toBytes(input))).pipe(
+    Effect.orDie,
+    Effect.map((hex) =>
+      Predicate.isNotNullish(prefixBytes) ? hex.slice(FIRST_HEX_CHAR, prefixBytes * HEX_CHARS_PER_BYTE) : hex,
+    ),
+  )
 }

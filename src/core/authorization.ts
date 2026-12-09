@@ -1,4 +1,5 @@
 import { Effect, Predicate, Result, Schema, identity } from 'effect'
+import type { Digest } from 'effect/crypto'
 
 import { parseFileClaimTtlSeconds } from '#commands/file-claims.ts'
 import { provisionPublicViewer } from '#commands/provisioning.ts'
@@ -81,7 +82,7 @@ const observeTokenAudit = (write: () => Promise<D1Result>): Effect.Effect<D1Resu
 const authenticateOpaqueToken = Effect.fn('authenticateOpaqueToken')(function* (
   token: string,
   env: CoreEnvironment,
-): Effect.fn.Return<CorePrincipal, unknown> {
+): Effect.fn.Return<CorePrincipal, unknown, Digest.Digest> {
   const hash = yield* sha256Hex(token)
   const row = yield* Effect.tryPromise({
     try: async () =>
@@ -211,7 +212,7 @@ const resolveUnauthenticatedPrincipal = Effect.fn('resolveUnauthenticatedPrincip
 export const resolveCorePrincipal = function resolveCorePrincipal(
   input: CoreActor,
   env: CoreEnvironment,
-): Effect.Effect<CorePrincipal, unknown, BrowserAuthServices> {
+): Effect.Effect<CorePrincipal, unknown, BrowserAuthServices | Digest.Digest> {
   return Effect.gen(function* () {
     const request = Result.try(() => {
       const actor = Result.getOrThrow(decodeActor(input))
@@ -251,7 +252,7 @@ export const resolveCoreServiceCtx = function resolveCoreServiceCtx(
   actor: CoreActor,
   access: { workspaceId: string; requiredCapability: Capability },
   env: CoreEnvironment,
-): Effect.Effect<ServiceCtx, unknown, BrowserAuthServices> {
+): Effect.Effect<ServiceCtx, unknown, BrowserAuthServices | Digest.Digest> {
   return Effect.gen(function* () {
     const { workspaceId, requiredCapability } = access
     const principal = yield* resolveCorePrincipal(actor, env)

@@ -6,12 +6,12 @@ import { exportWiki } from '#commands/wiki-export.ts'
 import { getWorkspaceLogoObject, uploadWorkspaceLogo } from '#commands/workspaces.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { resolveCoreServiceCtx } from '#core/authorization.ts'
 import { coreFailure, CorePublicError } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { fileWorkspaceId, limitLogoUpload, logoResponse, readFileActor, readFileForm } from '#core/files.ts'
-import type { BrowserAuthServices } from '#services/authentication.ts'
 
 const workspaceLogoResponse = Effect.fn('workspaceLogoResponse')(function* (
   ctx: ServiceCtx,
@@ -60,7 +60,7 @@ const apiBinaryErrorResponse = function apiBinaryErrorResponse(error: unknown): 
 export const handleApiBinaryRequest = function handleApiBinaryRequest(
   request: Request,
   env: CoreEnvironment,
-): Effect.Effect<Response | undefined, never, BrowserAuthServices> {
+): Effect.Effect<Response | undefined, never, CorePlatformServices> {
   const url = new URL(request.url)
   if (url.pathname !== '/workspace-logo' && url.pathname !== '/wiki-export') {
     return Effect.succeed(undefined)

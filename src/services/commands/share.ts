@@ -1,4 +1,5 @@
 import { Effect, Function, Predicate, String } from 'effect'
+import type { Digest, SecureRandom } from 'effect/crypto'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -49,12 +50,12 @@ const SHARE_TOKEN_BYTES = 16
 export const createShareToken = Effect.fn('createShareToken')(function* (
   ctx: ServiceCtx,
   issueId: string,
-): Effect.fn.Return<{ token: string; url: string }, unknown> {
+): Effect.fn.Return<{ token: string; url: string }, unknown, SecureRandom.SecureRandom | Digest.Digest> {
   yield* assertIssueShareable(ctx, issueId)
 
   const now = currentEpochSeconds()
 
-  const token = randomHexToken(SHARE_TOKEN_BYTES)
+  const token = yield* randomHexToken(SHARE_TOKEN_BYTES)
   const expiresAt = now + SHARE_LINK_LIFETIME_DAYS * SECONDS_PER_DAY
 
   // Table share_tokens.id stores sha256(token), never the raw token — see PROJ-239
@@ -159,7 +160,8 @@ export const getSharedIssue = Effect.fn('getSharedIssue')(function* (
     customFields: { key: string; label: string; type: string; value: string }[]
     brand: WorkspaceBrandOverrides
   },
-  unknown
+  unknown,
+  Digest.Digest
 > {
   const id = yield* sha256Hex(token)
   const live = yield* resolveLiveShareToken(db, id)
@@ -226,7 +228,7 @@ export const getSharedLogo = Effect.fn('getSharedLogo')(function* (
   db: D1Database,
   r2: R2Bucket,
   token: string,
-): Effect.fn.Return<R2ObjectBody | undefined, unknown> {
+): Effect.fn.Return<R2ObjectBody | undefined, unknown, Digest.Digest> {
   const live = yield* resolveLiveShareToken(db, yield* sha256Hex(token))
   if (!live) {
     return live

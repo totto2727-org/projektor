@@ -1,4 +1,5 @@
-import { Array, Effect, Iterable, Number, Predicate, Schema } from 'effect'
+import { Array, Effect, Number, Predicate, Schema } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
 import { decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
 import { BackfillWikiLinksInputSchema } from '#contracts/inputs/wiki.ts'
@@ -67,20 +68,22 @@ const buildBackfillPagesQuery = (
   }
 }
 
-const reindexBackfillPages = async function reindexBackfillPages(
+const reindexBackfillPages = Effect.fn('reindexBackfillPages')(function* (
   ctx: ServiceCtx,
   pages: BackfillWikiPage[],
-): Promise<void> {
+): Effect.fn.Return<void, never, SecureRandom.SecureRandom> {
   const parsedPages = pages.map((page) => ({ id: page.id, targets: parseWikiLinkTargets(page.content) }))
-  const resolvedByPage = await resolveLinkTargetsForPages(ctx.db, ctx.workspaceId, parsedPages)
-  const statements: D1PreparedStatement[] = []
-  Iterable.forEach(parsedPages, (page) => {
-    statements.push(...buildLinkWriteStatements(ctx, page.id, resolvedByPage.get(page.id) ?? []))
-  })
+  const resolvedByPage = yield* Effect.promise(async () =>
+    resolveLinkTargetsForPages(ctx.db, ctx.workspaceId, parsedPages),
+  )
+  const statementGroups = yield* Effect.forEach(parsedPages, (page) =>
+    buildLinkWriteStatements(ctx, page.id, resolvedByPage.get(page.id) ?? []),
+  )
+  const statements = statementGroups.flat()
   if (Array.isArrayNonEmpty(statements)) {
-    await ctx.db.batch(statements)
+    yield* d1Commands(ctx.db).batch(statements)
   }
-}
+})
 
 const healPendingTitleFolds = async function healPendingTitleFolds(ctx: ServiceCtx, remaining: number): Promise<void> {
   if (remaining > NO_HEAL_ROUNDS_REMAINING && (await healTitleFolds(ctx)) > NO_TITLE_FOLDS_HEALED) {
@@ -93,7 +96,7 @@ const decodeBackfillWikiLinks = Schema.decodeUnknownResult(BackfillWikiLinksInpu
 export const backfillWikiLinks = Effect.fn('backfillWikiLinks')(function* (
   ctx: ServiceCtx,
   input?: unknown,
-): Effect.fn.Return<BackfillWikiLinksResult, unknown> {
+): Effect.fn.Return<BackfillWikiLinksResult, unknown, SecureRandom.SecureRandom> {
   if (!isWorkspaceAdmin(ctx.role)) {
     return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
@@ -106,7 +109,7 @@ export const backfillWikiLinks = Effect.fn('backfillWikiLinks')(function* (
 
   const hasPages = Array.isArrayNonEmpty(pages)
   if (hasPages) {
-    yield* Effect.promise(async () => reindexBackfillPages(ctx, pages))
+    yield* reindexBackfillPages(ctx, pages)
   }
 
   const processed = pages.length

@@ -1,4 +1,5 @@
 import { Effect, identity, Predicate } from 'effect'
+import type { Digest } from 'effect/crypto'
 
 import { getSharedLogo } from '#commands/share.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -35,7 +36,7 @@ const shareLogoErrorResponse = (error: unknown): Response => {
 export const handleSharedLogoRequest = (
   request: Request,
   env: CoreEnvironment,
-): Effect.Effect<Response | undefined> => {
+): Effect.Effect<Response | undefined, never, Digest.Digest> => {
   const groups = /^\/share-logo\/(?<token>[^/]+)$/u.exec(new URL(request.url).pathname)?.groups
   if (!groups) {
     return Effect.undefined

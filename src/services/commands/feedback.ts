@@ -1,5 +1,5 @@
 import { Array, Effect, Function, Iterable, Number, Predicate, Schema, String } from 'effect'
-import type { SecureRandom } from 'effect/crypto'
+import type { Digest, SecureRandom } from 'effect/crypto'
 
 import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import {
@@ -50,7 +50,9 @@ const readAuthorizedProjectFeedback = function readAuthorizedProjectFeedback<A, 
   })
 }
 
-export const hashFeedbackToken = function hashFeedbackToken(token: string): Effect.Effect<string> {
+export const hashFeedbackToken = function hashFeedbackToken(
+  token: string,
+): Effect.Effect<string, never, Digest.Digest> {
   return sha256Hex(token)
 }
 

@@ -129,12 +129,12 @@ const buildUpdateWikiPageReindexStatements = Effect.fn('buildUpdateWikiPageReind
     const finalTitle = title ?? page.title
     const finalContent = content ?? page.content
     const tags = Predicate.isNotNullish(meta) ? meta.tags : yield* currentPageTags(ctx, page.id)
-    statements.push(...buildFtsReindexStatements(ctx, page.id, { title: finalTitle, content: finalContent, tags }))
+    statements.push(
+      ...(yield* buildFtsReindexStatements(ctx, page.id, { title: finalTitle, content: finalContent, tags })),
+    )
   }
   if (Predicate.isNotNullish(content)) {
-    statements.push(
-      ...(yield* Effect.promise(async () => buildWikiLinksReindexStatements(ctx, { id: page.id, content }))),
-    )
+    statements.push(...(yield* buildWikiLinksReindexStatements(ctx, { id: page.id, content })))
   }
   return statements
 })

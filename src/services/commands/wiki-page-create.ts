@@ -78,7 +78,7 @@ const deriveSlugFromTitle = Effect.fn('deriveSlugFromTitle')(function* (
   return needsSuffix ? `${slug}-page` : slug
 })
 
-const buildCreateWikiPageInsertStatement = function buildCreateWikiPageInsertStatement(
+const buildCreateWikiPageInsertStatement = Effect.fn('buildCreateWikiPageInsertStatement')(function* (
   ctx: ServiceCtx,
   fields: Readonly<{
     id: string
@@ -90,8 +90,9 @@ const buildCreateWikiPageInsertStatement = function buildCreateWikiPageInsertSta
     now: number
     meta: ReturnType<typeof parseWikiFrontmatter>
   }>,
-): D1PreparedStatement {
+): Effect.fn.Return<D1PreparedStatement, never, SecureRandom.SecureRandom> {
   const { id, projectId, slug, title, content, parentId, now, meta } = fields
+  const searchRowid = yield* newSearchRowid()
   return ctx.db
     .prepare(
       `INSERT INTO wiki_pages (
@@ -102,7 +103,7 @@ const buildCreateWikiPageInsertStatement = function buildCreateWikiPageInsertSta
     )
     .bind(
       id,
-      newSearchRowid(),
+      searchRowid,
       ctx.workspaceId,
       sqlNullable(projectId),
       slug,
@@ -123,7 +124,7 @@ const buildCreateWikiPageInsertStatement = function buildCreateWikiPageInsertSta
       sqlNullable(meta.verifyInterval),
       meta.isTemplate ? SQLITE_TRUE : SQLITE_FALSE,
     )
-}
+})
 
 const writeCreateWikiPageBatch = async function writeCreateWikiPageBatch(
   ctx: ServiceCtx,
@@ -178,7 +179,7 @@ const prepareWikiPageContent = Effect.fn('prepareWikiPageContent')(function* (
     : (content ?? '')
 })
 
-const insertWikiPage = async function insertWikiPage(
+const insertWikiPage = Effect.fn('insertWikiPage')(function* (
   ctx: ServiceCtx,
   {
     content,
@@ -199,8 +200,8 @@ const insertWikiPage = async function insertWikiPage(
     slug: string
     title: string
   },
-): Promise<void> {
-  const insertStatement = buildCreateWikiPageInsertStatement(ctx, {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
+  const insertStatement = yield* buildCreateWikiPageInsertStatement(ctx, {
     content,
     id,
     meta,
@@ -210,20 +211,20 @@ const insertWikiPage = async function insertWikiPage(
     slug,
     title,
   })
-  const linkStatements = await buildWikiLinksReindexStatements(ctx, { id, content })
+  const linkStatements = yield* buildWikiLinksReindexStatements(ctx, { id, content })
   const incomingLinkStatement = buildResolveIncomingLinksStatement(ctx, { id, slug, title })
+  const ftsStatements = yield* buildFtsInsertStatements(ctx, id, { title, content, tags: meta.tags })
 
-  await writeCreateWikiPageBatch(
-    ctx,
-    [
-      insertStatement,
-      ...buildFtsInsertStatements(ctx, id, { title, content, tags: meta.tags }),
-      ...linkStatements,
-      incomingLinkStatement,
-    ],
-    slug,
-  )
-}
+  yield* Effect.tryPromise({
+    catch: identity,
+    try: async () =>
+      writeCreateWikiPageBatch(
+        ctx,
+        [insertStatement, ...ftsStatements, ...linkStatements, incomingLinkStatement],
+        slug,
+      ),
+  })
+})
 
 export const createWikiPage = Effect.fn('createWikiPage')(function* (
   ctx: ServiceCtx,
@@ -248,10 +249,7 @@ export const createWikiPage = Effect.fn('createWikiPage')(function* (
   const now = currentEpochSeconds()
   const meta = parseWikiFrontmatter(content)
 
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => insertWikiPage(ctx, { content, id, meta, now, parentId, projectId, slug, title }),
-  })
+  yield* insertWikiPage(ctx, { content, id, meta, now, parentId, projectId, slug, title })
   yield* finalizeWikiPageCreate(ctx, { id, meta, parentId, slug, title })
   return {
     ...fieldsInOrder([

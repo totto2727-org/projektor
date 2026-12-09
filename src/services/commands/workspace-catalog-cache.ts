@@ -15,22 +15,22 @@ export const createWorkspaceCatalogCache = function createWorkspaceCatalogCache<
   catalog: string,
   query: (db: D1Database, workspaceId: string) => Effect.Effect<Row[], Error>,
 ): WorkspaceCatalogCache<Row, Error> {
-  const localCache = cache.createLocalCache<Row[]>(WS_META_LOCAL_TTL_MS)
+  const localCache = cache.createScopedLocalCache<D1Database, Row[]>(WS_META_LOCAL_TTL_MS)
   const key = (workspaceId: string): string => `ws-meta:${workspaceId}:${catalog}`
   const list = Effect.fn('listWorkspaceCatalog')(function* (ctx: ServiceCtx): Effect.fn.Return<Row[], Error> {
     const cacheKey = key(ctx.workspaceId)
-    const local = localCache.get(cacheKey)
+    const local = localCache.get(ctx.db, cacheKey)
     if (local) {
       return local
     }
     const cached = yield* Effect.promise(async () => cache.get<Row[]>(ctx.kv, cacheKey))
     if (cached) {
-      localCache.set(cacheKey, cached)
+      localCache.set(ctx.db, cacheKey, cached)
       return cached
     }
     const result = yield* query(ctx.db, ctx.workspaceId)
     yield* Effect.promise(async () => cache.set(ctx.kv, cacheKey, { value: result, ttlSeconds: WS_META_TTL }))
-    localCache.set(cacheKey, result)
+    localCache.set(ctx.db, cacheKey, result)
     return result
   }, Effect.uninterruptible)
   return {
@@ -38,7 +38,7 @@ export const createWorkspaceCatalogCache = function createWorkspaceCatalogCache<
     async invalidate(ctx: ServiceCtx): Promise<void> {
       const cacheKey = key(ctx.workspaceId)
       await cache.invalidate(ctx.kv, cacheKey)
-      localCache.invalidate(cacheKey)
+      localCache.invalidate(ctx.db, cacheKey)
     },
   }
 }

@@ -1,9 +1,9 @@
-import { afterEach, assert, describe, expect, it } from '@effect/vitest'
+import { afterEach, assert, expect, layer } from '@effect/vitest'
 import { Effect, Iterable } from 'effect'
 
 import { createShareToken } from '#commands/share.ts'
 import { streamR2Fixture } from '#tests/r2-stream.ts'
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runTestEffect, testPlatformLayer } from '#tests/run-effect.ts'
 import { inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -52,7 +52,7 @@ const fixture = async function fixture(): Promise<BinaryFixture> {
   return { ...database, env, request, bytes, get, cancel, buffer }
 }
 
-describe('core shared logo binary delivery', () => {
+layer(testPlatformLayer)('core shared logo binary delivery', (it) => {
   afterEach(() => {
     Iterable.forEach(databases.splice(0), (database) => {
       database.close()

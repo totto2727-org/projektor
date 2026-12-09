@@ -104,14 +104,12 @@ const patchWikiPageOnce = Effect.fn('patchWikiPageOnce')(function* (
     now,
     updatedById: ctx.userId,
   })
-  const ftsStatements = buildFtsReindexStatements(ctx, page.id, {
+  const ftsStatements = yield* buildFtsReindexStatements(ctx, page.id, {
     title: page.title,
     content: newContent,
     tags: meta.tags,
   })
-  const linkStatements = yield* Effect.promise(async () =>
-    buildWikiLinksReindexStatements(ctx, { id: page.id, content: newContent }),
-  )
+  const linkStatements = yield* buildWikiLinksReindexStatements(ctx, { id: page.id, content: newContent })
 
   yield* Effect.tryPromise({
     catch: identity,

@@ -1,4 +1,4 @@
-import { Array, Iterable, Predicate, String } from 'effect'
+import { Array, Effect, Iterable, Predicate, String } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -239,23 +239,26 @@ export const resolveLinkTargetsForPages = async function resolveLinkTargetsForPa
 // 9 columns x 11 = 99 bound params (D1 cap: 100)
 const LINK_INSERT_CHUNK_SIZE = 11
 
-export const buildLinkWriteStatements = function buildLinkWriteStatements(
+export const buildLinkWriteStatements = Effect.fn('buildLinkWriteStatements')(function* (
   ctx: ServiceCtx,
   sourcePageId: string,
   resolved: ResolvedLink[],
-): D1PreparedStatement[] {
+): Effect.fn.Return<D1PreparedStatement[], never, SecureRandom.SecureRandom> {
   const now = currentEpochSeconds()
-  const rows = resolved.map((link) => ({
-    id: SecureRandom.uuidV4Unsafe(),
-    workspaceId: ctx.workspaceId,
-    sourcePageId,
-    targetPageId: link.targetPageId,
-    targetTitle: link.targetTitle,
-    targetFold: foldWikiTitle(link.targetTitle),
-    targetText: link.targetText,
-    targetKind: link.targetKind,
-    createdAt: now,
-  }))
+  const cryptoService = yield* SecureRandom.SecureRandom
+  const rows = yield* Effect.forEach(resolved, (link) =>
+    Effect.map(cryptoService.uuidV4(), (id) => ({
+      id,
+      workspaceId: ctx.workspaceId,
+      sourcePageId,
+      targetPageId: link.targetPageId,
+      targetTitle: link.targetTitle,
+      targetFold: foldWikiTitle(link.targetTitle),
+      targetText: link.targetText,
+      targetKind: link.targetKind,
+      createdAt: now,
+    })),
+  )
 
   const deleteStatement = ctx.db
     .prepare('DELETE FROM wiki_links WHERE source_page_id = ? AND workspace_id = ?')
@@ -283,14 +286,16 @@ export const buildLinkWriteStatements = function buildLinkWriteStatements(
       .bind(...params)
   })
   return [deleteStatement, ...inserts]
-}
+})
 
-export const buildWikiLinksReindexStatements = async function buildWikiLinksReindexStatements(
+export const buildWikiLinksReindexStatements = Effect.fn('buildWikiLinksReindexStatements')(function* (
   ctx: ServiceCtx,
   source: { id: string; content: string },
-): Promise<D1PreparedStatement[]> {
+): Effect.fn.Return<D1PreparedStatement[], never, SecureRandom.SecureRandom> {
   const targets = parseWikiLinkTargets(source.content)
-  await healTitleFolds(ctx)
-  const resolved = Array.isArrayNonEmpty(targets) ? await resolveLinkTargets(ctx.db, ctx.workspaceId, targets) : []
-  return buildLinkWriteStatements(ctx, source.id, resolved)
-}
+  yield* Effect.promise(async () => healTitleFolds(ctx))
+  const resolved = Array.isArrayNonEmpty(targets)
+    ? yield* Effect.promise(async () => resolveLinkTargets(ctx.db, ctx.workspaceId, targets))
+    : []
+  return yield* buildLinkWriteStatements(ctx, source.id, resolved)
+})

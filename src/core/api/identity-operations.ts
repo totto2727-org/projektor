@@ -15,7 +15,6 @@ import type { CoreReply } from '#core/contract.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import type { BrowserAuthServices } from '#services/authentication.ts'
 
 import { bootstrapDevelopment } from './bootstrap.ts'
 
@@ -57,7 +56,7 @@ const resolveUser = function resolveUser(
   actor: CoreActor,
   env: CoreEnvironment,
   capability: 'read' | 'write',
-): Effect.Effect<CorePrincipal, unknown, BrowserAuthServices> {
+): Effect.Effect<CorePrincipal, unknown, CorePlatformServices> {
   return resolveCorePrincipal(actor, env).pipe(Effect.tap((principal) => requireCoreCapability(principal, capability)))
 }
 
@@ -71,7 +70,7 @@ const resolveWorkspace = Effect.fn('resolveWorkspace')(function* (
   env: CoreEnvironment,
   actor: CoreActor,
   target: typeof WorkspaceTarget.Type,
-): Effect.fn.Return<typeof Workspace.Type, unknown, BrowserAuthServices> {
+): Effect.fn.Return<typeof Workspace.Type, unknown, CorePlatformServices> {
   yield* resolveUser(actor, env, 'read')
   const input = Result.getOrThrow(decodeWorkspaceTarget(target))
   const row = yield* Effect.tryPromise({
@@ -107,7 +106,7 @@ const loadUserBootstrap = Effect.fn('loadUserBootstrap')(function* (
 ): Effect.fn.Return<
   { user: typeof User.Type; workspaces: Awaited<ReturnType<typeof getUserWorkspaces>> },
   unknown,
-  BrowserAuthServices
+  CorePlatformServices
 > {
   const principal = yield* resolveUser(actor, env, 'read')
   const memberships = yield* Effect.tryPromise({
@@ -124,7 +123,7 @@ const revokePersonalToken = Effect.fn('revokePersonalToken')(function* (
   env: CoreEnvironment,
   actor: CoreActor,
   id: string,
-): Effect.fn.Return<Awaited<ReturnType<typeof deleteUserToken>>, unknown, BrowserAuthServices> {
+): Effect.fn.Return<Awaited<ReturnType<typeof deleteUserToken>>, unknown, CorePlatformServices> {
   const principal = yield* resolveUser(actor, env, 'write')
   requireInteractive(principal.auth)
   return yield* Effect.tryPromise({

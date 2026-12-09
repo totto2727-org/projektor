@@ -1,5 +1,5 @@
 import { Effect, Function, Predicate, Result, Schema, String } from 'effect'
-import type { SecureRandom } from 'effect/crypto'
+import type { Digest, SecureRandom } from 'effect/crypto'
 
 import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import {
@@ -100,7 +100,7 @@ const decodeRevokeFeedbackSource = Schema.decodeUnknownResult(RevokeFeedbackSour
 export const createFeedbackSource = Effect.fn('createFeedbackSource')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<{ id: string; token: string }, unknown, SecureRandom.SecureRandom> {
+): Effect.fn.Return<{ id: string; token: string }, unknown, SecureRandom.SecureRandom | Digest.Digest> {
   const { projectId, name, description, allowedOrigins } = yield* decodeEffectWith(decodeCreateFeedbackSource, input)
 
   yield* requireProjectInWorkspace(ctx, projectId)
@@ -244,7 +244,7 @@ export const updateFeedbackSource = Effect.fn('updateFeedbackSource')(function* 
 export const rotateFeedbackSourceToken = Effect.fn('rotateFeedbackSourceToken')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<{ token: string }, unknown, SecureRandom.SecureRandom> {
+): Effect.fn.Return<{ token: string }, unknown, SecureRandom.SecureRandom | Digest.Digest> {
   const { sourceId, projectId } = yield* decodeEffectWith(decodeRotateFeedbackSource, input)
 
   yield* Effect.tryPromise({
