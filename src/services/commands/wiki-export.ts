@@ -5,8 +5,14 @@ import { stringify as stringifyYaml } from 'yaml'
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
 import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ExportWikiInputSchema } from '#contracts/inputs/wiki.ts'
-import { childPageLookup, collectAttachments, pagesByIds, pagesInSpace, findExportRoot } from '#services/wiki-export.ts'
-import type { ExportedPage } from '#services/wiki-export.ts'
+import {
+  collectAttachments,
+  findExportRoot,
+  listExportChildPages,
+  pagesByIds,
+  pagesInSpace,
+} from '#services/wiki-export.ts'
+import type { ExportedAttachment, ExportedPage } from '#services/wiki-export.ts'
 
 import { assertProjectAccess } from './access.ts'
 import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
@@ -73,31 +79,28 @@ const requireSpaceVisible = async function requireSpaceVisible(
  * blindly: any row whose projectId doesn't match the root's is dropped rather than
  * exported, so a future regression of that invariant fails closed, not open.
  */
-const collectDescendantIds = async function collectDescendantIds(
+const collectDescendantIds = function collectDescendantIds(
   ctx: ServiceCtx,
   rootId: string,
   rootProjectId: string | null,
-): Promise<string[]> {
-  const childrenOfPages = childPageLookup(ctx)
-  const descendants: string[] = []
-  const visit = async (frontier: string[]): Promise<void> => {
-    if (Array.isArrayEmpty(frontier)) {
-      return
-    }
-    const children = await childrenOfPages(frontier)
-    const inScope = children.filter((child) => child.projectId === rootProjectId)
-    const next = inScope.map((child) => child.id)
-    descendants.push(...next)
-    /*
-     * Bail out as soon as the walk itself proves the subtree is oversized, rather than
-     * continuing to accumulate ids and only rejecting after pagesByIds fetches every body.
-     * +1 accounts for the root page, which isn't in `descendants`.
-     */
-    assertPageCountAllowed(Number.increment(descendants.length))
-    await visit(next)
-  }
-  await visit([rootId])
-  return descendants
+): Effect.Effect<string[], unknown> {
+  return Effect.gen(function* () {
+    const descendants: string[] = []
+    const visit = (frontier: string[]): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        if (Array.isArrayEmpty(frontier)) {
+          return
+        }
+        const children = yield* listExportChildPages(ctx, frontier)
+        const inScope = children.filter((child) => child.projectId === rootProjectId)
+        const next = inScope.map((child) => child.id)
+        descendants.push(...next)
+        assertPageCountAllowed(Number.increment(descendants.length))
+        yield* visit(next)
+      })
+    yield* visit([rootId])
+    return descendants
+  })
 }
 
 /*
@@ -155,8 +158,11 @@ const reserveUniqueName = function reserveUniqueName(
  * one attachment's bytes are held at a time, and the total attachment budget is checked
  * up front (assertExportSizeAllowed) before any R2 fetch happens.
  */
-const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[]): Promise<ReadableStream<Uint8Array>> {
-  const attachments = await collectAttachments(ctx, pages)
+const buildZip = function buildZip(
+  ctx: ServiceCtx,
+  pages: ExportedPage[],
+  attachments: ExportedAttachment[],
+): ReadableStream<Uint8Array> {
   const totalAttachmentBytes = attachments.reduce((sum, attachment) => sum + attachment.size, EMPTY_EXPORT_BYTES)
   assertExportSizeAllowed(pages.length, totalAttachmentBytes)
 
@@ -223,32 +229,25 @@ export const exportWiki = Effect.fn('exportWiki')(function* (
   if (data.scope === 'space') {
     yield* Effect.tryPromise({ catch: identity, try: async () => requireSpaceVisible(ctx, data.projectId) })
 
-    const pages = yield* Effect.tryPromise({
-      catch: identity,
-      try: async () => pagesInSpace(ctx, data.projectId, Number.increment(MAX_EXPORT_PAGES)),
-    })
+    const pages = yield* pagesInSpace(ctx, data.projectId, Number.increment(MAX_EXPORT_PAGES))
     assertPageCountAllowed(pages.length)
 
-    const stream = yield* Effect.tryPromise({ catch: identity, try: async () => buildZip(ctx, pages) })
+    const attachments = yield* collectAttachments(ctx, pages)
+    const stream = buildZip(ctx, pages, attachments)
     const projectId = data.projectId ?? ''
     const filename = projectId ? `wiki-export-${projectId}.zip` : 'wiki-export-workspace.zip'
     return { filename, stream }
   }
 
-  const root = yield* Effect.tryPromise({ catch: identity, try: async () => findExportRoot(ctx, data.pageId) })
+  const root = yield* findExportRoot(ctx, data.pageId)
   if (!root) {
     return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
   yield* Effect.tryPromise({ catch: identity, try: async () => requireSpaceVisible(ctx, root.projectId) })
-  const descendantIds = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => collectDescendantIds(ctx, root.id, root.projectId),
-  })
-  const pages = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => pagesByIds(ctx, [root.id, ...descendantIds]),
-  })
+  const descendantIds = yield* collectDescendantIds(ctx, root.id, root.projectId)
+  const pages = yield* pagesByIds(ctx, [root.id, ...descendantIds])
 
-  const stream = yield* Effect.tryPromise({ catch: identity, try: async () => buildZip(ctx, pages) })
+  const attachments = yield* collectAttachments(ctx, pages)
+  const stream = buildZip(ctx, pages, attachments)
   return { filename: `wiki-export-${root.slug}.zip`, stream }
 })

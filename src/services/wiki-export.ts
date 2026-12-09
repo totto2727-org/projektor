@@ -1,22 +1,20 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm'
-import { Array, Iterable, Predicate, String } from 'effect'
+import { Array, Effect, Iterable, Predicate, String } from 'effect'
 
-import { drizzle, schema } from '#db'
+import { d1Queries } from '#db/reylo.ts'
 
-import { selectInChunks } from './commands/sql.ts'
+import type { DataQueryError } from './errors.ts'
+import findExportRootByIdSql from './sql/find-export-root-by-id.sql'
+import findExportRootBySlugSql from './sql/find-export-root-by-slug.sql'
+import listExportAttachmentsSql from './sql/list-export-attachments.sql'
+import listExportChildPagesSql from './sql/list-export-child-pages.sql'
+import listExportPagesByIdsSql from './sql/list-export-pages-by-ids.sql'
+import listExportPagesInProjectSql from './sql/list-export-pages-in-project.sql'
+import listExportPagesInWorkspaceSql from './sql/list-export-pages-in-workspace.sql'
 
 interface ExportDatabase {
   db: D1Database
   workspaceId: string
 }
-
-const pageColumns = {
-  id: schema.wikiPages.id,
-  slug: schema.wikiPages.slug,
-  title: schema.wikiPages.title,
-  content: schema.wikiPages.content,
-}
-const rootColumns = { ...pageColumns, projectId: schema.wikiPages.projectId }
 
 export interface ExportedPage {
   id: string
@@ -25,150 +23,110 @@ export interface ExportedPage {
   content: string
 }
 
-/*
- * Mirrors wiki.ts's resolvePageByIdOrSlug direct-match branch (no redirect chasing —
- * this is an export utility, not a citation path that needs stale-link tolerance).
- */
-export const findExportRoot = async function findExportRoot(
+export interface ExportedAttachment {
+  pageSlug: string
+  filename: string
+  r2Key: string
+  size: number
+}
+
+export const findExportRoot = function findExportRoot(
   ctx: ExportDatabase,
   idOrSlug: string,
-): Promise<(ExportedPage & { projectId: string | null }) | undefined> {
-  const orm = drizzle(ctx.db, { schema })
-  const row = await orm
-    .select(rootColumns)
-    .from(schema.wikiPages)
-    .where(
-      and(
-        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-        eq(schema.wikiPages.id, idOrSlug),
-        isNull(schema.wikiPages.deletedAt),
+): Effect.Effect<(ExportedPage & { projectId: string | null }) | undefined, DataQueryError> {
+  const queries = d1Queries(ctx.db)
+  return queries
+    .run('findExportRootById', findExportRootByIdSql, { id: idOrSlug, workspaceId: ctx.workspaceId })
+    .pipe(
+      Effect.flatMap((row) =>
+        row
+          ? Effect.succeed(row)
+          : queries
+              .run('findExportRootBySlug', findExportRootBySlugSql, { slug: idOrSlug, workspaceId: ctx.workspaceId })
+              .pipe(Effect.map((bySlug) => bySlug ?? undefined)),
       ),
     )
-    .get()
-  if (row) {
-    return row
-  }
-  return orm
-    .select(rootColumns)
-    .from(schema.wikiPages)
-    .where(
-      and(
-        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-        eq(schema.wikiPages.slug, idOrSlug),
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-    .get()
 }
 
 type ChildPage = Pick<ExportedPage, 'id'> & { projectId: string | null }
 
-export const childPageLookup = function childPageLookup(
+export const listExportChildPages = function listExportChildPages(
   ctx: ExportDatabase,
-): (parents: string[]) => Promise<ChildPage[]> {
-  const orm = drizzle(ctx.db, { schema })
-  return async (parents) =>
-    selectInChunks(orm, parents, (chunk) =>
-      orm
-        .select({ id: schema.wikiPages.id, projectId: schema.wikiPages.projectId })
-        .from(schema.wikiPages)
-        .where(
-          and(
-            inArray(schema.wikiPages.parentId, chunk),
-            eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-            isNull(schema.wikiPages.deletedAt),
-          ),
-        ),
-    )
+  parents: string[],
+): Effect.Effect<ChildPage[], DataQueryError> {
+  if (Array.isReadonlyArrayEmpty(parents)) {
+    return Effect.succeed([])
+  }
+  return d1Queries(ctx.db).run('listExportChildPages', listExportChildPagesSql, {
+    parentIdsJson: JSON.stringify(parents),
+    workspaceId: ctx.workspaceId,
+  })
 }
 
-export const pagesByIds = async function pagesByIds(ctx: ExportDatabase, ids: string[]): Promise<ExportedPage[]> {
-  const orm = drizzle(ctx.db, { schema })
-  return selectInChunks(orm, ids, (chunk) =>
-    orm
-      .select(pageColumns)
-      .from(schema.wikiPages)
-      .where(
-        and(
-          inArray(schema.wikiPages.id, chunk),
-          eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-          isNull(schema.wikiPages.deletedAt),
-        ),
-      ),
-  )
+export const pagesByIds = function pagesByIds(
+  ctx: ExportDatabase,
+  ids: string[],
+): Effect.Effect<ExportedPage[], DataQueryError> {
+  if (Array.isReadonlyArrayEmpty(ids)) {
+    return Effect.succeed([])
+  }
+  return d1Queries(ctx.db).run('pagesByIds', listExportPagesByIdsSql, {
+    idsJson: JSON.stringify(ids),
+    workspaceId: ctx.workspaceId,
+  })
 }
 
 /*
  * PROJ-426-style: only `kind: "file"` attachments carry a real R2 object (wiki_ref
  * pointer attachments have an empty r2_key and nothing to zip).
  */
-export const collectAttachments = async function collectAttachments(
+export const collectAttachments = function collectAttachments(
   ctx: ExportDatabase,
   pages: ExportedPage[],
-): Promise<{ pageSlug: string; filename: string; r2Key: string; size: number }[]> {
+): Effect.Effect<ExportedAttachment[], DataQueryError> {
   if (Array.isReadonlyArrayEmpty(pages)) {
-    return []
+    return Effect.succeed([])
   }
-  const orm = drizzle(ctx.db, { schema })
   const bySlug = new Map<string, string>()
   Iterable.forEach(pages, (page) => {
     bySlug.set(page.id, page.slug)
   })
   const pageIds = pages.map((page) => page.id)
 
-  const rows = await selectInChunks(orm, pageIds, (chunk) =>
-    orm
-      .select({
-        entityId: schema.attachments.entityId,
-        filename: schema.attachments.filename,
-        r2Key: schema.attachments.r2Key,
-        size: schema.attachments.size,
-      })
-      .from(schema.attachments)
-      .where(
-        and(
-          eq(schema.attachments.workspaceId, ctx.workspaceId),
-          eq(schema.attachments.entityType, 'wiki_page'),
-          inArray(schema.attachments.entityId, chunk),
-          eq(schema.attachments.kind, 'file'),
-        ),
+  return d1Queries(ctx.db)
+    .run('collectAttachments', listExportAttachmentsSql, {
+      pageIdsJson: JSON.stringify(pageIds),
+      workspaceId: ctx.workspaceId,
+    })
+    .pipe(
+      Effect.map((rows) =>
+        rows
+          .filter((row) => row.r2Key)
+          .map((row) => ({
+            filename: row.filename,
+            pageSlug: bySlug.get(row.entityId) ?? row.entityId,
+            r2Key: row.r2Key,
+            size: row.size,
+          })),
       ),
-  )
-
-  return rows
-    .filter((row) => row.r2Key)
-    .map((row) => ({
-      pageSlug: bySlug.get(row.entityId) ?? row.entityId,
-      filename: row.filename,
-      r2Key: row.r2Key,
-      size: row.size,
-    }))
+    )
 }
 
-export const pagesInSpace = async function pagesInSpace(
+export const pagesInSpace = function pagesInSpace(
   ctx: ExportDatabase,
   projectId: string | null | undefined,
   limit: number,
-): Promise<ExportedPage[]> {
-  const orm = drizzle(ctx.db, { schema })
-  return (
-    orm
-      .select(pageColumns)
-      .from(schema.wikiPages)
-      .where(
-        and(
-          eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-          // PROJ-813: trashed pages never leave the workspace via export.
-          isNull(schema.wikiPages.deletedAt),
-          Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)
-            ? eq(schema.wikiPages.projectId, projectId)
-            : isNull(schema.wikiPages.projectId),
-        ),
-      )
-      /*
-       * Fetch one row past the cap so an oversized space can be rejected here, before
-       * content bodies for the full (potentially huge) page set are ever loaded.
-       */
-      .limit(limit)
-  )
+): Effect.Effect<ExportedPage[], DataQueryError> {
+  const queries = d1Queries(ctx.db)
+  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
+    return queries.run('pagesInSpace', listExportPagesInProjectSql, {
+      limit,
+      projectId,
+      workspaceId: ctx.workspaceId,
+    })
+  }
+  return queries.run('pagesInSpace', listExportPagesInWorkspaceSql, {
+    limit,
+    workspaceId: ctx.workspaceId,
+  })
 }
