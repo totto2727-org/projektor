@@ -2,7 +2,6 @@ import { Cause, Data, String, Predicate, Effect, Function, Option, Schema, Resul
 import { SecureRandom, Signature } from 'effect/crypto'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { Jwk } from 'effect/jose'
-import { z } from 'zod'
 
 import { createLocalCache } from '#commands/cache.ts'
 import { ensureUserProvisioned } from '#commands/provisioning.ts'
@@ -57,17 +56,20 @@ export class BrowserAuthenticationError extends Data.TaggedError('BrowserAuthent
   }
 }
 
-const JwtHeaderSchema = z.object({ alg: z.string(), kid: z.string().optional() })
+const JwtHeaderSchema = Schema.Struct({ alg: Schema.String, kid: Schema.optionalKey(Schema.String) })
 
-const JwtAudienceSchema = z.union([z.string(), z.array(z.string())])
+const JwtAudienceSchema = Schema.Union([Schema.String, Schema.Array(Schema.String)])
 
-const JwtPayloadSchema = z.object({
-  exp: z.number(),
-  iat: z.number().optional(),
+const JwtPayloadSchema = Schema.Struct({
+  exp: Schema.Finite,
+  iat: Schema.optionalKey(Schema.Finite),
   aud: JwtAudienceSchema,
-  iss: z.string(),
-  email: z.string().min(MIN_JWT_EMAIL_LENGTH),
+  iss: Schema.String,
+  email: Schema.String.check(Schema.isMinLength(MIN_JWT_EMAIL_LENGTH)),
 })
+
+const decodeJwtHeader = Schema.decodeResult(Schema.fromJsonString(JwtHeaderSchema))
+const decodeJwtPayload = Schema.decodeResult(Schema.fromJsonString(JwtPayloadSchema))
 
 const base64urlDecode = function base64urlDecode(value: string): string {
   const standardBase64 = value.replaceAll('-', '+').replaceAll('_', '/')
@@ -86,9 +88,12 @@ const decodeJwtFields = function decodeJwtFields(parts: string[]): JwtFields | u
     return undefined
   }
   try {
-    const header = JwtHeaderSchema.parse(JSON.parse(base64urlDecode(parts[0])))
-    const payload = JwtPayloadSchema.parse(JSON.parse(base64urlDecode(parts[1])))
-    return { header, payload }
+    const header = decodeJwtHeader(base64urlDecode(parts[0]))
+    const payload = decodeJwtPayload(base64urlDecode(parts[1]))
+    if (Result.isFailure(header) || Result.isFailure(payload)) {
+      return undefined
+    }
+    return { header: header.success, payload: payload.success }
   } catch {
     return undefined
   }
@@ -141,8 +146,8 @@ export const verifyJwtPayload = Effect.fn('verifyJwtPayload')(function* (
   )
   return Option.isSome(matchingKey) ? { email: payload.email } : undefined
 })
-type JwtHeader = z.infer<typeof JwtHeaderSchema>
-type JwtPayload = z.infer<typeof JwtPayloadSchema>
+type JwtHeader = typeof JwtHeaderSchema.Type
+type JwtPayload = typeof JwtPayloadSchema.Type
 // Access JWKS is public, independent of the API Worker transport or JWT_SECRET.
 const JwkSchema = Schema.Struct({
   kty: Schema.String,

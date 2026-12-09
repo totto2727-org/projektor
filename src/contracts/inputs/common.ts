@@ -1,5 +1,7 @@
+import { Effect, Option, Predicate, Result, Schema, SchemaTransformation } from 'effect'
 import { z } from 'zod'
 
+import { ValidationError } from '#contracts/errors.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { FieldEntries, FieldsInOrder } from '#contracts/ordered-fields.ts'
 
@@ -54,3 +56,80 @@ export const BooleanQueryParam = z.union([
   z.enum(['true', '1']).transform(() => true),
   z.enum(['false', '0', '']).transform(() => false),
 ])
+
+// --- Effect Schema shared primitives ---
+
+export const structInOrder = function structInOrder<const Entries extends FieldEntries<Schema.Top>>(
+  entries: Entries,
+): Schema.Struct<FieldsInOrder<Entries>> {
+  return Schema.Struct(fieldsInOrder(entries))
+}
+
+export const RoleSchema = Schema.Literals(['owner', 'admin', 'member', 'viewer'])
+export const StatusSchema = Schema.Literals(['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'])
+export const PrioritySchema = Schema.Literals(['urgent', 'high', 'medium', 'low', 'none'])
+
+export const EntityIdSchema = Schema.String.check(Schema.isNonEmpty({ message: 'id is required' }))
+export const UuidSchema = Schema.String.check(Schema.isUUID())
+
+export const TaxonomyIdEffectSchema = Schema.Union([
+  UuidSchema,
+  Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/iu, { message: 'Invalid id' })),
+])
+
+export const BooleanQuerySchema = Schema.Union([Schema.Boolean, Schema.Literals(['true', '1', 'false', '0', ''])]).pipe(
+  Schema.decodeTo(
+    Schema.Boolean,
+    SchemaTransformation.transform({
+      decode: (value) => (Predicate.isBoolean(value) ? value : value === 'true' || value === '1'),
+      encode: (value) => value,
+    }),
+  ),
+)
+
+export const NumberQuerySchema = Schema.Union([Schema.Finite, Schema.FiniteFromString]).pipe(
+  Schema.decodeTo(Schema.Finite),
+)
+
+export const IntQuerySchema = NumberQuerySchema.check(Schema.isInt())
+
+export const omitUndefinedKeys = function omitUndefinedKeys(input: unknown): unknown {
+  if (!Predicate.isObject(input) || globalThis.Array.isArray(input)) {
+    return input
+  }
+  const entries = Object.entries(input)
+  if (entries.every(([, value]) => Option.isSome(Option.fromUndefinedOr(value)))) {
+    return input
+  }
+  return Object.fromEntries(entries.filter(([, value]) => Option.isSome(Option.fromUndefinedOr(value))))
+}
+
+export type InputDecoder<A> = (input: unknown) => Result.Result<A, Schema.SchemaError>
+
+export const decodeWith = function decodeWith<A>(decoder: InputDecoder<A>, input: unknown): A {
+  return Result.getOrThrowWith(decoder(omitUndefinedKeys(input)), ValidationError.fromSchemaError)
+}
+
+export const decodeStrictWith = function decodeStrictWith<A>(decoder: InputDecoder<A>, input: unknown): A {
+  return Result.getOrThrowWith(decoder(input), ValidationError.fromSchemaError)
+}
+
+export const decodeEffectWith = function decodeEffectWith<A>(
+  decoder: InputDecoder<A>,
+  input: unknown,
+): Effect.Effect<A, ValidationError> {
+  const decoded = decoder(omitUndefinedKeys(input))
+  return Result.isSuccess(decoded)
+    ? Effect.succeed(decoded.success)
+    : Effect.fail(ValidationError.fromSchemaError(decoded.failure))
+}
+
+export const decodeStrictEffectWith = function decodeStrictEffectWith<A>(
+  decoder: InputDecoder<A>,
+  input: unknown,
+): Effect.Effect<A, ValidationError> {
+  const decoded = decoder(input)
+  return Result.isSuccess(decoded)
+    ? Effect.succeed(decoded.success)
+    : Effect.fail(ValidationError.fromSchemaError(decoded.failure))
+}

@@ -1,5 +1,15 @@
-import { String, Array, Iterable, Predicate, Number, Option, Struct } from 'effect'
-import { z } from 'zod'
+import {
+  Array,
+  Iterable,
+  Number,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  SchemaTransformation,
+  String,
+  Struct,
+} from 'effect'
 
 import { ValidationError } from '#contracts/errors.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -103,24 +113,61 @@ export const VIEW_FIELDS_PROPS = {
   ]),
 } as const
 
-const IssueFieldSelection = z
-  .union([z.string(), z.array(z.string())])
-  .transform((csv) =>
-    (Predicate.isString(csv) ? csv.split(',') : csv)
-      .map((entry) => entry.trim())
-      .filter((entry) => String.isNonEmpty(entry)),
-  )
-  .pipe(z.array(z.enum(ISSUE_FIELD_NAMES)).max(ISSUE_FIELD_NAMES.length))
+const IssueFieldName = Schema.Literals(ISSUE_FIELD_NAMES)
+const StringArray = Schema.Array(Schema.String)
+const IssueFieldList = Schema.Array(IssueFieldName).check(Schema.isMaxLength(ISSUE_FIELD_NAMES.length))
 
-const shapeOptionFields = fieldsInOrder([
-  ['view', z.enum(['summary', 'full']).optional()],
-  ['verbose', z.boolean().optional()],
-  ['fields', IssueFieldSelection.optional()],
+type StringList = typeof StringArray.Type
+
+const IssueFieldSelection = Schema.Union([Schema.String, StringArray]).pipe(
+  Schema.decodeTo(
+    StringArray,
+    SchemaTransformation.transform<StringList, string | StringList>({
+      decode: (csv) =>
+        (Predicate.isString(csv) ? csv.split(',') : csv)
+          .map((entry) => entry.trim())
+          .filter((entry) => String.isNonEmpty(entry)),
+      encode: (fields) => fields,
+    }),
+  ),
+  Schema.decodeTo(IssueFieldList),
+)
+
+export const ShapeOptsFields = fieldsInOrder([
+  [
+    'view',
+    Schema.optionalKey(
+      Schema.Literals(['summary', 'full']).annotate({
+        description:
+          'summary = {ref,title,status,priority,type,parent?,assignee?,updated} per issue; ' +
+          'full (default) = the compact detailed view.',
+      }),
+    ),
+  ],
+  [
+    'verbose',
+    Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Include normally-omitted empty/default/internal fields (default false)',
+      }),
+    ),
+  ],
+  [
+    'fields',
+    Schema.optionalKey(
+      IssueFieldSelection.annotate({
+        description:
+          'Return only these fields (array, or comma-separated string). Missing values are omitted; ' +
+          'present empty values, false, and zero are returned. Unknown names are rejected.',
+      }),
+    ),
+  ],
 ])
 
-const ShapeOptsSchema = z.object(shapeOptionFields)
+const ShapeOptsSchema = Schema.Struct(ShapeOptsFields)
+const decodeShapeOpts = Schema.decodeUnknownResult(ShapeOptsSchema)
 
-export type ShapeOpts = z.infer<typeof ShapeOptsSchema>
+export type ShapeOpts = typeof ShapeOptsSchema.Type
 
 /**
  * Pulls the MCP-only view/verbose/fields options out of the raw tool input before it
@@ -133,17 +180,19 @@ export const splitShapeOpts = function splitShapeOpts(
   input: Readonly<Record<string, unknown>>,
 ): { rest: Record<string, unknown> } & ShapeOpts {
   const { view, verbose, fields, ...rest } = input
-  const result = ShapeOptsSchema.safeParse(
-    fieldsInOrder([
-      ['view', view],
-      ['verbose', verbose],
-      ['fields', fields],
-    ]),
+  const entries: FieldEntries = [
+    ['view', view],
+    ['verbose', verbose],
+    ['fields', fields],
+  ]
+  const raw: Record<string, unknown> = Object.fromEntries(
+    entries.filter(([, value]) => Option.isSome(Option.fromUndefinedOr(value))),
   )
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
+  const result = decodeShapeOpts(raw)
+  if (Result.isFailure(result)) {
+    throw ValidationError.fromSchemaError(result.failure)
   }
-  return { rest, ...result.data }
+  return { rest, ...result.success }
 }
 
 const isEmptyArray = function isEmptyArray(value: unknown): boolean {
@@ -309,7 +358,7 @@ export const shapeIssue = function shapeIssue(
   opts?: ShapeOpts,
 ): Record<string, unknown> {
   const ref = refOf(issue)
-  if (opts?.fields && Array.isArrayNonEmpty(opts.fields)) {
+  if (opts?.fields && Array.isReadonlyArrayNonEmpty(opts.fields)) {
     return selectIssueFields(issue, opts.fields, ref)
   }
   if (opts?.verbose === true) {

@@ -1,8 +1,7 @@
-import { Array, Predicate, String } from 'effect'
+import { Array, Predicate, Result, Schema, String } from 'effect'
 import { McpSchema } from 'effect/ai'
 import { SecureRandom } from 'effect/crypto'
 import { CorePublicError } from 'projektor/core-client'
-import { z } from 'zod'
 
 import { ConflictError, NotFoundError, ValidationError, isServiceError, validationIssues } from '#contracts/errors.ts'
 import type { ServiceError, ZodFlattenOutput } from '#contracts/errors.ts'
@@ -13,18 +12,28 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 const MCP_SERVER_ERROR_CODE = -32_000
 
-const ValidationMessages = z.array(z.string())
+const ValidationMessages = Schema.Array(Schema.String)
+const ValidationFieldErrors = Schema.Record(Schema.String, ValidationMessages)
 
 const validationIssueFields = fieldsInOrder([
   ['formErrors', ValidationMessages],
-  ['fieldErrors', z.record(z.string(), ValidationMessages).optional()],
+  ['fieldErrors', Schema.optionalKey(ValidationFieldErrors)],
 ])
 
-const ValidationIssues = z.object(validationIssueFields)
+const ValidationIssues = Schema.Struct(validationIssueFields)
+
+const decodeValidationIssues = Schema.decodeUnknownResult(ValidationIssues)
 
 const readValidationIssues = (details: unknown): ZodFlattenOutput | undefined => {
-  const parsed = ValidationIssues.safeParse(details)
-  return parsed.success ? validationIssues(parsed.data.formErrors, parsed.data.fieldErrors) : undefined
+  const parsed = decodeValidationIssues(details)
+  if (Result.isFailure(parsed)) {
+    return undefined
+  }
+  const { formErrors, fieldErrors } = parsed.success
+  const mutableFields = Predicate.isNullish(fieldErrors)
+    ? undefined
+    : Object.fromEntries(Object.entries(fieldErrors).map(([key, messages]) => [key, [...messages]]))
+  return validationIssues([...formErrors], mutableFields)
 }
 
 const rpcErrorWithData = function rpcErrorWithData(
