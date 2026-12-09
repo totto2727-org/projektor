@@ -1,12 +1,16 @@
-import { and, asc, desc, eq } from 'drizzle-orm'
-import { Effect, Predicate, Schema } from 'effect'
+import { Effect, Predicate } from 'effect'
 
-import { drizzle, schema } from '#db'
 import type { WorkspaceBrand } from '#db'
+import { decodeStringArrayJson, decodeWorkspaceBrand, decodeWorkspaceRole } from '#db/decoders.ts'
 import { d1Queries } from '#db/reylo.ts'
 
-import { DataQueryError, queryEffect } from './errors.ts'
+import type { DataQueryError } from './errors.ts'
 import findWorkspaceBySlugSql from './sql/find-workspace-by-slug.sql'
+import findWorkspaceMembershipSql from './sql/find-workspace-membership.sql'
+import listWorkspaceMembersSql from './sql/list-workspace-members.sql'
+import listWorkspaceTokenMetadataSql from './sql/list-workspace-token-metadata.sql'
+import listWorkspacesSql from './sql/list-workspaces.sql'
+import readWorkspaceBrandSql from './sql/read-workspace-brand.sql'
 import type {
   Workspace,
   WorkspaceMember,
@@ -28,34 +32,18 @@ export const listWorkspaces = function listWorkspaces(
   db: D1Database,
   userId: string,
 ): Effect.Effect<WorkspaceMembership[], DataQueryError> {
-  return queryEffect('listWorkspaces', () =>
-    drizzle(db, { schema })
-      .select({
-        id: schema.workspaces.id,
-        name: schema.workspaces.name,
-        slug: schema.workspaces.slug,
-        createdAt: schema.workspaces.createdAt,
-        role: schema.workspaceMembers.role,
-      })
-      .from(schema.workspaces)
-      .innerJoin(schema.workspaceMembers, eq(schema.workspaceMembers.workspaceId, schema.workspaces.id))
-      .where(eq(schema.workspaceMembers.userId, userId))
-      .orderBy(asc(schema.workspaces.name)),
-  )
+  return d1Queries(db)
+    .run('listWorkspaces', listWorkspacesSql, { userId })
+    .pipe(
+      Effect.flatMap((rows) =>
+        Effect.forEach(rows, ({ role, ...row }) =>
+          decodeWorkspaceRole('listWorkspaces', role).pipe(
+            Effect.map((decodedRole) => ({ ...row, role: decodedRole })),
+          ),
+        ),
+      ),
+    )
 }
-
-const WorkspaceBrandJson = Schema.fromJsonString(
-  Schema.Struct({
-    accent: Schema.optionalKey(Schema.String),
-    displayName: Schema.optionalKey(Schema.String),
-    fontFamily: Schema.optionalKey(Schema.String),
-    fontUrl: Schema.optionalKey(Schema.String),
-    logoR2Key: Schema.optionalKey(Schema.String),
-    onAccent: Schema.optionalKey(Schema.String),
-  }),
-)
-
-const decodeWorkspaceBrand = Schema.decodeEffect(WorkspaceBrandJson)
 
 export const findWorkspaceBySlug = function findWorkspaceBySlug(
   db: D1Database,
@@ -66,8 +54,7 @@ export const findWorkspaceBySlug = function findWorkspaceBySlug(
     .pipe(
       Effect.flatMap((row) =>
         row
-          ? decodeWorkspaceBrand(row.brand).pipe(
-              Effect.mapError((cause) => new DataQueryError({ cause, operation: 'findWorkspaceBySlug' })),
+          ? decodeWorkspaceBrand('findWorkspaceBySlug', row.brand).pipe(
               Effect.map((brand) => ({
                 brand,
                 createdAt: row.created_at,
@@ -94,48 +81,52 @@ export const findWorkspaceMembership = function findWorkspaceMembership(
   workspaceId: string,
   userId: string,
 ): Effect.Effect<WorkspaceMemberRelation | undefined, DataQueryError> {
-  return queryEffect('findWorkspaceMembership', async () =>
-    drizzle(db, { schema })
-      .select()
-      .from(schema.workspaceMembers)
-      .where(and(eq(schema.workspaceMembers.workspaceId, workspaceId), eq(schema.workspaceMembers.userId, userId)))
-      .get(),
-  )
+  return d1Queries(db)
+    .run('findWorkspaceMembership', findWorkspaceMembershipSql, { userId, workspaceId })
+    .pipe(
+      Effect.flatMap((row) =>
+        row
+          ? decodeWorkspaceRole('findWorkspaceMembership', row.role).pipe(
+              Effect.map((role) => ({
+                joinedAt: row.joinedAt,
+                role,
+                userId: row.userId,
+                workspaceId: row.workspaceId,
+              })),
+            )
+          : Effect.succeed(undefined),
+      ),
+    )
 }
 
 export const listWorkspaceMembers = function listWorkspaceMembers(
   db: D1Database,
   workspaceId: string,
 ): Effect.Effect<WorkspaceMember[], DataQueryError> {
-  return queryEffect('listWorkspaceMembers', () =>
-    drizzle(db, { schema })
-      .select({
-        id: schema.users.id,
-        email: schema.users.email,
-        name: schema.users.name,
-        avatarUrl: schema.users.avatarUrl,
-        role: schema.workspaceMembers.role,
-        joinedAt: schema.workspaceMembers.joinedAt,
-      })
-      .from(schema.workspaceMembers)
-      .innerJoin(schema.users, eq(schema.users.id, schema.workspaceMembers.userId))
-      .where(eq(schema.workspaceMembers.workspaceId, workspaceId))
-      .orderBy(asc(schema.workspaceMembers.joinedAt)),
-  )
+  return d1Queries(db)
+    .run('listWorkspaceMembers', listWorkspaceMembersSql, { workspaceId })
+    .pipe(
+      Effect.flatMap((rows) =>
+        Effect.forEach(rows, ({ role, ...row }) =>
+          decodeWorkspaceRole('listWorkspaceMembers', role).pipe(
+            Effect.map((decodedRole) => ({ ...row, role: decodedRole })),
+          ),
+        ),
+      ),
+    )
 }
 
 export const readWorkspaceBrand = function readWorkspaceBrand(
   db: D1Database,
   workspaceId: string,
 ): Effect.Effect<WorkspaceBrand | undefined, DataQueryError> {
-  return queryEffect('readWorkspaceBrand', async () => {
-    const row = await drizzle(db, { schema })
-      .select({ brand: schema.workspaces.brand })
-      .from(schema.workspaces)
-      .where(eq(schema.workspaces.id, workspaceId))
-      .get()
-    return row?.brand ?? undefined
-  })
+  return d1Queries(db)
+    .run('readWorkspaceBrand', readWorkspaceBrandSql, { workspaceId })
+    .pipe(
+      Effect.flatMap((row) =>
+        row ? decodeWorkspaceBrand('readWorkspaceBrand', row.brand) : Effect.succeed(undefined),
+      ),
+    )
 }
 
 /**
@@ -149,28 +140,29 @@ export const listWorkspaceTokenMetadata = function listWorkspaceTokenMetadata(
   db: D1Database,
   workspaceId: string,
 ): Effect.Effect<WorkspaceTokenMetadata[], DataQueryError> {
-  return queryEffect('listWorkspaceTokenMetadata', async () => {
-    const rows = await drizzle(db, { schema })
-      .select({
-        id: schema.apiTokens.id,
-        name: schema.apiTokens.name,
-        scopes: schema.apiTokens.scopes,
-        lastUsedAt: schema.apiTokens.lastUsedAt,
-        expiresAt: schema.apiTokens.expiresAt,
-        createdAt: schema.apiTokens.createdAt,
-      })
-      .from(schema.apiTokens)
-      .where(eq(schema.apiTokens.workspaceId, workspaceId))
-      .orderBy(desc(schema.apiTokens.createdAt))
-    return rows.map(({ lastUsedAt, expiresAt, ...row }) => {
-      const token: WorkspaceTokenMetadata = row
-      if (Predicate.isNotNullish(lastUsedAt)) {
-        token.lastUsedAt = lastUsedAt
-      }
-      if (Predicate.isNotNullish(expiresAt)) {
-        token.expiresAt = expiresAt
-      }
-      return token
-    })
-  })
+  return d1Queries(db)
+    .run('listWorkspaceTokenMetadata', listWorkspaceTokenMetadataSql, { workspaceId })
+    .pipe(
+      Effect.flatMap((rows) =>
+        Effect.forEach(rows, (row) =>
+          decodeStringArrayJson('listWorkspaceTokenMetadata', row.scopes).pipe(
+            Effect.map((scopes) => {
+              const token: WorkspaceTokenMetadata = {
+                createdAt: row.createdAt,
+                id: row.id,
+                name: row.name,
+                scopes,
+              }
+              if (Predicate.isNotNullish(row.lastUsedAt)) {
+                token.lastUsedAt = row.lastUsedAt
+              }
+              if (Predicate.isNotNullish(row.expiresAt)) {
+                token.expiresAt = row.expiresAt
+              }
+              return token
+            }),
+          ),
+        ),
+      ),
+    )
 }

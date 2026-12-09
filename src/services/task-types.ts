@@ -1,38 +1,39 @@
-import { asc, eq, getTableColumns } from 'drizzle-orm'
-import { Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
 
-import { drizzle, schema } from '#db'
+import { d1Queries } from '#db/reylo.ts'
 
-import { queryEffect } from './errors.ts'
+import type { DataQueryError } from './errors.ts'
+import listTaskTypesSql from './sql/list-task-types.sql'
 
-const { workspaceId: workspaceColumn, isDefault, ...columns } = getTableColumns(schema.taskTypes)
-const selectedColumns = { ...columns, workspace_id: workspaceColumn, is_default: isDefault }
+export interface TaskTypeRow {
+  id: string
+  workspace_id: string
+  key: string
+  name: string
+  position: number
+  is_default: number
+  color?: string
+  icon?: string
+}
 
 export const listTaskTypes = function listTaskTypes(
   db: D1Database,
   workspaceId: string,
-): ReturnType<typeof queryEffect<TaskTypeRow[]>> {
-  return queryEffect('listTaskTypes', async () => {
-    const rows = await drizzle(db, { schema })
-      .select(selectedColumns)
-      .from(schema.taskTypes)
-      .where(eq(schema.taskTypes.workspaceId, workspaceId))
-      .orderBy(asc(schema.taskTypes.position), asc(schema.taskTypes.name))
-    return rows.map(({ color, icon, ...type }) => {
-      const result: TaskTypeRow = type
-      if (Predicate.isNotNullish(color)) {
-        result.color = color
-      }
-      if (Predicate.isNotNullish(icon)) {
-        result.icon = icon
-      }
-      return result
-    })
-  })
-}
-export type TaskTypeRow = Omit<typeof schema.taskTypes.$inferSelect, 'isDefault' | 'workspaceId' | 'color' | 'icon'> & {
-  workspace_id: string
-  is_default: number
-  color?: string
-  icon?: string
+): Effect.Effect<TaskTypeRow[], DataQueryError> {
+  return d1Queries(db)
+    .run('listTaskTypes', listTaskTypesSql, { workspaceId })
+    .pipe(
+      Effect.map((rows) =>
+        rows.map(({ color, icon, ...type }) => {
+          const result: TaskTypeRow = type
+          if (Predicate.isNotNullish(color)) {
+            result.color = color
+          }
+          if (Predicate.isNotNullish(icon)) {
+            result.icon = icon
+          }
+          return result
+        }),
+      ),
+    )
 }
