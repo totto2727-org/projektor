@@ -1,12 +1,11 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { Types } from 'effect'
-import { Effect, Function, Iterable, Option, Predicate } from 'effect'
+import { Effect, Function, Iterable, Option, Predicate, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
-import { z } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
-import { BooleanQueryParam, IdSchema } from '#contracts/inputs/common.ts'
-import { CreateProjectSchema, UpdateProjectSchema } from '#contracts/inputs/projects.ts'
+import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
+import { CreateProjectSchema, ListProjectsOptionsSchema, UpdateProjectSchema } from '#contracts/inputs/projects.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
@@ -15,7 +14,7 @@ import type { Project as ProjectRow, ProjectSummary as ProjectSummaryRow } from 
 
 import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
 import { insertActivity, recordActivity } from './activity.ts'
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
+import { ConflictError, ForbiddenError, NotFoundError } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
 import type { ServiceCtx } from './types.ts'
 import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
@@ -58,7 +57,10 @@ const readProject = function readProject({
 const projectsCache = createWorkspaceCatalogCache('projects', data.listProjects)
 const invalidateProjectsCache = projectsCache.invalidate
 
-const ListProjectsOptionsSchema = z.object({ includeArchived: BooleanQueryParam.optional() }).optional()
+const ListProjectsRequest = Schema.UndefinedOr(ListProjectsOptionsSchema)
+const decodeListProjects = Schema.decodeUnknownResult(ListProjectsRequest)
+const decodeCreateProject = Schema.decodeUnknownResult(CreateProjectSchema)
+const decodeUpdateProject = Schema.decodeUnknownResult(UpdateProjectSchema)
 
 const listCachedActiveProjects = projectsCache.list
 
@@ -68,13 +70,10 @@ export const listProjects = Effect.fn('listProjects')(function* (
   ctx: ServiceCtx,
   opts?: unknown,
 ): Effect.fn.Return<Project[], unknown> {
-  const parsed = ListProjectsOptionsSchema.safeParse(opts)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(parsed.error)))
-  }
+  const parsed = yield* decodeEffectWith(decodeListProjects, opts)
   // PROJ-311: owner/admin share the cached workspace list; others get an uncached per-user set.
   const visible = visibleProjectPredicate(ctx, schema.projects.id)
-  const includeArchived = parsed.data?.includeArchived ?? false
+  const includeArchived = parsed?.includeArchived ?? false
   const options = visible ? { includeArchived, visibility: visible } : { includeArchived }
   const rows =
     !visible && !includeArchived
@@ -229,12 +228,7 @@ export const createProject = Effect.fn('createProject')(function* (
     return yield* Effect.fail(new ForbiddenError())
   }
 
-  const parsed = CreateProjectSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(parsed.error)))
-  }
-
-  const { name, key, description, agentWipLimit } = parsed.data
+  const { name, key, description, agentWipLimit } = yield* decodeEffectWith(decodeCreateProject, input)
 
   const orm = drizzle(ctx.db, { schema })
   const existing = yield* Effect.promise(async () =>
@@ -287,14 +281,9 @@ export const updateProject = Effect.fn('updateProject')(function* (
     return yield* Effect.fail(new ForbiddenError())
   }
 
-  const parsed = UpdateProjectSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(parsed.error)))
-  }
-
+  const parsed = yield* decodeEffectWith(decodeUpdateProject, input)
+  const { archived, clear, ...fields } = parsed
   const now = currentEpochSeconds()
-
-  const { archived, clear, ...fields } = parsed.data
   const archivedAt = archived === true ? now : undefined
 
   const orm = drizzle(ctx.db, { schema })
@@ -325,7 +314,7 @@ export const updateProject = Effect.fn('updateProject')(function* (
         .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId))),
   })
 
-  const diff = Predicate.isNullish(archivedAt) ? parsed.data : { ...parsed.data, archivedAt }
+  const diff = Predicate.isNullish(archivedAt) ? parsed : { ...parsed, archivedAt }
   yield* Effect.tryPromise({
     catch: Function.identity,
     try: async () => recordActivity(ctx, { action: 'updated', diff, entityId: id, entityType: 'project' }),
@@ -400,11 +389,7 @@ export const deleteProject = Effect.fn('deleteProject')(function* (
   ctx: ServiceCtx,
   id: string,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    const { formErrors } = z.flattenError(idCheck.error)
-    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
-  }
+  yield* decodeEffectWith(decodeEntityId, id)
   if (ctx.role !== 'owner') {
     return yield* Effect.fail(new ForbiddenError())
   }

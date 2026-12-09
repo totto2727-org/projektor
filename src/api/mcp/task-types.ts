@@ -1,12 +1,19 @@
-import { Effect, String, Predicate } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import { createTaskType, deleteTaskType, listTaskTypes, updateTaskType } from '#api/services/task-types.ts'
-import { ValidationError, validationIssues } from '#contracts/errors.ts'
-import { TASK_TYPE_CLEAR_FIELDS } from '#contracts/inputs/task-types.ts'
+import { EMPTY_OBJECT_INPUT_SCHEMA, EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import { CreateTaskTypeSchema, UpdateTaskTypeFields } from '#contracts/inputs/task-types.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
+
+const TaskTypeIdInput = Schema.Struct({ id: EntityIdSchema })
+const UpdateTaskTypeMcpInput = Schema.Struct({
+  id: EntityIdSchema,
+  ...UpdateTaskTypeFields.fields,
+})
+
+const decodeTaskTypeId = Schema.decodeUnknownResult(TaskTypeIdInput)
 
 export const taskTypesTools: MCPTool[] = [
   {
@@ -15,7 +22,7 @@ export const taskTypesTools: MCPTool[] = [
     handler(_input, ctx) {
       return listTaskTypes(ctx)
     },
-    inputSchema: objectInputSchema(),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'list_task_types',
   },
   {
@@ -24,14 +31,7 @@ export const taskTypesTools: MCPTool[] = [
     handler(input, ctx) {
       return createTaskType(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['key', 'name'], {
-      key: describedInputProperty('string', 'Unique key (lowercase letters, digits, underscores)'),
-      name: describedInputProperty('string', 'Display name'),
-      color: describedInputProperty('string', 'Optional color (hex or named)'),
-      icon: describedInputProperty('string', 'Optional icon identifier'),
-      position: describedInputProperty('number', 'Sort order position'),
-      isDefault: describedInputProperty('boolean', 'Set as the default type for new issues'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(CreateTaskTypeSchema).schema,
     name: 'create_task_type',
   },
   {
@@ -39,28 +39,12 @@ export const taskTypesTools: MCPTool[] = [
     description: 'Update a task type (owner/admin only)',
     handler(input, ctx) {
       return Effect.gen(function* () {
-        const { id, ...fields } = input
-        if (!Predicate.isString(id) || String.isEmpty(id)) {
-          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
-        }
+        const { id } = yield* decodeEffectWith(decodeTaskTypeId, input)
+        const { id: _id, ...fields } = input
         return yield* updateTaskType(ctx, id, fields)
       })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: { type: 'string' },
-      name: { type: 'string' },
-      color: { type: 'string' },
-      icon: { type: 'string' },
-      position: { type: 'number' },
-      isDefault: describedInputProperty('boolean', 'Set as the default type for new issues'),
-      clear: {
-        type: 'array',
-        items: { type: 'string', enum: TASK_TYPE_CLEAR_FIELDS },
-        minItems: 1,
-        maxItems: TASK_TYPE_CLEAR_FIELDS.length,
-        description: 'Optional fields to remove instead of setting them',
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateTaskTypeMcpInput).schema,
     name: 'update_task_type',
   },
   {
@@ -68,16 +52,11 @@ export const taskTypesTools: MCPTool[] = [
     description: 'Delete a task type (owner/admin only). Fails if the type is in use by any issues.',
     handler(input, ctx) {
       return Effect.gen(function* () {
-        const { id } = input
-        if (!Predicate.isString(id) || String.isEmpty(id)) {
-          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
-        }
+        const { id } = yield* decodeEffectWith(decodeTaskTypeId, input)
         return yield* deleteTaskType(ctx, id)
       })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: { type: 'string' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(TaskTypeIdInput).schema,
     name: 'delete_task_type',
   },
 ]

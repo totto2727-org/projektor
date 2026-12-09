@@ -1,8 +1,8 @@
 import { and, eq, sql } from 'drizzle-orm'
-import { Effect, Predicate, identity } from 'effect'
+import { Effect, Predicate, Schema, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import {
   AddGroupMemberSchema,
   CreateGroupSchema,
@@ -147,16 +147,17 @@ export const listMemberGroups = (
 ): Effect.Effect<Effect.Success<ReturnType<typeof groupData.listMemberGroups>>, DataQueryError | ForbiddenError> =>
   isWorkspaceAdmin(ctx.role) ? groupData.listMemberGroups(ctx.db, ctx.workspaceId) : Effect.fail(new ForbiddenError())
 
+const decodeCreateGroup = Schema.decodeUnknownResult(CreateGroupSchema)
+const decodeUpdateGroup = Schema.decodeUnknownResult(UpdateGroupSchema)
+const decodeAddGroupMember = Schema.decodeUnknownResult(AddGroupMemberSchema)
+const decodeSetGroupGrant = Schema.decodeUnknownResult(SetGroupGrantSchema)
+
 export const createGroup = Effect.fn('createGroup')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<CreatedGroup, unknown, SecureRandom.SecureRandom> {
   requireAdmin(ctx)
-  const parsed = CreateGroupSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { name, description } = parsed.data
+  const { name, description } = yield* decodeEffectWith(decodeCreateGroup, input)
 
   const orm = drizzle(ctx.db, { schema })
   const existing = yield* Effect.promise(async () =>
@@ -199,12 +200,8 @@ export const updateGroup = Effect.fn('updateGroup')(function* (
   input: unknown,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
   requireAdmin(ctx)
-  const parsed = UpdateGroupSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-
-  const { name, description, clear } = parsed.data
+  const parsed = yield* decodeEffectWith(decodeUpdateGroup, input)
+  const { name, description, clear } = parsed
 
   const orm = drizzle(ctx.db, { schema })
   yield* Effect.tryPromise({ catch: identity, try: async () => loadGroup(orm, ctx, groupId) })
@@ -238,7 +235,7 @@ export const updateGroup = Effect.fn('updateGroup')(function* (
     try: async () =>
       recordActivity(ctx, {
         action: 'updated',
-        diff: parsed.data,
+        diff: parsed,
         entityId: groupId,
         entityType: 'group',
       }),
@@ -279,11 +276,7 @@ export const addGroupMember = Effect.fn('addGroupMember')(function* (
   input: unknown,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
   requireAdmin(ctx)
-  const parsed = AddGroupMemberSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { userId } = parsed.data
+  const { userId } = yield* decodeEffectWith(decodeAddGroupMember, input)
 
   const orm = drizzle(ctx.db, { schema })
   yield* Effect.tryPromise({ catch: identity, try: async () => loadGroup(orm, ctx, groupId) })
@@ -368,11 +361,7 @@ export const setGroupGrant = Effect.fn('setGroupGrant')(function* (
   input: unknown,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
   requireAdmin(ctx)
-  const parsed = SetGroupGrantSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { projectId, role } = parsed.data
+  const { projectId, role } = yield* decodeEffectWith(decodeSetGroupGrant, input)
 
   const orm = drizzle(ctx.db, { schema })
   yield* Effect.tryPromise({ catch: identity, try: async () => loadGroup(orm, ctx, groupId) })

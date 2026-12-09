@@ -1,11 +1,10 @@
 import { and, eq } from 'drizzle-orm'
-import { Effect, Predicate, identity } from 'effect'
+import { Effect, Predicate, Schema, identity } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import type { Digest } from 'effect/crypto'
-import { flattenError } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
-import { IdSchema } from '#contracts/inputs/common.ts'
+import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
 import {
   CreateTokenSchema,
   CreateWorkspaceSchema,
@@ -53,17 +52,18 @@ interface WorkspaceWithMembers extends WorkspaceIdentity {
 }
 
 const workspaceUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
+const decodeCreateWorkspace = Schema.decodeUnknownResult(CreateWorkspaceSchema)
+const decodeUpdateWorkspace = Schema.decodeUnknownResult(UpdateWorkspaceSchema)
+const decodeInviteMember = Schema.decodeUnknownResult(InviteMemberSchema)
+const decodeUpdateRole = Schema.decodeUnknownResult(UpdateRoleSchema)
+const decodeCreateToken = Schema.decodeUnknownResult(CreateTokenSchema)
 
 export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
   db: D1Database,
   userId: string,
   input: unknown,
 ): Effect.fn.Return<WorkspaceIdentity, unknown, SecureRandom.SecureRandom> {
-  const parsed = CreateWorkspaceSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { name, slug } = parsed.data
+  const { name, slug } = yield* decodeEffectWith(decodeCreateWorkspace, input)
 
   const orm = drizzle(db, { schema })
   const existing = yield* Effect.promise(async () =>
@@ -121,15 +121,11 @@ export const updateWorkspace = Effect.fn('updateWorkspace')(function* (
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
-  const parsed = UpdateWorkspaceSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
+  const { name } = yield* decodeEffectWith(decodeUpdateWorkspace, input)
   const orm = drizzle(ctx.db, { schema })
   yield* Effect.tryPromise({
     catch: identity,
-    try: async () =>
-      orm.update(schema.workspaces).set({ name: parsed.data.name }).where(eq(schema.workspaces.id, ctx.workspaceId)),
+    try: async () => orm.update(schema.workspaces).set({ name }).where(eq(schema.workspaces.id, ctx.workspaceId)),
   })
   return { ok: true }
 }, Effect.uninterruptible)
@@ -141,11 +137,7 @@ export const inviteMember = Effect.fn('inviteMember')(function* (
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
-  const parsed = InviteMemberSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { email, role: newRole } = parsed.data
+  const { email, role: newRole } = yield* decodeEffectWith(decodeInviteMember, input)
   const now = currentEpochSeconds()
 
   const orm = drizzle(ctx.db, { schema })
@@ -194,11 +186,7 @@ export const removeMember = Effect.fn('removeMember')(function* (
   ctx: ServiceCtx,
   targetUserId: string,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const idCheck = IdSchema.safeParse(targetUserId)
-  if (!idCheck.success) {
-    const { formErrors } = flattenError(idCheck.error)
-    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
-  }
+  yield* decodeEffectWith(decodeEntityId, targetUserId)
   if (ctx.role !== 'owner') {
     return yield* Effect.fail(new ForbiddenError())
   }
@@ -251,17 +239,14 @@ export const updateMemberRole = Effect.fn('updateMemberRole')(function* (
   if (ctx.role !== 'owner') {
     return yield* Effect.fail(new ForbiddenError())
   }
-  const parsed = UpdateRoleSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
+  const { role } = yield* decodeEffectWith(decodeUpdateRole, input)
   const orm = drizzle(ctx.db, { schema })
   yield* Effect.tryPromise({
     catch: identity,
     try: async () =>
       orm
         .update(schema.workspaceMembers)
-        .set({ role: parsed.data.role })
+        .set({ role })
         .where(
           and(
             eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
@@ -276,7 +261,7 @@ interface CreatedWorkspaceToken {
   id: string
   token: string
   name: string
-  scopes: ReturnType<typeof CreateTokenSchema.parse>['scopes']
+  scopes: (typeof CreateTokenSchema.Type)['scopes'][number][]
   expiresAt?: number
 }
 
@@ -287,11 +272,8 @@ export const createToken = Effect.fn('createToken')(function* (
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
-  const parsed = CreateTokenSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
-  }
-  const { name, scopes, expiresInDays } = parsed.data
+  const { name, scopes, expiresInDays } = yield* decodeEffectWith(decodeCreateToken, input)
+  const scopeList = [...scopes]
 
   const { token, hash } = yield* issueWorkspaceToken()
 
@@ -308,14 +290,14 @@ export const createToken = Effect.fn('createToken')(function* (
         ['userId', ctx.userId],
         ['name', name],
         ['tokenHash', hash],
-        ['scopes', scopes],
+        ['scopes', scopeList],
         ['expiresAt', expiresAt],
         ['createdAt', now],
       ]),
     ),
   )
 
-  return { id, token, name, scopes, ...(Predicate.isNullish(expiresAt) ? undefined : { expiresAt }) }
+  return { id, token, name, scopes: scopeList, ...(Predicate.isNullish(expiresAt) ? undefined : { expiresAt }) }
 }, Effect.uninterruptible)
 
 export const listTokens = Effect.fn('listTokens')(function* (

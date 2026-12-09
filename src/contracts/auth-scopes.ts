@@ -1,5 +1,4 @@
-import { Predicate, String } from 'effect'
-import { z } from 'zod'
+import { Predicate, Schema, String } from 'effect'
 
 /**
  * Capabilities an API token can be granted (PROJ-17).
@@ -7,8 +6,8 @@ import { z } from 'zod'
  * - "write": mutating access (implies "read").
  * - "*": full access (read + write); convenient default.
  */
-export const ScopeSchema = z.enum(['read', 'write', '*'])
-export type Scope = z.infer<typeof ScopeSchema>
+export const ScopeSchema = Schema.Literals(['read', 'write', '*'])
+export type Scope = typeof ScopeSchema.Type
 
 /** The capability a given request requires. */
 export type Capability = 'read' | 'write'

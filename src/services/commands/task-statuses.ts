@@ -1,10 +1,9 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Effect, Predicate, identity } from 'effect'
+import { Effect, Predicate, Schema, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { z } from 'zod'
 
-import { IdSchema } from '#contracts/inputs/common.ts'
+import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
 import { CreateTaskStatusSchema, UpdateTaskStatusSchema } from '#contracts/inputs/task-statuses.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -22,6 +21,8 @@ import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
 const INITIAL_TASK_POSITION = 0
 
 const taskStatusesCache = createWorkspaceCatalogCache('task-statuses:v2', queryStatuses)
+const decodeCreateTaskStatus = Schema.decodeUnknownResult(CreateTaskStatusSchema)
+const decodeUpdateTaskStatus = Schema.decodeUnknownResult(UpdateTaskStatusSchema)
 
 export const listTaskStatuses = function listTaskStatuses(ctx: ServiceCtx): Effect.Effect<TaskStatusRow[], unknown> {
   return taskStatusesCache.list(ctx)
@@ -40,11 +41,10 @@ export const createTaskStatus = Effect.fn('createTaskStatus')(function* (
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
-  const result = CreateTaskStatusSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const { key, name, category, color, position, isDefault, isReviewStep } = result.data
+  const { key, name, category, color, position, isDefault, isReviewStep } = yield* decodeEffectWith(
+    decodeCreateTaskStatus,
+    raw,
+  )
 
   const orm = drizzle(ctx.db, { schema })
   const existing = yield* Effect.promise(async () =>
@@ -85,7 +85,7 @@ export const createTaskStatus = Effect.fn('createTaskStatus')(function* (
   return { id, key, name }
 }, Effect.uninterruptible)
 
-type TaskStatusUpdateData = z.infer<typeof UpdateTaskStatusSchema>
+type TaskStatusUpdateData = typeof UpdateTaskStatusSchema.Type
 
 const buildTaskStatusSetObj = function buildTaskStatusSetObj({
   clear,
@@ -129,11 +129,7 @@ export const updateTaskStatus = Effect.fn('updateTaskStatus')(function* (
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
-  const result = UpdateTaskStatusSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
-  }
-  const { data } = result
+  const data = yield* decodeEffectWith(decodeUpdateTaskStatus, raw)
 
   const setObj = buildTaskStatusSetObj(data)
   const orm = drizzle(ctx.db, { schema })
@@ -186,11 +182,7 @@ export const deleteTaskStatus = Effect.fn('deleteTaskStatus')(function* (
   ctx: ServiceCtx,
   id: string,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    const { formErrors } = z.flattenError(idCheck.error)
-    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
-  }
+  yield* decodeEffectWith(decodeEntityId, id)
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }

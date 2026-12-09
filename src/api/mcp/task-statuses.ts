@@ -1,11 +1,19 @@
-import { Effect, String, Predicate } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import { createTaskStatus, deleteTaskStatus, listTaskStatuses, updateTaskStatus } from '#api/services/task-statuses.ts'
-import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { EMPTY_OBJECT_INPUT_SCHEMA, EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import { CreateTaskStatusSchema, UpdateTaskStatusFields } from '#contracts/inputs/task-statuses.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
+
+const TaskStatusIdInput = Schema.Struct({ id: EntityIdSchema })
+const UpdateTaskStatusMcpInput = Schema.Struct({
+  id: EntityIdSchema,
+  ...UpdateTaskStatusFields.fields,
+})
+
+const decodeTaskStatusId = Schema.decodeUnknownResult(TaskStatusIdInput)
 
 export const taskStatusesTools: MCPTool[] = [
   {
@@ -14,7 +22,7 @@ export const taskStatusesTools: MCPTool[] = [
     handler(_input, ctx) {
       return listTaskStatuses(ctx)
     },
-    inputSchema: objectInputSchema(),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'list_task_statuses',
   },
   {
@@ -23,18 +31,7 @@ export const taskStatusesTools: MCPTool[] = [
     handler(input, ctx) {
       return createTaskStatus(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['key', 'name', 'category'], {
-      key: describedInputProperty('string', 'Unique key (lowercase letters, digits, underscores)'),
-      name: describedInputProperty('string', 'Display name'),
-      category: { type: 'string', enum: ['todo', 'in_progress', 'done', 'cancelled'], description: 'Workflow bucket' },
-      color: describedInputProperty('string', 'Optional color (hex or named)'),
-      position: describedInputProperty('number', 'Sort order position'),
-      isDefault: describedInputProperty('boolean', 'Set as the default status for new issues'),
-      isReviewStep: describedInputProperty(
-        'boolean',
-        'Mark this status as a review step (completion-report gate, review flow metrics). Not inferred from the key.',
-      ),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(CreateTaskStatusSchema).schema,
     name: 'create_task_status',
   },
   {
@@ -42,32 +39,12 @@ export const taskStatusesTools: MCPTool[] = [
     description: 'Update a task status (owner/admin only)',
     handler(input, ctx) {
       return Effect.gen(function* () {
-        const { id, ...fields } = input
-        if (!Predicate.isString(id) || String.isEmpty(id)) {
-          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
-        }
+        const { id } = yield* decodeEffectWith(decodeTaskStatusId, input)
+        const { id: _id, ...fields } = input
         return yield* updateTaskStatus(ctx, id, fields)
       })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: { type: 'string' },
-      name: { type: 'string' },
-      category: { type: 'string', enum: ['todo', 'in_progress', 'done', 'cancelled'] },
-      color: { type: 'string' },
-      position: { type: 'number' },
-      isDefault: describedInputProperty('boolean', 'Set as the default status for new issues'),
-      isReviewStep: describedInputProperty(
-        'boolean',
-        'Mark this status as a review step (completion-report gate, review flow metrics). Not inferred from the key.',
-      ),
-      clear: {
-        type: 'array',
-        items: { type: 'string', enum: ['color'] },
-        minItems: 1,
-        maxItems: 1,
-        description: 'Remove the color instead of setting it',
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateTaskStatusMcpInput).schema,
     name: 'update_task_status',
   },
   {
@@ -75,16 +52,11 @@ export const taskStatusesTools: MCPTool[] = [
     description: 'Delete a task status (owner/admin only). Fails if the status is in use or is the default.',
     handler(input, ctx) {
       return Effect.gen(function* () {
-        const { id } = input
-        if (!Predicate.isString(id) || String.isEmpty(id)) {
-          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
-        }
+        const { id } = yield* decodeEffectWith(decodeTaskStatusId, input)
         return yield* deleteTaskStatus(ctx, id)
       })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: { type: 'string' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(TaskStatusIdInput).schema,
     name: 'delete_task_status',
   },
 ]

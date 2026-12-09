@@ -1,10 +1,9 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Array, Effect, Iterable, Predicate, String, identity } from 'effect'
+import { Array, Effect, Iterable, Predicate, Schema, String, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { flattenError } from 'zod'
 
-import { IdSchema } from '#contracts/inputs/common.ts'
+import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
 import { CreateCustomFieldDefSchema, UpdateCustomFieldDefSchema } from '#contracts/inputs/custom-fields.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -27,11 +26,16 @@ export const listCustomFieldDefs = function listCustomFieldDefs(
   })
 }
 
+type CustomFieldOptions = (typeof CreateCustomFieldDefSchema.Type)['options']
+
+const decodeCreateCustomFieldDef = Schema.decodeUnknownResult(CreateCustomFieldDefSchema)
+const decodeUpdateCustomFieldDef = Schema.decodeUnknownResult(UpdateCustomFieldDefSchema)
+
 const assertOptionsAllowedForType = function assertOptionsAllowedForType(
   type: string,
-  options: string[] | undefined,
+  options: CustomFieldOptions,
 ): void {
-  if (type !== 'select' && options && Array.isArrayNonEmpty(options)) {
+  if (type !== 'select' && options && Array.isReadonlyArrayNonEmpty(options)) {
     throw new ValidationError(validationIssues(['options can only be set for select fields']))
   }
 }
@@ -39,7 +43,7 @@ const assertOptionsAllowedForType = function assertOptionsAllowedForType(
 const assertCustomFieldKeyAvailable = async function assertCustomFieldKeyAvailable(
   orm: ReturnType<typeof drizzle>,
   workspaceId: string,
-  { projectId, key }: Pick<ReturnType<typeof CreateCustomFieldDefSchema.parse>, 'projectId' | 'key'>,
+  { projectId, key }: Pick<typeof CreateCustomFieldDefSchema.Type, 'projectId' | 'key'>,
 ): Promise<void> {
   const projCondition =
     Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)
@@ -83,11 +87,11 @@ interface CreatedCustomField {
   id: string
   key: string
   label: string
-  type: ReturnType<typeof CreateCustomFieldDefSchema.parse>['type']
+  type: (typeof CreateCustomFieldDefSchema.Type)['type']
 }
 
-const serializeFieldOptions = function serializeFieldOptions(options: string[] | undefined): string | undefined {
-  return options && Array.isArrayNonEmpty(options) ? JSON.stringify(options) : undefined
+const serializeFieldOptions = function serializeFieldOptions(options: CustomFieldOptions): string | undefined {
+  return options && Array.isReadonlyArrayNonEmpty(options) ? JSON.stringify(options) : undefined
 }
 
 export const createCustomFieldDef = Effect.fn('createCustomFieldDef')(function* (
@@ -97,16 +101,13 @@ export const createCustomFieldDef = Effect.fn('createCustomFieldDef')(function* 
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
-  const result = CreateCustomFieldDefSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const { key, label, type, options, projectId } = result.data
+  const data = yield* decodeEffectWith(decodeCreateCustomFieldDef, raw)
+  const { key, label, type, options, projectId } = data
 
   assertOptionsAllowedForType(type, options)
 
   const orm = drizzle(ctx.db, { schema })
-  yield* Effect.promise(async () => assertCustomFieldKeyAvailable(orm, ctx.workspaceId, result.data))
+  yield* Effect.promise(async () => assertCustomFieldKeyAvailable(orm, ctx.workspaceId, data))
   yield* Effect.promise(async () => assertCustomFieldDefLimitNotReached(orm, ctx.workspaceId))
 
   const id = yield* commandUuid
@@ -146,7 +147,7 @@ const getCustomFieldDefForUpdate = async function getCustomFieldDefForUpdate(
 }
 
 const buildCustomFieldUpdateSet = function buildCustomFieldUpdateSet(
-  { label, options }: ReturnType<typeof UpdateCustomFieldDefSchema.parse>,
+  { label, options }: typeof UpdateCustomFieldDefSchema.Type,
   existingType: string,
 ): SQLiteUpdateSetSource<typeof schema.customFieldDefinitions> {
   assertOptionsAllowedForType(existingType, options)
@@ -161,11 +162,7 @@ export const updateCustomFieldDef = Effect.fn('updateCustomFieldDef')(function* 
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
-  const result = UpdateCustomFieldDefSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { data } = result
+  const data = yield* decodeEffectWith(decodeUpdateCustomFieldDef, raw)
 
   const orm = drizzle(ctx.db, { schema })
   const existing = yield* Effect.tryPromise({
@@ -192,11 +189,7 @@ export const deleteCustomFieldDef = Effect.fn('deleteCustomFieldDef')(function* 
   ctx: ServiceCtx,
   id: string,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    const { formErrors } = flattenError(idCheck.error)
-    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
-  }
+  yield* decodeEffectWith(decodeEntityId, id)
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }

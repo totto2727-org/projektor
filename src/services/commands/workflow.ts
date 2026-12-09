@@ -1,11 +1,10 @@
-import { Effect, Predicate } from 'effect'
-import { flattenError } from 'zod'
+import { Effect, Predicate, Schema } from 'effect'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { GetWorkflowSchema } from '#contracts/inputs/workflow.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 
-import { ValidationError } from './errors.ts'
 import { WORKFLOW_SPEC } from './workflow-content.ts'
 
 /*
@@ -42,7 +41,8 @@ type WorkflowResult =
   | { unchanged: boolean; version: string; title?: never; description?: never; content?: never }
   | (typeof WORKFLOW_PAYLOAD & { version: string; unchanged?: never })
 
-const WorkflowRequest = GetWorkflowSchema.optional()
+const WorkflowRequest = Schema.UndefinedOr(GetWorkflowSchema)
+const decodeWorkflowRequest = Schema.decodeUnknownResult(WorkflowRequest)
 const SERIALIZED_WORKFLOW = JSON.stringify(WORKFLOW_PAYLOAD)
 
 // Hashed lazily once per isolate. Not exported directly — callers (including routes/mcp.ts's
@@ -63,12 +63,9 @@ const getWorkflowVersion = Effect.fn('getWorkflowVersion')(function* (): Effect.
 export const getWorkflow = Effect.fn('getWorkflow')(function* (
   raw?: unknown,
 ): Effect.fn.Return<WorkflowResult, unknown> {
-  const result = WorkflowRequest.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
+  const data = yield* decodeEffectWith(decodeWorkflowRequest, raw)
   const version = yield* getWorkflowVersion()
-  if (result.data?.ifVersion === version) {
+  if (data?.ifVersion === version) {
     return { unchanged: true, version }
   }
 

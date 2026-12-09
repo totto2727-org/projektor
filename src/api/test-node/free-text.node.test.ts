@@ -43,10 +43,9 @@ describe('shared free-text boundaries', () => {
     const sprint = { projectId: '09eff829-9889-46cd-a346-a32da562b12e', name: 'Boundary', goal }
     const acceptsWeb = Schema.is(SprintGoalText)
 
+    const acceptsSprint = Schema.is(CreateSprintSchema)
+
     expect([acceptsWeb(goal), acceptsWeb(over)]).toStrictEqual([true, false])
-    expect([
-      CreateSprintSchema.safeParse(sprint).success,
-      CreateSprintSchema.safeParse({ ...sprint, goal: over }).success,
-    ]).toStrictEqual([true, false])
+    expect([acceptsSprint(sprint), acceptsSprint({ ...sprint, goal: over })]).toStrictEqual([true, false])
   })
 })

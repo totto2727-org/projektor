@@ -1,8 +1,9 @@
+import { Schema } from 'effect'
+
 import { getFlowMetrics } from '#api/services/flow-metrics.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { GetFlowMetricsSchema } from '#contracts/inputs/flow-metrics.ts'
 
 import { READ } from './annotations.ts'
-import { requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 
 export const flowMetricsTools: MCPTool[] = [
@@ -23,22 +24,7 @@ export const flowMetricsTools: MCPTool[] = [
     handler(input, ctx) {
       return getFlowMetrics(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(
-      ['projectId'],
-      fieldsInOrder([
-        ['projectId', describedInputProperty('string', 'Project UUID')],
-        ['since', describedInputProperty('number', 'Only issues completed/active at/after this epoch-seconds time')],
-        ['until', describedInputProperty('number', 'Only issues completed/active at/before this epoch-seconds time')],
-        [
-          'granularity',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['day', 'week']],
-            ['description', "Throughput bucket granularity, 'day' or 'week' (default 'week')"],
-          ]),
-        ],
-      ]),
-    ),
+    inputSchema: Schema.toJsonSchemaDocument(GetFlowMetricsSchema).schema,
     name: 'get_flow_metrics',
   },
 ]

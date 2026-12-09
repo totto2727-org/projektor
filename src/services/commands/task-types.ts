@@ -1,10 +1,9 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Effect, Predicate, identity } from 'effect'
+import { Effect, Predicate, Schema, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { z } from 'zod'
 
-import { IdSchema } from '#contracts/inputs/common.ts'
+import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
 import { CreateTaskTypeSchema, UpdateTaskTypeSchema } from '#contracts/inputs/task-types.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
@@ -12,7 +11,7 @@ import { listTaskTypes as queryTypes } from '#services/task-types.ts'
 import type { TaskTypeRow } from '#services/task-types.ts'
 
 import { commandUuid } from './command-uuid.ts'
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
+import { ConflictError, ForbiddenError, NotFoundError } from './errors.ts'
 import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
@@ -20,16 +19,19 @@ import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
 const INITIAL_TASK_POSITION = 0
 
 const taskTypesCache = createWorkspaceCatalogCache('task-types:v2', queryTypes)
+const decodeCreateTaskType = Schema.decodeUnknownResult(CreateTaskTypeSchema)
+const decodeUpdateTaskType = Schema.decodeUnknownResult(UpdateTaskTypeSchema)
 
 const buildTaskTypeUpdateSet = function buildTaskTypeUpdateSet({
-  clear = [],
+  clear,
   isDefault,
   ...values
-}: z.infer<typeof UpdateTaskTypeSchema>): SQLiteUpdateSetSource<typeof schema.taskTypes> {
+}: typeof UpdateTaskTypeSchema.Type): SQLiteUpdateSetSource<typeof schema.taskTypes> {
+  const clearFields = new Set<string>(clear)
   return {
     ...values,
-    color: clear.includes('color') ? sql`NULL` : values.color,
-    icon: clear.includes('icon') ? sql`NULL` : values.icon,
+    color: clearFields.has('color') ? sql`NULL` : values.color,
+    icon: clearFields.has('icon') ? sql`NULL` : values.icon,
     isDefault: Predicate.isNotNullish(isDefault) ? Number(isDefault) : undefined,
   }
 }
@@ -51,11 +53,7 @@ export const createTaskType = Effect.fn('createTaskType')(function* (
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
-  const result = CreateTaskTypeSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const { key, name, color, icon, position, isDefault } = result.data
+  const { key, name, color, icon, position, isDefault } = yield* decodeEffectWith(decodeCreateTaskType, raw)
 
   const orm = drizzle(ctx.db, { schema })
   const existing = yield* Effect.promise(async () =>
@@ -103,11 +101,7 @@ export const updateTaskType = Effect.fn('updateTaskType')(function* (
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
-  const result = UpdateTaskTypeSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
-  }
-  const { data } = result
+  const data = yield* decodeEffectWith(decodeUpdateTaskType, raw)
   const setObj = buildTaskTypeUpdateSet(data)
 
   const orm = drizzle(ctx.db, { schema })
@@ -148,11 +142,7 @@ export const deleteTaskType = Effect.fn('deleteTaskType')(function* (
   ctx: ServiceCtx,
   id: string,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    const { formErrors } = z.flattenError(idCheck.error)
-    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
-  }
+  yield* decodeEffectWith(decodeEntityId, id)
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }

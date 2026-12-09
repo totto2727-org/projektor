@@ -1,11 +1,10 @@
+import { Schema } from 'effect'
+
 import { getWorkflow } from '#api/services/workflow.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { GetWorkflowSchema } from '#contracts/inputs/workflow.ts'
 
 import { READ } from './annotations.ts'
-import { objectInputSchema } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
-
-const WORKFLOW_VERSION_MAX_LENGTH = 64
 
 export const workflowTools: MCPTool[] = [
   {
@@ -19,17 +18,7 @@ export const workflowTools: MCPTool[] = [
     handler(input, ctx) {
       return getWorkflow(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      ifVersion: fieldsInOrder([
-        ['type', 'string'],
-        ['maxLength', WORKFLOW_VERSION_MAX_LENGTH],
-        [
-          'description',
-          'A version previously returned by get_workflow. If it matches the current version, ' +
-            'the response is `{ unchanged: true, version }` instead of the full spec.',
-        ],
-      ]),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(GetWorkflowSchema).schema,
     name: 'get_workflow',
   },
 ]

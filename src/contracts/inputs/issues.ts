@@ -11,7 +11,6 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { objectInOrder, BooleanQueryParam, PriorityEnum, StatusEnum, TaxonomyIdSchema } from './common.ts'
-import { CustomFieldFilterSchema } from './custom-fields.ts'
 
 const MAX_LABEL_LENGTH = 50
 const MAX_LABEL_COUNT = 20
@@ -143,7 +142,9 @@ const IssueResultFields = fieldsInOrder([
 export const ListIssuesSchema = z
   .object({
     ...IssueSelectionFields,
-    ...CustomFieldFilterSchema.shape,
+    cfKey: z.string().optional(),
+    cfOp: z.enum(['eq', 'gt', 'gte', 'lt', 'lte']).optional(),
+    cfValue: z.string().optional(),
     // Date-range filters (PROJ-212), epoch seconds; inclusive bounds.
     ...IssueResultFields,
   })

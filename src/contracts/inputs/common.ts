@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate, Result, Schema, SchemaTransformation } from 'effect'
+import { Effect, Option, Predicate, Result, Schema, SchemaIssue, SchemaTransformation } from 'effect'
 import { z } from 'zod'
 
 import { ValidationError } from '#contracts/errors.ts'
@@ -70,7 +70,12 @@ export const StatusSchema = Schema.Literals(['backlog', 'todo', 'in_progress', '
 export const PrioritySchema = Schema.Literals(['urgent', 'high', 'medium', 'low', 'none'])
 
 export const EntityIdSchema = Schema.String.check(Schema.isNonEmpty({ message: 'id is required' }))
+export const decodeEntityId = Schema.decodeUnknownResult(EntityIdSchema)
 export const UuidSchema = Schema.String.check(Schema.isUUID())
+export const EmailSchema = Schema.String.check(
+  Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/u, { expected: 'a valid email address' }),
+)
+export const EMPTY_OBJECT_INPUT_SCHEMA = { type: 'object' } as const
 
 export const TaxonomyIdEffectSchema = Schema.Union([
   UuidSchema,
@@ -92,6 +97,16 @@ export const NumberQuerySchema = Schema.Union([Schema.Finite, Schema.FiniteFromS
 )
 
 export const IntQuerySchema = NumberQuerySchema.check(Schema.isInt())
+
+const MIN_NON_NEGATIVE_INT = 0
+const MIN_POSITIVE_INT = 1
+
+export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(MIN_NON_NEGATIVE_INT))
+export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(MIN_POSITIVE_INT))
+
+export const fieldIssue = function fieldIssue(field: string, message: string): SchemaIssue.Pointer {
+  return new SchemaIssue.Pointer([field], new SchemaIssue.InvalidValue({ message }))
+}
 
 export const omitUndefinedKeys = function omitUndefinedKeys(input: unknown): unknown {
   if (!Predicate.isObject(input) || globalThis.Array.isArray(input)) {

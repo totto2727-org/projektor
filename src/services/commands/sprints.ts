@@ -1,10 +1,9 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Array, Effect, Predicate, identity } from 'effect'
+import { Array, Effect, Predicate, Schema, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import { z } from 'zod'
 
-import { IdSchema } from '#contracts/inputs/common.ts'
+import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
 import {
   CreateSprintSchema,
   ListSprintsSchema,
@@ -44,15 +43,16 @@ const requireSprintProjectWrite = async function requireSprintProjectWrite(
   }
 }
 
+const decodeListSprints = Schema.decodeUnknownResult(ListSprintsSchema)
+const decodeCreateSprint = Schema.decodeUnknownResult(CreateSprintSchema)
+const decodeUpdateSprint = Schema.decodeUnknownResult(UpdateSprintSchema)
+const decodeMoveIssuesToSprint = Schema.decodeUnknownResult(MoveIssuesToSprintSchema)
+
 export const listSprints = Effect.fn('listSprints')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<{ items: Sprint[] }, DataQueryError | ValidationError> {
-  const result = ListSprintsSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
-  }
-  const { projectId } = result.data
+  const { projectId } = yield* decodeEffectWith(decodeListSprints, raw)
 
   // A member without a grant on this project sees no sprints (existence hidden).
   if (!isWorkspaceAdmin(ctx.role)) {
@@ -86,11 +86,7 @@ export const createSprint = Effect.fn('createSprint')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
-  const result = CreateSprintSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const { projectId, name, goal, startDate, endDate } = result.data
+  const { projectId, name, goal, startDate, endDate } = yield* decodeEffectWith(decodeCreateSprint, raw)
 
   const orm = drizzle(ctx.db, { schema })
   const project = yield* Effect.promise(async () =>
@@ -129,14 +125,15 @@ export const createSprint = Effect.fn('createSprint')(function* (
 }, Effect.uninterruptible)
 
 const buildSprintSetData = function buildSprintSetData(
-  { clear = [], ...values }: z.infer<typeof UpdateSprintSchema>,
+  { clear, ...values }: typeof UpdateSprintSchema.Type,
   now: number,
 ): SQLiteUpdateSetSource<typeof schema.sprints> {
+  const clearFields = new Set<string>(clear)
   return {
     ...values,
-    goal: clear.includes('goal') ? sql`NULL` : values.goal,
-    startDate: clear.includes('startDate') ? sql`NULL` : values.startDate,
-    endDate: clear.includes('endDate') ? sql`NULL` : values.endDate,
+    goal: clearFields.has('goal') ? sql`NULL` : values.goal,
+    startDate: clearFields.has('startDate') ? sql`NULL` : values.startDate,
+    endDate: clearFields.has('endDate') ? sql`NULL` : values.endDate,
     updatedAt: now,
   }
 }
@@ -163,11 +160,7 @@ export const updateSprint = Effect.fn('updateSprint')(function* (
   id: string,
   raw: unknown,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const result = UpdateSprintSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
-  }
-  const { data } = result
+  const data = yield* decodeEffectWith(decodeUpdateSprint, raw)
 
   const orm = drizzle(ctx.db, { schema })
   yield* Effect.tryPromise({ catch: identity, try: async () => requireWritableSprintProject(ctx, orm, id) })
@@ -191,11 +184,7 @@ export const completeSprint = Effect.fn('completeSprint')(function* (
   ctx: ServiceCtx,
   id: string,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    const { formErrors } = z.flattenError(idCheck.error)
-    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
-  }
+  yield* decodeEffectWith(decodeEntityId, id)
   const orm = drizzle(ctx.db, { schema })
   const sprint = yield* Effect.tryPromise({
     catch: identity,
@@ -232,11 +221,7 @@ export const deleteSprint = Effect.fn('deleteSprint')(function* (
   ctx: ServiceCtx,
   id: string,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    const { formErrors } = z.flattenError(idCheck.error)
-    return yield* Effect.fail(new ValidationError(validationIssues(formErrors)))
-  }
+  yield* decodeEffectWith(decodeEntityId, id)
   const orm = drizzle(ctx.db, { schema })
   yield* Effect.tryPromise({ catch: identity, try: async () => requireWritableSprintProject(ctx, orm, id) })
 
@@ -266,11 +251,8 @@ export const moveIssuesToSprint = Effect.fn('moveIssuesToSprint')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<{ ok: boolean; count: number }, unknown> {
-  const result = MoveIssuesToSprintSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
-  }
-  const { issueIds, sprintId } = result.data
+  const { issueIds: rawIssueIds, sprintId } = yield* decodeEffectWith(decodeMoveIssuesToSprint, raw)
+  const issueIds = [...rawIssueIds]
 
   const orm = drizzle(ctx.db, { schema })
   const projectId = yield* Effect.tryPromise({

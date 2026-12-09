@@ -1,4 +1,4 @@
-import { Effect, String, Predicate } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import {
   createCustomFieldDef,
@@ -6,30 +6,39 @@ import {
   listCustomFieldDefs,
   updateCustomFieldDef,
 } from '#api/services/custom-fields.ts'
-import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import { CreateCustomFieldDefSchema, UpdateCustomFieldDefFields } from '#contracts/inputs/custom-fields.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
-import {
-  objectInputSchema,
-  requiredObjectInputSchema,
-  describedInputProperty,
-  optionalStringArgument,
-} from './input-schema.ts'
 import type { MCPTool } from './types.ts'
+
+const ListCustomFieldDefsInput = Schema.Struct({
+  projectId: Schema.optionalKey(
+    Schema.String.annotate({
+      description: 'Optional project ID to include project-scoped fields alongside workspace-wide fields',
+    }),
+  ),
+})
+const CustomFieldIdInput = Schema.Struct({ id: EntityIdSchema })
+const UpdateCustomFieldDefMcpInput = Schema.Struct({
+  id: EntityIdSchema,
+  ...UpdateCustomFieldDefFields.fields,
+})
+
+const decodeListCustomFieldDefs = Schema.decodeUnknownResult(ListCustomFieldDefsInput)
+const decodeCustomFieldId = Schema.decodeUnknownResult(CustomFieldIdInput)
 
 export const customFieldsTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List all custom field definitions for the workspace',
     handler(input, ctx) {
-      return listCustomFieldDefs(ctx, optionalStringArgument(input.projectId, 'projectId'))
+      return Effect.gen(function* () {
+        const { projectId } = yield* decodeEffectWith(decodeListCustomFieldDefs, input)
+        return yield* listCustomFieldDefs(ctx, projectId)
+      })
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty(
-        'string',
-        'Optional project ID to include project-scoped fields alongside workspace-wide fields',
-      ),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListCustomFieldDefsInput).schema,
     name: 'list_custom_field_defs',
   },
   {
@@ -38,13 +47,7 @@ export const customFieldsTools: MCPTool[] = [
     handler(input, ctx) {
       return createCustomFieldDef(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['key', 'label', 'type'], {
-      key: describedInputProperty('string', 'Unique key (lowercase letters, digits, underscores)'),
-      label: describedInputProperty('string', 'Human-readable label'),
-      type: { type: 'string', enum: ['text', 'number', 'select', 'date', 'user'], description: 'Field type' },
-      options: { type: 'array', items: { type: 'string' }, description: 'Allowed choices for a select field' },
-      projectId: describedInputProperty('string', 'Scope to a project. Omit for a workspace-wide field.'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(CreateCustomFieldDefSchema).schema,
     name: 'create_custom_field_def',
   },
   {
@@ -52,22 +55,12 @@ export const customFieldsTools: MCPTool[] = [
     description: 'Update a custom field definition label or options (owner/admin only)',
     handler(input, ctx) {
       return Effect.gen(function* () {
-        const { id, ...fields } = input
-        if (!Predicate.isString(id) || String.isEmpty(id)) {
-          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
-        }
+        const { id } = yield* decodeEffectWith(decodeCustomFieldId, input)
+        const { id: _id, ...fields } = input
         return yield* updateCustomFieldDef(ctx, id, fields)
       })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: { type: 'string' },
-      label: { type: 'string' },
-      options: {
-        type: 'array',
-        items: { type: 'string' },
-        description: 'Replace choices. Use [] to remove all choices.',
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateCustomFieldDefMcpInput).schema,
     name: 'update_custom_field_def',
   },
   {
@@ -75,16 +68,11 @@ export const customFieldsTools: MCPTool[] = [
     description: 'Delete a custom field definition (owner/admin only). Fails if any issues have values for this field.',
     handler(input, ctx) {
       return Effect.gen(function* () {
-        const { id } = input
-        if (!Predicate.isString(id) || String.isEmpty(id)) {
-          return yield* Effect.fail(new ValidationError(validationIssues(['id is required'])))
-        }
+        const { id } = yield* decodeEffectWith(decodeCustomFieldId, input)
         return yield* deleteCustomFieldDef(ctx, id)
       })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: { type: 'string' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(CustomFieldIdInput).schema,
     name: 'delete_custom_field_def',
   },
 ]

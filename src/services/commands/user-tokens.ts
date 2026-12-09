@@ -1,15 +1,17 @@
-import { Effect, Predicate } from 'effect'
+import { Effect, Predicate, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { Digest } from 'effect/crypto'
-import { flattenError } from 'zod'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { CreateUserTokenSchema } from '#contracts/inputs/user-tokens.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { commandUuid } from './command-uuid.ts'
-import { ForbiddenError, ValidationError } from './errors.ts'
+import { ForbiddenError } from './errors.ts'
+
+const decodeCreateUserToken = Schema.decodeUnknownResult(CreateUserTokenSchema)
 
 /*
  * These handlers run pre-workspace-context (login/token minting are user-scoped,
@@ -37,12 +39,7 @@ export const createUserToken = Effect.fn('createUserToken')(function* (
   ctx: UserCtx,
   raw: unknown,
 ): Effect.fn.Return<{ token: string }, unknown, SecureRandom.SecureRandom | Digest.Digest> {
-  const result = CreateUserTokenSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-
-  const { name, workspaceId, scopes, expiresAt } = result.data
+  const { name, workspaceId, scopes, expiresAt } = yield* decodeEffectWith(decodeCreateUserToken, raw)
 
   /*
    * PROJ-17: when minting a workspace-scoped token, the caller must be a member
@@ -65,6 +62,7 @@ export const createUserToken = Effect.fn('createUserToken')(function* (
   const digest = yield* Digest.Digest
   const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(rawToken))
 
+  const scopeList: (typeof CreateUserTokenSchema.Type)['scopes'][number][] = [...scopes]
   const orm = drizzle(ctx.db, { schema })
   const insert = orm.insert(schema.apiTokens).values(
     fieldsInOrder([
@@ -73,7 +71,7 @@ export const createUserToken = Effect.fn('createUserToken')(function* (
       ['userId', ctx.userId],
       ['name', name],
       ['tokenHash', hash],
-      ['scopes', scopes],
+      ['scopes', scopeList],
       ['expiresAt', expiresAt],
       ['createdAt', currentEpochSeconds()],
     ]),

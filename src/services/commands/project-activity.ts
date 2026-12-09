@@ -1,19 +1,14 @@
-import { Array, Effect, Predicate, identity } from 'effect'
-import { z } from 'zod'
+import { Array, Effect, Predicate, Schema, identity } from 'effect'
+
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
+import { ListProjectActivitySchema } from '#contracts/inputs/projects.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin } from './access.ts'
-import { NotFoundError, ValidationError } from './errors.ts'
+import { NotFoundError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-const MIN_ACTIVITY_PAGE_SIZE = 1
-const MAX_ACTIVITY_PAGE_SIZE = 200
-const DEFAULT_ACTIVITY_PAGE_SIZE = 50
-
-const ListProjectActivitySchema = z.object({
-  projectId: z.uuid(),
-  since: z.number().int().optional(),
-  limit: z.number().int().min(MIN_ACTIVITY_PAGE_SIZE).max(MAX_ACTIVITY_PAGE_SIZE).default(DEFAULT_ACTIVITY_PAGE_SIZE),
-})
+type ListProjectActivityInput = typeof ListProjectActivitySchema.Type
+const decodeListProjectActivity = Schema.decodeUnknownResult(ListProjectActivitySchema)
 
 export interface ActivityEvent {
   type: string
@@ -37,7 +32,7 @@ const activitySinceParams = (since: number | undefined): number[] => (Predicate.
 
 const buildIssueCreatedQuery = function buildIssueCreatedQuery(
   ctx: ServiceCtx,
-  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
+  { projectId, since, limit }: ListProjectActivityInput,
 ): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -54,7 +49,7 @@ const buildIssueCreatedQuery = function buildIssueCreatedQuery(
 
 const buildIssueCommentQuery = function buildIssueCommentQuery(
   ctx: ServiceCtx,
-  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
+  { projectId, since, limit }: ListProjectActivityInput,
 ): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -80,7 +75,7 @@ const buildIssueCommentQuery = function buildIssueCommentQuery(
  * regardless of the issue's body size. */
 const buildIssueStatusChangeQuery = function buildIssueStatusChangeQuery(
   ctx: ServiceCtx,
-  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
+  { projectId, since, limit }: ListProjectActivityInput,
 ): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -102,7 +97,7 @@ const buildIssueStatusChangeQuery = function buildIssueStatusChangeQuery(
 
 const buildWikiPageQuery = function buildWikiPageQuery(
   ctx: ServiceCtx,
-  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
+  { projectId, since, limit }: ListProjectActivityInput,
 ): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -133,7 +128,7 @@ const buildWikiPageQuery = function buildWikiPageQuery(
 
 const buildSprintQuery = function buildSprintQuery(
   ctx: ServiceCtx,
-  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
+  { projectId, since, limit }: ListProjectActivityInput,
 ): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -168,7 +163,7 @@ const buildSprintQuery = function buildSprintQuery(
 
 const fetchActivityRows = Effect.fn('fetchActivityRows')(function* (
   ctx: ServiceCtx,
-  input: z.infer<typeof ListProjectActivitySchema>,
+  input: ListProjectActivityInput,
 ): Effect.fn.Return<ActivityEvent[], unknown> {
   /*
    * D1 limits compound SELECT to a small number of terms, so we run separate
@@ -209,11 +204,8 @@ export const listProjectActivity = Effect.fn('listProjectActivity')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<ActivityEvent[], unknown> {
-  const parsed = ListProjectActivitySchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(parsed.error)))
-  }
-  const { projectId, limit } = parsed.data
+  const parsed = yield* decodeEffectWith(decodeListProjectActivity, input)
+  const { projectId, limit } = parsed
 
   const project = yield* Effect.tryPromise({
     catch: identity,
@@ -236,7 +228,7 @@ export const listProjectActivity = Effect.fn('listProjectActivity')(function* (
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  const all = yield* fetchActivityRows(ctx, parsed.data)
+  const all = yield* fetchActivityRows(ctx, parsed)
   all.sort((left, right) => right.created_at - left.created_at)
   return Array.take(all, limit)
 })

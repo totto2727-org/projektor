@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import {
   addGroupMember,
@@ -12,15 +12,48 @@ import {
   setGroupGrant,
   updateGroup,
 } from '#api/services/groups.ts'
+import { EMPTY_OBJECT_INPUT_SCHEMA, EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import {
+  AddGroupMemberSchema,
+  CreateGroupSchema,
+  SetGroupGrantSchema,
+  UpdateGroupFields,
+} from '#contracts/inputs/groups.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, PLAIN_WRITE, READ } from './annotations.ts'
-import {
-  objectInputSchema,
-  requiredObjectInputSchema,
-  describedInputProperty,
-  requireStringArgument,
-} from './input-schema.ts'
 import type { MCPTool } from './types.ts'
+
+const GroupIdInput = Schema.Struct({
+  id: EntityIdSchema.annotate({ description: 'Group ID' }),
+})
+const UpdateGroupMcpInput = Schema.Struct({
+  id: EntityIdSchema.annotate({ description: 'Group ID' }),
+  ...UpdateGroupFields.fields,
+})
+const AddGroupMemberMcpInput = Schema.Struct({
+  groupId: EntityIdSchema.annotate({ description: 'Group ID' }),
+  ...AddGroupMemberSchema.fields,
+})
+const RemoveGroupMemberMcpInput = Schema.Struct({
+  groupId: EntityIdSchema.annotate({ description: 'Group ID' }),
+  userId: EntityIdSchema.annotate({ description: 'User ID' }),
+})
+const SetGroupGrantMcpInput = Schema.Struct({
+  groupId: EntityIdSchema.annotate({ description: 'Group ID' }),
+  ...SetGroupGrantSchema.fields,
+})
+const RemoveGroupGrantMcpInput = Schema.Struct({
+  groupId: EntityIdSchema.annotate({ description: 'Group ID' }),
+  projectId: EntityIdSchema.annotate({ description: 'Project ID' }),
+})
+const GroupIdKeyInput = Schema.Struct({
+  groupId: EntityIdSchema.annotate({ description: 'Group ID' }),
+})
+
+const decodeGroupId = Schema.decodeUnknownResult(GroupIdInput)
+const decodeGroupIdKey = Schema.decodeUnknownResult(GroupIdKeyInput)
+const decodeRemoveGroupMember = Schema.decodeUnknownResult(RemoveGroupMemberMcpInput)
+const decodeRemoveGroupGrant = Schema.decodeUnknownResult(RemoveGroupGrantMcpInput)
 
 export const groupsTools: MCPTool[] = [
   {
@@ -30,16 +63,19 @@ export const groupsTools: MCPTool[] = [
     handler(_input, ctx) {
       return listGroups(ctx)
     },
-    inputSchema: objectInputSchema(),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'list_groups',
   },
   {
     annotations: READ,
     description: 'Get an access group with its members and project grants',
     handler(input, ctx) {
-      return getGroup(ctx, requireStringArgument(input.id, 'id'))
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeGroupId, input)
+        return yield* getGroup(ctx, id)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Group ID') }),
+    inputSchema: Schema.toJsonSchemaDocument(GroupIdInput).schema,
     name: 'get_group',
   },
   {
@@ -50,79 +86,66 @@ export const groupsTools: MCPTool[] = [
     handler(_input, ctx) {
       return listMemberGroups(ctx)
     },
-    inputSchema: objectInputSchema(),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'list_member_groups',
   },
   {
     annotations: CREATE,
     description: 'Create an access group (owner/admin only)',
     handler(input, ctx) {
-      return Effect.gen(function* () {
-        const result = yield* createGroup(ctx, input)
-        return result
-      })
+      return createGroup(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['name'], {
-      name: describedInputProperty('string', 'Group name, unique per workspace (max 100)'),
-      description: describedInputProperty('string', 'Optional description (max 500 characters)'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(CreateGroupSchema).schema,
     name: 'create_group',
   },
   {
     annotations: IDEMPOTENT_WRITE,
     description: 'Rename an access group or change its description (owner/admin only)',
     handler(input, ctx) {
-      const { id, ...fields } = input
-      return updateGroup(ctx, requireStringArgument(id, 'id'), fields)
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeGroupId, input)
+        const { id: _id, ...fields } = input
+        return yield* updateGroup(ctx, id, fields)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: describedInputProperty('string', 'Group ID'),
-      name: describedInputProperty('string', 'New group name'),
-      description: describedInputProperty('string', 'New description'),
-      clear: {
-        type: 'array',
-        items: { type: 'string', enum: ['description'] },
-        minItems: 1,
-        maxItems: 1,
-        description: 'Clear the existing description instead of setting a new one',
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateGroupMcpInput).schema,
     name: 'update_group',
   },
   {
     annotations: DESTRUCTIVE,
     description: 'Delete an access group; its memberships and project grants cascade (owner/admin only)',
     handler(input, ctx) {
-      return deleteGroup(ctx, requireStringArgument(input.id, 'id'))
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeGroupId, input)
+        return yield* deleteGroup(ctx, id)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Group ID') }),
+    inputSchema: Schema.toJsonSchemaDocument(GroupIdInput).schema,
     name: 'delete_group',
   },
   {
     annotations: PLAIN_WRITE,
     description: 'Add a workspace member to an access group (owner/admin only)',
     handler(input, ctx) {
-      const { groupId, ...fields } = input
-      return addGroupMember(ctx, requireStringArgument(groupId, 'groupId'), fields)
+      return Effect.gen(function* () {
+        const { groupId } = yield* decodeEffectWith(decodeGroupIdKey, input)
+        const { groupId: _groupId, ...fields } = input
+        return yield* addGroupMember(ctx, groupId, fields)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['groupId', 'userId'], {
-      groupId: describedInputProperty('string', 'Group ID'),
-      userId: describedInputProperty('string', 'User ID (must be a workspace member)'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(AddGroupMemberMcpInput).schema,
     name: 'add_group_member',
   },
   {
     annotations: DESTRUCTIVE,
     description: 'Remove a member from an access group (owner/admin only)',
     handler(input, ctx) {
-      const groupId = requireStringArgument(input.groupId, 'groupId')
-      const userId = requireStringArgument(input.userId, 'userId')
-      return removeGroupMember(ctx, groupId, userId)
+      return Effect.gen(function* () {
+        const { groupId, userId } = yield* decodeEffectWith(decodeRemoveGroupMember, input)
+        return yield* removeGroupMember(ctx, groupId, userId)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['groupId', 'userId'], {
-      groupId: describedInputProperty('string', 'Group ID'),
-      userId: describedInputProperty('string', 'User ID'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(RemoveGroupMemberMcpInput).schema,
     name: 'remove_group_member',
   },
   {
@@ -130,32 +153,25 @@ export const groupsTools: MCPTool[] = [
     description:
       'Grant an access group a role on a project (upsert — changes the role if a grant already exists). Owner/admin only.',
     handler(input, ctx) {
-      const { groupId, ...fields } = input
-      return setGroupGrant(ctx, requireStringArgument(groupId, 'groupId'), fields)
+      return Effect.gen(function* () {
+        const { groupId } = yield* decodeEffectWith(decodeGroupIdKey, input)
+        const { groupId: _groupId, ...fields } = input
+        return yield* setGroupGrant(ctx, groupId, fields)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['groupId', 'projectId', 'role'], {
-      groupId: describedInputProperty('string', 'Group ID'),
-      projectId: describedInputProperty('string', 'Project ID'),
-      role: {
-        type: 'string',
-        enum: ['viewer', 'member', 'admin'],
-        description: 'Role members of this group get inside the project',
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(SetGroupGrantMcpInput).schema,
     name: 'set_group_grant',
   },
   {
     annotations: DESTRUCTIVE,
     description: "Remove an access group's grant on a project (owner/admin only)",
     handler(input, ctx) {
-      const groupId = requireStringArgument(input.groupId, 'groupId')
-      const projectId = requireStringArgument(input.projectId, 'projectId')
-      return removeGroupGrant(ctx, groupId, projectId)
+      return Effect.gen(function* () {
+        const { groupId, projectId } = yield* decodeEffectWith(decodeRemoveGroupGrant, input)
+        return yield* removeGroupGrant(ctx, groupId, projectId)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['groupId', 'projectId'], {
-      groupId: describedInputProperty('string', 'Group ID'),
-      projectId: describedInputProperty('string', 'Project ID'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(RemoveGroupGrantMcpInput).schema,
     name: 'remove_group_grant',
   },
 ]
