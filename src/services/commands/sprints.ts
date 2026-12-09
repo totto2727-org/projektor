@@ -1,6 +1,4 @@
-import { and, eq, inArray, ne, sql } from 'drizzle-orm'
-import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Array, Effect, Predicate, Schema, identity } from 'effect'
+import { Array, Effect, Predicate, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 
 import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
@@ -12,7 +10,8 @@ import {
 } from '#contracts/inputs/sprints.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { SQL_NULL, buildUpdateSet, d1Queries, runDynamicD1Run, sqlNullable } from '#db/reylo.ts'
+import type { SqlPredicate } from '#db/reylo.ts'
 import type { DataQueryError } from '#services/errors.ts'
 import * as sprintQueries from '#services/sprints.ts'
 import type { Sprint } from '#services/sprints.ts'
@@ -20,28 +19,36 @@ import type { Sprint } from '#services/sprints.ts'
 import { canWriteProject, effectiveProjectRole, hasProjectAccess, isWorkspaceAdmin } from './access.ts'
 import { commandUuid } from './command-uuid.ts'
 import { ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { inChunks, selectInChunks } from './sql.ts'
+import completeSprintQuery from './sql/complete-sprint.sql'
+import deleteSprintQuery from './sql/delete-sprint.sql'
+import findForeignIssuesForSprintQuery from './sql/find-foreign-issues-for-sprint.sql'
+import findProjectInWorkspaceQuery from './sql/find-project-in-workspace.sql'
+import findSprintProjectAndStatusQuery from './sql/find-sprint-project-and-status.sql'
+import insertSprintQuery from './sql/insert-sprint.sql'
+import moveIssuesToSprintQuery from './sql/move-issues-to-sprint.sql'
+import unassignSprintIssuesQuery from './sql/unassign-sprint-issues.sql'
 import type { ServiceCtx } from './types.ts'
 
 /*
  * PROJ-311: sprints inherit their project's visibility. Reads on an ungranted
  * project 404/return empty; writes need a member/admin grant (owner/admin bypass).
  */
-const requireSprintProjectWrite = async function requireSprintProjectWrite(
+const requireSprintProjectWrite = Effect.fn('requireSprintProjectWrite')(function* (
   ctx: ServiceCtx,
   projectId: string,
-): Promise<void> {
+): Effect.fn.Return<void, ForbiddenError | NotFoundError> {
   if (isWorkspaceAdmin(ctx.role)) {
     return
   }
-  const role = await effectiveProjectRole(ctx, projectId)
+  const role = yield* Effect.promise(async () => effectiveProjectRole(ctx, projectId))
   if (Predicate.isNullish(role)) {
-    throw new NotFoundError('Sprint not found')
+    yield* Effect.fail(new NotFoundError('Sprint not found'))
+    return
   }
   if (!canWriteProject(role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
-}
+})
 
 const decodeListSprints = Schema.decodeUnknownResult(ListSprintsSchema)
 const decodeCreateSprint = Schema.decodeUnknownResult(CreateSprintSchema)
@@ -54,7 +61,6 @@ export const listSprints = Effect.fn('listSprints')(function* (
 ): Effect.fn.Return<{ items: Sprint[] }, DataQueryError | ValidationError> {
   const { projectId } = yield* decodeEffectWith(decodeListSprints, raw)
 
-  // A member without a grant on this project sees no sprints (existence hidden).
   if (!isWorkspaceAdmin(ctx.role)) {
     const role = yield* Effect.promise(async () => effectiveProjectRole(ctx, projectId))
     if (Predicate.isNullish(role)) {
@@ -88,72 +94,70 @@ export const createSprint = Effect.fn('createSprint')(function* (
 ): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
   const { projectId, name, goal, startDate, endDate } = yield* decodeEffectWith(decodeCreateSprint, raw)
 
-  const orm = drizzle(ctx.db, { schema })
-  const project = yield* Effect.promise(async () =>
-    orm
-      .select({ id: schema.projects.id })
-      .from(schema.projects)
-      .where(and(eq(schema.projects.id, projectId), eq(schema.projects.workspaceId, ctx.workspaceId)))
-      .get(),
-  )
+  const queries = d1Queries(ctx.db)
+  const project = yield* queries.run('createSprint.findProject', findProjectInWorkspaceQuery, {
+    projectId,
+    workspaceId: ctx.workspaceId,
+  })
   if (!project) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
-  yield* Effect.promise(async () => requireSprintProjectWrite(ctx, projectId))
+  yield* requireSprintProjectWrite(ctx, projectId)
 
   const id = yield* commandUuid
   const now = currentEpochSeconds()
 
-  yield* Effect.promise(async () =>
-    orm.insert(schema.sprints).values(
-      fieldsInOrder([
-        ['id', id],
-        ['workspaceId', ctx.workspaceId],
-        ['projectId', projectId],
-        ['name', name],
-        ['goal', goal],
-        ['status', 'planned'],
-        ['startDate', startDate],
-        ['endDate', endDate],
-        ['createdAt', now],
-        ['updatedAt', now],
-      ]),
-    ),
-  )
+  yield* queries.run('createSprint.insert', insertSprintQuery, {
+    createdAt: now,
+    endDate: sqlNullable(endDate),
+    goal: sqlNullable(goal),
+    id,
+    name,
+    projectId,
+    startDate: sqlNullable(startDate),
+    status: 'planned',
+    updatedAt: now,
+    workspaceId: ctx.workspaceId,
+  })
 
   return { id }
 }, Effect.uninterruptible)
 
-const buildSprintSetData = function buildSprintSetData(
-  { clear, ...values }: typeof UpdateSprintSchema.Type,
-  now: number,
-): SQLiteUpdateSetSource<typeof schema.sprints> {
+const buildSprintUpdateStatement = (
+  { clear, name, goal, status, startDate, endDate }: typeof UpdateSprintSchema.Type,
+  target: Readonly<{ id: string; now: number; workspaceId: string }>,
+): SqlPredicate | undefined => {
   const clearFields = new Set<string>(clear)
-  return {
-    ...values,
-    goal: clearFields.has('goal') ? sql`NULL` : values.goal,
-    startDate: clearFields.has('startDate') ? sql`NULL` : values.startDate,
-    endDate: clearFields.has('endDate') ? sql`NULL` : values.endDate,
-    updatedAt: now,
-  }
+  const setClause = buildUpdateSet([
+    ['name', name],
+    ['goal', clearFields.has('goal') ? SQL_NULL : goal],
+    ['status', status],
+    ['start_date', clearFields.has('startDate') ? SQL_NULL : startDate],
+    ['end_date', clearFields.has('endDate') ? SQL_NULL : endDate],
+    ['updated_at', target.now],
+  ])
+  return setClause
+    ? {
+        params: [...setClause.params, target.id, target.workspaceId],
+        sql: `UPDATE sprints SET ${setClause.sql} WHERE id = ? AND workspace_id = ?`,
+      }
+    : undefined
 }
 
-const requireWritableSprintProject = async function requireWritableSprintProject(
+const requireWritableSprintProject = Effect.fn('requireWritableSprintProject')(function* (
   ctx: ServiceCtx,
-  orm: ReturnType<typeof drizzle>,
   id: string,
-): Promise<string> {
-  const existing = await orm
-    .select({ id: schema.sprints.id, projectId: schema.sprints.projectId })
-    .from(schema.sprints)
-    .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
-    .get()
+): Effect.fn.Return<string, DataQueryError | ForbiddenError | NotFoundError> {
+  const existing = yield* d1Queries(ctx.db).run('sprints.findExisting', findSprintProjectAndStatusQuery, {
+    id,
+    workspaceId: ctx.workspaceId,
+  })
   if (!existing) {
-    throw new NotFoundError('Sprint not found')
+    return yield* Effect.fail(new NotFoundError('Sprint not found'))
   }
-  await requireSprintProjectWrite(ctx, existing.projectId)
+  yield* requireSprintProjectWrite(ctx, existing.projectId)
   return existing.projectId
-}
+})
 
 export const updateSprint = Effect.fn('updateSprint')(function* (
   ctx: ServiceCtx,
@@ -162,20 +166,16 @@ export const updateSprint = Effect.fn('updateSprint')(function* (
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
   const data = yield* decodeEffectWith(decodeUpdateSprint, raw)
 
-  const orm = drizzle(ctx.db, { schema })
-  yield* Effect.tryPromise({ catch: identity, try: async () => requireWritableSprintProject(ctx, orm, id) })
+  yield* requireWritableSprintProject(ctx, id)
 
-  const now = currentEpochSeconds()
-  const setData = buildSprintSetData(data, now)
-
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .update(schema.sprints)
-        .set(setData)
-        .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId))),
+  const updateStatement = buildSprintUpdateStatement(data, {
+    id,
+    now: currentEpochSeconds(),
+    workspaceId: ctx.workspaceId,
   })
+  if (updateStatement) {
+    yield* runDynamicD1Run(ctx.db, 'updateSprint.update', updateStatement)
+  }
 
   return { ok: true }
 }, Effect.uninterruptible)
@@ -185,33 +185,24 @@ export const completeSprint = Effect.fn('completeSprint')(function* (
   id: string,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
   yield* decodeEffectWith(decodeEntityId, id)
-  const orm = drizzle(ctx.db, { schema })
-  const sprint = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .select({ status: schema.sprints.status, projectId: schema.sprints.projectId })
-        .from(schema.sprints)
-        .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
-        .get(),
+  const queries = d1Queries(ctx.db)
+  const sprint = yield* queries.run('completeSprint.find', findSprintProjectAndStatusQuery, {
+    id,
+    workspaceId: ctx.workspaceId,
   })
 
   if (!sprint) {
     return yield* Effect.fail(new NotFoundError('Sprint not found'))
   }
-  yield* Effect.tryPromise({ catch: identity, try: async () => requireSprintProjectWrite(ctx, sprint.projectId) })
+  yield* requireSprintProjectWrite(ctx, sprint.projectId)
   if (sprint.status !== 'active') {
     return yield* Effect.fail(new ValidationError(validationIssues(['Only active sprints can be completed'])))
   }
 
-  const now = currentEpochSeconds()
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .update(schema.sprints)
-        .set({ status: 'completed', updatedAt: now })
-        .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId))),
+  yield* queries.run('completeSprint.update', completeSprintQuery, {
+    id,
+    updatedAt: currentEpochSeconds(),
+    workspaceId: ctx.workspaceId,
   })
 
   return { ok: true }
@@ -222,26 +213,16 @@ export const deleteSprint = Effect.fn('deleteSprint')(function* (
   id: string,
 ): Effect.fn.Return<{ ok: boolean }, unknown> {
   yield* decodeEffectWith(decodeEntityId, id)
-  const orm = drizzle(ctx.db, { schema })
-  yield* Effect.tryPromise({ catch: identity, try: async () => requireWritableSprintProject(ctx, orm, id) })
+  yield* requireWritableSprintProject(ctx, id)
 
-  /*
-   * PROJ-863: unassign its issues explicitly — D1 doesn't guarantee FK enforcement
-   * (see PROJ-407), so ON DELETE SET NULL alone can leave issues pointing at a
-   * sprint that no longer exists.
-   */
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .update(schema.issues)
-        .set({ sprintId: sql`NULL` })
-        .where(and(eq(schema.issues.sprintId, id), eq(schema.issues.workspaceId, ctx.workspaceId))),
+  const queries = d1Queries(ctx.db)
+  yield* queries.run('deleteSprint.unassignIssues', unassignSprintIssuesQuery, {
+    sprintId: id,
+    workspaceId: ctx.workspaceId,
   })
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm.delete(schema.sprints).where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId))),
+  yield* queries.run('deleteSprint.delete', deleteSprintQuery, {
+    id,
+    workspaceId: ctx.workspaceId,
   })
 
   return { ok: true }
@@ -254,63 +235,28 @@ export const moveIssuesToSprint = Effect.fn('moveIssuesToSprint')(function* (
   const { issueIds: rawIssueIds, sprintId } = yield* decodeEffectWith(decodeMoveIssuesToSprint, raw)
   const issueIds = [...rawIssueIds]
 
-  const orm = drizzle(ctx.db, { schema })
-  const projectId = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => requireWritableSprintProject(ctx, orm, sprintId),
-  })
+  const projectId = yield* requireWritableSprintProject(ctx, sprintId)
 
-  /*
-   * PROJ-357: requireSprintProjectWrite only checked the *sprint's* project.
-   * Reject any caller-supplied issue that doesn't belong to that project —
-   * otherwise a write grant on the sprint's project alone would let a caller
-   * move issues from a project they have no access to (and sprints are
-   * project-scoped, so cross-project membership would also be a data bug).
-   */
-  const foreignIssues = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      selectInChunks(orm, issueIds, (chunk) =>
-        orm
-          .select({ id: schema.issues.id })
-          .from(schema.issues)
-          .where(
-            and(
-              inArray(schema.issues.id, chunk),
-              eq(schema.issues.workspaceId, ctx.workspaceId),
-              ne(schema.issues.projectId, projectId),
-            ),
-          ),
-      ),
+  const queries = d1Queries(ctx.db)
+  const issueIdsJson = JSON.stringify(issueIds)
+  const foreignIssue = yield* queries.run('moveIssuesToSprint.checkForeign', findForeignIssuesForSprintQuery, {
+    issueIdsJson,
+    projectId,
+    workspaceId: ctx.workspaceId,
   })
-  if (Array.isArrayNonEmpty(foreignIssues)) {
-    return yield* Effect.fail(new NotFoundError(`Issue not found: ${foreignIssues[0].id}`))
+  if (foreignIssue) {
+    return yield* Effect.fail(new NotFoundError(`Issue not found: ${foreignIssue.id}`))
   }
 
-  const now = currentEpochSeconds()
-  /* Use inChunks because issueIds is a caller-supplied batch, so keep each UPDATE under D1's
-   * 100-bound-parameter cap. See services/sql.ts. */
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      inChunks(issueIds, async (chunk) => {
-        await orm
-          .update(schema.issues)
-          .set({ sprintId, updatedAt: now })
-          .where(and(inArray(schema.issues.id, chunk), eq(schema.issues.workspaceId, ctx.workspaceId)))
-        return []
-      }),
-  })
+  if (Array.isArrayNonEmpty(issueIds)) {
+    yield* queries.run('moveIssuesToSprint.update', moveIssuesToSprintQuery, {
+      issueIdsJson,
+      sprintId,
+      updatedAt: currentEpochSeconds(),
+      workspaceId: ctx.workspaceId,
+    })
+  }
 
-  /*
-   * PROJ-871: no KV invalidation needed here. PROJ-863 narrowed the per-issue KV cache
-   * (services/issues.ts's CachedIssueExtras) to only `rollup` and `customFields` —
-   * sprint_id is read live from the issues row on every getIssue/listIssues call, never
-   * served from that cache, so there is nothing to invalidate. This used to be
-   * `Promise.all(issueIds.map(id => cache.invalidate(...)))`, one KV subrequest per issue
-   * (up to 500, 10x the free-plan subrequest limit) invalidating a field the cache no
-   * longer even stores.
-   */
   return fieldsInOrder([
     ['ok', true],
     ['count', issueIds.length],

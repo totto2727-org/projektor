@@ -1,5 +1,4 @@
-import { and, eq } from 'drizzle-orm'
-import { Effect, Predicate, Schema, identity } from 'effect'
+import { Effect, Predicate, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import type { Digest } from 'effect/crypto'
 
@@ -14,7 +13,7 @@ import {
 } from '#contracts/inputs/workspaces.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { d1Commands, d1Queries, sqlNullable } from '#db/reylo.ts'
 import * as data from '#services'
 import { issueWorkspaceToken } from '#services/workspace-token.ts'
 import { buildMcpAddCommand } from '#types'
@@ -23,12 +22,12 @@ import { commandUuid } from './command-uuid.ts'
 import { buildDefaultCustomFieldStatements } from './custom-fields.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
-import { prepareQuery } from './sql.ts'
 import { buildDefaultTaskStatusStatements } from './task-statuses.ts'
 import { buildDefaultTaskTypeStatements } from './task-types.ts'
 import type { ServiceCtx } from './types.ts'
 import { buildDefaultWikiTemplateStatements } from './wiki.ts'
 import { getWorkspaceBrandLogoR2Key } from './workspace-brand.ts'
+import { workspaceQueries } from './workspace-queries.ts'
 
 export const listWorkspaces = Effect.fn('listWorkspaces')(function* (
   db: D1Database,
@@ -65,10 +64,10 @@ export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
 ): Effect.fn.Return<WorkspaceIdentity, unknown, SecureRandom.SecureRandom> {
   const { name, slug } = yield* decodeEffectWith(decodeCreateWorkspace, input)
 
-  const orm = drizzle(db, { schema })
-  const existing = yield* Effect.promise(async () =>
-    orm.select({ id: schema.workspaces.id }).from(schema.workspaces).where(eq(schema.workspaces.slug, slug)).get(),
-  )
+  const queries = d1Queries(db)
+  const existing = yield* queries.run('initializeWorkspace.checkSlug', workspaceQueries.findWorkspaceIdBySlugQuery, {
+    slug,
+  })
   if (existing) {
     return yield* Effect.fail(new ConflictError('Slug already taken'))
   }
@@ -76,17 +75,19 @@ export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
   const id = yield* commandUuid
   const now = currentEpochSeconds()
   const statements = [
-    prepareQuery(db, orm.insert(schema.workspaces).values({ createdAt: now, id, name, slug }).toSQL()),
-    prepareQuery(
-      db,
-      orm.insert(schema.workspaceMembers).values({ joinedAt: now, role: 'owner', userId, workspaceId: id }).toSQL(),
-    ),
+    yield* queries.prepare(workspaceQueries.insertWorkspaceQuery, { createdAt: now, id, name, slug }),
+    yield* queries.prepare(workspaceQueries.insertWorkspaceMemberQuery, {
+      joinedAt: now,
+      role: 'owner',
+      userId,
+      workspaceId: id,
+    }),
     ...(yield* buildDefaultTaskTypeStatements(db, id)),
     ...(yield* buildDefaultTaskStatusStatements(db, id)),
     ...(yield* buildDefaultCustomFieldStatements(db, id)),
     ...(yield* buildDefaultWikiTemplateStatements(db, id, userId)),
   ]
-  yield* Effect.promise(async () => db.batch(statements))
+  yield* d1Commands(db).batch(statements)
 
   return { id, name, slug }
 }, Effect.uninterruptible)
@@ -122,10 +123,9 @@ export const updateWorkspace = Effect.fn('updateWorkspace')(function* (
     return yield* Effect.fail(new ForbiddenError())
   }
   const { name } = yield* decodeEffectWith(decodeUpdateWorkspace, input)
-  const orm = drizzle(ctx.db, { schema })
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => orm.update(schema.workspaces).set({ name }).where(eq(schema.workspaces.id, ctx.workspaceId)),
+  yield* d1Queries(ctx.db).run('updateWorkspace', workspaceQueries.updateWorkspaceNameQuery, {
+    name,
+    workspaceId: ctx.workspaceId,
   })
   return { ok: true }
 }, Effect.uninterruptible)
@@ -139,46 +139,41 @@ export const inviteMember = Effect.fn('inviteMember')(function* (
   }
   const { email, role: newRole } = yield* decodeEffectWith(decodeInviteMember, input)
   const now = currentEpochSeconds()
+  const queries = d1Queries(ctx.db)
 
-  const orm = drizzle(ctx.db, { schema })
-  const user = yield* Effect.promise(async () =>
-    orm.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).get(),
-  )
+  const user = yield* queries.run('inviteMember.findUser', workspaceQueries.findUserIdByEmailQuery, { email })
   const userId = user ? user.id : yield* workspaceUuid
   if (!user) {
-    yield* Effect.promise(async () =>
-      orm.insert(schema.users).values({ id: userId, email, name: email.split('@')[0], createdAt: now }),
-    )
+    yield* queries.run('inviteMember.insertUser', workspaceQueries.insertUserQuery, {
+      createdAt: now,
+      email,
+      id: userId,
+      name: email.split('@')[0],
+    })
   }
 
-  const existing = yield* Effect.promise(async () =>
-    orm
-      .select({ workspaceId: schema.workspaceMembers.workspaceId })
-      .from(schema.workspaceMembers)
-      .where(and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, userId)))
-      .get(),
-  )
+  const existing = yield* queries.run('inviteMember.findMember', workspaceQueries.findWorkspaceMemberIdQuery, {
+    userId,
+    workspaceId: ctx.workspaceId,
+  })
   if (existing) {
     return yield* Effect.fail(new ConflictError('Already a member'))
   }
 
-  yield* Effect.promise(async () =>
-    orm.insert(schema.workspaceMembers).values({ workspaceId: ctx.workspaceId, userId, role: newRole, joinedAt: now }),
-  )
+  yield* queries.run('inviteMember.insertMember', workspaceQueries.insertWorkspaceMemberQuery, {
+    joinedAt: now,
+    role: newRole,
+    userId,
+    workspaceId: ctx.workspaceId,
+  })
   /*
    * PROJ-436: re-inviting a previously-removed user clears their removal tombstone, so
    * provisioning can re-add them again if config (ADMIN_EMAILS etc) says it should.
    */
-  yield* Effect.promise(async () =>
-    orm
-      .delete(schema.provisioningRemovals)
-      .where(
-        and(
-          eq(schema.provisioningRemovals.workspaceId, ctx.workspaceId),
-          eq(schema.provisioningRemovals.userId, userId),
-        ),
-      ),
-  )
+  yield* queries.run('inviteMember.clearRemoval', workspaceQueries.deleteProvisioningRemovalQuery, {
+    userId,
+    workspaceId: ctx.workspaceId,
+  })
   return { ok: true }
 }, Effect.uninterruptible)
 
@@ -193,40 +188,20 @@ export const removeMember = Effect.fn('removeMember')(function* (
   if (ctx.userId === targetUserId) {
     return yield* Effect.fail(new ValidationError(validationIssues(['Cannot remove yourself as owner'])))
   }
-  const orm = drizzle(ctx.db, { schema })
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .delete(schema.workspaceMembers)
-        .where(
-          and(
-            eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
-            eq(schema.workspaceMembers.userId, targetUserId),
-          ),
-        ),
+  const queries = d1Queries(ctx.db)
+  yield* queries.run('removeMember.delete', workspaceQueries.deleteWorkspaceMemberQuery, {
+    userId: targetUserId,
+    workspaceId: ctx.workspaceId,
   })
   /*
    * PROJ-436: tombstone the removal so ensureUserProvisioned (ADMIN_EMAILS / AUTO_JOIN_ROLE /
    * WORKSPACE_DOMAIN_MAP) doesn't silently re-add this user once their provisioning cache
    * expires. Cleared by inviteMember above.
    */
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .insert(schema.provisioningRemovals)
-        .values(
-          fieldsInOrder([
-            ['workspaceId', ctx.workspaceId],
-            ['userId', targetUserId],
-            ['removedAt', currentEpochSeconds()],
-          ]),
-        )
-        .onConflictDoUpdate({
-          target: [schema.provisioningRemovals.workspaceId, schema.provisioningRemovals.userId],
-          set: { removedAt: currentEpochSeconds() },
-        }),
+  yield* queries.run('removeMember.tombstone', workspaceQueries.upsertProvisioningRemovalQuery, {
+    removedAt: currentEpochSeconds(),
+    userId: targetUserId,
+    workspaceId: ctx.workspaceId,
   })
   return { ok: true }
 }, Effect.uninterruptible)
@@ -240,19 +215,10 @@ export const updateMemberRole = Effect.fn('updateMemberRole')(function* (
     return yield* Effect.fail(new ForbiddenError())
   }
   const { role } = yield* decodeEffectWith(decodeUpdateRole, input)
-  const orm = drizzle(ctx.db, { schema })
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .update(schema.workspaceMembers)
-        .set({ role })
-        .where(
-          and(
-            eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
-            eq(schema.workspaceMembers.userId, targetUserId),
-          ),
-        ),
+  yield* d1Queries(ctx.db).run('updateMemberRole', workspaceQueries.updateWorkspaceMemberRoleQuery, {
+    role,
+    userId: targetUserId,
+    workspaceId: ctx.workspaceId,
   })
   return { ok: true }
 }, Effect.uninterruptible)
@@ -281,21 +247,16 @@ export const createToken = Effect.fn('createToken')(function* (
   const now = currentEpochSeconds()
   const expiresAt = Predicate.isNotNullish(expiresInDays) ? now + expiresInDays * SECONDS_PER_DAY : undefined
 
-  const orm = drizzle(ctx.db, { schema })
-  yield* Effect.promise(async () =>
-    orm.insert(schema.apiTokens).values(
-      fieldsInOrder([
-        ['id', id],
-        ['workspaceId', ctx.workspaceId],
-        ['userId', ctx.userId],
-        ['name', name],
-        ['tokenHash', hash],
-        ['scopes', scopeList],
-        ['expiresAt', expiresAt],
-        ['createdAt', now],
-      ]),
-    ),
-  )
+  yield* d1Queries(ctx.db).run('createToken', workspaceQueries.insertApiTokenQuery, {
+    createdAt: now,
+    expiresAt: sqlNullable(expiresAt),
+    id,
+    name,
+    scopes: JSON.stringify(scopeList),
+    tokenHash: hash,
+    userId: ctx.userId,
+    workspaceId: ctx.workspaceId,
+  })
 
   return { id, token, name, scopes: scopeList, ...(Predicate.isNullish(expiresAt) ? undefined : { expiresAt }) }
 }, Effect.uninterruptible)
@@ -320,19 +281,15 @@ export const revokeToken = Effect.fn('revokeToken')(function* (
    * PROJ-923: agent_sessions.token_id is ON DELETE SET NULL, which D1 doesn't
    * guarantee (PROJ-407) — null it explicitly in the same batch.
    */
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      ctx.db.batch([
-        ctx.db
-          .prepare(
-            `UPDATE agent_sessions SET token_id = NULL WHERE token_id IN (
+  yield* d1Queries(ctx.db).batch('revokeToken', [
+    ctx.db
+      .prepare(
+        `UPDATE agent_sessions SET token_id = NULL WHERE token_id IN (
 				   SELECT id FROM api_tokens WHERE id = ? AND workspace_id = ?)`,
-          )
-          .bind(tokenId, ctx.workspaceId),
-        ctx.db.prepare('DELETE FROM api_tokens WHERE id = ? AND workspace_id = ?').bind(tokenId, ctx.workspaceId),
-      ]),
-  })
+      )
+      .bind(tokenId, ctx.workspaceId),
+    ctx.db.prepare('DELETE FROM api_tokens WHERE id = ? AND workspace_id = ?').bind(tokenId, ctx.workspaceId),
+  ])
   return { ok: true }
 }, Effect.uninterruptible)
 
@@ -406,15 +363,9 @@ export const deleteWorkspace = Effect.fn('deleteWorkspace')(function* (
     return yield* Effect.fail(new ForbiddenError('Only workspace owners can delete a workspace'))
   }
 
-  const orm = drizzle(ctx.db, { schema })
-  const ws = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .select({ slug: schema.workspaces.slug })
-        .from(schema.workspaces)
-        .where(eq(schema.workspaces.id, ctx.workspaceId))
-        .get(),
+  const queries = d1Queries(ctx.db)
+  const ws = yield* queries.run('deleteWorkspace.findWorkspace', workspaceQueries.findWorkspaceSlugByIdQuery, {
+    workspaceId: ctx.workspaceId,
   })
 
   if (!ws) {
@@ -434,12 +385,11 @@ export const deleteWorkspace = Effect.fn('deleteWorkspace')(function* (
     return yield* Effect.fail(new ValidationError(validationIssues(['Cannot delete the default workspace'])))
   }
 
-  const projectCount = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => orm.$count(schema.projects, eq(schema.projects.workspaceId, ctx.workspaceId)),
+  const countRow = yield* queries.run('deleteWorkspace.countProjects', workspaceQueries.countWorkspaceProjectsQuery, {
+    workspaceId: ctx.workspaceId,
   })
 
-  if (Predicate.isTruthy(projectCount)) {
+  if (Predicate.isTruthy(countRow.count)) {
     return yield* Effect.fail(new ConflictError('Delete all projects before deleting the workspace'))
   }
 
@@ -450,10 +400,7 @@ export const deleteWorkspace = Effect.fn('deleteWorkspace')(function* (
    * FK at all. Projects are already gone (checked above), so this is workspace-level
    * data only. Set-based, constant statement count, one atomic batch; R2 after commit.
    */
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => deleteWorkspaceData(ctx, logoKey ?? ''),
-  })
+  yield* Effect.promise(async () => deleteWorkspaceData(ctx, logoKey ?? ''))
   return { ok: true }
 })
 

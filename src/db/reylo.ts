@@ -108,6 +108,19 @@ export const runDynamicD1First = <Row>(
     },
   })
 
+export const buildUpdateSet = (entries: [column: string, value: unknown][]): SqlPredicate | undefined => {
+  const present = entries.filter(([, value]) => value === SQL_NULL || Predicate.isNotNullish(value))
+  return Array.isArrayEmpty(present)
+    ? undefined
+    : {
+        params: present.map(([, value]) => value),
+        sql: present.map(([column]) => `${column} = ?`).join(', '),
+      }
+}
+
+export const prepareDynamicD1Statement = (db: D1Database, statement: SqlPredicate): D1PreparedStatement =>
+  db.prepare(statement.sql).bind(...statement.params)
+
 export const runDynamicD1Run = (
   db: D1Database,
   operation: string,
@@ -146,5 +159,58 @@ export const d1Queries = (db: D1Database): D1QueryRunner => {
         // oxlint-disable-next-line rules/no-effect-provide -- Bind the request-scoped D1Database to Reylo's QueryExecutor at the single storage boundary.
         Effect.provide(executorLayer),
       ),
+  }
+}
+
+export type D1CommandRunner = Readonly<{
+  batch: (statements: D1PreparedStatement[]) => Effect.Effect<D1Result[]>
+  prepare: <Input, Output>(
+    query: StandardQueryV1<Input, Output, 'sqlite'>,
+    ...input: ParamsArg<NoInfer<Input>>
+  ) => Effect.Effect<D1PreparedStatement>
+  run: <Input, Output>(
+    query: StandardQueryV1<Input, Output, 'sqlite'>,
+    ...input: ParamsArg<NoInfer<Input>>
+  ) => Effect.Effect<Output>
+  runDynamic: (statement: SqlPredicate) => Effect.Effect<D1Result>
+  runDynamicAll: <Row>(statement: SqlPredicate) => Effect.Effect<Row[]>
+  runDynamicFirst: <Row>(statement: SqlPredicate) => Effect.Effect<Row | undefined>
+}>
+
+export const d1Commands = (db: D1Database): D1CommandRunner => {
+  const executorLayer = d1QueryExecutorLayer(db)
+  return {
+    batch: (statements) => Effect.promise(async () => db.batch([...statements])),
+    prepare: (query, ...input) => prepareD1Statement(db, query, ...input).pipe(Effect.orDie),
+    run: (query, ...input) =>
+      QueryEffect.run(query, ...input).pipe(
+        Effect.mapError((failure) => failure.cause),
+        Effect.orDie,
+        // oxlint-disable-next-line rules/no-effect-provide -- Bind the request-scoped D1Database to Reylo's QueryExecutor at the single storage boundary.
+        Effect.provide(executorLayer),
+      ),
+    runDynamic: (statement) =>
+      Effect.promise(async () =>
+        db
+          .prepare(statement.sql)
+          .bind(...statement.params)
+          .run(),
+      ),
+    runDynamicAll: <Row>(statement: SqlPredicate) =>
+      Effect.promise(async () => {
+        const result = await db
+          .prepare(statement.sql)
+          .bind(...statement.params)
+          .all<Row>()
+        return result.results.map((row) => toPlainRow(row))
+      }),
+    runDynamicFirst: <Row>(statement: SqlPredicate) =>
+      Effect.promise(async () => {
+        const row = await db
+          .prepare(statement.sql)
+          .bind(...statement.params)
+          .first<Row>()
+        return row === SQL_NULL ? undefined : toPlainRow(row)
+      }),
   }
 }

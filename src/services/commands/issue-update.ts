@@ -491,7 +491,7 @@ const buildIssueUpdateStatements = Effect.fn('buildIssueUpdateStatements')(funct
 
   if (recordCompletionReport && data.completionReport) {
     statements.push(
-      buildAddCommentInsertStatement(ctx, orm, {
+      yield* buildAddCommentInsertStatement(ctx, {
         id: commentId,
         issueId: id,
         body: completionReportCommentBody(data.completionReport),

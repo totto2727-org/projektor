@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm'
 import { Effect, Iterable, Predicate, Schema, Struct } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
@@ -8,10 +7,11 @@ import { UpdateWorkspaceBrandSchema, WORKSPACE_BRAND_FIELDS } from '#contracts/i
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { WorkspaceBrandOverrides } from '#contracts/workspace-brand.ts'
 import type { WorkspaceBrand } from '#db'
-import { drizzle, schema } from '#db'
+import { d1Queries } from '#db/reylo.ts'
 import * as data from '#services'
 
 import { ForbiddenError, NotFoundError, PayloadTooLargeError, UnsupportedMediaTypeError } from './errors.ts'
+import updateWorkspaceBrandQuery from './sql/update-workspace-brand.sql'
 import type { ServiceCtx } from './types.ts'
 
 const decodeUpdateWorkspaceBrand = Schema.decodeUnknownResult(UpdateWorkspaceBrandSchema, { onExcessProperty: 'error' })
@@ -30,10 +30,11 @@ const requireBrandWrite = function requireBrandWrite(ctx: ServiceCtx): void {
   }
 }
 
-const writeBrand = async function writeBrand(ctx: ServiceCtx, brand: WorkspaceBrand): Promise<void> {
-  const orm = drizzle(ctx.db, { schema })
-  await orm.update(schema.workspaces).set({ brand }).where(eq(schema.workspaces.id, ctx.workspaceId))
-}
+const writeBrand = (ctx: ServiceCtx, brand: WorkspaceBrand): Effect.Effect<unknown, data.DataQueryError> =>
+  d1Queries(ctx.db).run('updateWorkspaceBrand', updateWorkspaceBrandQuery, {
+    brand: JSON.stringify(brand),
+    workspaceId: ctx.workspaceId,
+  })
 
 const brandOverrides = function brandOverrides(brand: WorkspaceBrand, workspaceSlug: string): WorkspaceBrandOverrides {
   const { displayName, accent, onAccent, fontFamily, fontUrl, logoR2Key } = brand
@@ -88,7 +89,7 @@ export const updateWorkspaceBrand = Effect.fn('updateWorkspaceBrand')(function* 
     }
   })
 
-  yield* Effect.promise(async () => writeBrand(ctx, next))
+  yield* writeBrand(ctx, next)
   return brandOverrides(next, workspaceSlug)
 }, Effect.uninterruptible)
 
@@ -111,22 +112,20 @@ export const uploadWorkspaceLogo = Effect.fn('uploadWorkspaceLogo')(function* (
   const r2Key = `${ctx.workspaceId}/brand-logo/${yield* SecureRandom.SecureRandom.use((service) => service.uuidV4())}`
   yield* Effect.promise(async () => {
     await ctx.r2.put(r2Key, await file.arrayBuffer(), { httpMetadata: { contentType } })
-
-    try {
-      await writeBrand(ctx, { ...current, logoR2Key: r2Key })
-    } catch (caughtError) {
-      await ctx.r2.delete(r2Key)
-      throw caughtError
-    }
-    const logoKey = current.logoR2Key
-    if (isNonEmptyText(logoKey)) {
+  })
+  yield* writeBrand(ctx, { ...current, logoR2Key: r2Key }).pipe(
+    Effect.tapError(() => Effect.promise(async () => ctx.r2.delete(r2Key))),
+  )
+  const logoKey = current.logoR2Key
+  if (isNonEmptyText(logoKey)) {
+    yield* Effect.promise(async () => {
       try {
         await ctx.r2.delete(logoKey)
       } catch {
         // The new logo is already active. Keep it if removing the old object fails.
       }
-    }
-  })
+    })
+  }
   return { ok: true }
 }, Effect.uninterruptible)
 
@@ -139,7 +138,7 @@ export const deleteWorkspaceLogo = Effect.fn('deleteWorkspaceLogo')(function* (
   if (isNonEmptyText(logoKey)) {
     const next = { ...current }
     delete next.logoR2Key
-    yield* Effect.promise(async () => writeBrand(ctx, next))
+    yield* writeBrand(ctx, next)
     yield* Effect.promise(async () => ctx.r2.delete(logoKey))
   }
   return { ok: true }
