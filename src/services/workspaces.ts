@@ -1,12 +1,12 @@
 import { and, asc, desc, eq } from 'drizzle-orm'
-import { Predicate } from 'effect'
-import type { Effect } from 'effect'
+import { Effect, Predicate, Schema } from 'effect'
 
 import { drizzle, schema } from '#db'
 import type { WorkspaceBrand } from '#db'
+import { d1Queries } from '#db/reylo.ts'
 
-import { queryEffect } from './errors.ts'
-import type { DataQueryError } from './errors.ts'
+import { DataQueryError, queryEffect } from './errors.ts'
+import findWorkspaceBySlugSql from './sql/find-workspace-by-slug.sql'
 import type {
   Workspace,
   WorkspaceMember,
@@ -44,13 +44,41 @@ export const listWorkspaces = function listWorkspaces(
   )
 }
 
+const WorkspaceBrandJson = Schema.fromJsonString(
+  Schema.Struct({
+    accent: Schema.optionalKey(Schema.String),
+    displayName: Schema.optionalKey(Schema.String),
+    fontFamily: Schema.optionalKey(Schema.String),
+    fontUrl: Schema.optionalKey(Schema.String),
+    logoR2Key: Schema.optionalKey(Schema.String),
+    onAccent: Schema.optionalKey(Schema.String),
+  }),
+)
+
+const decodeWorkspaceBrand = Schema.decodeEffect(WorkspaceBrandJson)
+
 export const findWorkspaceBySlug = function findWorkspaceBySlug(
   db: D1Database,
   slug: string,
 ): Effect.Effect<Workspace | undefined, DataQueryError> {
-  return queryEffect('findWorkspaceBySlug', async () =>
-    drizzle(db, { schema }).select().from(schema.workspaces).where(eq(schema.workspaces.slug, slug)).get(),
-  )
+  return d1Queries(db)
+    .run('findWorkspaceBySlug', findWorkspaceBySlugSql, { slug })
+    .pipe(
+      Effect.flatMap((row) =>
+        row
+          ? decodeWorkspaceBrand(row.brand).pipe(
+              Effect.mapError((cause) => new DataQueryError({ cause, operation: 'findWorkspaceBySlug' })),
+              Effect.map((brand) => ({
+                brand,
+                createdAt: row.created_at,
+                id: row.id,
+                name: row.name,
+                slug: row.slug,
+              })),
+            )
+          : Effect.succeed(undefined),
+      ),
+    )
 }
 
 /**

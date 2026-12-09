@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import { generateIgnorePatterns } from '@totto2727/gitignore-patterns'
 import lintPreset from '@totto2727/oxlint/preset/application'
+import reylo from '@totto2727/reylo/vite'
 import { plugin } from 'effect/ui/html/HtmlServerVite'
 import { defineConfig } from 'vite-plus'
 
@@ -81,9 +82,15 @@ export default defineConfig({
         files: ['tests/native-workers/project.ts'],
         rules: { 'rules/no-node-imports': ['error', { allow: ['module'] }] },
       },
+      // Standalone build-time CLI entrypoint that replays migrations and emits Reylo SQL declarations.
+      {
+        files: ['scripts/prepare-analysis-db.ts'],
+        rules: { 'rules/no-effect-provide': 'off', 'rules/no-effect-runtime-run': 'off' },
+      },
     ],
   },
   plugins: [
+    reylo(),
     tailwindcss(),
     // Let Alchemy's Workerd middleware own routes in dev. Effect still builds the shared HTML document.
     { ...plugin({ entry: deployment.frontend.documentEntry }), enforce: 'post' },
@@ -94,14 +101,35 @@ export default defineConfig({
     tasks: {
       check: { command: 'vp check', dependsOn: ['typecheck'] },
       ci: { command: '', dependsOn: ['check', 'test'] },
-      deploy: { cache: false, command: 'alchemy deploy --config alchemy.run.ts --stage production' },
-      dev: { cache: false, command: 'alchemy dev --config alchemy.run.ts' },
-      e2e: { cache: false, command: 'playwright test --config tests/e2e-alchemy/playwright.config.ts' },
-      fix: 'vp check --fix',
-      plan: { cache: false, command: 'alchemy plan --config alchemy.run.ts --stage production' },
-      test: 'vp test run',
-      'test:workers': 'vp test run --project workers',
-      typecheck: 'vp exec tsc --noEmit',
+      'db:prepare': { cache: false, command: 'node scripts/prepare-analysis-db.ts' },
+      deploy: {
+        cache: false,
+        command: 'alchemy deploy --config alchemy.run.ts --stage production',
+        dependsOn: ['db:prepare'],
+      },
+      dev: {
+        cache: false,
+        command: 'node --import @totto2727/reylo/register node_modules/alchemy/bin/cli.js dev --config alchemy.run.ts',
+        dependsOn: ['db:prepare'],
+      },
+      e2e: {
+        cache: false,
+        command: 'playwright test --config tests/e2e-alchemy/playwright.config.ts',
+        dependsOn: ['db:prepare'],
+      },
+      fix: { command: 'vp check --fix', dependsOn: ['db:prepare'] },
+      plan: {
+        cache: false,
+        command: 'alchemy plan --config alchemy.run.ts --stage production',
+        dependsOn: ['db:prepare'],
+      },
+      test: { command: 'vp test run', dependsOn: ['db:prepare'] },
+      'test:workers': { command: 'vp test run --project workers', dependsOn: ['db:prepare'] },
+      typecheck: {
+        cache: { input: [{ auto: true }, 'migrations/**'] },
+        command: 'vp exec tsc -p tsconfig.reylo.json --noEmit --runExternalCode',
+        dependsOn: ['db:prepare'],
+      },
     },
   },
   test: {
@@ -109,6 +137,7 @@ export default defineConfig({
       { extends: false, ...nativeWorkerProject },
       {
         extends: false,
+        plugins: [reylo()],
         resolve: { tsconfigPaths: true },
         test: {
           dir: 'src/web',
@@ -120,6 +149,7 @@ export default defineConfig({
       },
       {
         extends: false,
+        plugins: [reylo()],
         resolve: { tsconfigPaths: true },
         test: {
           environment: 'node',

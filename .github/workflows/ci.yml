@@ -45,6 +45,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           eval "$(nix print-dev-env "$GITHUB_WORKSPACE#ci")"
+          vp run db:prepare
           vp test run --shard="$SHARD/3"
   check:
     # Preserve the required check and fail it even when a prerequisite failed or was cancelled.

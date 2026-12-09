@@ -1,8 +1,8 @@
 import { assert, describe, expect, test } from '@effect/vitest'
 import { Array, Effect, FileSystem, Iterable, Option, Predicate, Result, Schema, String } from 'effect'
-import * as ts from 'typescript/unstable/ast'
-import { createVirtualFileSystem } from 'typescript/unstable/fs'
-import { API } from 'typescript/unstable/sync'
+import * as ts from 'typescript/ast'
+import { createFileSystem } from 'typescript/fs'
+import { API } from 'typescript/sync'
 
 import { paths, readSourceText, runSourceEffect, sourceTree } from './source-files.ts'
 
@@ -89,9 +89,15 @@ const analyze = function analyze(sources: Readonly<Record<string, string>>): Map
     compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [], jsx: 'preserve' },
     files: Object.keys(sources),
   })
-  const api = new API({ fs: createVirtualFileSystem({ ...sources, [configFile]: config }) })
+  const api = new API()
   try {
-    const project = api.updateSnapshot({ openProjects: [configFile] }).getProject(configFile)
+    const project = api
+      .createSnapshot({
+        fileSystem: createFileSystem(Object.entries({ ...sources, [configFile]: config })),
+        openProjects: [configFile],
+      })
+      .getProjects()
+      .at(0)
     if (!project) {
       assert.fail('Could not parse the Core boundary source graph.')
     }

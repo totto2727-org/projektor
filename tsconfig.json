@@ -4,6 +4,8 @@
     "target": "ESNext",
     "module": "Preserve",
     "moduleResolution": "Bundler",
+    "allowArbitraryExtensions": true,
+    "rootDirs": [".", ".reylo/types"],
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": false,
@@ -15,5 +17,5 @@
       "@/*": ["./src/web/*"]
     }
   },
-  "include": ["*.ts", "src/**/*.ts", "workers/**/*.ts", "tests/**/*.ts"]
+  "include": ["*.ts", "scripts/**/*.ts", "src/**/*.ts", "workers/**/*.ts", "tests/**/*.ts"]
 }

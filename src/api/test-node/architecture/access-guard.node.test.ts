@@ -27,9 +27,9 @@
 
 import { assert, describe, expect, test } from '@effect/vitest'
 import { Iterable, Predicate } from 'effect'
-import * as ts from 'typescript/unstable/ast'
-import { createVirtualFileSystem } from 'typescript/unstable/fs'
-import { API } from 'typescript/unstable/sync'
+import * as ts from 'typescript/ast'
+import { createFileSystem } from 'typescript/fs'
+import { API } from 'typescript/sync'
 
 import { ACCESS_GUARD_ALLOWLIST } from './access-guard-allowlist.ts'
 import { effectGenerator } from './effect-function.ts'
@@ -173,10 +173,13 @@ const collect = async function collect(): Promise<Map<string, FnInfo>> {
     compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [] },
     files: Object.keys(sources),
   })
-  const api = new API({ fs: createVirtualFileSystem({ ...sources, [configFile]: filesConfig }) })
+  const api = new API()
   try {
-    const snapshot = api.updateSnapshot({ openProjects: [configFile] })
-    const project = snapshot.getProject(configFile)
+    const snapshot = api.createSnapshot({
+      fileSystem: createFileSystem(Object.entries({ ...sources, [configFile]: filesConfig })),
+      openProjects: [configFile],
+    })
+    const project = snapshot.getProjects().at(0)
     if (!project) {
       assert.fail(`Could not load architecture sources: ${configFile}`)
     }

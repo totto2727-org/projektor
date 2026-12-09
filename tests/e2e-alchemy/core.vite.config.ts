@@ -1,5 +1,6 @@
 import cloudflare from '@alchemy.run/cloudflare-runtime/vite'
 import { readD1Migrations } from '@cloudflare/vitest-plugin'
+import reylo from '@totto2727/reylo/vite'
 import { Data } from 'effect'
 import { defineConfig } from 'vite-plus'
 import type { UserConfig } from 'vite-plus'
@@ -38,6 +39,7 @@ export const makeCoreFixtureConfig = async function makeCoreFixtureConfig(
       alias: productionEntrypointAlias('core'),
     },
     plugins: [
+      reylo(),
       {
         name: 'projektor-e2e-core-fixture-migrations',
         resolveId: (id) => (id === 'virtual:fixture-migrations' ? '\0virtual:fixture-migrations' : undefined),

@@ -1,8 +1,8 @@
 import { assert } from '@effect/vitest'
 import { Effect, FileSystem, Iterable, String, Predicate } from 'effect'
-import * as ts from 'typescript/unstable/ast'
-import { createVirtualFileSystem } from 'typescript/unstable/fs'
-import { API } from 'typescript/unstable/sync'
+import * as ts from 'typescript/ast'
+import { createFileSystem } from 'typescript/fs'
+import { API } from 'typescript/sync'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
@@ -83,20 +83,24 @@ export interface SourceModule {
 
 const parseSource = function parseSource(path: string, source: string): ts.SourceFile {
   const configFile = `${path}.parity.json`
-  const api = new API({
-    fs: createVirtualFileSystem({
-      [path]: source,
-      [configFile]: JSON.stringify({
-        compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [] },
-        files: [path],
-      }),
-    }),
-  })
+  const api = new API()
   try {
-    const ast = api
-      .updateSnapshot({ openProjects: [configFile] })
-      .getProject(configFile)
-      ?.program.getSourceFile(path)
+    const [project] = api
+      .createSnapshot({
+        fileSystem: createFileSystem([
+          [path, source],
+          [
+            configFile,
+            JSON.stringify({
+              compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [] },
+              files: [path],
+            }),
+          ],
+        ]),
+        openProjects: [configFile],
+      })
+      .getProjects()
+    const ast = project.program.getSourceFile(path)
     if (!ast) {
       assert.fail(`Could not parse parity source: ${path}`)
     }

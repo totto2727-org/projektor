@@ -1,6 +1,7 @@
 import { builtinModules } from 'node:module'
 
 import { cloudflareTest, getRunnerName } from '@cloudflare/vitest-plugin'
+import reylo from '@totto2727/reylo/vite'
 import { MutableRef } from 'effect'
 import { defineProject } from 'vite-plus/test/config'
 
@@ -11,6 +12,7 @@ const workerTestTimeoutMs = 30_000
 
 export const nativeWorkerProject = defineProject({
   plugins: [
+    reylo(),
     {
       configureVitest({ project }) {
         MutableRef.set(nativeRunnerName, getRunnerName(project))
