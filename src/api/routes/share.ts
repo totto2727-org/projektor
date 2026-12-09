@@ -1,8 +1,7 @@
 import { Effect } from 'effect'
-import { makeCoreClient } from 'projektor/core-client'
+import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 
 import { publicRoute, workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
-import { apiReply } from '#api/services/reply.ts'
 import { createShareToken, revokeShareToken } from '#api/services/share.ts'
 import { serviceContext } from '#api/services/types.ts'
 import { ApiSharedIssue } from '#contracts/api-public.ts'
@@ -35,7 +34,10 @@ export const sharePublicRoutes = [
   publicRoute('GET', '/api/share/:token', (httpContext) =>
     Effect.gen(function* () {
       const token = pathParam(httpContext, 'token')
-      const issue = yield* apiReply(ApiSharedIssue, makeCoreClient(httpContext.env.CORE).apiGetSharedIssue(token))
+      const issue = yield* decodeCoreReply(
+        ApiSharedIssue,
+        makeCoreClient(httpContext.env.CORE).apiGetSharedIssue(token),
+      )
       return jsonResponse(issue)
     }),
   ),

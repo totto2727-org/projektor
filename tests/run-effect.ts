@@ -1,20 +1,20 @@
-import { Effect, Iterable, Layer } from 'effect'
+import { Effect, Iterable, Layer, ManagedRuntime } from 'effect'
 
 import { apiCryptoLayer } from '#api/runtime-platform.ts'
 import { corePlatformLayer } from '#contracts/runtime-platform.ts'
 
-export const testPlatformLayer = Layer.merge(corePlatformLayer, apiCryptoLayer)
+// oxlint-disable-next-line rules/no-effect-provide -- Vitest composes the shared Core and API platform layers at the test harness root.
+export const testPlatformLayer = corePlatformLayer.pipe(Layer.provideMerge(apiCryptoLayer))
 export type TestPlatformServices = Layer.Success<typeof testPlatformLayer>
+
+const testPlatformRuntime = ManagedRuntime.make(testPlatformLayer)
 
 export const runTestEffect = async <A, E>(
   program: Effect.Effect<A, E, TestPlatformServices>,
   options?: Effect.RunOptions,
-): Promise<A> => {
-  // oxlint-disable-next-line rules/no-effect-provide -- Vitest supplies the shared Core and API platform outside individual test programs.
-  const runnable = Effect.provide(program, testPlatformLayer)
+): Promise<A> =>
   // oxlint-disable-next-line rules/no-effect-runtime-run -- Vitest awaits a JavaScript promise at the test boundary.
-  return Effect.runPromise(runnable, options)
-}
+  testPlatformRuntime.runPromise(program, options)
 
 export const waitMilliseconds = async (milliseconds: number): Promise<void> => runTestEffect(Effect.sleep(milliseconds))
 

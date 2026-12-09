@@ -7,9 +7,8 @@ import { McpInvocation } from '#api/mcp/invocation.ts'
 import { mcpServer, MCP_PATH } from '#api/mcp/server.ts'
 import { serviceContext } from '#api/services/types.ts'
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
-import { limitStructuredHttpBody } from '#contracts/structured-body-budget.ts'
 
-const transport = HttpRouter.toWebHandler(mcpServer, { disableLogger: true, middleware: limitStructuredHttpBody })
+const transport = HttpRouter.toWebHandler(mcpServer, { disableLogger: true })
 
 export const mcpRoute = workspaceRoute('*', MCP_PATH, (input) =>
   Effect.gen(function* () {

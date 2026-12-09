@@ -46,7 +46,14 @@ const serveAsset = Effect.gen(function* () {
   const { ASSETS } = yield* WebBindings
   const incoming = yield* HttpServerRequest.HttpServerRequest
   const request = yield* HttpServerRequest.toWeb(incoming)
-  const response = yield* Effect.promise(async () => ASSETS.fetch(request))
+  const response = yield* Effect.tryPromise({
+    try: async () => ASSETS.fetch(request),
+    catch: (error) => error,
+  }).pipe(
+    Effect.orElseSucceed(
+      () => new Response('Asset unavailable.', { status: HTTP_INTERNAL_SERVER_ERROR, headers: privateHeaders }),
+    ),
+  )
   return HttpServerResponse.raw(response, { status: response.status, statusText: response.statusText })
 })
 const assets = HttpRouter.addAll(
@@ -172,18 +179,27 @@ const makeApplication = (document: typeof viteDocument): WebApplication => {
   })
 }
 
-const application = MutableRef.make<WebApplication | undefined>(undefined)
+const applicationPromise = MutableRef.make<Promise<WebApplication> | undefined>(undefined)
+
+const loadApplication = async (): Promise<WebApplication> => {
+  try {
+    // Workerd inspects exports before the Vite dev server has its transformed HTML document.
+    const { document } = await import('virtual:effect/ui/document')
+    return makeApplication(document)
+  } catch (error) {
+    MutableRef.set(applicationPromise, undefined)
+    throw error
+  }
+}
 
 const getApplication = async (): Promise<WebApplication> => {
-  const cached = MutableRef.get(application)
-  if (cached) {
-    return cached
+  const existing = MutableRef.get(applicationPromise)
+  if (existing) {
+    return existing
   }
-  // Workerd inspects exports before the Vite dev server has its transformed HTML document.
-  const { document } = await import('virtual:effect/ui/document')
-  const active = MutableRef.get(application) ?? makeApplication(document)
-  MutableRef.set(application, active)
-  return active
+  const pending = loadApplication()
+  MutableRef.set(applicationPromise, pending)
+  return pending
 }
 
 const isFrontendEnvironment = (env: FrontendEnvironment): boolean => {

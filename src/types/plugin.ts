@@ -1,15 +1,7 @@
-import type { Effect } from 'effect'
-
-export interface Migration {
-  version: number
-  sql: string
-}
-
 /**
  * MCP tool annotation hints (PROJ-887), per the MCP spec's tool annotations:
  * https://modelcontextprotocol.io/specification/2025-11-25/server/tools.
- * All optional so a plugin-provided tool without them still type-checks, but
- * every core tool in src/api/mcp/*.ts declares readOnlyHint and
+ * Every core tool in src/api/mcp/*.ts declares readOnlyHint and
  * openWorldHint (see mcp/annotations.ts).
  */
 export interface MCPToolAnnotations {
@@ -23,14 +15,6 @@ export interface MCPToolAnnotations {
   idempotentHint?: boolean
   /** True if the tool interacts with an "open world" of external entities. */
   openWorldHint?: boolean
-}
-
-export interface MCPTool {
-  name: string
-  description: string
-  inputSchema: Record<string, unknown>
-  annotations?: MCPToolAnnotations
-  handler: (input: unknown, ctx: PluginContext) => Effect.Effect<unknown, unknown>
 }
 
 /**
@@ -52,43 +36,6 @@ export interface AuthInfo {
   clientId?: string
   /** Token/grant scopes; absent for sessions (governed by role only). */
   scopes?: string[]
-}
-
-/**
- * The context every service and MCP tool handler receives (the API's ServiceCtx is
- * this type). PROJ-889: MCP calls get the same full context as REST — including
- * waitUntil and the realtime hub — so MCP mutations broadcast like REST ones.
- */
-export interface PluginContext {
-  db: D1Database
-  kv: KVNamespace
-  r2: R2Bucket
-  workspaceId: string
-  userId: string
-  role?: Role
-  // PROJ-328: which auth path authenticated this request ("human" = Cloudflare Access
-  // JWT / dev bypass, "agent" = Bearer API token or OAuth grant).
-  authKind?: 'human' | 'agent'
-  auth?: AuthInfo
-  workspaceHub?: DurableObjectNamespace
-  waitUntil?: (promise: Promise<unknown>) => void
-  /*
-   * PROJ-928: parsed, narrowly-typed config tunables a service may need — never the raw
-   * worker env. A prior version of this put the whole `env` here, which (since
-   * PluginContext is shared by every service and MCP/plugin handler) would have handed
-   * every tool secrets and bindings it has no business touching.
-   */
-  config?: {
-    fileClaimTtlSeconds?: number
-  }
-}
-
-export interface Plugin {
-  id: string
-  name: string
-  version: string
-  migrations?: Migration[]
-  mcpTools?: MCPTool[]
 }
 
 export type Role = 'owner' | 'admin' | 'member' | 'viewer'

@@ -1,7 +1,8 @@
 import { Effect, Schema } from 'effect'
+import { decodeCoreReply } from 'projektor/core-client'
 
-import { apiReply } from '#api/services/reply.ts'
 import type { ApiEffect } from '#api/services/reply.ts'
+import type { ApiServiceCtx } from '#api/services/types.ts'
 import {
   deleteWorkspace,
   getWorkspaceBrand,
@@ -24,7 +25,7 @@ import {
 } from '#contracts/inputs/workspaces.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, PLAIN_WRITE, READ } from './annotations.ts'
-import type { MCPTool, PluginContext } from './types.ts'
+import type { MCPTool } from './types.ts'
 
 const RemoveMemberInput = Schema.Struct({
   userId: Schema.String.annotate({ description: 'ID of the user to remove' }),
@@ -40,11 +41,11 @@ const decodeDeleteWorkspace = Schema.decodeUnknownResult(DeleteWorkspaceInput)
 const decodeRemoveMember = Schema.decodeUnknownResult(RemoveMemberInput)
 const decodeUpdateMemberRole = Schema.decodeUnknownResult(UpdateMemberRoleInput)
 
-const currentWorkspace = function currentWorkspace(ctx: PluginContext): ApiEffect<typeof ApiWorkspace.Type> {
-  return apiReply(ApiWorkspace, ctx.core.apiResolveWorkspace(ctx.actor, { kind: 'id', value: ctx.workspaceId }))
+const currentWorkspace = function currentWorkspace(ctx: ApiServiceCtx): ApiEffect<typeof ApiWorkspace.Type> {
+  return decodeCoreReply(ApiWorkspace, ctx.core.apiResolveWorkspace(ctx.actor, { kind: 'id', value: ctx.workspaceId }))
 }
 
-const currentWorkspaceSlug = function currentWorkspaceSlug(ctx: PluginContext): ApiEffect<string> {
+const currentWorkspaceSlug = function currentWorkspaceSlug(ctx: ApiServiceCtx): ApiEffect<string> {
   return Effect.map(currentWorkspace(ctx), (result) => result.slug)
 }
 
@@ -53,7 +54,7 @@ export const workspacesTools: MCPTool[] = [
     annotations: READ,
     description: 'List all workspaces the authenticated user belongs to, with their role in each',
     handler(_input, ctx) {
-      return apiReply(ApiResults.apiListWorkspaces, ctx.core.apiListWorkspaces(ctx.actor))
+      return decodeCoreReply(ApiResults.apiListWorkspaces, ctx.core.apiListWorkspaces(ctx.actor))
     },
     inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'list_workspaces',
@@ -65,7 +66,7 @@ export const workspacesTools: MCPTool[] = [
     handler(input, ctx) {
       return Effect.gen(function* () {
         const parsed = yield* decodeEffectWith(decodeCreateWorkspace, input)
-        return yield* apiReply(ApiResults.apiCreateWorkspace, ctx.core.apiCreateWorkspace(ctx.actor, parsed))
+        return yield* decodeCoreReply(ApiResults.apiCreateWorkspace, ctx.core.apiCreateWorkspace(ctx.actor, parsed))
       })
     },
     inputSchema: Schema.toJsonSchemaDocument(CreateWorkspaceSchema).schema,

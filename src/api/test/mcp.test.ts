@@ -1,13 +1,8 @@
-import { describe, expect, test, beforeAll } from '@effect/vitest'
-import { Effect, Schema } from 'effect'
+import { describe, expect, test } from '@effect/vitest'
+import { Schema } from 'effect'
 
-import { pluginRegistry } from '#api/plugins/registry.ts'
-import { fixtureUuid } from '#tests/fixture-uuid.ts'
-import { runTestEffect } from '#tests/run-effect.ts'
-
-import { authHeaders, seedFixture, toolError, seedIssue, seedProjectFixture } from './helpers.ts'
+import { authHeaders, toolError, seedIssue, seedProjectFixture } from './helpers.ts'
 import { readFixtureProjectKey, callIssueFixtureMcpTool } from './issues/scenario-fixture.ts'
-import { raiseCatalogRateLimit, rpc } from './mcp/arg-validation-scenario-fixture.ts'
 import { seedTestData, mcpFetch, listResult } from './mcp/endpoint-fixture.ts'
 import { fetchNativeApi } from './native-fetch.ts'
 import {
@@ -54,108 +49,6 @@ describe('covers MCP endpoint', () => {
 
     expect(res.result.ttlMs).toBeGreaterThan(0)
     expect(res.result.cacheScope).toBe('private')
-  })
-})
-
-type McpPluginFixture = Readonly<{
-  request: Readonly<{ workspaceId: string; headers: Record<string, string> }>
-  received: unknown[]
-  toolName: string
-}>
-
-const seedMcpPlugin = async (): Promise<McpPluginFixture> => {
-  const testFixture = await seedFixture({ role: 'owner' })
-  const pluginId = `null-argument-${await runTestEffect(fixtureUuid)}`
-  const toolName = `${pluginId}-tool`
-  const received: unknown[] = []
-
-  pluginRegistry.register({
-    id: pluginId,
-    name: 'Null argument test',
-    version: '1',
-    mcpTools: [
-      {
-        name: toolName,
-        description: 'Test JSON argument handling',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            nullableValue: { type: 'string', nullable: true },
-            stringValue: { type: 'string' },
-            requiredString: { type: 'string' },
-          },
-          required: ['requiredString'],
-        },
-        handler(input) {
-          return Effect.sync(() => {
-            received.push(input)
-            return input
-          })
-        },
-      },
-    ],
-  })
-  pluginRegistry.enableForWorkspace(testFixture.workspace.id, pluginId)
-
-  return {
-    request: {
-      workspaceId: testFixture.workspace.id,
-      headers: authHeaders(testFixture.token, testFixture.workspace.slug),
-    },
-    received,
-    toolName,
-  }
-}
-
-describe('covers PROJ-920: MCP tool arguments are type-checked before the handler runs', () => {
-  beforeAll(raiseCatalogRateLimit)
-
-  test('passes undeclared explicit null through plugin tools while validating declared nullability', async () => {
-    const { request, received, toolName } = await seedMcpPlugin()
-    // oxlint-disable-next-line unicorn/no-null -- The plugin must receive declared nullable, optional and undeclared keys with explicit JSON null values.
-    const explicitValues = { requiredString: 'set', nullableValue: null, stringValue: null, extra: null }
-    const accepted = await rpc(request.workspaceId, request.headers, {
-      name: toolName,
-      arguments: explicitValues,
-    })
-
-    expect(toolError(accepted)).toBeUndefined()
-    expect(received).toStrictEqual([explicitValues])
-
-    const rejected = await rpc(request.workspaceId, request.headers, {
-      name: toolName,
-      // oxlint-disable-next-line unicorn/no-null -- A required nonnullable string must reject explicit JSON null before invoking the plugin.
-      arguments: { requiredString: null },
-    })
-
-    expect(toolError(rejected)?.code).toBe('validation')
-    expect(received).toHaveLength(1)
-  })
-
-  test('workspace-specific tools are isolated across concurrent requests and direct calls', async () => {
-    const { request, received, toolName } = await seedMcpPlugin()
-    const otherWorkspace = await seedFixture({ role: 'owner' })
-    const other = {
-      workspaceId: otherWorkspace.workspace.id,
-      headers: authHeaders(otherWorkspace.token, otherWorkspace.workspace.slug),
-    }
-    const list = { method: 'tools/list' }
-    const [allowed, excluded] = await Promise.all([mcpFetch(request, list), mcpFetch(other, list)])
-    const [allowedCatalog, excludedCatalog] = await Promise.all([
-      readNativeJson(allowed, listResult),
-      readNativeJson(excluded, listResult),
-    ])
-
-    expect(allowedCatalog.result.tools.map(({ name }) => name)).toContain(toolName)
-    expect(excludedCatalog.result.tools.map(({ name }) => name)).not.toContain(toolName)
-
-    const direct = await rpc(other.workspaceId, other.headers, {
-      name: toolName,
-      arguments: { requiredString: 'outsider' },
-    })
-
-    expect(direct).toMatchObject({ error: { code: -32_602 } })
-    expect(received).toStrictEqual([])
   })
 })
 

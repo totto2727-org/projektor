@@ -17,7 +17,6 @@ vi.doMock(import('#contracts/oauth-provider.ts'), () => ({
 }))
 
 const { getIssue } = await import('#api/services/issues.ts')
-const { apiReply } = await import('#api/services/reply.ts')
 const { makeApiDomainHandlers } = await import('#core/api/domain-operations.ts')
 const { resetAuthCachesForTests } = await import('#services/authentication.ts')
 
@@ -291,7 +290,7 @@ describe('domain result projection', () => {
       ]
       const wire = coreReply('fields', ApiResults.apiListCustomFieldDefs, Effect.succeed(fields))
 
-      expect(yield* apiReply(ApiResults.apiListCustomFieldDefs, wire)).toStrictEqual(fields)
+      expect(yield* decodeCoreReply(ApiResults.apiListCustomFieldDefs, wire)).toStrictEqual(fields)
     }),
   )
 
@@ -314,7 +313,7 @@ describe('domain result projection', () => {
       }
       const wire = coreReply('claimFiles', ApiResults.apiClaimFiles, Effect.succeed(result))
 
-      expect(yield* apiReply(ApiResults.apiClaimFiles, wire)).toStrictEqual(result)
+      expect(yield* decodeCoreReply(ApiResults.apiClaimFiles, wire)).toStrictEqual(result)
     }),
   )
 
@@ -323,14 +322,14 @@ describe('domain result projection', () => {
       const workspaces = [{ id: 'workspace', name: 'Workspace', slug: 'team', role: 'member', createdAt: 1 }]
       const wire = coreReply('listWorkspaces', ApiResults.apiListWorkspaces, Effect.succeed(workspaces))
 
-      expect(yield* apiReply(ApiResults.apiListWorkspaces, wire)).toStrictEqual(workspaces)
+      expect(yield* decodeCoreReply(ApiResults.apiListWorkspaces, wire)).toStrictEqual(workspaces)
     }),
   )
 
   it.effect('round trips a command that deliberately returns no data', () =>
     Effect.gen(function* () {
       expect(
-        yield* apiReply(
+        yield* decodeCoreReply(
           ApiResults.apiRevokeShareToken,
           coreReply('revokeShareToken', ApiResults.apiRevokeShareToken, Effect.void),
         ),
@@ -357,7 +356,7 @@ describe('wiki tree validation', () => {
       ]
       const wire = coreReply('tree', ApiResults.apiGetWikiTree, Effect.succeed(tree))
 
-      expect(yield* apiReply(ApiResults.apiGetWikiTree, wire)).toStrictEqual(tree)
+      expect(yield* decodeCoreReply(ApiResults.apiGetWikiTree, wire)).toStrictEqual(tree)
     }),
   )
 
@@ -365,7 +364,7 @@ describe('wiki tree validation', () => {
     Effect.gen(function* () {
       const page = { ...rootPage, children: [{ privateDiagnostic: 'not a page' }] }
       const wire = `{"_tag":"Success","success":[${JSON.stringify(page)}]}`
-      const failure = yield* Effect.flip(apiReply(ApiResults.apiGetWikiTree, Effect.succeed(wire)))
+      const failure = yield* Effect.flip(decodeCoreReply(ApiResults.apiGetWikiTree, Effect.succeed(wire)))
 
       expect(failure).toHaveProperty('_tag', 'CorePublicError')
       expect(failure).toMatchObject({
@@ -379,7 +378,7 @@ describe('wiki tree validation', () => {
 describe('rPC transport and public errors', () => {
   it.effect('does not turn cancellation into an application or transport error', () =>
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(apiReply(PublicIssue, Effect.interrupt))
+      const exit = yield* Effect.exit(decodeCoreReply(PublicIssue, Effect.interrupt))
 
       expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
     }),
@@ -389,7 +388,7 @@ describe('rPC transport and public errors', () => {
     Effect.gen(function* () {
       const client = clientFor(async () => runTestEffect(coreReply('load', PublicIssue, Effect.succeed(issue))))
 
-      expect(yield* apiReply(PublicIssue, client.load())).toStrictEqual(issue)
+      expect(yield* decodeCoreReply(PublicIssue, client.load())).toStrictEqual(issue)
     }),
   )
 
@@ -399,7 +398,7 @@ describe('rPC transport and public errors', () => {
       const client = clientFor(
         vi.fn().mockResolvedValue(`{"_tag":"Success","success":${JSON.stringify(invalidIssue)}}`),
       )
-      const failure = yield* Effect.flip(apiReply(PublicIssue, client.load()))
+      const failure = yield* Effect.flip(decodeCoreReply(PublicIssue, client.load()))
 
       expect(failure).toHaveProperty('_tag', 'CorePublicError')
       expect(failure).toMatchObject({
@@ -417,7 +416,7 @@ describe('rPC transport and public errors', () => {
         retryAfter: 4,
       })
       const client = clientFor(async () => runTestEffect(coreReply('update', PublicIssue, Effect.fail(failure))))
-      const result = yield* Effect.flip(apiReply(PublicIssue, client.load()))
+      const result = yield* Effect.flip(decodeCoreReply(PublicIssue, client.load()))
 
       expect(result).toHaveProperty('_tag', 'CorePublicError')
       expect(result).toMatchObject({
@@ -437,7 +436,7 @@ describe('rPC transport and public errors', () => {
       const client = clientFor(
         vi.fn().mockRejectedValue(new DOMException('private storage diagnostic', 'NetworkError')),
       )
-      const result = yield* Effect.flip(apiReply(PublicIssue, client.load()))
+      const result = yield* Effect.flip(decodeCoreReply(PublicIssue, client.load()))
 
       expect(result).toHaveProperty('_tag', 'CorePublicError')
       expect(result).toMatchObject({
@@ -457,7 +456,7 @@ describe('rPC transport and public errors', () => {
         runTestEffect(coreReply('load', PublicIssue, Effect.succeed({ ...issue, id: 'second' }))),
       )
       const concurrent = yield* Effect.all(
-        [apiReply(PublicIssue, first.load()), apiReply(PublicIssue, second.load())],
+        [decodeCoreReply(PublicIssue, first.load()), decodeCoreReply(PublicIssue, second.load())],
         {
           concurrency: 'unbounded',
         },

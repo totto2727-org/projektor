@@ -4,7 +4,6 @@ import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 
 import { publicRoute, authenticatedRoute, pathParam, jsonResponse, payloadError } from '#api/http/route.ts'
 import { requireInteractiveHuman } from '#api/middleware/auth.ts'
-import { apiReply } from '#api/services/reply.ts'
 import { ApiUserBootstrap } from '#contracts/api-auth.ts'
 import { HTTP_CREATED, HTTP_FOUND } from '#contracts/http-status.ts'
 
@@ -22,7 +21,7 @@ export const authRoutes = [
   }),
   authenticatedRoute('GET', '/auth/me', (httpContext) =>
     Effect.gen(function* () {
-      const result = yield* apiReply(
+      const result = yield* decodeCoreReply(
         ApiUserBootstrap,
         makeCoreClient(httpContext.env.CORE).apiUserBootstrap(httpContext.identity.actor),
       )
@@ -50,7 +49,7 @@ export const authRoutes = [
         return denied
       }
 
-      const result = yield* apiReply(
+      const result = yield* decodeCoreReply(
         Schema.Struct({ ok: Schema.Boolean }),
         makeCoreClient(httpContext.env.CORE).apiDeleteUserToken(
           httpContext.identity.actor,

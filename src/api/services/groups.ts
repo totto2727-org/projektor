@@ -5,7 +5,6 @@ import type { CorePublicError } from 'projektor/core-client'
 import { ApiResults } from '#contracts/api-results.ts'
 import type { CoreRpcShape } from '#core/contract.ts'
 
-import { apiReply } from './reply.ts'
 import type { ApiEffect } from './reply.ts'
 import type { ApiOperationArgs, ApiServiceCtx } from './types.ts'
 
@@ -34,41 +33,47 @@ export const createGroup = function createGroup(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiCreateGroup']>
 ): ApiEffect<typeof ApiResults.apiCreateGroup.Type> {
-  return apiReply(ApiResults.apiCreateGroup, ctx.core.apiCreateGroup(ctx.actor, ctx.workspaceId, ...args))
+  return decodeCoreReply(ApiResults.apiCreateGroup, ctx.core.apiCreateGroup(ctx.actor, ctx.workspaceId, ...args))
 }
 export const updateGroup = function updateGroup(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiUpdateGroup']>
 ): ApiEffect<typeof ApiResults.apiUpdateGroup.Type> {
-  return apiReply(ApiResults.apiUpdateGroup, ctx.core.apiUpdateGroup(ctx.actor, ctx.workspaceId, ...args))
+  return decodeCoreReply(ApiResults.apiUpdateGroup, ctx.core.apiUpdateGroup(ctx.actor, ctx.workspaceId, ...args))
 }
 export const deleteGroup = function deleteGroup(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiDeleteGroup']>
 ): ApiEffect<typeof ApiResults.apiDeleteGroup.Type> {
-  return apiReply(ApiResults.apiDeleteGroup, ctx.core.apiDeleteGroup(ctx.actor, ctx.workspaceId, ...args))
+  return decodeCoreReply(ApiResults.apiDeleteGroup, ctx.core.apiDeleteGroup(ctx.actor, ctx.workspaceId, ...args))
 }
 export const addGroupMember = function addGroupMember(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiAddGroupMember']>
 ): ApiEffect<typeof ApiResults.apiAddGroupMember.Type> {
-  return apiReply(ApiResults.apiAddGroupMember, ctx.core.apiAddGroupMember(ctx.actor, ctx.workspaceId, ...args))
+  return decodeCoreReply(ApiResults.apiAddGroupMember, ctx.core.apiAddGroupMember(ctx.actor, ctx.workspaceId, ...args))
 }
 export const removeGroupMember = function removeGroupMember(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiRemoveGroupMember']>
 ): ApiEffect<typeof ApiResults.apiRemoveGroupMember.Type> {
-  return apiReply(ApiResults.apiRemoveGroupMember, ctx.core.apiRemoveGroupMember(ctx.actor, ctx.workspaceId, ...args))
+  return decodeCoreReply(
+    ApiResults.apiRemoveGroupMember,
+    ctx.core.apiRemoveGroupMember(ctx.actor, ctx.workspaceId, ...args),
+  )
 }
 export const setGroupGrant = function setGroupGrant(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiSetGroupGrant']>
 ): ApiEffect<typeof ApiResults.apiSetGroupGrant.Type> {
-  return apiReply(ApiResults.apiSetGroupGrant, ctx.core.apiSetGroupGrant(ctx.actor, ctx.workspaceId, ...args))
+  return decodeCoreReply(ApiResults.apiSetGroupGrant, ctx.core.apiSetGroupGrant(ctx.actor, ctx.workspaceId, ...args))
 }
 export const removeGroupGrant = function removeGroupGrant(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiRemoveGroupGrant']>
 ): ApiEffect<typeof ApiResults.apiRemoveGroupGrant.Type> {
-  return apiReply(ApiResults.apiRemoveGroupGrant, ctx.core.apiRemoveGroupGrant(ctx.actor, ctx.workspaceId, ...args))
+  return decodeCoreReply(
+    ApiResults.apiRemoveGroupGrant,
+    ctx.core.apiRemoveGroupGrant(ctx.actor, ctx.workspaceId, ...args),
+  )
 }

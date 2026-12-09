@@ -1,7 +1,6 @@
 import { Effect, Option, String, Array, Iterable, Predicate, Result, Schema } from 'effect'
-import { makeCoreClient } from 'projektor/core-client'
+import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 
-import { apiReply } from '#api/services/reply.ts'
 import type { ApiEffect } from '#api/services/reply.ts'
 import { CoreActor, decodeCoreActorHeader } from '#contracts/api-auth.ts'
 import { ApiRealtimeSnapshot } from '#contracts/api-public.ts'
@@ -247,7 +246,7 @@ export class WorkspaceHub {
   }
 
   private loadSnapshot(actor: CoreActor, workspaceId: string): ApiEffect<typeof ApiRealtimeSnapshot.Type> {
-    return apiReply(ApiRealtimeSnapshot, makeCoreClient(this.env.CORE).apiRealtimeSnapshot(actor, workspaceId))
+    return decodeCoreReply(ApiRealtimeSnapshot, makeCoreClient(this.env.CORE).apiRealtimeSnapshot(actor, workspaceId))
   }
 
   private refreshSnapshot(attachment: SocketAttachment): ApiEffect<SocketAttachment> {
