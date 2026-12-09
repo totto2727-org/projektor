@@ -1,9 +1,8 @@
 import { assert, describe, expect, test } from '@effect/vitest'
-import { Array, Effect, FileSystem, String, Option, Predicate, Iterable } from 'effect'
+import { Array, Effect, FileSystem, Iterable, Option, Predicate, Result, Schema, String } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
-import { z } from 'zod'
 
 import { paths, readSourceText, runSourceEffect, sourceTree } from './source-files.ts'
 
@@ -16,14 +15,16 @@ const ENTRYPOINTS = [
   'src/web/effect-ui/entry.server.ts',
   'src/web/effect-ui/entry.client.ts',
 ]
+const PackageManifestSchema = Schema.fromJsonString(
+  Schema.Struct({
+    name: Schema.String,
+    imports: Schema.Record(Schema.String, Schema.String),
+    exports: Schema.Record(Schema.String, Schema.String),
+  }),
+)
+const decodePackageManifest = Schema.decodeResult(PackageManifestSchema)
 const manifestText = await runSourceEffect(readSourceText(paths.join(ROOT, 'package.json')))
-const packageDefinition = z
-  .object({
-    name: z.string(),
-    imports: z.record(z.string(), z.string()),
-    exports: z.record(z.string(), z.string()),
-  })
-  .parse(JSON.parse(manifestText))
+const packageDefinition = Result.getOrThrow(decodePackageManifest(manifestText))
 const packageImports = packageDefinition.imports
 const STORAGE_CAPABILITIES = new Set(['DB', 'KV', 'R2'])
 

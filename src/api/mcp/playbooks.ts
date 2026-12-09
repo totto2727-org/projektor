@@ -2,14 +2,17 @@ import { Effect, Schema } from 'effect'
 
 import { composePlaybook } from '#api/services/playbook-compose.ts'
 import { getPlaybook, listPlaybooks } from '#api/services/playbooks.ts'
-import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { EMPTY_OBJECT_INPUT_SCHEMA, decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ComposePlaybookSchema } from '#contracts/inputs/playbooks.ts'
-import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 
+const GetPlaybookInput = Schema.Struct({
+  name: Schema.NonEmptyString.annotate({ description: 'Playbook name, e.g. "epic-goal"' }),
+})
+
+const decodeGetPlaybook = Schema.decodeUnknownResult(GetPlaybookInput)
 const { schema: composeInputSchema } = Schema.toJsonSchemaDocument(ComposePlaybookSchema)
 
 export const playbooksTools: MCPTool[] = [
@@ -21,7 +24,7 @@ export const playbooksTools: MCPTool[] = [
     handler(_input, ctx) {
       return listPlaybooks(ctx)
     },
-    inputSchema: objectInputSchema(),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'list_playbooks',
   },
   {
@@ -29,20 +32,11 @@ export const playbooksTools: MCPTool[] = [
     description: "Fetch a shipped playbook's full content by name.",
     handler(input, ctx) {
       return Effect.gen(function* () {
-        const { name } = input
-        if (!isNonEmptyText(name)) {
-          return yield* Effect.fail(new ValidationError(validationIssues(['name is required'])))
-        }
+        const { name } = yield* decodeEffectWith(decodeGetPlaybook, input)
         return yield* getPlaybook(ctx, name)
       })
     },
-    inputSchema: {
-      type: 'object',
-      properties: {
-        name: describedInputProperty('string', 'Playbook name, e.g. "epic-goal"'),
-      },
-      required: ['name'],
-    },
+    inputSchema: Schema.toJsonSchemaDocument(GetPlaybookInput).schema,
     name: 'get_playbook',
   },
   {
@@ -53,10 +47,7 @@ export const playbooksTools: MCPTool[] = [
       'params.variant (bounded|full, default bounded), params.reviewModel (default "opus"), ' +
       'params.cadence (default 2), and params.checkpointInterval (default 10) are optional.',
     handler(input, ctx) {
-      return Effect.gen(function* () {
-        const result = yield* composePlaybook(ctx, input)
-        return result
-      })
+      return composePlaybook(ctx, input)
     },
     inputSchema: composeInputSchema,
     name: 'compose_playbook',

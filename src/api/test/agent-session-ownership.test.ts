@@ -1,9 +1,15 @@
 import { describe, expect, test } from '@effect/vitest'
-import { z } from 'zod'
+import { Result, Schema } from 'effect'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture, seedToken, toolError } from './helpers.ts'
 import { fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
+
+const decodeSessionId = Schema.decodeUnknownResult(Schema.Struct({ id: Schema.String }))
+const decodeReleasedClaimRows = Schema.decodeUnknownResult(
+  Schema.Array(Schema.Struct({ path: Schema.String, released_at: Schema.Finite })),
+)
+const decodeEndedSession = Schema.decodeUnknownResult(Schema.Struct({ ended_at: Schema.Finite, status: Schema.String }))
 
 const ownershipFixture = async function ownershipFixture(role: 'owner' | 'admin'): Promise<OwnershipFixture> {
   const testFixture = await seedIssueFixture({ role })
@@ -21,7 +27,7 @@ const ownershipFixture = async function ownershipFixture(role: 'owner' | 'admin'
 
   expect(registered.status).toBe(201)
 
-  const session = z.object({ id: z.string() }).parse(await registered.json())
+  const session = Result.getOrThrow(decodeSessionId(await registered.json()))
   const result = await send(`/api/issues/${testFixture.issueId}/claim`, { agentId: session.id })
 
   expect(result.status).toBe(201)
@@ -36,8 +42,6 @@ const ownershipFixture = async function ownershipFixture(role: 'owner' | 'admin'
 
   return { ...testFixture, foreignToken, sessionId: session.id, send }
 }
-
-const releasedClaimRows = z.array(z.object({ path: z.string(), released_at: z.number() }))
 
 interface SendOptions {
   token?: string
@@ -180,7 +184,9 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
 
     const result = await coordinationState(testFixture)
 
-    expect(releasedClaimRows.parse(result.claims).map((claim) => claim.path)).toStrictEqual(['src/held.ts'])
+    expect(Result.getOrThrow(decodeReleasedClaimRows(result.claims)).map((claim) => claim.path)).toStrictEqual([
+      'src/held.ts',
+    ])
   })
 
   test('allows foreign-credential administrative session cleanup', async () => {
@@ -193,10 +199,12 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
     await expect(response.json()).resolves.toMatchObject({ id: testFixture.sessionId, status: 'ended' })
 
     const state = await coordinationState(testFixture)
-    const session = z.object({ ended_at: z.number(), status: z.string() }).parse(state.session)
+    const session = Result.getOrThrow(decodeEndedSession(state.session))
 
     expect(session.status).toBe('ended')
     expect(state.lease).toHaveProperty('released_at', expect.any(Number))
-    expect(releasedClaimRows.parse(state.claims).map((claim) => claim.path)).toStrictEqual(['src/held.ts'])
+    expect(Result.getOrThrow(decodeReleasedClaimRows(state.claims)).map((claim) => claim.path)).toStrictEqual([
+      'src/held.ts',
+    ])
   })
 })

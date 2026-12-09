@@ -114,7 +114,7 @@ describe('covers PROJ-891: serializer (unit)', () => {
   test('fields accepts a comma-separated string and rejects unknown names', () => {
     expect(splitShapeOpts({ fields: 'ref, title' }).fields).toStrictEqual(['ref', 'title'])
 
-    const invalidOption: unknown = expect.stringContaining('Invalid option')
+    const invalidOption: unknown = expect.stringContaining('Expected')
     const invalidFields: unknown = expect.objectContaining({
       issues: { fieldErrors: { fields: [invalidOption] }, formErrors: [] },
       message: 'Validation failed',

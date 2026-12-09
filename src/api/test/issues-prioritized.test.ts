@@ -1,10 +1,9 @@
 import { afterEach, assert, describe, expect, test, vi } from '@effect/vitest'
-import { Effect, Iterable } from 'effect'
+import { Effect, Iterable, Result, Schema } from 'effect'
 /*
  * PROJ-859: get_prioritized_issues ranks in SQL. Parity with the previous in-memory
  * algorithm (reimplemented below as the reference) and a bounded query count.
  */
-import { z } from 'zod'
 
 import { checkDefinitionOfReady } from '#commands/definition-of-ready.ts'
 import { getPrioritizedIssues } from '#commands/issues.ts'
@@ -16,11 +15,16 @@ import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { env } from './fixture-api.ts'
 import { seedFixture, seedProject } from './helpers.ts'
 
-const rankedIssue = z.object({ id: z.string(), _score: z.number(), needsGrooming: z.literal(true).optional() })
-const prioritizedResult = z.object({
-  issues: z.array(rankedIssue),
-  droppedNotReady: z.number(),
+const rankedIssue = Schema.Struct({
+  id: Schema.String,
+  _score: Schema.Finite,
+  needsGrooming: Schema.optionalKey(Schema.Literal(true)),
 })
+const prioritizedResult = Schema.Struct({
+  issues: Schema.Array(rankedIssue),
+  droppedNotReady: Schema.Finite,
+})
+const decodePrioritizedResult = Schema.decodeUnknownResult(prioritizedResult)
 const READY_BODY = 'Do the thing.\n\n## Acceptance criteria\n- [ ] it works\n\n## Scope\n`apps/api/src/x.ts`'
 const NOT_READY_BODY = 'Something is off, look into it.'
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'none'] as const
@@ -171,7 +175,8 @@ describe('covers PROJ-859: prioritization parity with the in-memory algorithm', 
     const expected = await reference(ctx, opts.includeBacklog)
     const limit = 25
 
-    const got = prioritizedResult.parse(await runTestEffect(getPrioritizedIssues(ctx, { limit, ...opts })))
+    const raw = await runTestEffect(getPrioritizedIssues(ctx, { limit, ...opts }))
+    const got = Result.getOrThrow(decodePrioritizedResult(raw))
 
     const wanted = expected.filter(({ ready }) => allowedReadiness.has(ready))
 

@@ -1,13 +1,15 @@
 import { assert, describe, expect, test } from '@effect/vitest'
-import { Result, Schema } from 'effect'
+import { Iterable, Result, Schema } from 'effect'
 import { McpSchema } from 'effect/ai'
 
 import { coreMCPTools } from '#api/mcp/core-tools.ts'
-import { validateToolArgs } from '#api/mcp/validate-args.ts'
+import { ValidationError } from '#contracts/errors.ts'
+import { ComposePlaybookSchema } from '#contracts/inputs/playbooks.ts'
 import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
 
 const decodeTool = Schema.decodeResult(Schema.fromJsonString(McpSchema.Tool))
 const decodeCallArguments = Schema.decodeResult(McpSchema.CallTool.payloadSchema)
+const decodeComposePlaybook = Schema.decodeUnknownResult(ComposePlaybookSchema)
 
 const omittedArgumentsFor = (name: string): Readonly<Record<string, unknown>> => {
   const decoded = decodeCallArguments({ name })
@@ -25,6 +27,16 @@ const inputSchemaFor = (name: string): McpSchema.ToolJson => {
 }
 
 describe('tool input schemas', () => {
+  test('every registered core MCP tool decodes against McpSchema.Tool', () => {
+    expect.hasAssertions()
+
+    Iterable.forEach(coreMCPTools, (tool) => {
+      const schema = inputSchemaFor(tool.name)
+
+      expect(schema.type).toBe('object')
+    })
+  })
+
   test.each([
     'list_groups',
     'list_member_groups',
@@ -41,40 +53,30 @@ describe('tool input schemas', () => {
     const args = omittedArgumentsFor(name)
 
     expect(inputSchema).toStrictEqual({ type: 'object' })
-    expect(validateToolArgs(inputSchema, args)).toStrictEqual([])
+    expect(Object.keys(args)).toStrictEqual([])
   })
 
-  test('reports missing and incorrectly typed required arguments', () => {
+  test('advertises required arguments for single-entity tools', () => {
     const inputSchema = inputSchemaFor('get_sprint')
-    const omitted = omittedArgumentsFor('get_sprint')
 
-    expect(validateToolArgs(inputSchema, omitted)).toStrictEqual([{ path: 'id', message: 'is required' }])
-    expect(validateToolArgs(inputSchema, { id: 123 })).toStrictEqual([
-      { path: 'id', message: 'must be string, got number' },
-    ])
+    expect(inputSchema.required).toContain('id')
+    expect(inputSchema.properties?.id).toMatchObject({ type: 'string' })
   })
 
-  test('reports nested argument paths and allowed values', () => {
+  test('reports nested argument validation errors for compose_playbook', () => {
     const inputSchema = inputSchemaFor('compose_playbook')
-    const args = { name: 'epic-goal', params: { variant: 'invalid' } }
 
-    expect(validateToolArgs(inputSchema, args)).toStrictEqual([
-      { path: 'params.epicRef', message: 'is required' },
-      { path: 'params.variant', message: 'must be one of "bounded", "full"' },
-    ])
+    expect(inputSchema.required).toStrictEqual(['name', 'params'])
+
+    const decoded = decodeComposePlaybook({ name: 'epic-goal', params: { variant: 'invalid' } })
+    assert(Result.isFailure(decoded))
+
+    expect(ValidationError.fromSchemaError(decoded.failure).issues.fieldErrors).toHaveProperty('params')
   })
 
   test.each(['add_comment', 'update_comment'])('%s advertises the Core Unicode comment constraints', (name) => {
     const schema = inputSchemaFor(name)
 
     expect(schema.properties?.body).toMatchObject({ type: 'string', minLength: 1, maxLength: MAX_ISSUE_COMMENT_LENGTH })
-  })
-
-  test('checks required keys even without property constraints', () => {
-    const inputSchema = { type: 'object', required: ['query'] }
-    const omitted = omittedArgumentsFor('lookup')
-
-    expect(validateToolArgs(inputSchema, omitted)).toStrictEqual([{ path: 'query', message: 'is required' }])
-    expect(validateToolArgs(inputSchema, { query: 'text' })).toStrictEqual([])
   })
 })

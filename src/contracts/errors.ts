@@ -5,20 +5,20 @@ import type { Schema } from 'effect'
 import { HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
 import type { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 
-export interface ZodFlattenOutput {
+export interface ValidationIssuesOutput {
   formErrors: string[]
   fieldErrors?: Record<string, string[]>
 }
 
-interface ZodFlattenInput {
+interface ValidationIssuesInput {
   formErrors: string[]
   fieldErrors?: Record<string, string[] | undefined>
 }
 
 export const validationIssues = function validationIssues(
-  formErrors: ZodFlattenInput['formErrors'],
-  fieldErrors?: ZodFlattenInput['fieldErrors'],
-): ZodFlattenOutput {
+  formErrors: ValidationIssuesInput['formErrors'],
+  fieldErrors?: ValidationIssuesInput['fieldErrors'],
+): ValidationIssuesOutput {
   if (Predicate.isNullish(fieldErrors)) {
     return { formErrors }
   }
@@ -32,7 +32,7 @@ const formatSchemaIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
 export class ValidationError extends Data.TaggedError('ValidationError')<{
   message: string
-  issues: ZodFlattenOutput
+  issues: ValidationIssuesOutput
 }> {
   public kind = 'validation' as const
 
@@ -53,7 +53,7 @@ export class ValidationError extends Data.TaggedError('ValidationError')<{
     return new ValidationError({ formErrors, fieldErrors: Object.fromEntries(fieldErrors) })
   }
 
-  public constructor(issues: ZodFlattenInput) {
+  public constructor(issues: ValidationIssuesInput) {
     super({ message: 'Validation failed', issues: validationIssues(issues.formErrors, issues.fieldErrors) })
   }
 }

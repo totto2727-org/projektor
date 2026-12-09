@@ -10,9 +10,9 @@ describe('attachment review MCP inputs', () => {
       required: ['issueId', 'attachmentId', 'action'],
       properties: {
         action: {
-          oneOf: [
-            { properties: { kind: { const: 'set' } }, required: ['kind', 'status'], additionalProperties: false },
-            { properties: { kind: { const: 'clear' } }, required: ['kind'], additionalProperties: false },
+          anyOf: [
+            { properties: { kind: { enum: ['set'] } }, required: ['kind', 'status'] },
+            { properties: { kind: { enum: ['clear'] } }, required: ['kind'] },
           ],
         },
       },

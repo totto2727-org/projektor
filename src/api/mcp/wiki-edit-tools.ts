@@ -37,6 +37,7 @@ const DeleteWikiPageMcpSchema = Schema.Struct({
 })
 
 const decodeDeleteWikiPage = Schema.decodeUnknownResult(DeleteWikiPageMcpSchema)
+const decodePatchWikiPageMcp = Schema.decodeUnknownResult(PatchWikiPageMcpSchema)
 
 export const wikiEditTools: MCPTool[] = [
   {
@@ -119,6 +120,7 @@ export const wikiEditTools: MCPTool[] = [
       'reparsing it (never stamps verified_at).',
     handler(input, ctx) {
       return Effect.gen(function* () {
+        yield* decodeEffectWith(decodePatchWikiPageMcp, input)
         const { id, slug, ...rest } = input
         const idOrSlug = id ?? slug
         if (!isNonEmptyText(idOrSlug)) {

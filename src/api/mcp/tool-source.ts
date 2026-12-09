@@ -6,12 +6,9 @@ import { ValidationError } from '#contracts/errors.ts'
 
 import { TOOL_DOMAIN_SLUGS, toolNamesForDomains } from './catalog.ts'
 import { coreMCPTools } from './core-tools.ts'
-import type { ToolErrorResult } from './error-adapter.ts'
 import { publicMcpFailure, toToolError, toValidationToolError } from './error-adapter.ts'
 import { McpInvocation } from './invocation.ts'
 import type { MCPTool } from './types.ts'
-import type { ArgIssue } from './validate-args.ts'
-import { validateToolArgs } from './validate-args.ts'
 
 const allTools = (workspaceId: string): MCPTool[] => [
   ...coreMCPTools,
@@ -48,24 +45,80 @@ const list = Effect.gen(function* () {
   ).pipe(Effect.mapError((error) => new McpSchema.McpErrorBase(publicMcpFailure(error))))
 })
 
-const argumentFailure = (issues: Array.NonEmptyArray<ArgIssue>): ToolErrorResult => {
-  const fieldErrors = new Map<string, string[]>()
-  Iterable.forEach(issues, ({ path, message }) => {
-    const messages = fieldErrors.get(path)
-    if (Predicate.isNotNullish(messages)) {
-      messages.push(message)
-    } else {
-      fieldErrors.set(path, [message])
-    }
-  })
-  const missing = issues.filter((issue) => issue.message === 'is required').map((issue) => issue.path)
-  const formErrors = missing.length === issues.length ? [`Missing required argument(s): ${missing.join(', ')}`] : []
-  return toValidationToolError(new ValidationError({ formErrors, fieldErrors: Object.fromEntries(fieldErrors) }))
-}
-
 const safeFailureDetails = (error: unknown): { message: string; data?: unknown } => {
   const { message, data } = publicMcpFailure(error)
   return { message, data }
+}
+
+const coreToolNames = new Set(coreMCPTools.map((tool) => tool.name))
+
+const jsonTypeOf = (value: unknown): string => {
+  const kind = typeof value
+  if (Predicate.isNullish(value)) {
+    return kind === 'object' ? 'null' : kind
+  }
+  return globalThis.Array.isArray(value) ? 'array' : kind
+}
+
+const declaredTypesOf = (declared: unknown): string[] => {
+  if (globalThis.Array.isArray(declared)) {
+    return declared.filter((item) => Predicate.isString(item))
+  }
+  return Predicate.isString(declared) ? [declared] : []
+}
+
+const matchesJsonType = (value: unknown, declared: unknown, nullable: unknown): boolean => {
+  const actual = jsonTypeOf(value)
+  if (actual === 'null' && nullable === true) {
+    return true
+  }
+  const types = declaredTypesOf(declared)
+  if (!Array.isArrayNonEmpty(types)) {
+    return true
+  }
+  return types.some((type) =>
+    type === 'integer' ? Predicate.isNumber(value) && Number.isInteger(value) : actual === type,
+  )
+}
+
+const validatePluginArgs = (
+  inputSchema: Readonly<Record<string, unknown>>,
+  args: Readonly<Record<string, unknown>>,
+): ValidationError | undefined => {
+  const fieldErrors = new Map<string, string[]>()
+  const required = globalThis.Array.isArray(inputSchema.required)
+    ? inputSchema.required.filter((key) => Predicate.isString(key))
+    : []
+  const requiredSet = new Set(required)
+  Iterable.forEach(required, (key) => {
+    if (!Object.hasOwn(args, key)) {
+      fieldErrors.set(key, ['Missing key'])
+    }
+  })
+  const props = inputSchema.properties
+  if (Predicate.isObject(props)) {
+    Iterable.forEach(Object.entries<unknown>(props), ([key, sub]) => {
+      if (!Object.hasOwn(args, key) || !Predicate.isObject(sub)) {
+        return
+      }
+      const value = args[key]
+      if (Predicate.isNullish(value) && !requiredSet.has(key)) {
+        return
+      }
+      const declaredType = 'type' in sub ? sub.type : undefined
+      const nullable = 'nullable' in sub ? sub.nullable : undefined
+      if (!matchesJsonType(value, declaredType, nullable)) {
+        const previous = fieldErrors.get(key) ?? []
+        previous.push('Invalid argument type')
+        fieldErrors.set(key, previous)
+      }
+    })
+  }
+  const entries = [...fieldErrors.entries()]
+  if (!Array.isArrayNonEmpty(entries)) {
+    return undefined
+  }
+  return new ValidationError({ formErrors: [], fieldErrors: Object.fromEntries(entries) })
 }
 
 const call = Effect.fn('projektor.mcp.callTool')(function* (name: string, args: Readonly<Record<string, unknown>>) {
@@ -74,10 +127,11 @@ const call = Effect.fn('projektor.mcp.callTool')(function* (name: string, args: 
   if (!tool) {
     return yield* new Cause.NoSuchElementError(`Unknown tool: ${name}`)
   }
-  // Official dynamic tool sources describe JSON Schema but leave argument validation to the source.
-  const issues = validateToolArgs(tool.inputSchema, args)
-  if (Array.isArrayNonEmpty(issues)) {
-    return new McpSchema.CallToolResult(argumentFailure(issues))
+  if (!coreToolNames.has(tool.name)) {
+    const pluginIssue = validatePluginArgs(tool.inputSchema, args)
+    if (pluginIssue) {
+      return new McpSchema.CallToolResult(toValidationToolError(pluginIssue))
+    }
   }
   return yield* Effect.suspend(() => tool.handler(args, service)).pipe(
     Effect.map((result) => {

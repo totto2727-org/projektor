@@ -30,7 +30,7 @@ export interface WikiFrontmatterMeta {
 
 /*
  * YAML 1.1 (what the `yaml` package parses by default) auto-converts an unquoted
- * `verified_at: 2026-01-01`-shaped scalar into a JS Date — Zod's z.number() would reject
+ * `verified_at: 2026-01-01`-shaped scalar into a JS Date — Schema.Finite would reject
  * that outright, so normalize before validation. A plain number is treated as an
  * already-unix-seconds value (matching this repo's timestamp convention); a string is
  * parsed as an ISO date. The caller reports unsupported values and unparseable strings as validation issues.

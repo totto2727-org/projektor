@@ -1,6 +1,5 @@
 import { describe, expect, onTestFinished, test } from '@effect/vitest'
 import { Predicate } from 'effect'
-import type { z } from 'zod'
 
 import { ConflictError, NotFoundError } from '#commands/errors.ts'
 import { deleteProject } from '#commands/projects.ts'
@@ -51,7 +50,7 @@ const fixture = function fixture(): {
   const state = readWikiDraftState.bind(undefined, db, { pageId: 'page', userId: 'u', workspaceId: 'w' })
   return { ctx, sqlite, state }
 }
-const snapshot = (content: string, expectedDraftRevision?: string): z.input<typeof VersionedWikiDraftInputSchema> => ({
+const snapshot = (content: string, expectedDraftRevision?: string): typeof VersionedWikiDraftInputSchema.Encoded => ({
   baseRevisionId: 'page-revision',
   content,
   draftPrecondition: wikiRevisionAt(expectedDraftRevision),

@@ -2,29 +2,59 @@
  * PROJ-892: windowed reads — bodyChars previews on lists, get_wiki_page maxChars/cursor/
  * section/outline, and get_issue's long-body cursor.
  */
-import { assert, afterAll, beforeAll, beforeEach, describe, expect, test } from '@effect/vitest'
-import { String, Predicate } from 'effect'
-import { z } from 'zod'
+import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from '@effect/vitest'
+import { Predicate, Result, Schema, String } from 'effect'
 
 import { outlineOf, sectionOf, windowText } from '#api/mcp/windowing.ts'
+import type { InputDecoder } from '#contracts/inputs/common.ts'
 
 import { env } from './fixture-api.ts'
 import { seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 
-const wikiOutlineWindow = z.object({
-  content: z.string(),
-  totalChars: z.number(),
-  outline: z.array(z.string()),
-  next: z.string().optional(),
-  revisionId: z.string().optional(),
-})
-const missingSection = z.object({
-  sectionFound: z.boolean(),
-  outline: z.array(z.string()),
-  content: z.string().optional(),
-})
-const recordResult = z.record(z.string(), z.unknown())
+const recordResult = Schema.Record(Schema.String, Schema.Unknown)
+const decodeRecord = Schema.decodeUnknownResult(recordResult)
+const decodeItemsPage = Schema.decodeUnknownResult(Schema.Struct({ items: Schema.Array(recordResult) }))
+const decodeId = Schema.decodeUnknownResult(Schema.Struct({ id: Schema.String }))
+const decodeSlug = Schema.decodeUnknownResult(Schema.Struct({ slug: Schema.String }))
+const decodeIssueWindow = Schema.decodeUnknownResult(
+  Schema.Struct({
+    body: Schema.String,
+    bodyTruncated: Schema.optionalKey(Schema.Boolean),
+    bodyTotalChars: Schema.Finite,
+    next: Schema.optionalKey(Schema.String),
+  }),
+)
+const decodeBodyPart = Schema.decodeUnknownResult(
+  Schema.Struct({ body: Schema.String, next: Schema.optionalKey(Schema.String) }),
+)
+const decodeContentPart = Schema.decodeUnknownResult(
+  Schema.Struct({ content: Schema.String, next: Schema.optionalKey(Schema.String) }),
+)
+const decodeWikiOutlineWindow = Schema.decodeUnknownResult(
+  Schema.Struct({
+    content: Schema.String,
+    totalChars: Schema.Finite,
+    outline: Schema.Array(Schema.String),
+    next: Schema.optionalKey(Schema.String),
+    revisionId: Schema.optionalKey(Schema.String),
+  }),
+)
+const decodeContentTruncated = Schema.decodeUnknownResult(
+  Schema.Struct({ contentTruncated: Schema.optionalKey(Schema.Boolean) }),
+)
+const decodeWikiPageWindow = Schema.decodeUnknownResult(
+  Schema.Struct({ content: Schema.String, next: Schema.optionalKey(Schema.String), totalChars: Schema.Finite }),
+)
+const decodeSectionHit = Schema.decodeUnknownResult(Schema.Struct({ content: Schema.String, section: Schema.String }))
+const decodeMissingSection = Schema.decodeUnknownResult(
+  Schema.Struct({
+    sectionFound: Schema.Boolean,
+    outline: Schema.Array(Schema.String),
+    content: Schema.optionalKey(Schema.String),
+  }),
+)
+
 interface Rpc {
   result?: { content?: { text: string }[]; isError?: boolean }
 }
@@ -98,18 +128,18 @@ const call = async function call(
   const result: Rpc = await res.json()
   return result
 }
-const tool = async function tool<S extends z.ZodType>(
+const tool = async function tool<A>(
   scenario: McpWindowFixture,
   request: { name: string; args?: Record<string, unknown> },
-  schema: S,
-): Promise<z.output<S>> {
+  decoder: InputDecoder<A>,
+): Promise<A> {
   const body = await call(scenario, request.name, request.args)
 
   expect(body.result?.isError).toBeUndefined()
 
   const text = body.result?.content?.[0]?.text
   assert.isDefined(text)
-  return schema.parse(JSON.parse(text))
+  return Result.getOrThrow(decoder(JSON.parse(text)))
 }
 
 describe('covers PROJ-892: MCP tools', () => {
@@ -139,15 +169,15 @@ describe('covers PROJ-892: MCP tools', () => {
           body: 'z'.repeat(3000),
         },
       },
-      recordResult,
+      decodeRecord,
     )
     await tool(
       scenario,
       { name: 'create_issue', args: { projectId: scenario.fixture.projectId, title: 'Short', body: 'tiny' } },
-      recordResult,
+      decodeRecord,
     )
 
-    const none = await tool(scenario, { name: 'list_issues' }, z.object({ items: z.array(recordResult) }))
+    const none = await tool(scenario, { name: 'list_issues' }, decodeItemsPage)
 
     expect(none.items.every((item) => !('body' in item))).toBe(true)
 
@@ -159,7 +189,7 @@ describe('covers PROJ-892: MCP tools', () => {
           bodyChars: 100,
         },
       },
-      z.object({ items: z.array(recordResult) }),
+      decodeItemsPage,
     )
     const long = page.items.find((item) => item.title === 'Long')
     const short = page.items.find((item) => item.title === 'Short')
@@ -207,18 +237,9 @@ describe('issue MCP body windows', () => {
           body,
         },
       },
-      z.object({ id: z.string() }),
+      decodeId,
     )
-    const first = await tool(
-      scenario,
-      { name: 'get_issue', args: { id: created.id } },
-      z.object({
-        body: z.string(),
-        bodyTruncated: z.boolean().optional(),
-        bodyTotalChars: z.number(),
-        next: z.string().optional(),
-      }),
-    )
+    const first = await tool(scenario, { name: 'get_issue', args: { id: created.id } }, decodeIssueWindow)
 
     expect(first.body).toHaveLength(16_000)
     expect(first.bodyTruncated).toBe(true)
@@ -233,7 +254,7 @@ describe('issue MCP body windows', () => {
           cursor: first.next,
         },
       },
-      z.object({ body: z.string(), next: z.string().optional() }),
+      decodeBodyPart,
     )
 
     expect(second.next).toBeUndefined()
@@ -251,9 +272,9 @@ describe('issue MCP body windows', () => {
           body: 'hello',
         },
       },
-      z.object({ id: z.string() }),
+      decodeId,
     )
-    const got = await tool(scenario, { name: 'get_issue', args: { id: created.id } }, recordResult)
+    const got = await tool(scenario, { name: 'get_issue', args: { id: created.id } }, decodeRecord)
 
     expect(got.body).toBe('hello')
     expect(got).not.toHaveProperty('next')
@@ -272,7 +293,7 @@ const readWikiTail = async (
   const segment = await tool(
     scenario,
     { name: 'get_wiki_page', args: { slug, maxChars: 40, cursor: part.next } },
-    z.object({ content: z.string(), next: z.string().optional() }),
+    decodeContentPart,
   )
   return part.content + (await readWikiTail(scenario, slug, segment))
 }
@@ -281,7 +302,7 @@ const makeWiki = async function makeWiki(scenario: McpWindowFixture, content: st
   const createdPage = await tool(
     scenario,
     { name: 'create_wiki_page', args: { title: 'Long Doc', content } },
-    z.object({ slug: z.string() }),
+    decodeSlug,
   )
   return createdPage.slug
 }
@@ -305,7 +326,7 @@ describe('wiki MCP windows', () => {
   test<McpWindowFixture>('get_wiki_page: windows by maxChars with totalChars/outline, and the cursor reassembles the page', async (scenario) => {
     const content = `# Intro\n${'x'.repeat(50)}\n## Details\n${'y'.repeat(50)}\n`
     const slug = await makeWiki(scenario, content)
-    const first = await tool(scenario, { name: 'get_wiki_page', args: { slug, maxChars: 40 } }, wikiOutlineWindow)
+    const first = await tool(scenario, { name: 'get_wiki_page', args: { slug, maxChars: 40 } }, decodeWikiOutlineWindow)
 
     expect(first.content).toHaveLength(40)
     expect(first.totalChars).toBe(content.length)
@@ -317,26 +338,18 @@ describe('wiki MCP windows', () => {
 
   test<McpWindowFixture>('get_wiki_page: contentTruncated is set on a partial window and absent on a whole page', async (scenario) => {
     const slug = await makeWiki(scenario, `# T\n${'q'.repeat(200)}`)
-    const part = await tool(
-      scenario,
-      { name: 'get_wiki_page', args: { slug, maxChars: 50 } },
-      z.object({ contentTruncated: z.boolean().optional() }),
-    )
+    const part = await tool(scenario, { name: 'get_wiki_page', args: { slug, maxChars: 50 } }, decodeContentTruncated)
 
     expect(part.contentTruncated).toBe(true)
 
-    const whole = await tool(scenario, { name: 'get_wiki_page', args: { slug } }, recordResult)
+    const whole = await tool(scenario, { name: 'get_wiki_page', args: { slug } }, decodeRecord)
 
     expect(whole).not.toHaveProperty('contentTruncated')
   })
 
   test<McpWindowFixture>('get_wiki_page: default window returns a small page whole', async (scenario) => {
     const slug = await makeWiki(scenario, '# Only\nshort')
-    const page = await tool(
-      scenario,
-      { name: 'get_wiki_page', args: { slug } },
-      z.object({ content: z.string(), next: z.string().optional(), totalChars: z.number() }),
-    )
+    const page = await tool(scenario, { name: 'get_wiki_page', args: { slug } }, decodeWikiPageWindow)
 
     expect(page.content).toBe('# Only\nshort')
     expect(page.next).toBeUndefined()
@@ -345,11 +358,7 @@ describe('wiki MCP windows', () => {
 
   test<McpWindowFixture>('get_wiki_page: section returns just that section; a miss returns the outline', async (scenario) => {
     const slug = await makeWiki(scenario, '# Top\nintro\n## Alpha\nalpha text\n## Beta\nbeta text\n')
-    const hit = await tool(
-      scenario,
-      { name: 'get_wiki_page', args: { slug, section: 'alpha' } },
-      z.object({ content: z.string(), section: z.string() }),
-    )
+    const hit = await tool(scenario, { name: 'get_wiki_page', args: { slug, section: 'alpha' } }, decodeSectionHit)
 
     expect(hit.content).toBe('## Alpha\nalpha text')
 
@@ -362,7 +371,7 @@ describe('wiki MCP windows', () => {
           section: 'gamma',
         },
       },
-      missingSection,
+      decodeMissingSection,
     )
 
     expect(miss.sectionFound).toBe(false)
@@ -376,11 +385,7 @@ describe('wiki MCP windows', () => {
 
     expect(bad.result?.isError).toBe(true)
 
-    const segment = await tool(
-      scenario,
-      { name: 'get_wiki_page', args: { slug, maxChars: 3 } },
-      z.object({ content: z.string(), next: z.string().optional() }),
-    )
+    const segment = await tool(scenario, { name: 'get_wiki_page', args: { slug, maxChars: 3 } }, decodeContentPart)
 
     expect(segment.content).toBe('😀')
     expect(segment.next).toBe('2')

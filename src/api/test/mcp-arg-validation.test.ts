@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, test, assert } from '@effect/vitest'
 import { Schema, Array, Effect, Predicate } from 'effect'
 
-import { validateToolArgs } from '#api/mcp/validate-args.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -139,7 +138,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const err = toolError(res)
 
     expect(err?.code).toBe('validation')
-    expect(err?.fields).toHaveProperty('id.0', expect.stringMatching(/must be string/u))
+    expect(err?.fields).toHaveProperty('id.0', expect.stringMatching(/Expected string/u))
   })
 
   test('rejects explicit null for a required nonnullable field at the MCP boundary', async () => {
@@ -153,81 +152,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const err = toolError(res)
 
     expect(err?.code).toBe('validation')
-    expect(err?.fields).toHaveProperty('id.0', expect.stringContaining('null'))
-  })
-})
-
-describe('validateToolArgs against the registered input schema', () => {
-  const schema: ArgumentSchema = {
-    type: 'object',
-    properties: {
-      status: { type: 'string', enum: ['todo', 'done'] },
-      assigneeId: { type: 'string', nullable: true },
-      labels: { type: 'array', items: { type: 'string' }, maxItems: 2 },
-      limit: { type: 'integer', minimum: 1 },
-      title: { type: 'string', minLength: 1, maxLength: 5 },
-    },
-    required: ['status'],
-  }
-
-  test('accepts valid args, null for nullable fields, and undeclared extras', () => {
-    expect(
-      validateToolArgs(schema, {
-        status: 'todo',
-        // oxlint-disable-next-line unicorn/no-null -- Validate an explicitly nullable assignee in a supplied argument object.
-        assigneeId: null,
-        labels: ['a'],
-        limit: 3,
-        // oxlint-disable-next-line unicorn/no-null -- An undeclared extra field must accept an explicit JSON null.
-        extra: null,
-      }),
-    ).toStrictEqual([])
-  })
-
-  test('reports enum, item, length, integer and minimum violations with paths', () => {
-    const issues = validateToolArgs(schema, {
-      status: 'nope',
-      labels: ['a', 2, 'c'],
-      limit: 1.5,
-      title: 'toolong',
-    })
-    const paths = issues.map((issue) => issue.path).toSorted()
-
-    expect(paths).toStrictEqual(['labels', 'labels[1]', 'limit', 'status', 'title'])
-  })
-
-  test('preserves optional nullish values while required fields use property presence and declared type', () => {
-    expect(
-      // oxlint-disable-next-line unicorn/no-null -- Optional nullish fields must pass validation even when present.
-      validateToolArgs(schema, { status: 'done', assigneeId: null, labels: null, title: null, limit: '3' }),
-    ).toStrictEqual([])
-    expect(validateToolArgs({ properties: { flag: { type: 'boolean' } } }, { flag: 'true' })).toStrictEqual([])
-    // oxlint-disable-next-line unicorn/no-null -- Required status is present but violates its declared string type.
-    expect(validateToolArgs(schema, { status: null }).map((issue) => issue.path)).toStrictEqual(['status'])
-    expect(validateToolArgs(schema, { status: undefined })).toStrictEqual([
-      { path: 'status', message: 'must be string, got undefined' },
-    ])
-    expect(validateToolArgs(schema, { status: 'todo', title: undefined })).toStrictEqual([])
-  })
-
-  test('distinguishes a present nullable field from an omitted required key', () => {
-    const requiredNullable: ArgumentSchema = {
-      type: 'object',
-      properties: { value: { type: 'string', nullable: true } },
-      required: ['value'],
-    }
-
-    // oxlint-disable-next-line unicorn/no-null -- A required nullable key is present, unlike an omitted key.
-    expect(validateToolArgs(requiredNullable, { value: null })).toStrictEqual([])
-    // oxlint-disable-next-line rules/no-empty-object -- The exact missing-key case distinguishes omission from the explicit null assertion above.
-    expect(validateToolArgs(requiredNullable, {})).toStrictEqual([{ path: 'value', message: 'is required' }])
-  })
-
-  test('validates optional numeric limits only when supplied', () => {
-    expect(validateToolArgs(schema, { status: 'todo', limit: 'ten' }).map((issue) => issue.path)).toStrictEqual([
-      'limit',
-    ])
-    expect(validateToolArgs(schema, { status: 'todo' })).toStrictEqual([])
+    expect(err?.fields).toHaveProperty('id.0', expect.stringMatching(/Expected string/u))
   })
 })
 
@@ -256,7 +181,7 @@ describe('covers MCP endpoint', () => {
 
   // PROJ-893: a ValidationError's per-field messages travel in the tool error's
   // `fields` member of a successful JSON-RPC response.
-  test('tools/call ValidationError carries Zod issues in the tool error fields', async () => {
+  test('tools/call ValidationError carries schema issues in the tool error fields', async () => {
     const { headers, projectId, workspaceId } = await seedTestData()
     const res = await mcpCall(workspaceId, { name: 'create_issue', arguments: { projectId, title: 123 } }, headers)
     const err = toolError(res)

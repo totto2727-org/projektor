@@ -8,7 +8,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '#
 import { isServiceError } from '#contracts/errors.ts'
 
 describe('covers ValidationError', () => {
-  test('carries the zod-flattened issues and a fixed message', () => {
+  test('carries the flattened validation issues and a fixed message', () => {
     const issues = { formErrors: ['bad'], fieldErrors: { title: ['required'] } }
     const err = new ValidationError(issues)
 
@@ -108,7 +108,7 @@ describe('http/error-adapter: serviceErrToResponse', () => {
 
 describe('mcp/error-adapter: toMcpError', () => {
   /*
-   * PROJ-508: previously the Zod issues were dropped entirely so an MCP caller had
+   * PROJ-508: previously the validation issues were dropped entirely so an MCP caller had
    * no way to learn why its params were rejected. They're deliberately client-facing
    * (field names + validation messages, never internals), so they now travel in the
    * JSON-RPC 2.0 `error.data` member instead.

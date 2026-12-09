@@ -1,63 +1,14 @@
 import { Effect, Option, Predicate, Result, Schema, SchemaIssue, SchemaTransformation } from 'effect'
-import { z } from 'zod'
 
 import { ValidationError } from '#contracts/errors.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { FieldEntries, FieldsInOrder } from '#contracts/ordered-fields.ts'
 
-export const objectInOrder = function objectInOrder<const Entries extends FieldEntries<z.ZodType>>(
-  entries: Entries,
-): ReturnType<typeof z.object<FieldsInOrder<Entries>>> {
-  return z.object(fieldsInOrder(entries))
-}
-
 export const PathSlugPattern = /^[a-z0-9-]+$/u
 export const PATH_SLUG_ERROR = 'Invalid string: must match pattern /^[a-z0-9-]+$/'
 
-export const RoleEnum = z.enum(['owner', 'admin', 'member', 'viewer'])
-
-export const StatusEnum = z.enum(['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'])
-export const PriorityEnum = z.enum(['urgent', 'high', 'medium', 'low', 'none'])
-
-/*
- * Identifier guard for single-id mutations (deletes, complete) whose handlers
- * otherwise only cast/typeof-check the id. Co-locates a Zod check with the write
- * so no caller can reach the DB with an empty/non-string id. (PROJ-205)
- */
-export const IdSchema = z.string().nonempty('id is required')
-
-/*
- * Task-type and task-status IDs come in two shapes: runtime-created ones use
- * crypto.randomUUID() (dashed UUID), while seeded defaults use 32-char hex
- * hashes (e.g. "ea3df70345804c3d26ebf139816cae8f"). Accept both so the seeded
- * Epic type / default statuses can actually be assigned to issues. See PROJ-69.
- *
- * PROJ-72 decision: keep the dual format (this schema) rather than migrating
- * seeded rows to real UUIDs. Normalizing would require rewriting seeded IDs
- * and every FK referencing them (issues.type_id/status_id) for a cosmetic
- * win; codifying the convention is cheap and the audited call sites
- * (issues.ts typeId/statusId) already use it correctly. Any *single-id*
- * field that can hold a task-type or task-status ID must use
- * TaxonomyIdSchema, never `.uuid()` directly. Deliberate exceptions:
- * comma-separated filter params (issues.ts statusIds/excludeTypeIds) stay
- * plain z.string() since they're split and passed straight to inArray() /
- * notInArray(), not validated as a single id shape.
- */
-export const TaxonomyIdSchema = z.union([z.uuid(), z.string().regex(/^[0-9a-f]{32}$/iu, 'Invalid id')])
-
-/*
- * Query-string booleans arrive as strings; MCP sends real JSON booleans. z.coerce.boolean()
- * makes the string "false" truthy (any non-empty string coerces to true), silently inverting
- * params like needsAudit=false. Parse the string forms explicitly instead. "" (bare ?flag with
- * no value) maps to false, matching Boolean("") under the old z.coerce.boolean() behavior.
- */
-export const BooleanQueryParam = z.union([
-  z.boolean(),
-  z.enum(['true', '1']).transform(() => true),
-  z.enum(['false', '0', '']).transform(() => false),
-])
-
-// --- Effect Schema shared primitives ---
+const MIN_NON_NEGATIVE_INT = 0
+const MIN_POSITIVE_INT = 1
 
 export const structInOrder = function structInOrder<const Entries extends FieldEntries<Schema.Top>>(
   entries: Entries,
@@ -69,6 +20,11 @@ export const RoleSchema = Schema.Literals(['owner', 'admin', 'member', 'viewer']
 export const StatusSchema = Schema.Literals(['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'])
 export const PrioritySchema = Schema.Literals(['urgent', 'high', 'medium', 'low', 'none'])
 
+/*
+ * Identifier guard for single-id mutations (deletes, complete) whose handlers
+ * otherwise only cast/typeof-check the id. Co-locates a Schema check with the write
+ * so no caller can reach the DB with an empty/non-string id. (PROJ-205)
+ */
 export const EntityIdSchema = Schema.String.check(Schema.isNonEmpty({ message: 'id is required' }))
 export const decodeEntityId = Schema.decodeUnknownResult(EntityIdSchema)
 export const UuidSchema = Schema.String.check(Schema.isUUID())
@@ -77,11 +33,19 @@ export const EmailSchema = Schema.String.check(
 )
 export const EMPTY_OBJECT_INPUT_SCHEMA = { type: 'object' } as const
 
+/*
+ * Task-type and task-status IDs come in two shapes: runtime-created ones use
+ * UUIDs, while seeded defaults use 32-char hex hashes. Accept both (PROJ-69 / PROJ-72).
+ */
 export const TaxonomyIdEffectSchema = Schema.Union([
   UuidSchema,
   Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/iu, { message: 'Invalid id' })),
 ])
 
+/*
+ * Query-string booleans arrive as strings; MCP sends real JSON booleans.
+ * Parse the string forms explicitly so "false" is never treated as truthy.
+ */
 export const BooleanQuerySchema = Schema.Union([Schema.Boolean, Schema.Literals(['true', '1', 'false', '0', ''])]).pipe(
   Schema.decodeTo(
     Schema.Boolean,
@@ -97,9 +61,6 @@ export const NumberQuerySchema = Schema.Union([Schema.Finite, Schema.FiniteFromS
 )
 
 export const IntQuerySchema = NumberQuerySchema.check(Schema.isInt())
-
-const MIN_NON_NEGATIVE_INT = 0
-const MIN_POSITIVE_INT = 1
 
 export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(MIN_NON_NEGATIVE_INT))
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(MIN_POSITIVE_INT))

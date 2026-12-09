@@ -35,6 +35,7 @@ const UpdateMemberRoleInput = Schema.Struct({
   role: RoleSchema.annotate({ description: 'New role to assign' }),
 })
 
+const decodeCreateWorkspace = Schema.decodeUnknownResult(CreateWorkspaceSchema)
 const decodeDeleteWorkspace = Schema.decodeUnknownResult(DeleteWorkspaceInput)
 const decodeRemoveMember = Schema.decodeUnknownResult(RemoveMemberInput)
 const decodeUpdateMemberRole = Schema.decodeUnknownResult(UpdateMemberRoleInput)
@@ -62,7 +63,10 @@ export const workspacesTools: MCPTool[] = [
     description:
       'Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields.',
     handler(input, ctx) {
-      return apiReply(ApiResults.apiCreateWorkspace, ctx.core.apiCreateWorkspace(ctx.actor, input))
+      return Effect.gen(function* () {
+        const parsed = yield* decodeEffectWith(decodeCreateWorkspace, input)
+        return yield* apiReply(ApiResults.apiCreateWorkspace, ctx.core.apiCreateWorkspace(ctx.actor, parsed))
+      })
     },
     inputSchema: Schema.toJsonSchemaDocument(CreateWorkspaceSchema).schema,
     name: 'create_workspace',

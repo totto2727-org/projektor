@@ -221,7 +221,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
 
     expect(toolError(await res.json())).toMatchObject({
       code: 'validation',
-      fields: { 'params.checkpointInterval': ['must be >= 1'] },
+      fields: { params: ['must be >= 1'] },
     })
   })
 

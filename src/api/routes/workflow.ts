@@ -17,7 +17,7 @@ export const workflowRoutes = [
     Effect.gen(function* () {
       /*
        * Normally a single string; a repeated `?ifVersion=` is passed through as an
-       * array so the service's Zod schema rejects it as an invalid type (400), the
+       * array so the service's schema rejects it as an invalid type (400), the
        * same as MCP's `ifVersion` failing to type-check as a string.
        */
       const ifVersion = workflowVersionParameter(httpContext.url.searchParams.getAll('ifVersion'))

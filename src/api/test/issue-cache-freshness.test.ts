@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from '@effect/vitest'
-import { z } from 'zod'
+import { Result, Schema } from 'effect'
 
 import { getIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
@@ -40,7 +40,7 @@ const issueRequests = function issueRequests(fixture: IssueFixture): IssueReques
 }
 
 // These tests make more calls per token than vite.config.ts's RATE_LIMIT_API_MAX.
-const issueRef = z.object({ project_key: z.string(), number: z.number() })
+const decodeIssueRef = Schema.decodeUnknownResult(Schema.Struct({ project_key: Schema.String, number: Schema.Finite }))
 
 const prevApiMax = env.RATE_LIMIT_API_MAX
 const raiseApiLimit = (): void => {
@@ -176,7 +176,7 @@ describe('covers PROJ-863: a cache hit stays cheap', () => {
       role: 'owner',
     }
     const issue = await runTestEffect(getIssue(ctx, { id: fixture.issueId }))
-    const { project_key, number } = issueRef.parse(issue)
+    const { project_key, number } = Result.getOrThrow(decodeIssueRef(issue))
     const orig = env.DB.prepare.bind(env.DB)
     const preparations = vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => orig(sql))
     await runTestEffect(getIssue(ctx, { ref: `${project_key}-${number}` }))

@@ -7,6 +7,7 @@ import {
   listAttachments,
   setAttachmentReviewStatus,
 } from '#api/services/files.ts'
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import {
   CreateLinkAttachmentMcpSchema,
   DeleteAttachmentSchema,
@@ -17,6 +18,8 @@ import {
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
 import type { MCPTool } from './types.ts'
+
+const decodeCreateLinkAttachmentMcp = Schema.decodeUnknownResult(CreateLinkAttachmentMcpSchema)
 
 /*
  * Binary upload and streamed download can't cross JSON-RPC, so those two operations
@@ -60,7 +63,10 @@ export const filesTools: MCPTool[] = [
     annotations: CREATE,
     description: 'Attach a wiki-page reference or an external URL to an issue or wiki page',
     handler(input, ctx) {
-      return createLinkAttachment(ctx, input)
+      return Effect.gen(function* () {
+        yield* decodeEffectWith(decodeCreateLinkAttachmentMcp, input)
+        return yield* createLinkAttachment(ctx, input)
+      })
     },
     inputSchema: Schema.toJsonSchemaDocument(CreateLinkAttachmentMcpSchema).schema,
     name: 'create_link_attachment',

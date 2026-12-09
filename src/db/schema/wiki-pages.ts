@@ -40,7 +40,7 @@ const wikiPagesColumns = {
   /*
    * PROJ-488 (R6): denormalized from optional YAML frontmatter parsed on write
    * (services/wiki-frontmatter.ts). `type`/`status` are freeform TEXT — the
-   * well-known enum values are enforced at the Zod layer, not a DB CHECK
+   * well-known enum values are enforced at the schema layer, not a DB CHECK
    * constraint, so this column never blocks a write the schema layer would allow.
    */
   type: text('type'),

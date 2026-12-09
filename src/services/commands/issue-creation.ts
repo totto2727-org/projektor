@@ -125,7 +125,10 @@ const resolveCreateTypeId = async function resolveCreateTypeId(
 
 type CreateIssueData = typeof CreateIssueSchema.Type
 
-const decodeCreateIssue = Schema.decodeUnknownResult(CreateIssueSchema, { onExcessProperty: 'error' })
+const decodeCreateIssue = Schema.decodeUnknownResult(CreateIssueSchema, {
+  errors: 'all',
+  onExcessProperty: 'error',
+})
 
 type IssueInsertValues = Readonly<{
   id: string

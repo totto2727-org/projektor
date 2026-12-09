@@ -4,7 +4,7 @@ import { SecureRandom } from 'effect/crypto'
 import { CorePublicError } from 'projektor/core-client'
 
 import { ConflictError, NotFoundError, ValidationError, isServiceError, validationIssues } from '#contracts/errors.ts'
-import type { ServiceError, ZodFlattenOutput } from '#contracts/errors.ts'
+import type { ServiceError, ValidationIssuesOutput } from '#contracts/errors.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -24,7 +24,7 @@ const ValidationIssues = Schema.Struct(validationIssueFields)
 
 const decodeValidationIssues = Schema.decodeUnknownResult(ValidationIssues)
 
-const readValidationIssues = (details: unknown): ZodFlattenOutput | undefined => {
+const readValidationIssues = (details: unknown): ValidationIssuesOutput | undefined => {
   const parsed = decodeValidationIssues(details)
   if (Result.isFailure(parsed)) {
     return undefined
@@ -85,10 +85,10 @@ const hasDetails = function hasDetails(details: Record<string, unknown> | undefi
 
 /*
  * Same bounded-summary treatment as NotFoundError/ConflictError's `details`, but for
- * ValidationError's Zod-flattened `issues` shape (formErrors + fieldErrors) instead of
+ * ValidationError's flattened `issues` shape (formErrors + fieldErrors) instead of
  * a flat details object.
  */
-const summarizeIssues = function summarizeIssues(issues: ZodFlattenOutput): string {
+const summarizeIssues = function summarizeIssues(issues: ValidationIssuesOutput): string {
   const parts: string[] = [
     ...(Array.isArrayNonEmpty(issues.formErrors)
       ? [truncate(issues.formErrors.join(', '), MAX_DETAIL_VALUE_CHARS)]
@@ -103,7 +103,7 @@ const summarizeIssues = function summarizeIssues(issues: ZodFlattenOutput): stri
 }
 
 /*
- * PROJ-508/PROJ-523: surface the Zod issue detail (formErrors/fieldErrors) via the
+ * PROJ-508/PROJ-523: surface the schema issue detail (formErrors/fieldErrors) via the
  * JSON-RPC 2.0 `error.data` member instead of dropping it. This covers ordinary
  * schema-validation failures and hand-thrown ValidationErrors alike (e.g.
  * patch_wiki_page's ambiguous-heading case), so an MCP agent can always read back
@@ -111,7 +111,7 @@ const summarizeIssues = function summarizeIssues(issues: ZodFlattenOutput): stri
  * folded into `message` — same fallback as NotFoundError/ConflictError below — for MCP
  * hosts that don't surface `data`.
  */
-const toMcpValidationError = function toMcpValidationError(issues: ZodFlattenOutput): {
+const toMcpValidationError = function toMcpValidationError(issues: ValidationIssuesOutput): {
   code: number
   message: string
   data?: unknown
@@ -264,7 +264,7 @@ const conflictHint = function conflictHint(message: string, details: Record<stri
   return "Someone else's change got there first. Re-read the current state and retry."
 }
 
-const validationToolError = (message: string, fields: ZodFlattenOutput['fieldErrors']): ToolErrorResult =>
+const validationToolError = (message: string, fields: ValidationIssuesOutput['fieldErrors']): ToolErrorResult =>
   toolErrorResult({
     code: 'validation',
     message,
@@ -273,6 +273,34 @@ const validationToolError = (message: string, fields: ZodFlattenOutput['fieldErr
       : undefined),
   })
 
+const missingRequiredFields = function missingRequiredFields(
+  fieldErrors: ValidationIssuesOutput['fieldErrors'],
+): string[] {
+  if (Predicate.isNullish(fieldErrors)) {
+    return []
+  }
+  const entries = Object.entries(fieldErrors)
+  if (
+    Array.isArrayNonEmpty(entries) &&
+    entries.every(([, messages]) => Array.isArrayNonEmpty(messages) && messages.every((msg) => msg === 'Missing key'))
+  ) {
+    return entries.map(([field]) => field)
+  }
+  return []
+}
+
+const validationMessage = function validationMessage(issues: ValidationIssuesOutput): string {
+  const { formErrors, fieldErrors } = issues
+  const missing = missingRequiredFields(fieldErrors)
+  if (Array.isArrayNonEmpty(formErrors)) {
+    return formErrors.join('; ')
+  }
+  if (Array.isArrayNonEmpty(missing)) {
+    return `Missing required argument(s): ${missing.join(', ')}`
+  }
+  return 'Invalid arguments'
+}
+
 /**
  * Convert a known validation failure into an MCP tool error result.
  *
@@ -280,9 +308,7 @@ const validationToolError = (message: string, fields: ZodFlattenOutput['fieldErr
  * @returns {ToolErrorResult} The validation error and available recovery details.
  */
 export const toValidationToolError = function toValidationToolError(err: ValidationError): ToolErrorResult {
-  const { formErrors, fieldErrors } = err.issues
-  const message = Array.isArrayNonEmpty(formErrors) ? formErrors.join('; ') : 'Invalid arguments'
-  return validationToolError(message, fieldErrors)
+  return validationToolError(validationMessage(err.issues), err.issues.fieldErrors)
 }
 
 const serviceToolError = function serviceToolError(
@@ -358,7 +384,7 @@ const coreToolError = function coreToolError(
   if (Predicate.isNullish(issues)) {
     return undefined
   }
-  return validationToolError(issues.formErrors.join('; ') || 'Invalid arguments', issues.fieldErrors)
+  return validationToolError(validationMessage(issues), issues.fieldErrors)
 }
 
 /**

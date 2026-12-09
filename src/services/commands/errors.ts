@@ -6,5 +6,5 @@ export {
   UnsupportedMediaTypeError,
   ValidationError,
   validationIssues,
-  type ZodFlattenOutput,
+  type ValidationIssuesOutput,
 } from '#contracts/errors.ts'

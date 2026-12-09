@@ -75,44 +75,6 @@ export const ISSUE_FIELD_NAMES = [
   'url',
 ] as const
 
-export const VIEW_FIELDS_PROPS = {
-  ...fieldsInOrder([
-    [
-      'view',
-      fieldsInOrder([
-        ['type', 'string'],
-        ['enum', ['summary', 'full']],
-        [
-          'description',
-          [
-            'summary = {ref,title,status,priority,type,parent?,assignee?,updated} per issue; ',
-            'full (default) = the compact detailed view.',
-          ].join(''),
-        ],
-      ]),
-    ],
-    [
-      'verbose',
-      fieldsInOrder([
-        ['type', 'boolean'],
-        ['description', 'Include normally-omitted empty/default/internal fields (default false)'],
-      ]),
-    ],
-    [
-      'fields',
-      fieldsInOrder([
-        ['type', ['array', 'string']],
-        ['items', { type: 'string' }],
-        [
-          'description',
-          'Return only these fields (array, or comma-separated string). Missing values are omitted; ' +
-            'present empty values, false, and zero are returned. Unknown names are rejected.',
-        ],
-      ]),
-    ],
-  ]),
-} as const
-
 const IssueFieldName = Schema.Literals(ISSUE_FIELD_NAMES)
 const StringArray = Schema.Array(Schema.String)
 const IssueFieldList = Schema.Array(IssueFieldName).check(Schema.isMaxLength(ISSUE_FIELD_NAMES.length))

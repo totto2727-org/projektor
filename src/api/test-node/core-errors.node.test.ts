@@ -1,7 +1,7 @@
 import { assert, describe, expect, test } from '@effect/vitest'
+import { Result, Schema } from 'effect'
 import { McpSchema } from 'effect/ai'
 import { HttpServerResponse } from 'effect/http'
-import { z } from 'zod'
 
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { toMcpError, toToolError } from '#api/mcp/error-adapter.ts'
@@ -10,17 +10,22 @@ import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import { coreFailure } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 
+const TitleSchema = Schema.Struct({ title: Schema.String })
+const decodeTitle = Schema.decodeUnknownResult(TitleSchema)
+const FailingTitleSchema = TitleSchema.check(Schema.makeFilter(() => 'Invalid issue setup'))
+const decodeFailingTitle = Schema.decodeUnknownResult(FailingTitleSchema)
+
 /** Exercise the public adapters with the validated native envelope's error type. */
 describe('core failures at public protocol boundaries', () => {
   test('preserves REST validation fields without serializing error diagnostics', async () => {
-    const parse = z.object({ title: z.string() }).safeParse({ title: 42 })
-    assert(!parse.success)
-    const error = publicDomainFailure(new ValidationError(z.flattenError(parse.error)))
+    const parse = decodeTitle({ title: 42 })
+    assert(Result.isFailure(parse))
+    const error = publicDomainFailure(ValidationError.fromSchemaError(parse.failure))
     const response = HttpServerResponse.toWeb(serviceErrToResponse(error))
 
     expect(response.status).toBe(HTTP_BAD_REQUEST)
     await expect(response.json()).resolves.toStrictEqual({
-      error: { fieldErrors: { title: ['Invalid input: expected string, received number'] }, formErrors: [] },
+      error: { fieldErrors: { title: ['Expected string'] }, formErrors: [] },
     })
   })
 
@@ -45,14 +50,9 @@ describe('core failures at public protocol boundaries', () => {
   })
 
   test('keeps form-only validation errors actionable over MCP without a field map', () => {
-    const parse = z
-      .object({ title: z.string() })
-      .refine(() => false, { message: 'Invalid issue setup' })
-      .safeParse({
-        title: 'Example',
-      })
-    assert(!parse.success)
-    const error = publicDomainFailure(new ValidationError(z.flattenError(parse.error)))
+    const parse = decodeFailingTitle({ title: 'Example' })
+    assert(Result.isFailure(parse))
+    const error = publicDomainFailure(ValidationError.fromSchemaError(parse.failure))
 
     expect(toMcpError(error, 'request-1')).toStrictEqual({
       code: McpSchema.INVALID_PARAMS_ERROR_CODE,

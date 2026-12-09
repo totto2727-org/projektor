@@ -8,6 +8,7 @@ import * as wiki from '#commands/wiki.ts'
 import { ApiError } from '#contracts/errors.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { omitUndefinedKeys } from '#contracts/inputs/common.ts'
 import { VersionedWikiDraftInputSchema, WikiDraftRevisionInputSchema, wikiRevisionAt } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
@@ -230,14 +231,14 @@ const mutationWikiCommandHandlers = function mutationWikiCommandHandlers<R>(
     webUpdateWikiPage: mutation('webUpdateWikiPage', Ok, wiki.updateWikiPage),
     webPublishWikiPage: mutation('webPublishWikiPage', Published, publishWikiPage),
     webSaveWikiDraft: mutation('webSaveWikiDraft', SavedDraft, (ctx, slug: string, input: unknown) => {
-      const parsed = decodeVersionedWikiDraft(input)
+      const parsed = decodeVersionedWikiDraft(omitUndefinedKeys(input))
       if (Result.isFailure(parsed)) {
         return Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.'))
       }
       return drafts.saveWikiDraft(ctx, slug, parsed.success)
     }),
     webDiscardWikiDraft: mutation('webDiscardWikiDraft', DraftRevision, (ctx, slug: string, input: unknown) => {
-      const parsed = decodeWikiDraftRevision(input)
+      const parsed = decodeWikiDraftRevision(omitUndefinedKeys(input))
       if (Result.isFailure(parsed)) {
         return Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.'))
       }
