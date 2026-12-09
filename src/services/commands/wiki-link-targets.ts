@@ -1,13 +1,12 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import type { SQL } from 'drizzle-orm'
-import { String, Array, Iterable, Predicate } from 'effect'
+import { Array, Iterable, Predicate, String } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { safeDecodeURIComponent } from '#contracts/urls.ts'
-import { schema } from '#db'
-import type { drizzle } from '#db'
 
+import resolveWikiRedirectSlugTargetsQuery from './sql/resolve-wiki-redirect-slug-targets.sql'
+import resolveWikiSlugTargetsQuery from './sql/resolve-wiki-slug-targets.sql'
+import resolveWikiTitleTargetsQuery from './sql/resolve-wiki-title-targets.sql'
 import type { ServiceCtx } from './types.ts'
 
 const SORT_BEFORE = -1
@@ -20,31 +19,13 @@ const comparePageIds = (left: { id: string }, right: { id: string }): number => 
   }
   return left.id > right.id ? SORT_AFTER : SORT_EQUAL
 }
-type Orm = ReturnType<typeof drizzle<typeof schema>>
 
-/*
- * Mirrors apps/web/src/utils/markdown.ts's resolveWikilinks regex — same link syntax
- * rules, server-side.
- */
 const WIKILINK_RE = /\[\[(?<title>[^\]|]+?)(?:\|[^\]]+?)?\]\]/gu
-/*
- * Markdown link syntax `[label](url)` — used to catch same-workspace wiki URLs
- * (`/wiki/:slug`, `/wiki?slug=...`, or the relative `?slug=...` form markdown.ts emits
- * for already-resolved wikilinks).
- */
 const MD_LINK_RE = /\[[^\]]*\]\((?<url>[^)\s]+)\)/gu
 
 type ParsedLinkTarget = { kind: 'title'; title: string } | { kind: 'slug'; slug: string }
 
 const extractWikiSlugFromUrl = function extractWikiSlugFromUrl(url: string): string | undefined {
-  /*
-   * Only relative, path-rooted URLs are treated as same-workspace links. An absolute
-   * URL (http://, https://, //host/...) is never resolved here — we have no reliable
-   * request origin at parse time to compare it against, so treating "strip whatever
-   * origin is present" as "same workspace" would wrongly index links to other hosts
-   * as same-workspace links (even a same-origin absolute URL is written as relative
-   * by the app, so this doesn't lose any real link).
-   */
   if (/^(?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\//u.test(url)) {
     return undefined
   }
@@ -53,12 +34,6 @@ const extractWikiSlugFromUrl = function extractWikiSlugFromUrl(url: string): str
   if (Predicate.isNullish(raw) || String.isEmpty(raw)) {
     return raw
   }
-  /*
-   * PROJ-510: a malformed percent-escape makes decodeURIComponent throw. This runs
-   * mid-reindex, after the content write and the old wiki_links delete have already
-   * committed, so an uncaught throw leaves the page's links wiped. An undecodable
-   * URL is treated as "not a wiki link" rather than propagating.
-   */
   return safeDecodeURIComponent(raw)
 }
 
@@ -79,32 +54,12 @@ export const parseWikiLinkTargets = function parseWikiLinkTargets(content: strin
   return targets
 }
 
-/*
- * PROJ-814/PROJ-818: the single place that decides whether a raw link target's text
- * matches a page's title. PROJ-818 will change this fold (e.g. Unicode-aware
- * normalization) — every title comparison in this file, both initial resolution and
- * lifecycle re-resolution below, routes through here so that ticket only has to touch
- * this one function.
- *
- * PROJ-818: NFC-normalise then lowercase in JS. SQLite's lower() only folds ASCII, so
- * titles are compared through the stored folds (wiki_pages.title_fold,
- * wiki_links.target_fold), which are always computed here — never with SQL lower().
- */
 export const foldWikiTitle = function foldWikiTitle(value: string): string {
   return value.normalize('NFC').toLowerCase()
 }
 
 const HEAL_BATCH = 200
 
-/**
- * PROJ-818: fill NULL title/target folds left by migration 0063 (it only backfills
- * ASCII-only values, which SQL lower() folds exactly). Bounded per call and a no-op
- * once a workspace is healed (partial indexes on `fold IS NULL` keep the check cheap).
- * Called before title resolution and by backfill_wiki_links.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @returns {Promise<number>} The number of page or link records repaired in this call.
- */
 export const healTitleFolds = async function healTitleFolds(ctx: ServiceCtx): Promise<number> {
   const [pages, links] = await Promise.all([
     ctx.db
@@ -134,12 +89,8 @@ export const healTitleFolds = async function healTitleFolds(ctx: ServiceCtx): Pr
   return statements.length
 }
 
-// A JSON array keeps membership checks within D1's bind limit regardless of the number of link targets.
-export const linkTargetSet = (values: string[]): SQL => sql`(SELECT value FROM json_each(${JSON.stringify(values)}))`
-
-// Live pages with equal folded titles resolve to the oldest page, breaking ties by ID.
 const resolveTitleTargets = async function resolveTitleTargets(
-  orm: Orm,
+  db: D1Database,
   workspaceId: string,
   titles: string[],
 ): Promise<Map<string, string>> {
@@ -149,27 +100,13 @@ const resolveTitleTargets = async function resolveTitleTargets(
   }
   const lowered = [...new Set(titles.map((title) => foldWikiTitle(title)))]
   const wanted = new Set(lowered)
-  const columns = {
-    id: schema.wikiPages.id,
-    title: schema.wikiPages.title,
-    titleFold: schema.wikiPages.titleFold,
-    createdAt: schema.wikiPages.createdAt,
-  }
-  const live = and(eq(schema.wikiPages.workspaceId, workspaceId), isNull(schema.wikiPages.deletedAt))
-  const matching = inArray(schema.wikiPages.titleFold, linkTargetSet(lowered))
-  const legacy = orm
-    .select(columns)
-    .from(schema.wikiPages)
-    .where(and(live, isNull(schema.wikiPages.titleFold)))
-  const rows = await orm.select(columns).from(schema.wikiPages).where(and(live, matching)).unionAll(legacy)
-  // SQLite can only lowercase ASCII; compare unhealed legacy titles with the same JS fold used on write.
+  const rows = await resolveWikiTitleTargetsQuery.run(db, {
+    foldedTitlesJson: JSON.stringify(lowered),
+    workspaceId,
+  })
   const candidates = rows
     .filter((row) => Predicate.isNotNullish(row.titleFold) || wanted.has(foldWikiTitle(row.title)))
     .toSorted((left, right) => left.createdAt - right.createdAt || comparePageIds(left, right))
-  /*
-   * Duplicate titles: the oldest page wins (created_at, then id) — the same order the
-   * set-based lifecycle statements use, so both paths agree.
-   */
   Iterable.forEach(candidates, (row) => {
     const key = foldWikiTitle(row.title)
     if (!byLower.has(key)) {
@@ -179,9 +116,8 @@ const resolveTitleTargets = async function resolveTitleTargets(
   return byLower
 }
 
-// Resolve live slugs first, then join only the misses to their live redirect targets.
 const resolveSlugTargets = async function resolveSlugTargets(
-  orm: Orm,
+  db: D1Database,
   workspaceId: string,
   slugs: string[],
 ): Promise<Map<string, { id: string; title: string }>> {
@@ -191,43 +127,23 @@ const resolveSlugTargets = async function resolveSlugTargets(
     return bySlug
   }
 
-  const directSlugs = linkTargetSet(unique)
-  const direct = await orm
-    .select({
-      id: schema.wikiPages.id,
-      title: schema.wikiPages.title,
-      slug: schema.wikiPages.slug,
-    })
-    .from(schema.wikiPages)
-    .where(
-      and(
-        eq(schema.wikiPages.workspaceId, workspaceId),
-        inArray(schema.wikiPages.slug, directSlugs),
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
+  const direct = await resolveWikiSlugTargetsQuery.run(db, {
+    slugsJson: JSON.stringify(unique),
+    workspaceId,
+  })
   Iterable.forEach(direct, (row) => {
     bySlug.set(row.slug, { id: row.id, title: row.title })
   })
 
-  // PROJ-483 redirects: an old slug still resolves to its page.
   const missing = unique.filter((slug) => !bySlug.has(slug))
   if (Array.isArrayEmpty(missing)) {
     return bySlug
   }
-  const oldSlugs = linkTargetSet(missing)
-  const redirects = await orm
-    .select({ oldSlug: schema.wikiRedirects.oldSlug, id: schema.wikiPages.id, title: schema.wikiPages.title })
-    .from(schema.wikiRedirects)
-    .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiRedirects.pageId))
-    .where(
-      and(
-        eq(schema.wikiRedirects.workspaceId, workspaceId),
-        eq(schema.wikiPages.workspaceId, workspaceId),
-        inArray(schema.wikiRedirects.oldSlug, oldSlugs),
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
+  const redirects = await resolveWikiRedirectSlugTargetsQuery.run(db, {
+    pageWorkspaceId: workspaceId,
+    redirectWorkspaceId: workspaceId,
+    slugsJson: JSON.stringify(missing),
+  })
   Iterable.forEach(redirects, (row) => {
     bySlug.set(row.oldSlug, { id: row.id, title: row.title })
   })
@@ -241,22 +157,11 @@ interface ResolvedLink {
   targetKind: 'title' | 'slug'
 }
 
-/*
- * Turns one page's parsed targets into its resolved wiki_links rows using ALREADY-FETCHED
- * title/slug lookup maps — no I/O. Split out from resolveLinkTargets so PROJ-815's
- * backfill can resolve every page in a chunk from ONE shared pair of maps (one
- * resolveTitleTargets + one resolveSlugTargets call for the whole chunk) instead of a
- * pair per page.
- */
 const resolveTargetsFromMaps = function resolveTargetsFromMaps(
   targets: ParsedLinkTarget[],
   titleMatches: ReadonlyMap<string, string>,
   slugMatches: ReadonlyMap<string, { id: string; title: string }>,
 ): ResolvedLink[] {
-  /*
-   * Dedupe by resolved page id (or the raw unresolved key) so a page linking to the
-   * same target multiple times only gets one wiki_links row.
-   */
   const resolved = new Map<string, ResolvedLink>()
   Iterable.forEach(targets, (target) => {
     if (target.kind === 'title') {
@@ -287,18 +192,18 @@ const resolveTargetsFromMaps = function resolveTargetsFromMaps(
 }
 
 const resolveLinkTargets = async function resolveLinkTargets(
-  orm: Orm,
+  db: D1Database,
   workspaceId: string,
   targets: ParsedLinkTarget[],
 ): Promise<ResolvedLink[]> {
   const [titleMatches, slugMatches] = await Promise.all([
     resolveTitleTargets(
-      orm,
+      db,
       workspaceId,
       targets.filter((target) => target.kind === 'title').map((target) => target.title),
     ),
     resolveSlugTargets(
-      orm,
+      db,
       workspaceId,
       targets.filter((target) => target.kind === 'slug').map((target) => target.slug),
     ),
@@ -306,26 +211,20 @@ const resolveLinkTargets = async function resolveLinkTargets(
   return resolveTargetsFromMaps(targets, titleMatches, slugMatches)
 }
 
-/*
- * PROJ-815: resolves link targets for MANY pages' content with exactly one
- * resolveTitleTargets + one resolveSlugTargets call covering the union of every page's
- * targets — not one pair per page — then fans the shared maps back out per page in
- * memory. Query count for the whole batch stays flat as the page count grows.
- */
 export const resolveLinkTargetsForPages = async function resolveLinkTargetsForPages(
-  orm: Orm,
+  db: D1Database,
   workspaceId: string,
   pages: { id: string; targets: ParsedLinkTarget[] }[],
 ): Promise<Map<string, ResolvedLink[]>> {
   const allTargets = pages.flatMap((page) => page.targets)
   const [titleMatches, slugMatches] = await Promise.all([
     resolveTitleTargets(
-      orm,
+      db,
       workspaceId,
       allTargets.filter((target) => target.kind === 'title').map((target) => target.title),
     ),
     resolveSlugTargets(
-      orm,
+      db,
       workspaceId,
       allTargets.filter((target) => target.kind === 'slug').map((target) => target.slug),
     ),
@@ -337,20 +236,9 @@ export const resolveLinkTargetsForPages = async function resolveLinkTargetsForPa
   return byPage
 }
 
-/*
- * D1 caps bound params at 100; each row binds 9 params (id, workspaceId, sourcePageId,
- * targetPageId, targetTitle, targetFold, targetText, targetKind, createdAt) — unlike
- * services/sql.ts#inChunks (calibrated for single-param-per-item IN-list queries, not
- * multi-column inserts).
- */
-// 9 columns × 11 = 99 bound params (D1 cap: 100)
+// 9 columns x 11 = 99 bound params (D1 cap: 100)
 const LINK_INSERT_CHUNK_SIZE = 11
 
-/*
- * The write half of buildWikiLinksReindexStatements, split out so PROJ-815's backfill can
- * build every page's statements from a resolution already computed for the whole chunk
- * (resolveLinkTargetsForPages) instead of re-resolving per page.
- */
 export const buildLinkWriteStatements = function buildLinkWriteStatements(
   ctx: ServiceCtx,
   sourcePageId: string,
@@ -397,27 +285,12 @@ export const buildLinkWriteStatements = function buildLinkWriteStatements(
   return [deleteStatement, ...inserts]
 }
 
-/**
- * Builds (without executing) the DELETE + chunked re-INSERT statements that recompute a
- * page's outgoing wiki_links rows from its current content. The caller folds these statements into the same
- * db.batch() as the page's content write, revision insert, and FTS reindex (PROJ-511).
- * All resolution (parsing + the resolveLinkTargets reads) happens BEFORE this returns, so
- * by the time these statements exist there is nothing left to throw between them and the
- * delete — the whole write becomes one atomic D1 batch when passed to ctx.db.batch().
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {Orm} orm The Drizzle connection for resolving links.
- * @param {{ id: string, content: string }} source The source page ID and Markdown content.
- * @returns {Promise<D1PreparedStatement[]>} The bound delete and insertion statements in execution order.
- */
 export const buildWikiLinksReindexStatements = async function buildWikiLinksReindexStatements(
   ctx: ServiceCtx,
-  orm: Orm,
   source: { id: string; content: string },
 ): Promise<D1PreparedStatement[]> {
   const targets = parseWikiLinkTargets(source.content)
-  // PROJ-818: title matching reads the stored folds — heal any NULLs first.
   await healTitleFolds(ctx)
-  const resolved = Array.isArrayNonEmpty(targets) ? await resolveLinkTargets(orm, ctx.workspaceId, targets) : []
+  const resolved = Array.isArrayNonEmpty(targets) ? await resolveLinkTargets(ctx.db, ctx.workspaceId, targets) : []
   return buildLinkWriteStatements(ctx, source.id, resolved)
 }

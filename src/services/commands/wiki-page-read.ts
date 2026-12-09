@@ -1,4 +1,3 @@
-import { and, eq, isNull } from 'drizzle-orm'
 import { Array, Effect, Iterable, Predicate, Schema, String, identity } from 'effect'
 
 import { decodeEffectWith, decodeOptionalEffectWith } from '#contracts/inputs/common.ts'
@@ -15,7 +14,6 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
 import type { WikiFreshness } from '#contracts/wiki-freshness.ts'
-import { drizzle, schema } from '#db'
 import type { SqlPredicate } from '#db/reylo.ts'
 import * as wikiData from '#services/wiki.ts'
 
@@ -26,8 +24,7 @@ import type { ServiceCtx } from './types.ts'
 import { wikiRowFreshness } from './wiki-freshness.ts'
 import { backlinksForResolvedPage } from './wiki-links.ts'
 import type { WikiBacklink } from './wiki-links.ts'
-import { idFirst, idOrSlugMatch } from './wiki-lookup.ts'
-import { assertWikiPageVisible, resolvePageByIdOrSlug, resolveWikiPageByRedirect } from './wiki-page-resolve.ts'
+import { assertWikiPageVisible, findPageByIdOrSlug, resolvePageByIdOrSlug } from './wiki-page-resolve.ts'
 
 const { buildUnifiedDiff } = wikiData
 
@@ -62,7 +59,7 @@ type WikiTemplateItem = Effect.Success<ReturnType<typeof wikiData.listWikiTempla
 type WikiRevisionList = Effect.Success<ReturnType<typeof wikiData.listWikiRevisions>>
 
 type WikiRevisionRead = NonNullable<Effect.Success<ReturnType<typeof wikiData.getWikiRevision>>>
-// The app composes its authorization policy, including workspace-level pages.
+
 export const wikiReadVisibility = function wikiReadVisibility(ctx: ServiceCtx): SqlPredicate | undefined {
   return visibleProjectOrWorkspacePredicate(ctx, 'wiki_pages.project_id')
 }
@@ -140,59 +137,26 @@ export const readWikiPage = Effect.fn('getWikiPage')(function* (
   if (!page) {
     return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
-  yield* Effect.promise(async () => assertWikiPageVisible(ctx, page.project_id))
+  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.project_id) })
   return {
     ...page,
-    /*
-     * PROJ-809: the revision pointer for exactly this content — the value to send back
-     * in baseRevision. Read with the page, so a save that lands between a caller's
-     * read and a separate list_wiki_revisions call can't hand them a newer base.
-     */
     ...fieldsInOrder([
       ['revisionId', yield* wikiData.getLatestWikiRevisionId(ctx.db, ctx.workspaceId, page.id)],
       ['url', wikiPagePath(page.slug)],
-      // PROJ-489 (R7): computed/derived, not a stored column — surfaced for the page header.
       ['freshness', wikiRowFreshness(page)],
     ]),
   }
 })
 
-/*
- * PROJ-485: "what links here" — pages that link to `slugOrId` via a resolved wiki_links
- * row. Resolves the target the same way getWikiPage does (live slug/id, then redirect
- * fallback) and enforces the same visibility check before exposing anything.
- */
 export const getWikiBacklinks = Effect.fn('getWikiBacklinks')(function* (
   ctx: ServiceCtx,
   slugOrId: string,
 ): Effect.fn.Return<WikiBacklink[], unknown> {
-  const orm = drizzle(ctx.db, { schema })
-  const direct = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .select({ id: schema.wikiPages.id, project_id: schema.wikiPages.projectId })
-        .from(schema.wikiPages)
-        .where(
-          and(
-            idOrSlugMatch(slugOrId),
-            eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-            isNull(schema.wikiPages.deletedAt),
-          ),
-        )
-        .orderBy(idFirst(slugOrId))
-        .get(),
-  })
-  const page =
-    direct ??
-    (yield* Effect.tryPromise({
-      catch: identity,
-      try: async () => resolveWikiPageByRedirect(orm, ctx.workspaceId, slugOrId),
-    }))
+  const page = yield* Effect.promise(async () => findPageByIdOrSlug(ctx.db, slugOrId, ctx.workspaceId))
   if (!page) {
     return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
-  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.project_id) })
+  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.projectId) })
   return yield* Effect.tryPromise({ catch: identity, try: async () => backlinksForResolvedPage(ctx, { id: page.id }) })
 })
 
@@ -203,7 +167,6 @@ export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
   const data = yield* decodeOptionalEffectWith(decodeListStaleWikiPages, input)
   const { projectId, includeWorkspacePages } = data
 
-  // PROJ-311: same as searchWiki — querying a project the caller can't see returns nothing.
   const restrictedProject = restrictedWikiProject(projectId, includeWorkspacePages)
   if (
     Predicate.isNotNullish(restrictedProject) &&
@@ -221,11 +184,6 @@ export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
   return rows.map((row) => Object.assign(withWikiPageUrl(row), { freshness: wikiRowFreshness(row, now) }))
 })
 
-/*
- * PROJ-491 (R9): the template picker — pages carrying frontmatter `template: true`,
- * visible to the caller. Deliberately not filtered by the search/staleness exclusion
- * above (this IS the discovery path templates are meant to be found through).
- */
 export const listWikiTemplates = Effect.fn('listWikiTemplates')(function* (
   ctx: ServiceCtx,
   input?: unknown,
@@ -233,10 +191,6 @@ export const listWikiTemplates = Effect.fn('listWikiTemplates')(function* (
   const data = yield* decodeOptionalEffectWith(decodeListWikiTemplates, input)
   const { projectId } = data
 
-  /*
-   * PROJ-311: same as searchWiki/listStaleWikiPages — a project the caller can't
-   * see returns nothing.
-   */
   if (
     Predicate.isNotNullish(projectId) &&
     String.isNonEmpty(projectId) &&
@@ -302,41 +256,31 @@ const readPageRevision = Effect.fn('readPageRevision')(function* (
   return revision
 })
 
-/*
- * PROJ-509: resolves via resolvePageByIdOrSlug (id-or-slug + redirect fallback) so a
- * renamed page's old slug still resolves here, matching getWikiPage/updateWikiPage/
- * getWikiBacklinks instead of 404ing on the exact reference PROJ-484's optimistic-
- * locking workflow tells agents to fetch.
- */
 export const listWikiRevisions = Effect.fn('listWikiRevisions')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
 ): Effect.fn.Return<WikiRevisionList, unknown> {
-  const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
-  yield* Effect.promise(async () => assertWikiPageVisible(ctx, page.projectId))
+  const page = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId),
+  })
+  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.projectId) })
   return yield* wikiData.listWikiRevisions(ctx.db, ctx.workspaceId, page.id)
 })
 
-// PROJ-509: same id-or-slug + redirect resolution as listWikiRevisions above.
 export const getWikiRevision = Effect.fn('getWikiRevision')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   revisionId: string,
 ): Effect.fn.Return<WikiRevisionRead, unknown> {
-  const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
-  yield* Effect.promise(async () => assertWikiPageVisible(ctx, page.projectId))
+  const page = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId),
+  })
+  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.projectId) })
   return yield* readPageRevision(ctx, page.id, revisionId)
 })
 
-/*
- * PROJ-492 (R10): server-side unified diff between one revision (`revisionId`) and either
- * another revision or the page's current content (`against`, defaulting to "current").
- * Reuses buildUnifiedDiff (PROJ-484) — same format as update_wiki_page/patch_wiki_page's
- * conflict responses, so the UI/agent can render both with one diff renderer. Each
- * revision's own `content` column already IS the snapshot at that point in time (unlike
- * resolveBaseContent's off-by-one lookahead, which exists only to answer "what did the
- * caller actually have"), so both sides are read directly with no shifting.
- */
 // oxlint-disable-next-line eslint/max-params -- The public RPC supplies context, page identity, revision identity, and diff options separately.
 export const getWikiRevisionDiff = Effect.fn('getWikiRevisionDiff')(function* (
   ctx: ServiceCtx,
@@ -346,8 +290,11 @@ export const getWikiRevisionDiff = Effect.fn('getWikiRevisionDiff')(function* (
 ): Effect.fn.Return<{ from: string; to: string; diff: string }, unknown> {
   const { against } = yield* decodeOptionalEffectWith(decodeWikiRevisionDiff, input)
 
-  const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
-  yield* Effect.promise(async () => assertWikiPageVisible(ctx, page.projectId))
+  const page = yield* Effect.tryPromise({
+    catch: identity,
+    try: async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId),
+  })
+  yield* Effect.tryPromise({ catch: identity, try: async () => assertWikiPageVisible(ctx, page.projectId) })
   const fromRevision = yield* readPageRevision(ctx, page.id, revisionId)
   const target = against === 'current' ? page : yield* readPageRevision(ctx, page.id, against)
 

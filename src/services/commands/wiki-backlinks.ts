@@ -13,7 +13,6 @@ import {
 } from './access.ts'
 import listBacklinksForPageSql from './sql/list-backlinks-for-page.sql'
 import type { ServiceCtx } from './types.ts'
-import { linkTargetSet } from './wiki-link-index.ts'
 
 const NO_BACKLINK_SOURCES = 0
 const MISSING_SNIPPET_MATCH = -1
@@ -27,7 +26,7 @@ export const countBacklinkSources = async function countBacklinkSources(
     return NO_BACKLINK_SOURCES
   }
   const visibleSource = visibleProjectOrWorkspacePredicate(ctx, 'wiki_pages.project_id')
-  const targetsJson = JSON.stringify(linkTargetSet(pageIds))
+  const targetsJson = JSON.stringify(pageIds)
   const clauses = [
     'wiki_links.workspace_id = ?',
     'wiki_links.target_page_id IN (SELECT value FROM json_each(?))',

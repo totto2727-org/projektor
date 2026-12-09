@@ -1,4 +1,3 @@
-import { and, eq, inArray } from 'drizzle-orm'
 import { Array, Effect, Predicate, Result, Schema } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 
@@ -10,19 +9,12 @@ import {
 } from '#contracts/inputs/wiki.ts'
 import type { PageRevision } from '#contracts/inputs/wiki.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-/*
- * PROJ-495 (R13): server-side per-user drafts, replacing the PROJ-227 localStorage
- * autosave so an in-progress edit survives a device switch.
- *
- * Page resolution lives in wiki-draft-target.ts. Wiki deletion uses the cleanup
- * command in this module, so the draft lookup stays independent of Wiki commands.
- */
-import { drizzle, schema } from '#db'
 import { getWikiDraft as getStoredWikiDraft } from '#services/wiki.ts'
 import type { WikiDraft } from '#services/wiki.ts'
 
 import { ConflictError } from './errors.ts'
-import { inChunks } from './sql.ts'
+import deleteWikiDraftHeadsForPagesQuery from './sql/delete-wiki-draft-heads-for-pages.sql'
+import deleteWikiDraftsForPagesQuery from './sql/delete-wiki-drafts-for-pages.sql'
 import type { ServiceCtx } from './types.ts'
 import { requireAdvanced } from './wiki-draft-head.ts'
 import { resolveDraftTarget } from './wiki-draft-target.ts'
@@ -81,10 +73,6 @@ const advanceHead = function advanceHead(
 ): D1PreparedStatement {
   const key = [ctx.workspaceId, ctx.userId, pageId]
   if (Predicate.isNullish(expected)) {
-    /*
-     * Existing REST/MCP callers remain last-write-wins, but invalidate any older
-     * versioned browser request rather than bypassing the head.
-     */
     return ctx.db
       .prepare(`INSERT INTO wiki_draft_heads(workspace_id,user_id,page_id,revision) VALUES (?,?,?,?)
       ON CONFLICT(workspace_id,user_id,page_id) DO UPDATE SET revision = excluded.revision RETURNING revision`)
@@ -185,10 +173,6 @@ export const discardWikiDraft = Effect.fn('discardWikiDraft')(function* (
   return yield* discardResolvedDraft(ctx, page.id, expected)
 }, Effect.uninterruptible)
 
-/*
- * Publication invalidates older writers first, without deleting recoverable text
- * if the page update fails. A newly accepted draft must survive its later cleanup.
- */
 export const beginWikiDraftPublish = Effect.fn('beginWikiDraftPublish')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
@@ -220,17 +204,9 @@ export const finishWikiDraftPublish = Effect.fn('finishWikiDraftPublish')(functi
   if (!(result.failure instanceof ConflictError)) {
     return yield* Effect.fail(result.failure)
   }
-  // Another editor advanced the head after publication. Preserve that editor's draft.
   return { ok: true }
 }, Effect.uninterruptible)
 
-/*
- * PROJ-495: app-level mirror of wiki_drafts.page_id's ON DELETE CASCADE, called from
- * services/wiki.ts#purgeExpiredWikiPages (PROJ-496: draft cleanup moved from delete
- * time to purge time) — same belt-and-braces precedent as
- * wiki-watchers.ts#deleteWikiWatchersForPages (PROJ-407: D1 doesn't guarantee FK
- * enforcement on every connection).
- */
 export const deleteWikiDraftsForPages = async function deleteWikiDraftsForPages(
   ctx: ServiceCtx,
   pageIds: string[],
@@ -238,14 +214,7 @@ export const deleteWikiDraftsForPages = async function deleteWikiDraftsForPages(
   if (Array.isArrayEmpty(pageIds)) {
     return
   }
-  const orm = drizzle(ctx.db, { schema })
-  await inChunks(pageIds, async (chunk) => {
-    await orm
-      .delete(schema.wikiDrafts)
-      .where(and(eq(schema.wikiDrafts.workspaceId, ctx.workspaceId), inArray(schema.wikiDrafts.pageId, chunk)))
-    await orm
-      .delete(schema.wikiDraftHeads)
-      .where(and(eq(schema.wikiDraftHeads.workspaceId, ctx.workspaceId), inArray(schema.wikiDraftHeads.pageId, chunk)))
-    return []
-  })
+  const pageIdsJson = JSON.stringify(pageIds)
+  await deleteWikiDraftsForPagesQuery.run(ctx.db, { pageIdsJson, workspaceId: ctx.workspaceId })
+  await deleteWikiDraftHeadsForPagesQuery.run(ctx.db, { pageIdsJson, workspaceId: ctx.workspaceId })
 }
