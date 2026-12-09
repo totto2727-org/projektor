@@ -1,0 +1,30 @@
+INSERT INTO attachments (
+  id,
+  workspace_id,
+  kind,
+  r2_key,
+  filename,
+  content_type,
+  size,
+  url,
+  linked_wiki_page_id,
+  entity_type,
+  entity_id,
+  created_by_id,
+  created_at
+)
+VALUES (
+  :id,
+  :workspaceId,
+  :kind,
+  :r2Key,
+  :filename,
+  :contentType,
+  :size,
+  :url,
+  :linkedWikiPageId,
+  :entityType,
+  :entityId,
+  :createdById,
+  :createdAt
+);

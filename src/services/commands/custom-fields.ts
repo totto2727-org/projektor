@@ -1,19 +1,25 @@
-import { and, eq, isNull, sql } from 'drizzle-orm'
-import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Array, Effect, Iterable, Predicate, Schema, String, identity } from 'effect'
+import { Array, Effect, Iterable, Predicate, Schema, String } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 
 import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
 import { CreateCustomFieldDefSchema, UpdateCustomFieldDefSchema } from '#contracts/inputs/custom-fields.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds, parseDateMilliseconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { SQL_NULL, buildUpdateSet, d1Commands, sqlNullable } from '#db/reylo.ts'
+import type { D1CommandRunner } from '#db/reylo.ts'
 import * as fieldQueries from '#services/custom-fields.ts'
 
 import { visibleProjectFilter } from './access.ts'
 import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
+import countWorkspaceCustomFieldsQuery from './sql/count-workspace-custom-fields.sql'
+import deleteCustomFieldDefQuery from './sql/delete-custom-field-def.sql'
+import findCustomFieldByProjectKeyQuery from './sql/find-custom-field-by-project-key.sql'
+import findCustomFieldByWorkspaceKeyQuery from './sql/find-custom-field-by-workspace-key.sql'
+import findCustomFieldDefQuery from './sql/find-custom-field-def.sql'
+import findCustomFieldUsageQuery from './sql/find-custom-field-usage.sql'
+import insertCustomFieldDefQuery from './sql/insert-custom-field-def.sql'
+import listWorkspaceCustomFieldDefsQuery from './sql/list-workspace-custom-field-defs.sql'
 import type { ServiceCtx } from './types.ts'
 
 export const listCustomFieldDefs = function listCustomFieldDefs(
@@ -40,48 +46,35 @@ const assertOptionsAllowedForType = function assertOptionsAllowedForType(
   }
 }
 
-const assertCustomFieldKeyAvailable = async function assertCustomFieldKeyAvailable(
-  orm: ReturnType<typeof drizzle>,
+const assertCustomFieldKeyAvailable = Effect.fn('assertCustomFieldKeyAvailable')(function* (
+  commands: D1CommandRunner,
   workspaceId: string,
   { projectId, key }: Pick<typeof CreateCustomFieldDefSchema.Type, 'projectId' | 'key'>,
-): Promise<void> {
-  const projCondition =
+): Effect.fn.Return<void, ConflictError> {
+  const existing =
     Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)
-      ? eq(schema.customFieldDefinitions.projectId, projectId)
-      : isNull(schema.customFieldDefinitions.projectId)
-
-  const existing = await orm
-    .select({ id: schema.customFieldDefinitions.id })
-    .from(schema.customFieldDefinitions)
-    .where(
-      and(
-        eq(schema.customFieldDefinitions.workspaceId, workspaceId),
-        projCondition,
-        eq(schema.customFieldDefinitions.key, key),
-      ),
-    )
-    .get()
+      ? yield* commands.run(findCustomFieldByProjectKeyQuery, { key, projectId, workspaceId })
+      : yield* commands.run(findCustomFieldByWorkspaceKeyQuery, { key, workspaceId })
   if (existing) {
-    throw new ConflictError(`Custom field key '${key}' already exists`)
+    yield* Effect.fail(new ConflictError(`Custom field key '${key}' already exists`))
   }
-}
+})
 
 const MAX_WORKSPACE_FIELD_DEFINITIONS = 50
 
-const assertCustomFieldDefLimitNotReached = async function assertCustomFieldDefLimitNotReached(
-  orm: ReturnType<typeof drizzle>,
+const assertCustomFieldDefLimitNotReached = Effect.fn('assertCustomFieldDefLimitNotReached')(function* (
+  commands: D1CommandRunner,
   workspaceId: string,
-): Promise<void> {
-  const count = await orm.$count(
-    schema.customFieldDefinitions,
-    eq(schema.customFieldDefinitions.workspaceId, workspaceId),
-  )
+): Effect.fn.Return<void, ValidationError> {
+  const { count } = yield* commands.run(countWorkspaceCustomFieldsQuery, { workspaceId })
   if (count >= MAX_WORKSPACE_FIELD_DEFINITIONS) {
-    throw new ValidationError(
-      validationIssues([`Maximum of ${MAX_WORKSPACE_FIELD_DEFINITIONS} custom field definitions per workspace`]),
+    yield* Effect.fail(
+      new ValidationError(
+        validationIssues([`Maximum of ${MAX_WORKSPACE_FIELD_DEFINITIONS} custom field definitions per workspace`]),
+      ),
     )
   }
-}
+})
 
 interface CreatedCustomField {
   id: string
@@ -99,60 +92,32 @@ export const createCustomFieldDef = Effect.fn('createCustomFieldDef')(function* 
   raw: unknown,
 ): Effect.fn.Return<CreatedCustomField, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
   const data = yield* decodeEffectWith(decodeCreateCustomFieldDef, raw)
   const { key, label, type, options, projectId } = data
 
   assertOptionsAllowedForType(type, options)
 
-  const orm = drizzle(ctx.db, { schema })
-  yield* Effect.promise(async () => assertCustomFieldKeyAvailable(orm, ctx.workspaceId, data))
-  yield* Effect.promise(async () => assertCustomFieldDefLimitNotReached(orm, ctx.workspaceId))
+  const commands = d1Commands(ctx.db)
+  yield* assertCustomFieldKeyAvailable(commands, ctx.workspaceId, data)
+  yield* assertCustomFieldDefLimitNotReached(commands, ctx.workspaceId)
 
   const id = yield* commandUuid
   const now = currentEpochSeconds()
-  yield* Effect.promise(async () =>
-    orm.insert(schema.customFieldDefinitions).values(
-      fieldsInOrder([
-        ['id', id],
-        ['workspaceId', ctx.workspaceId],
-        ['projectId', projectId],
-        ['key', key],
-        ['label', label],
-        ['type', type],
-        ['options', serializeFieldOptions(options)],
-        ['createdAt', now],
-      ]),
-    ),
-  )
+  yield* commands.run(insertCustomFieldDefQuery, {
+    createdAt: now,
+    id,
+    key,
+    label,
+    options: sqlNullable(serializeFieldOptions(options)),
+    projectId: sqlNullable(projectId),
+    type,
+    workspaceId: ctx.workspaceId,
+  })
 
   return { id, key, label, type }
 }, Effect.uninterruptible)
-
-const getCustomFieldDefForUpdate = async function getCustomFieldDefForUpdate(
-  orm: ReturnType<typeof drizzle>,
-  workspaceId: string,
-  id: string,
-): Promise<{ id: string; type: 'number' | 'user' | 'text' | 'select' | 'date' }> {
-  const existing = await orm
-    .select({ id: schema.customFieldDefinitions.id, type: schema.customFieldDefinitions.type })
-    .from(schema.customFieldDefinitions)
-    .where(and(eq(schema.customFieldDefinitions.id, id), eq(schema.customFieldDefinitions.workspaceId, workspaceId)))
-    .get()
-  if (!existing) {
-    throw new NotFoundError('Custom field not found')
-  }
-  return existing
-}
-
-const buildCustomFieldUpdateSet = function buildCustomFieldUpdateSet(
-  { label, options }: typeof UpdateCustomFieldDefSchema.Type,
-  existingType: string,
-): SQLiteUpdateSetSource<typeof schema.customFieldDefinitions> {
-  assertOptionsAllowedForType(existingType, options)
-  return { label, options: options ? (serializeFieldOptions(options) ?? sql`NULL`) : undefined }
-}
 
 export const updateCustomFieldDef = Effect.fn('updateCustomFieldDef')(function* (
   ctx: ServiceCtx,
@@ -164,23 +129,23 @@ export const updateCustomFieldDef = Effect.fn('updateCustomFieldDef')(function* 
   }
   const data = yield* decodeEffectWith(decodeUpdateCustomFieldDef, raw)
 
-  const orm = drizzle(ctx.db, { schema })
-  const existing = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () => getCustomFieldDefForUpdate(orm, ctx.workspaceId, id),
-  })
-  const setObj = buildCustomFieldUpdateSet(data, existing.type)
+  const commands = d1Commands(ctx.db)
+  const existing = yield* commands.run(findCustomFieldDefQuery, { id, workspaceId: ctx.workspaceId })
+  if (!existing) {
+    return yield* Effect.fail(new NotFoundError('Custom field not found'))
+  }
+  assertOptionsAllowedForType(existing.type, data.options)
 
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .update(schema.customFieldDefinitions)
-        .set(setObj)
-        .where(
-          and(eq(schema.customFieldDefinitions.id, id), eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)),
-        ),
-  })
+  const setClause = buildUpdateSet([
+    ['label', data.label],
+    ['options', data.options ? (serializeFieldOptions(data.options) ?? SQL_NULL) : undefined],
+  ])
+  if (setClause) {
+    yield* commands.runDynamic({
+      params: [...setClause.params, id, ctx.workspaceId],
+      sql: `UPDATE custom_field_definitions SET ${setClause.sql} WHERE id = ? AND workspace_id = ?`,
+    })
+  }
 
   return { ok: true }
 }, Effect.uninterruptible)
@@ -194,44 +159,18 @@ export const deleteCustomFieldDef = Effect.fn('deleteCustomFieldDef')(function* 
     return yield* Effect.fail(new ForbiddenError())
   }
 
-  const orm = drizzle(ctx.db, { schema })
-  const existing = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .select({ id: schema.customFieldDefinitions.id })
-        .from(schema.customFieldDefinitions)
-        .where(
-          and(eq(schema.customFieldDefinitions.id, id), eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)),
-        )
-        .get(),
-  })
+  const commands = d1Commands(ctx.db)
+  const existing = yield* commands.run(findCustomFieldDefQuery, { id, workspaceId: ctx.workspaceId })
   if (!existing) {
     return yield* Effect.fail(new NotFoundError('Custom field not found'))
   }
 
-  const inUse = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .select({ issueId: schema.customFieldValues.issueId })
-        .from(schema.customFieldValues)
-        .where(eq(schema.customFieldValues.fieldId, id))
-        .get(),
-  })
+  const inUse = yield* commands.run(findCustomFieldUsageQuery, { fieldId: id })
   if (inUse) {
     return yield* Effect.fail(new ConflictError('Custom field is in use by one or more issues'))
   }
 
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      orm
-        .delete(schema.customFieldDefinitions)
-        .where(
-          and(eq(schema.customFieldDefinitions.id, id), eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)),
-        ),
-  })
+  yield* commands.run(deleteCustomFieldDefQuery, { id, workspaceId: ctx.workspaceId })
 
   return { ok: true }
 }, Effect.uninterruptible)
@@ -256,13 +195,20 @@ export const seedDefaultCustomFields = Effect.fn('seedDefaultCustomFields')(func
   workspaceId: string,
 ): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   const statements = yield* buildDefaultCustomFieldStatements(db, workspaceId)
-  yield* Effect.promise(async () => db.batch(statements))
+  yield* d1Commands(db).batch(statements)
 })
+
+interface StoredCustomFieldDef {
+  id: string
+  key: string
+  type: string
+  options: string | null
+}
 
 const assertValidCustomFieldValue = function assertValidCustomFieldValue(
   key: string,
   value: string,
-  def: typeof schema.customFieldDefinitions.$inferSelect,
+  def: StoredCustomFieldDef,
 ): void {
   if (def.type === 'number') {
     // oxlint-disable-next-line unicorn/prefer-number-coercion -- Numeric custom fields accept a finite decimal prefix followed by text.
@@ -271,7 +217,6 @@ const assertValidCustomFieldValue = function assertValidCustomFieldValue(
     }
   } else if (def.type === 'select') {
     const options: unknown = isNonEmptyText(def.options) ? JSON.parse(def.options) : []
-    // Historical select options include strings and mixed arrays. Both support the original includes(value) operation.
     if (!Predicate.isString(options) && !globalThis.Array.isArray(options)) {
       // oxlint-disable-next-line rules/require-tagged-error -- Invalid stored JSON shapes failed with a native TypeError before validation and still signal a storage error.
       throw new TypeError('Stored select options do not support includes')
@@ -295,12 +240,7 @@ export const validateCustomFields = async function validateCustomFields(
     return []
   }
 
-  const orm = drizzle(db, { schema })
-  const defs = await orm
-    .select()
-    .from(schema.customFieldDefinitions)
-    .where(eq(schema.customFieldDefinitions.workspaceId, workspaceId))
-
+  const defs = await listWorkspaceCustomFieldDefsQuery.run(db, { workspaceId })
   const defsByKey = new Map(defs.map((definition) => [definition.key, definition]))
   const writes: { fieldId: string; value: string }[] = []
 
@@ -314,7 +254,6 @@ export const validateCustomFields = async function validateCustomFields(
       return
     }
 
-    // Custom fields accept values that can be converted to strings, including objects.
     const value = globalThis.String(rawValue)
     assertValidCustomFieldValue(key, value, def)
 
@@ -324,13 +263,7 @@ export const validateCustomFields = async function validateCustomFields(
   return writes
 }
 
-/*
- * PROJ-870: replaces writeCustomFieldValues' one-upsert-per-field loop. Builds (without
- * executing) multi-row upserts for every custom-field write on one issue, so the caller can
- * fold them into its own ctx.db.batch() alongside the issue write. Chunked for D1's
- * 100-bound-param cap: 3 params/row x 30 rows = 90, same headroom as services/sql.ts.
- */
-// 3 cols/row
+// 3 cols/row x 30 rows = 90 params (< 100 D1 bind cap).
 const CUSTOM_FIELD_UPSERT_CHUNK_SIZE = 30
 
 export const buildCustomFieldUpsertStatements = function buildCustomFieldUpsertStatements(
@@ -341,21 +274,16 @@ export const buildCustomFieldUpsertStatements = function buildCustomFieldUpsertS
   if (Array.isReadonlyArrayEmpty(writes)) {
     return []
   }
-  const orm = drizzle(db, { schema })
   const batchCount = Math.ceil(writes.length / CUSTOM_FIELD_UPSERT_CHUNK_SIZE)
   return Array.makeBy(batchCount, (batchIndex): D1PreparedStatement => {
     const offset = batchIndex * CUSTOM_FIELD_UPSERT_CHUNK_SIZE
-    const rowChunk = writes
-      .slice(offset, offset + CUSTOM_FIELD_UPSERT_CHUNK_SIZE)
-      .map(({ fieldId, value }) => ({ issueId, fieldId, value }))
-    const query = orm
-      .insert(schema.customFieldValues)
-      .values(rowChunk)
-      .onConflictDoUpdate({
-        target: [schema.customFieldValues.issueId, schema.customFieldValues.fieldId],
-        set: { value: sql`excluded.value` },
-      })
-      .toSQL()
-    return db.prepare(query.sql).bind(...query.params)
+    const rowChunk = writes.slice(offset, offset + CUSTOM_FIELD_UPSERT_CHUNK_SIZE)
+    const placeholders = rowChunk.map(() => '(?, ?, ?)').join(', ')
+    const params = rowChunk.flatMap(({ fieldId, value }) => [issueId, fieldId, value])
+    return db
+      .prepare(
+        `INSERT INTO custom_field_values (issue_id, field_id, value) VALUES ${placeholders} ON CONFLICT (issue_id, field_id) DO UPDATE SET value = excluded.value`,
+      )
+      .bind(...params)
   })
 }

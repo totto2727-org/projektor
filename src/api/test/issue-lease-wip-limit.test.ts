@@ -2,7 +2,6 @@ import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
 
 import { fetchAgentWipCap } from '#commands/issue-leases.ts'
-import { drizzle, schema } from '#db'
 import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -86,9 +85,7 @@ describe('claim limits and concurrent requests', () => {
   test('covers PROJ-624: claim at the cap succeeds; the (cap+1)th is rejected and the error names the cap', async () => {
     const leaseFixture = await seedProjectFixture({ role: 'owner' })
     const { workspaceId, projectId, userId } = leaseFixture
-    const orm = drizzle(env.DB, { schema })
     const cap = await fetchAgentWipCap(
-      orm,
       { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'owner' },
       projectId,
     )

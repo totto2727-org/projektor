@@ -1,5 +1,4 @@
-import { sql } from 'drizzle-orm'
-import { Array, Effect, Option, Predicate, Schema, identity } from 'effect'
+import { Effect, Option, Predicate, Schema, identity } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 
 import { BYTES_PER_GIBIBYTE, BYTES_PER_MEBIBYTE, MAX_UPLOAD_SIZE } from '#contracts/file-limits.ts'
@@ -17,45 +16,23 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
-import { drizzle, schema } from '#db'
+import { SQL_NULL, d1Commands, sqlNullable } from '#db/reylo.ts'
 import * as attachmentData from '#services/files.ts'
 
 import { assertIssueAccess, canWriteProject, requireProjectAccess, visibleProjectSqlFragment } from './access.ts'
 import { commandUuid } from './command-uuid.ts'
 import { ForbiddenError, NotFoundError, PayloadTooLargeError, UnsupportedMediaTypeError } from './errors.ts'
+import insertLinkAttachmentQuery from './sql/insert-link-attachment.sql'
+import setAttachmentReviewStatusQuery from './sql/set-attachment-review-status.sql'
 import type { ServiceCtx } from './types.ts'
 import { readWikiPage } from './wiki-page-read.ts'
 
-/*
- * PROJ-425: attachments never checked ctx.role at all — a viewer could create/delete
- * them. Mirrors comments.ts's flat viewer guard rather than wiki.ts's per-project
- * requireWikiWrite: attachment entityIds aren't required to reference an existing
- * issue/wiki page row (they're free-floating metadata keyed by entity_type/entity_id),
- * so resolving a project to check per-project role isn't possible in general.
- */
 const requireAttachmentWrite = function requireAttachmentWrite(ctx: ServiceCtx): void {
   if (ctx.role === 'viewer') {
     throw new ForbiddenError('Insufficient permissions')
   }
 }
 
-/*
- * PROJ-639: nothing resolved an attachment to the project it hangs off, so project
- * visibility was never consulted on any attachment path. Workspace membership alone got
- * you the filename, size and *bytes* of every attachment in the workspace, including
- * those on issues and wiki pages in projects you hold no grant on.
- *
- * entity_id is deliberately not a foreign key (see requireAttachmentWrite), so it can
- * reference a row that does not exist. The guard is therefore "no resolvable owning row
- * is invisible" rather than "the owning row is visible": an unresolvable entity_id has no
- * project and so nothing to authorise, and stays workspace-scoped exactly as before.
- * Inverting that — requiring a visible owner — would make every free-floating attachment
- * vanish from its own uploader's view. Wiki pages with a null project_id are
- * workspace-level and visible to every member.
- *
- * Queries applying this must alias `attachments` as `a`. Returns no filter for workspace
- * owner/admin, who see every project.
- */
 const ownerVisibleFilter = function ownerVisibleFilter(
   ctx: ServiceCtx,
 ): { sql: string; params: unknown[] } | undefined {
@@ -84,18 +61,6 @@ const attachmentVisibility = function attachmentVisibility(ctx: ServiceCtx): att
   }
 }
 
-/**
- * Read-side twin of `ownerVisibleFilter` for the write paths, which are keyed by
- * (entityType, entityId) rather than by attachment id. Resolves the owning row's project
- * and requires the caller both to see it and to hold write rights inside it — planting an
- * attachment on an issue in a project you were never granted is the write-side half of
- * the same hole. An entity_id that resolves to nothing is left to the flat
- * `requireAttachmentWrite` guard, for the reason given above.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {'issue' | 'wiki_page'} entityType The kind of row that owns the attachment.
- * @param {string} entityId The ID of the attachment's owning row.
- */
 const assertEntityWritable = async function assertEntityWritable(
   ctx: ServiceCtx,
   entityType: 'issue' | 'wiki_page',
@@ -120,16 +85,10 @@ type AttachmentDto = Omit<attachmentData.AttachmentMetadata, 'wikiPage'> & {
   wikiPage?: { id: string; title: string; url: string }
 }
 
-// Only these types may render inline in the browser; everything else forces download.
-// SVG is intentionally excluded (script execution risk).
 export const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 export { MAX_UPLOAD_SIZE } from '#contracts/file-limits.ts'
 
-/*
- * File.type is supplied by the client and can be spoofed; this allowlist prevents accidental
- * or casual abuse but is not a hard security boundary on its own.
- */
 const ALLOWED_UPLOAD_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -165,13 +124,6 @@ export const listAttachments = Effect.fn('listAttachments')(function* (
 ): Effect.fn.Return<AttachmentDto[], unknown> {
   const { entityType, entityId } = yield* decodeEffectWith(decodeListAttachments, input)
 
-  /*
-   * PROJ-311/PROJ-407: only join in wiki page details the caller is actually allowed to
-   * see (workspace-level pages, or project-scoped pages they have a grant on). A row
-   * referencing a page outside the caller's visibility joins to nothing, same as a
-   * deleted page — the row still lists as an unavailable wiki_ref rather than leaking
-   * the restricted page's title.
-   */
   const visibility = attachmentVisibility(ctx)
   const rows = yield* attachmentData.listAttachments(ctx.db, ctx.workspaceId, {
     entityType,
@@ -181,33 +133,19 @@ export const listAttachments = Effect.fn('listAttachments')(function* (
   return rows.map((row) => toDto(row))
 })
 
-/**
- * Review selection requires a real writable issue in an active project, unlike legacy free-floating attachments.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} input The issue ID, attachment ID and explicit review action.
- * @returns {Effect.Effect<{ok: true}, unknown>} A success marker after updating the attachment.
- */
 export const setAttachmentReviewStatus = Effect.fn('setAttachmentReviewStatus')(function* (
   ctx: ServiceCtx,
   input: unknown,
 ): Effect.fn.Return<{ ok: true }, unknown> {
   const { issueId, attachmentId, action } = yield* decodeStrictEffectWith(decodeSetAttachmentReviewStatus, input)
   yield* Effect.tryPromise({ catch: identity, try: async () => assertIssueAccess(ctx, issueId, 'edit') })
-  const status = action.kind === 'set' ? action.status : sql`NULL`
-  const updated = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      drizzle(ctx.db).all<{ id: string }>(sql`UPDATE attachments SET review_status = ${status}
-    WHERE id = ${attachmentId} AND workspace_id = ${ctx.workspaceId} AND entity_type = 'issue' AND entity_id = ${issueId}
-      AND kind IN ('file', 'url')
-      AND EXISTS (SELECT 1 FROM issues i INNER JOIN projects p ON p.id = i.project_id
-        AND p.workspace_id = i.workspace_id
-        WHERE i.id = attachments.entity_id AND i.workspace_id = attachments.workspace_id
-          AND p.archived_at IS NULL)
-    RETURNING id`),
+  const updated = yield* d1Commands(ctx.db).run(setAttachmentReviewStatusQuery, {
+    attachmentId,
+    issueId,
+    reviewStatus: action.kind === 'set' ? action.status : SQL_NULL,
+    workspaceId: ctx.workspaceId,
   })
-  if (Array.isArrayEmpty(updated)) {
+  if (!updated) {
     return yield* Effect.fail(new NotFoundError('Review target not found'))
   }
   return { ok: true }
@@ -224,48 +162,31 @@ export const createLinkAttachment = Effect.fn('createLinkAttachment')(function* 
   yield* Effect.promise(async () => assertEntityWritable(ctx, data.entityType, data.entityId))
 
   if (data.kind === 'wiki_ref') {
-    /*
-     * PROJ-311: readWikiPage enforces project-grant visibility, not just existence —
-     * a page in a project the caller can't see 404s the same as a nonexistent one.
-     */
     yield* readWikiPage(ctx, data.wikiPageId)
   }
 
   const id = yield* commandUuid
   const now = currentEpochSeconds()
 
-  const orm = drizzle(ctx.db, { schema })
-  yield* Effect.promise(async () =>
-    orm
-      .insert(schema.attachments)
-      .values(
-        fieldsInOrder([
-          ['id', id],
-          ['workspaceId', ctx.workspaceId],
-          ['kind', data.kind],
-          ['r2Key', ''],
-          ['filename', data.kind === 'url' ? (data.label ?? '') : ''],
-          ['contentType', ''],
-          ['size', LINK_ATTACHMENT_SIZE_BYTES],
-          ['url', data.kind === 'url' ? data.url : undefined],
-          ['linkedWikiPageId', data.kind === 'wiki_ref' ? data.wikiPageId : undefined],
-          ['entityType', data.entityType],
-          ['entityId', data.entityId],
-          ['createdById', ctx.userId],
-          ['createdAt', now],
-        ]),
-      )
-      .run(),
-  )
+  yield* d1Commands(ctx.db).run(insertLinkAttachmentQuery, {
+    contentType: '',
+    createdAt: now,
+    createdById: ctx.userId,
+    entityId: data.entityId,
+    entityType: data.entityType,
+    filename: data.kind === 'url' ? (data.label ?? '') : '',
+    id,
+    kind: data.kind,
+    linkedWikiPageId: sqlNullable(data.kind === 'wiki_ref' ? data.wikiPageId : undefined),
+    r2Key: '',
+    size: LINK_ATTACHMENT_SIZE_BYTES,
+    url: sqlNullable(data.kind === 'url' ? data.url : undefined),
+    workspaceId: ctx.workspaceId,
+  })
 
   return { id, kind: data.kind }
 }, Effect.uninterruptible)
 
-/*
- * Resolve the per-workspace storage quota from env (STORAGE_QUOTA_BYTES), falling
- * back to the default for unset/invalid/non-positive values.
- */
-// 1 GiB per workspace
 const DEFAULT_STORAGE_QUOTA_BYTES = BYTES_PER_GIBIBYTE
 const EXCLUSIVE_STORAGE_QUOTA_LOWER_BOUND_BYTES = 0
 const EMPTY_STORAGE_USAGE_BYTES = 0
@@ -285,12 +206,6 @@ const workspaceStorageUsageBytes = async function workspaceStorageUsageBytes(ctx
   return row?.total ?? EMPTY_STORAGE_USAGE_BYTES
 }
 
-/**
- * Validates size/type/quota for a would-be upload; throws the matching typed error.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {Readonly<{size: number, contentType: string, quotaBytes?: number}>} params The file size, media type and optional byte quota.
- */
 export const assertUploadAllowed = async function assertUploadAllowed(
   ctx: ServiceCtx,
   params: Readonly<{ size: number; contentType: string; quotaBytes?: number }>,
@@ -310,14 +225,6 @@ export const assertUploadAllowed = async function assertUploadAllowed(
   }
 }
 
-/**
- * Records metadata for a file already written to R2 by the shared upload command.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} input The metadata of the file already stored in R2.
- * @param {number} [quotaBytes] The quota to enforce on the final database write.
- * @returns {Promise<{id: string}>} The recorded attachment ID.
- */
 export const recordUpload = Effect.fn('recordUpload')(function* (
   ctx: ServiceCtx,
   input: unknown,
@@ -333,8 +240,6 @@ export const recordUpload = Effect.fn('recordUpload')(function* (
   const id = yield* commandUuid
   const now = currentEpochSeconds()
 
-  // This final write, not the advisory preflight, serializes concurrent quota decisions.
-  // A losing upload is compensated by uploadStoredAttachment before its error escapes.
   const recorded = yield* Effect.promise(async () =>
     ctx.db
       .prepare(
@@ -362,22 +267,14 @@ export const recordUpload = Effect.fn('recordUpload')(function* (
       .first<{ id: string }>(),
   )
   if (!recorded) {
-    throw new PayloadTooLargeError(
-      `Workspace storage quota exceeded (${Math.round(quotaBytes / BYTES_PER_MEBIBYTE)} MB)`,
+    return yield* Effect.fail(
+      new PayloadTooLargeError(`Workspace storage quota exceeded (${Math.round(quotaBytes / BYTES_PER_MEBIBYTE)} MB)`),
     )
   }
 
   return { id }
 })
 
-/**
- * The shared command owns R2 bytes and compensates if metadata recording fails.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {Readonly<{file: File, entityType: 'issue' | 'wiki_page', entityId: string}>} input The file and its owning entity.
- * @param {number} [quotaBytes] The workspace's configured storage quota in bytes.
- * @returns {Promise<{id: string, filename: string, contentType: string, size: number}>} The saved file's public metadata.
- */
 export const uploadStoredAttachment = Effect.fn('uploadStoredAttachment')(function* (
   ctx: ServiceCtx,
   input: Readonly<{ file: File; entityType: 'issue' | 'wiki_page'; entityId: string }>,
@@ -425,13 +322,6 @@ export const uploadStoredAttachment = Effect.fn('uploadStoredAttachment')(functi
   )
 }, Effect.uninterruptible)
 
-/**
- * Authorized metadata used by the shared R2 download command.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {string} id The attachment ID in the caller's workspace.
- * @returns {Promise<{r2Key: string, filename: string, contentType: string}>} The authorized storage key and response metadata.
- */
 export const getAttachmentForDownload = async function getAttachmentForDownload(
   ctx: ServiceCtx,
   id: string,
@@ -456,13 +346,6 @@ export const getAttachmentForDownload = async function getAttachmentForDownload(
   ])
 }
 
-/**
- * Fully consume the object so callers do not retain an R2 handle across response delivery.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {string} id The attachment ID in the caller's workspace.
- * @returns {Promise<{body: ArrayBuffer, filename: string, contentType: string} | null>} The file bytes and metadata, or null when the stored object is missing.
- */
 export const getStoredAttachment = async function getStoredAttachment(
   ctx: ServiceCtx,
   id: string,
@@ -479,13 +362,6 @@ export const getStoredAttachment = async function getStoredAttachment(
   ])
 }
 
-/**
- * Deletes bytes before metadata so a storage failure retains the authorized retry key.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} input The request containing the attachment ID.
- * @returns {Effect.Effect<{r2Key: string}, unknown>} The storage key from the deleted attachment metadata.
- */
 export const deleteAttachment = Effect.fn('deleteAttachment')(function* (
   ctx: ServiceCtx,
   input: unknown,
@@ -494,16 +370,14 @@ export const deleteAttachment = Effect.fn('deleteAttachment')(function* (
 
   const owner = ownerVisibleFilter(ctx)
 
-  const row = yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      ctx.db
-        .prepare(
-          `SELECT a.r2_key, a.entity_type, a.entity_id FROM attachments a
+  const row = yield* d1Commands(ctx.db).runDynamicFirst<{
+    r2_key: string
+    entity_type: 'issue' | 'wiki_page'
+    entity_id: string
+  }>({
+    params: [id, ctx.workspaceId, ...(owner ? owner.params : [])],
+    sql: `SELECT a.r2_key, a.entity_type, a.entity_id FROM attachments a
 	     WHERE a.id = ? AND a.workspace_id = ? ${owner ? `AND ${owner.sql}` : ''}`,
-        )
-        .bind(id, ctx.workspaceId, ...(owner ? owner.params : []))
-        .first<{ r2_key: string; entity_type: 'issue' | 'wiki_page'; entity_id: string }>(),
   })
 
   if (!row) {
@@ -514,25 +388,16 @@ export const deleteAttachment = Effect.fn('deleteAttachment')(function* (
     try: async () => assertEntityWritable(ctx, row.entity_type, row.entity_id),
   })
   if (row.r2_key) {
-    yield* Effect.tryPromise({ catch: identity, try: async () => ctx.r2.delete(row.r2_key) })
+    yield* Effect.promise(async () => ctx.r2.delete(row.r2_key))
   }
 
-  yield* Effect.tryPromise({
-    catch: identity,
-    try: async () =>
-      ctx.db.prepare('DELETE FROM attachments WHERE id = ? AND workspace_id = ?').bind(id, ctx.workspaceId).run(),
-  })
+  yield* Effect.promise(async () =>
+    ctx.db.prepare('DELETE FROM attachments WHERE id = ? AND workspace_id = ?').bind(id, ctx.workspaceId).run(),
+  )
 
   return { r2Key: row.r2_key }
 }, Effect.uninterruptible)
 
-/**
- * The shared deletion owns both storage and metadata cleanup.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {string} id The attachment ID in the caller's workspace.
- * @returns {Effect.Effect<void, unknown>} Completes once storage and metadata are removed.
- */
 export const deleteStoredAttachment = function deleteStoredAttachment(
   ctx: ServiceCtx,
   id: string,
@@ -540,13 +405,6 @@ export const deleteStoredAttachment = function deleteStoredAttachment(
   return Effect.asVoid(deleteAttachment(ctx, { id }))
 }
 
-/**
- * Attachment metadata in the same shape `listAttachments` returns, for the MCP get_attachment tool.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} input The request containing the attachment ID.
- * @returns {Promise<AttachmentDto>} The visible attachment's metadata.
- */
 export const getAttachment = Effect.fn('getAttachment')(function* (
   ctx: ServiceCtx,
   input: unknown,
@@ -557,7 +415,7 @@ export const getAttachment = Effect.fn('getAttachment')(function* (
   const row = yield* attachmentData.findAttachment(ctx.db, ctx.workspaceId, { id, ...visibility })
 
   if (Option.isNone(row)) {
-    throw new NotFoundError('Not found')
+    return yield* Effect.fail(new NotFoundError('Not found'))
   }
   return toDto(row.value)
 })

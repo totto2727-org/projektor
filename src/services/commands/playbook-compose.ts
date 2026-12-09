@@ -1,8 +1,7 @@
-import { Effect, Function, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import { ComposePlaybookSchema } from '#contracts/inputs/playbooks.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { drizzle, schema } from '#db'
 
 import { NotFoundError, ValidationError } from './errors.ts'
 import { fetchAgentWipCap } from './issue-leases.ts'
@@ -92,11 +91,7 @@ export const composePlaybook = Effect.fn('composePlaybook')(function* (
 
   const issue = yield* getIssue(ctx, { ref: params.epicRef })
 
-  const orm = drizzle(ctx.db, { schema })
-  const wipLimit = yield* Effect.tryPromise({
-    try: async () => fetchAgentWipCap(orm, ctx, issue.project_id),
-    catch: Function.identity,
-  })
+  const wipLimit = yield* Effect.promise(async () => fetchAgentWipCap(ctx, issue.project_id))
 
   const directive = fillEpicGoalDirective({
     variant,
