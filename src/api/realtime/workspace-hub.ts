@@ -21,6 +21,7 @@ const LAST_APPLICATION_CLOSE_CODE = 4999
 const INTERNAL_ERROR_CLOSE_CODE = 1011
 const TOPIC_PREFIX_START = 0
 const WILDCARD_SUFFIX_START = -2
+const BROADCAST_SNAPSHOT_CONCURRENCY = 8
 
 const stringList = Schema.mutable(Schema.Array(Schema.String))
 const subscriptionFilters = Schema.Struct({
@@ -113,6 +114,38 @@ const subscriptionProjects = function subscriptionProjects(
   }
   // Without a client filter, non-admins still receive only their visible projects.
   return isWorkspaceAdmin(attachment.role) ? undefined : attachment.visibleProjectIds
+}
+
+const applySnapshot = (
+  attachment: SocketAttachment,
+  snapshot: typeof ApiRealtimeSnapshot.Type,
+  snapshotAt: number,
+): SocketAttachment => ({
+  ...attachment,
+  role: snapshot.role,
+  visibleProjectIds: [...snapshot.visibleProjectIds],
+  snapshotAt,
+})
+
+const deliverBroadcast = (
+  { ws, attachment }: BroadcastRecipient,
+  snapshot: Option.Option<typeof ApiRealtimeSnapshot.Type>,
+  { event, payload, now }: { event: RealtimeEvent; payload: string; now: number },
+): boolean => {
+  if (Option.isNone(snapshot)) {
+    return false
+  }
+  try {
+    const refreshed = applySnapshot(attachment, snapshot.value, now)
+    ws.serializeAttachment(refreshed)
+    if (!acceptsEvent(refreshed, event)) {
+      return false
+    }
+    ws.send(payload)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export class WorkspaceHub {
@@ -218,12 +251,9 @@ export class WorkspaceHub {
   }
 
   private refreshSnapshot(attachment: SocketAttachment): ApiEffect<SocketAttachment> {
-    return Effect.map(this.loadSnapshot(attachment.actor, attachment.workspaceId), (snapshot): SocketAttachment => ({
-      ...attachment,
-      role: snapshot.role,
-      visibleProjectIds: [...snapshot.visibleProjectIds],
-      snapshotAt: currentEpochSeconds(),
-    }))
+    return Effect.map(this.loadSnapshot(attachment.actor, attachment.workspaceId), (snapshot) =>
+      applySnapshot(attachment, snapshot, currentEpochSeconds()),
+    )
   }
 
   public async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -293,22 +323,6 @@ export class WorkspaceHub {
     ws.close(INTERNAL_ERROR_CLOSE_CODE, 'Internal error')
   }
 
-  private deliverBroadcast(
-    { ws, attachment }: BroadcastRecipient,
-    event: RealtimeEvent,
-    payload: string,
-  ): Effect.Effect<boolean> {
-    return Effect.gen({ self: this }, function* () {
-      const refreshed = yield* this.refreshSnapshot(attachment)
-      ws.serializeAttachment(refreshed)
-      if (!acceptsEvent(refreshed, event)) {
-        return false
-      }
-      ws.send(payload)
-      return true
-    }).pipe(Effect.orElseSucceed(() => false))
-  }
-
   private broadcastEffect(event: RealtimeEvent): Effect.Effect<{ recipientCount: number }> {
     return Effect.gen({ self: this }, function* () {
       const sockets = this.ctx.getWebSockets()
@@ -325,8 +339,32 @@ export class WorkspaceHub {
           }
         }),
       )
-      const results = yield* Effect.forEach(eligible, (recipient) => this.deliverBroadcast(recipient, event, payload))
-      const recipientCount = results.filter(Boolean).length
+      const uniqueActors = new Map<string, CoreActor>()
+      Iterable.forEach(eligible, ({ attachment }) => {
+        const key = JSON.stringify(attachment.actor)
+        if (!uniqueActors.has(key)) {
+          uniqueActors.set(key, attachment.actor)
+        }
+      })
+      const snapshots = new Map(
+        yield* Effect.forEach(
+          uniqueActors,
+          ([key, actor]) =>
+            this.loadSnapshot(actor, event.workspaceId).pipe(
+              Effect.option,
+              Effect.map((snapshot) => [key, snapshot] as const),
+            ),
+          { concurrency: BROADCAST_SNAPSHOT_CONCURRENCY },
+        ),
+      )
+      const now = currentEpochSeconds()
+      const recipientCount = eligible.filter((recipient) =>
+        deliverBroadcast(recipient, snapshots.get(JSON.stringify(recipient.attachment.actor)) ?? Option.none(), {
+          event,
+          payload,
+          now,
+        }),
+      ).length
       return { recipientCount }
     })
   }
