@@ -32,9 +32,10 @@ const simulateEndAgentOutage = function simulateEndAgentOutage(): void {
      * including the earlier successful claimIssue/claimFiles calls — untouched.
      */
     if (/update .*agent_sessions/u.test(sql.toLowerCase())) {
+      const hasLiteralEnded = /status\s*=\s*'ended'/u.test(sql.toLowerCase())
       const origBind = stmt.bind.bind(stmt)
       vi.spyOn(stmt, 'bind').mockImplementation((...args: unknown[]) => {
-        if (args.includes('ended')) {
+        if (hasLiteralEnded || args.includes('ended')) {
           throw new SimulatedD1Outage({ message: 'simulated D1 outage during compensating endAgent' })
         }
         return origBind(...args)

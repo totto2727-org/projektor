@@ -6,6 +6,7 @@ import { decodeStrictEffectWith } from '#contracts/inputs/common.ts'
 import { CreateIssueSchema } from '#contracts/inputs/issues.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { runD1Query } from '#db/reylo.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin, requireProjectInWorkspace, requireWorkspaceMember } from './access.ts'
 import * as cache from './cache.ts'
@@ -80,7 +81,7 @@ interface CreatedIssue {
 }
 
 export const resolveTypeId = async function resolveTypeId(ctx: ServiceCtx, typeId: string): Promise<string> {
-  const found = await findTaskTypeIdQuery.run(ctx.db, { id: typeId, workspaceId: ctx.workspaceId })
+  const found = await runD1Query(ctx.db, findTaskTypeIdQuery, { id: typeId, workspaceId: ctx.workspaceId })
   if (!found) {
     throw new ValidationError(validationIssues(['Task type not found in this workspace']))
   }
@@ -94,7 +95,7 @@ const resolveCreateTypeId = async function resolveCreateTypeId(
   if (isNonEmptyText(typeId)) {
     return resolveTypeId(ctx, typeId)
   }
-  const def = await findDefaultTaskTypeIdQuery.run(ctx.db, { workspaceId: ctx.workspaceId })
+  const def = await runD1Query(ctx.db, findDefaultTaskTypeIdQuery, { workspaceId: ctx.workspaceId })
   return def?.id
 }
 

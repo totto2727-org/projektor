@@ -214,3 +214,24 @@ export const d1Commands = (db: D1Database): D1CommandRunner => {
       }),
   }
 }
+
+type StandardDecodeRow<Q> = Q extends { decode: (rows: infer Rows) => unknown }
+  ? Rows extends Iterable<infer Row>
+    ? Row
+    : never
+  : never
+
+export const runD1Query = async <Input, Output>(
+  db: D1Database,
+  query: StandardQueryV1<Input, Output, 'sqlite'>,
+  ...input: ParamsArg<NoInfer<Input>>
+): Promise<Output> => {
+  const standard = query['~standard'].query
+  const [params] = input
+  const values = standard.encode(params)
+  const rows = await db
+    .prepare(standard.text)
+    .bind(...values)
+    .raw<StandardDecodeRow<typeof standard>>()
+  return standard.decode(rows)
+}

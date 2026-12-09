@@ -19,10 +19,11 @@ const STALE_WRITE_PATTERN = new RegExp(
 )
 
 export const buildWikiPageUpdateStatement = function buildWikiPageUpdateStatement(
-  ctx: ServiceCtx,
+  db: D1Database,
   pageId: string,
   fields: Readonly<{
     now: number
+    updatedById: string
     title?: string
     content?: string
     parent?: ParentMove
@@ -32,7 +33,7 @@ export const buildWikiPageUpdateStatement = function buildWikiPageUpdateStatemen
 ): D1PreparedStatement {
   const entries: [string, unknown][] = [
     ['updated_at', fields.now],
-    ['updated_by_id', ctx.userId],
+    ['updated_by_id', fields.updatedById],
   ]
   if (Predicate.isNotNullish(fields.title)) {
     entries.push(['title', fields.title], ['title_fold', foldWikiTitle(fields.title)])
@@ -61,7 +62,7 @@ export const buildWikiPageUpdateStatement = function buildWikiPageUpdateStatemen
   const setClause = buildUpdateSet(entries)
   const setSql = setClause ? `${setClause.sql}, version = version + 1` : 'version = version + 1'
   const params = setClause ? [...setClause.params, pageId] : [pageId]
-  return ctx.db.prepare(`UPDATE wiki_pages SET ${setSql} WHERE id = ?`).bind(...params)
+  return db.prepare(`UPDATE wiki_pages SET ${setSql} WHERE id = ?`).bind(...params)
 }
 
 export const buildWikiPageUpdateDiff = function buildWikiPageUpdateDiff({

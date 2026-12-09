@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, test } from '@effect/vitest'
-import { Effect, FileSystem, Iterable, Predicate, String } from 'effect'
+import { Array, Effect, FileSystem, Iterable, Predicate, String } from 'effect'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 
@@ -66,13 +66,17 @@ const declaredFkActions = async function declaredFkActions(): Promise<Set<string
   return keys
 }
 
+const SQL_IMPORT_PATTERN = /^import\s+(?<ident>\w+)\s+from\s+['"](?<rel>\.[^'"]+\.sql)['"]/gmu
+
 /*
  * The source text of a top-level declaration (function or const): from its declaration
- * line up to the next top-level declaration.
+ * line up to the next top-level declaration, plus the SQL of any local .sql query
+ * modules that declaration references.
  */
 const declarationSource = async function declarationSource(ref: string): Promise<string | undefined> {
   const [file, name] = ref.split('#')
-  const text = await runSourceEffect(readSourceText(paths.join(API_SRC, file)).pipe(Effect.orElseSucceed(() => '')))
+  const filePath = paths.join(API_SRC, file)
+  const text = await runSourceEffect(readSourceText(filePath).pipe(Effect.orElseSucceed(() => '')))
   if (String.isEmpty(text)) {
     return undefined
   }
@@ -82,7 +86,19 @@ const declarationSource = async function declarationSource(ref: string): Promise
   }
   const rest = text.slice(start.index + start[0].length)
   const next = /^(?:export |async function |function |const |let |type |interface )/mu.exec(rest)
-  return start[0] + (next ? rest.slice(0, next.index) : rest)
+  const body = start[0] + (next ? rest.slice(0, next.index) : rest)
+
+  const dir = paths.dirname(filePath)
+  const sqlFiles = [...text.matchAll(SQL_IMPORT_PATTERN)]
+    .filter((match) => Boolean(match.groups && new RegExp(`\\b${match.groups.ident}\\b`, 'u').test(body)))
+    .map((match) => paths.join(dir, match.groups?.rel ?? ''))
+  if (Array.isArrayEmpty(sqlFiles)) {
+    return body
+  }
+  const sqlTexts = await Promise.all(
+    sqlFiles.map(async (sqlPath) => runSourceEffect(readSourceText(sqlPath).pipe(Effect.orElseSucceed(() => '')))),
+  )
+  return [body, ...sqlTexts].join('\n')
 }
 
 const camel = function camel(snake: string): string {

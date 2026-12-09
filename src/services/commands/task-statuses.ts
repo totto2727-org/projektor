@@ -5,7 +5,7 @@ import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
 import { CreateTaskStatusSchema, UpdateTaskStatusSchema } from '#contracts/inputs/task-statuses.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SQLITE_FALSE, SQLITE_TRUE } from '#db'
-import { SQL_NULL, buildUpdateSet, d1Commands, prepareDynamicD1Statement, sqlNullable } from '#db/reylo.ts'
+import { SQL_NULL, buildUpdateSet, d1Commands, prepareDynamicD1Statement, runD1Query, sqlNullable } from '#db/reylo.ts'
 import type { SqlPredicate } from '#db/reylo.ts'
 import { listTaskStatuses as queryStatuses } from '#services/task-statuses.ts'
 import type { TaskStatusRow } from '#services/task-statuses.ts'
@@ -291,16 +291,19 @@ export const resolveStatus = async function resolveStatus(
   }
 
   if (isNonEmptyText(statusId)) {
-    const found = await findTaskStatusByIdQuery.run(ctx.db, { id: statusId, workspaceId: ctx.workspaceId })
+    const found = await runD1Query(ctx.db, findTaskStatusByIdQuery, { id: statusId, workspaceId: ctx.workspaceId })
     if (!found) {
       throw new ValidationError(validationIssues(['Task status not found in this workspace']))
     }
     return statusFromRow(found)
   }
   if (isNonEmptyText(legacyStatus)) {
-    const found = await findTaskStatusByKeyQuery.run(ctx.db, { key: legacyStatus, workspaceId: ctx.workspaceId })
+    const found = await runD1Query(ctx.db, findTaskStatusByKeyQuery, {
+      key: legacyStatus,
+      workspaceId: ctx.workspaceId,
+    })
     return found ? statusFromRow(found) : statusFromLegacyKey(legacyStatus)
   }
-  const def = await findDefaultTaskStatusQuery.run(ctx.db, { workspaceId: ctx.workspaceId })
+  const def = await runD1Query(ctx.db, findDefaultTaskStatusQuery, { workspaceId: ctx.workspaceId })
   return def ? statusFromRow(def) : statusFromLegacyKey('backlog')
 }

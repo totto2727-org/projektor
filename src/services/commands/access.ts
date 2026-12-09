@@ -2,6 +2,7 @@ import { Array, Cause, Order, Predicate, Schema } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { ProjectRoleSchema, WorkspaceRoleSchema } from '#db/decoders.ts'
+import { runD1Query } from '#db/reylo.ts'
 import type { SqlPredicate } from '#db/reylo.ts'
 import type { Role } from '#types'
 
@@ -42,7 +43,7 @@ export const effectiveProjectRole = async function effectiveProjectRole(
     return ctx.role
   }
 
-  const rawRows = await listUserProjectGrantsSql.run(ctx.db, { projectId, userId: ctx.userId })
+  const rawRows = await runD1Query(ctx.db, listUserProjectGrantsSql, { projectId, userId: ctx.userId })
   const rows = rawRows.flatMap((row) => (isProjectRole(row.role) ? [{ role: row.role }] : []))
 
   if (!Array.isArrayNonEmpty(rows)) {
@@ -73,7 +74,7 @@ export const requireProjectInWorkspace = async function requireProjectInWorkspac
   ctx: ServiceCtx,
   projectId: string,
 ): Promise<void> {
-  const project = await findProjectInWorkspaceSql.run(ctx.db, { projectId, workspaceId: ctx.workspaceId })
+  const project = await runD1Query(ctx.db, findProjectInWorkspaceSql, { projectId, workspaceId: ctx.workspaceId })
   if (!project) {
     throw new NotFoundError('Project not found')
   }
@@ -115,7 +116,7 @@ export const assertIssueAccess = async function assertIssueAccess(
   issueId: string,
   mode: AccessMode,
 ): Promise<string> {
-  const issue = await findIssueProjectSql.run(ctx.db, { issueId, workspaceId: ctx.workspaceId })
+  const issue = await runD1Query(ctx.db, findIssueProjectSql, { issueId, workspaceId: ctx.workspaceId })
   if (!issue) {
     throw new NotFoundError('Issue not found')
   }
@@ -206,11 +207,14 @@ export const visibleProjectSqlFragment = function visibleProjectSqlFragment(
 
 export const visibleProjectIds = async function visibleProjectIds(ctx: ServiceCtx): Promise<string[]> {
   if (isWorkspaceAdmin(ctx.role)) {
-    const rows = await listWorkspaceProjectIdsSql.run(ctx.db, { workspaceId: ctx.workspaceId })
+    const rows = await runD1Query(ctx.db, listWorkspaceProjectIdsSql, { workspaceId: ctx.workspaceId })
     return rows.map((row) => row.id)
   }
 
-  const rows = await listGrantedProjectIdsSql.run(ctx.db, { userId: ctx.userId, workspaceId: ctx.workspaceId })
+  const rows = await runD1Query(ctx.db, listGrantedProjectIdsSql, {
+    userId: ctx.userId,
+    workspaceId: ctx.workspaceId,
+  })
   return rows.map((row) => row.id)
 }
 
@@ -219,7 +223,7 @@ export const requireWorkspaceMember = async function requireWorkspaceMember(
   userId: string,
   field = 'assigneeId',
 ): Promise<void> {
-  const member = await findWorkspaceMemberIdSql.run(ctx.db, { userId, workspaceId: ctx.workspaceId })
+  const member = await runD1Query(ctx.db, findWorkspaceMemberIdSql, { userId, workspaceId: ctx.workspaceId })
   if (!member) {
     throw new ValidationError(validationIssues([], { [field]: ['User is not a member of this workspace'] }))
   }
@@ -235,10 +239,13 @@ export const usersWithProjectReadAccess = async function usersWithProjectReadAcc
   }
   const userIdsJson = JSON.stringify(userIds)
   if (Predicate.isNullish(projectId)) {
-    const members = await listWorkspaceMembersByIdsSql.run(ctx.db, { userIdsJson, workspaceId: ctx.workspaceId })
+    const members = await runD1Query(ctx.db, listWorkspaceMembersByIdsSql, {
+      userIdsJson,
+      workspaceId: ctx.workspaceId,
+    })
     return new Set(members.map((member) => member.userId))
   }
-  const members = await listWorkspaceMembersWithProjectGrantSql.run(ctx.db, {
+  const members = await runD1Query(ctx.db, listWorkspaceMembersWithProjectGrantSql, {
     projectId,
     userIdsJson,
     workspaceId: ctx.workspaceId,

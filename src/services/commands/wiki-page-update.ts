@@ -96,7 +96,17 @@ const buildUpdateWikiPageStatements = Effect.fn('buildUpdateWikiPageStatements')
     statements.push(yield* buildWikiRevisionStatement(ctx, { now, page, readSummary: () => summary }))
   }
 
-  statements.push(buildWikiPageUpdateStatement(ctx, page.id, { content, meta, now, parent, slug, title }))
+  statements.push(
+    buildWikiPageUpdateStatement(ctx.db, page.id, {
+      content,
+      meta,
+      now,
+      parent,
+      slug,
+      title,
+      updatedById: ctx.userId,
+    }),
+  )
 
   if (isRename) {
     statements.push(yield* buildWikiRedirectStatement(ctx, { now, page }))

@@ -4,7 +4,7 @@ import { SecureRandom } from 'effect/crypto'
 import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ClaimIssueSchema, ReleaseIssueSchema } from '#contracts/inputs/issue-leases.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { d1Commands } from '#db/reylo.ts'
+import { d1Commands, runD1Query } from '#db/reylo.ts'
 import { isUniqueConstraintError } from '#services/errors.ts'
 import { liveCutoff } from '#services/issue-lease-queries.ts'
 
@@ -51,8 +51,12 @@ const readIssueLease = ({ releasedAt, releaseReason, ...lease }: IssueLeaseRow):
 })
 
 // The project's agent WIP cap (its own agent_wip_limit, else the default).
-export const fetchAgentWipCap = async function fetchAgentWipCap(ctx: ServiceCtx, projectId: string): Promise<number> {
-  const project = await findProjectWipLimitQuery.run(ctx.db, { projectId, workspaceId: ctx.workspaceId })
+export const fetchAgentWipCap = async function fetchAgentWipCap(
+  db: D1Database,
+  workspaceId: string,
+  projectId: string,
+): Promise<number> {
+  const project = await runD1Query(db, findProjectWipLimitQuery, { projectId, workspaceId })
   return project?.agentWipLimit ?? DEFAULT_AGENT_WIP_LIMIT
 }
 
@@ -160,7 +164,7 @@ export const claimIssue = Effect.fn('claimIssue')(function* (
   })
 
   const cutoff = yield* assertLiveAndTouchAgentSession(ctx, agentId)
-  const cap = yield* Effect.promise(async () => fetchAgentWipCap(ctx, projectId))
+  const cap = yield* Effect.promise(async () => fetchAgentWipCap(ctx.db, ctx.workspaceId, projectId))
 
   const now = currentEpochSeconds()
   yield* reclaimStaleLeaseOrThrow(ctx, { cutoff, issueId, now })
@@ -267,7 +271,7 @@ export const releaseLeasesForAgent = async function releaseLeasesForAgent(
   ctx: ServiceCtx,
   agentSessionId: string,
 ): Promise<void> {
-  await releaseLeasesForAgentQuery.run(ctx.db, {
+  await runD1Query(ctx.db, releaseLeasesForAgentQuery, {
     agentSessionId,
     releasedAt: currentEpochSeconds(),
     workspaceId: ctx.workspaceId,
@@ -275,7 +279,7 @@ export const releaseLeasesForAgent = async function releaseLeasesForAgent(
 }
 
 export const liveLeasedIssueIds = async function liveLeasedIssueIds(ctx: ServiceCtx): Promise<Set<string>> {
-  const rows = await listLiveLeasedIssueIdsQuery.run(ctx.db, {
+  const rows = await runD1Query(ctx.db, listLiveLeasedIssueIdsQuery, {
     cutoff: liveCutoff(),
     workspaceId: ctx.workspaceId,
   })
@@ -286,7 +290,7 @@ export const issueHasLiveAgentLease = async function issueHasLiveAgentLease(
   ctx: ServiceCtx,
   issueId: string,
 ): Promise<boolean> {
-  const row = await findLiveIssueLeaseQuery.run(ctx.db, {
+  const row = await runD1Query(ctx.db, findLiveIssueLeaseQuery, {
     cutoff: liveCutoff(),
     issueId,
     workspaceId: ctx.workspaceId,
@@ -298,7 +302,7 @@ export const issueEverHadAgentLease = async function issueEverHadAgentLease(
   ctx: ServiceCtx,
   issueId: string,
 ): Promise<boolean> {
-  const row = await findAnyIssueLeaseQuery.run(ctx.db, {
+  const row = await runD1Query(ctx.db, findAnyIssueLeaseQuery, {
     issueId,
     workspaceId: ctx.workspaceId,
   })
@@ -309,7 +313,7 @@ export const isLiveAgentSessionId = async function isLiveAgentSessionId(
   ctx: ServiceCtx,
   agentSessionId: string,
 ): Promise<boolean> {
-  const row = await findLiveAgentSessionQuery.run(ctx.db, {
+  const row = await runD1Query(ctx.db, findLiveAgentSessionQuery, {
     agentSessionId,
     cutoff: liveCutoff(),
     workspaceId: ctx.workspaceId,

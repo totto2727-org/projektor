@@ -18,8 +18,7 @@ const emailSuffixLength = 8
  * with is pushed into `captured` — used to inspect what actually came back over the D1
  * binding from a service call, since a service's return value (here, WikiChangeEvent)
  * can hide a regression that already happened one layer down (the full row read out of
- * D1). drizzle-orm's D1 driver uses `.raw()` (not `.all()`) whenever a query selects a
- * custom field shape — which is exactly what listWikiChanges' select does — so all three
+ * D1). SQL query drivers may use `.raw()`, `.all()`, or `.first()`, so all three
  * read methods need to be captured, not just `.all()`.
  */
 export const wrapD1CapturingReads = function wrapD1CapturingReads(db: D1Database, captured: unknown[]): D1Database {

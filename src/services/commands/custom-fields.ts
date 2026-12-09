@@ -5,7 +5,7 @@ import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
 import { CreateCustomFieldDefSchema, UpdateCustomFieldDefSchema } from '#contracts/inputs/custom-fields.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds, parseDateMilliseconds } from '#contracts/time.ts'
-import { SQL_NULL, buildUpdateSet, d1Commands, sqlNullable } from '#db/reylo.ts'
+import { SQL_NULL, buildUpdateSet, d1Commands, runD1Query, sqlNullable } from '#db/reylo.ts'
 import type { D1CommandRunner } from '#db/reylo.ts'
 import * as fieldQueries from '#services/custom-fields.ts'
 
@@ -240,7 +240,7 @@ export const validateCustomFields = async function validateCustomFields(
     return []
   }
 
-  const defs = await listWorkspaceCustomFieldDefsQuery.run(db, { workspaceId })
+  const defs = await runD1Query(db, listWorkspaceCustomFieldDefsQuery, { workspaceId })
   const defsByKey = new Map(defs.map((definition) => [definition.key, definition]))
   const writes: { fieldId: string; value: string }[] = []
 

@@ -308,7 +308,12 @@ const parseIssueUpdate = Effect.fn('parseIssueUpdate')(function* (
 
   const { parentId } = data
   if (isNonEmptyText(parentId)) {
-    yield* Effect.tryPromise({ catch: identity, try: async () => validateParent(ctx, parentId, id) })
+    yield* Effect.tryPromise({
+      catch: identity,
+      try: async () => {
+        await validateParent(ctx, parentId, id)
+      },
+    })
   }
   return data
 })

@@ -85,10 +85,7 @@ describe('claim limits and concurrent requests', () => {
   test('covers PROJ-624: claim at the cap succeeds; the (cap+1)th is rejected and the error names the cap', async () => {
     const leaseFixture = await seedProjectFixture({ role: 'owner' })
     const { workspaceId, projectId, userId } = leaseFixture
-    const cap = await fetchAgentWipCap(
-      { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'owner' },
-      projectId,
-    )
+    const cap = await fetchAgentWipCap(env.DB, workspaceId, projectId)
 
     const agent = await registerAgent(leaseFixture, 'worker')
     const issues = await Promise.all(

@@ -91,7 +91,7 @@ export const composePlaybook = Effect.fn('composePlaybook')(function* (
 
   const issue = yield* getIssue(ctx, { ref: params.epicRef })
 
-  const wipLimit = yield* Effect.promise(async () => fetchAgentWipCap(ctx, issue.project_id))
+  const wipLimit = yield* Effect.promise(async () => fetchAgentWipCap(ctx.db, ctx.workspaceId, issue.project_id))
 
   const directive = fillEpicGoalDirective({
     variant,

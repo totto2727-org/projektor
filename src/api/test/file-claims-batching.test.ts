@@ -22,7 +22,10 @@ import { createFixtureServiceContext, authHeaders, seedIssue, seedIssueFixture }
 import { stringifyOrderedFields, fetchNativeApi } from './native-fetch.ts'
 import { readNativeJson } from './response-json.ts'
 
-const UPDATE_CLAIMS_PATTERN = new RegExp(`^${asciiCaseInsensitiveSource('update "issue_file_claims"')}`, 'u')
+const UPDATE_CLAIMS_PATTERN = new RegExp(
+  `^${asciiCaseInsensitiveSource('update')}\\s+"?${asciiCaseInsensitiveSource('issue_file_claims')}"?`,
+  'u',
+)
 
 /**
  * Counts D1 round trips: each statement executed on its own (via .run()/.all()/.get()/.raw(),

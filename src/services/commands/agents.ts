@@ -178,9 +178,9 @@ export const startWork = Effect.fn('startWork')(function* (
   }).pipe(
     Effect.onError(() =>
       endAgent(ctx, { id: session.id }).pipe(
-        Effect.tapError((compensationError) =>
+        Effect.tapCause((compensationCause) =>
           Effect.sync(() => {
-            hostDiagnostics.error('startWork: compensating endAgent failed', compensationError)
+            hostDiagnostics.error('startWork: compensating endAgent failed', compensationCause)
           }),
         ),
         Effect.ignore,

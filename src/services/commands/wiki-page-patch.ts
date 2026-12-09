@@ -98,7 +98,12 @@ const patchWikiPageOnce = Effect.fn('patchWikiPageOnce')(function* (
   const meta = parseWikiFrontmatter(newContent)
 
   const revisionStatement = yield* buildWikiRevisionStatement(ctx, { now, page, readSummary: () => data.summary })
-  const updateStatement = buildWikiPageUpdateStatement(ctx, page.id, { content: newContent, meta, now })
+  const updateStatement = buildWikiPageUpdateStatement(ctx.db, page.id, {
+    content: newContent,
+    meta,
+    now,
+    updatedById: ctx.userId,
+  })
   const ftsStatements = buildFtsReindexStatements(ctx, page.id, {
     title: page.title,
     content: newContent,

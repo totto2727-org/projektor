@@ -253,7 +253,7 @@ export const updateProject = Effect.fn('updateProject')(function* (
   }
 
   const parsed = yield* decodeEffectWith(decodeUpdateProject, input)
-  const { archived, clear, name, description, agentWipLimit } = parsed
+  const { archived, clear, key, name, description, agentWipLimit } = parsed
   const now = currentEpochSeconds()
   const archivedAt = archived === true ? now : undefined
 
@@ -267,6 +267,7 @@ export const updateProject = Effect.fn('updateProject')(function* (
   }
 
   const setClause = buildUpdateSet([
+    ['key', key],
     ['name', name],
     ['description', description],
     ['agent_wip_limit', Predicate.isNotNullish(clear) ? SQL_NULL : agentWipLimit],

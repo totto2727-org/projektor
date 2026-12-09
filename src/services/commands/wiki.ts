@@ -2,7 +2,7 @@ import { Array, Effect, Iterable, Number, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { d1Commands, sqlNullable } from '#db/reylo.ts'
+import { d1Commands, runD1Query, sqlNullable } from '#db/reylo.ts'
 import * as wikiData from '#services/wiki.ts'
 
 import { isWorkspaceAdmin } from './access.ts'
@@ -46,15 +46,15 @@ const deleteWikiPageAttachments = async function deleteWikiPageAttachments(
   pageIds: string[],
 ): Promise<void> {
   const pageIdsJson = JSON.stringify(pageIds)
-  const fileAttachments = await listWikiPageAttachmentKeysQuery.run(ctx.db, {
+  const fileAttachments = await runD1Query(ctx.db, listWikiPageAttachmentKeysQuery, {
     pageIdsJson,
     workspaceId: ctx.workspaceId,
   })
   const r2Keys = fileAttachments.map((attachment) => attachment.r2Key).filter(Boolean)
   await deleteR2Keys(ctx.r2, r2Keys)
 
-  await deleteWikiPageAttachmentsQuery.run(ctx.db, { pageIdsJson, workspaceId: ctx.workspaceId })
-  await deleteWikiRefAttachmentsQuery.run(ctx.db, { pageIdsJson, workspaceId: ctx.workspaceId })
+  await runD1Query(ctx.db, deleteWikiPageAttachmentsQuery, { pageIdsJson, workspaceId: ctx.workspaceId })
+  await runD1Query(ctx.db, deleteWikiRefAttachmentsQuery, { pageIdsJson, workspaceId: ctx.workspaceId })
 }
 
 const PREFIX_START_INDEX = 0
@@ -89,24 +89,41 @@ const reparentChildrenOfPurgedPages = async function reparentChildrenOfPurgedPag
     }
   })
   await globalThis.Array.fromAsync(idsByTarget, async ([target, purgedIds]) => {
-    await reparentLiveChildrenOfPagesQuery.run(db, {
-      parentIdsJson: JSON.stringify(purgedIds),
-      targetParentId: sqlNullable(target),
+    await inChunks(purgedIds, async (chunk) => {
+      await runD1Query(db, reparentLiveChildrenOfPagesQuery, {
+        parentIdsJson: JSON.stringify(chunk),
+        targetParentId: sqlNullable(target),
+      })
+      return []
     })
   })
 }
 
 const purgeWikiPageRows = async function purgeWikiPageRows(ctx: ServiceCtx, ids: string[]): Promise<void> {
-  await deleteWikiPageAttachments(ctx, ids)
+  await inChunks(ids, async (chunk) => {
+    await deleteWikiPageAttachments(ctx, chunk)
+    return []
+  })
   await repointIncomingLinks(ctx, ids)
   await deleteWikiFtsEntries(ctx, ids)
-  const pageIdsJson = JSON.stringify(ids)
-  await deleteWikiRevisionsForPagesQuery.run(ctx.db, { pageIdsJson })
-  await deleteWikiPagesByIdsQuery.run(ctx.db, { pageIdsJson })
+  await inChunks(ids, async (chunk) => {
+    await runD1Query(ctx.db, deleteWikiRevisionsForPagesQuery, { pageIdsJson: JSON.stringify(chunk) })
+    return []
+  })
+  await inChunks(ids, async (chunk) => {
+    await runD1Query(ctx.db, deleteWikiPagesByIdsQuery, { pageIdsJson: JSON.stringify(chunk) })
+    return []
+  })
   await deleteWikiLinksForPages(ctx, ids)
   await deleteWikiWatchersForPages(ctx, ids)
   await deleteWikiDraftsForPages(ctx, ids)
-  await deleteWikiRedirectsForPagesQuery.run(ctx.db, { pageIdsJson, workspaceId: ctx.workspaceId })
+  await inChunks(ids, async (chunk) => {
+    await runD1Query(ctx.db, deleteWikiRedirectsForPagesQuery, {
+      pageIdsJson: JSON.stringify(chunk),
+      workspaceId: ctx.workspaceId,
+    })
+    return []
+  })
 }
 
 export const purgeExpiredWikiPages = Effect.fn('purgeExpiredWikiPages')(function* (
