@@ -1,0 +1,221 @@
+// Formal specification of Projektor path-level file claims, liveness/TTL reclamation,
+// contention rejection, force override, and release reasons.
+// Mirrors:
+// - src/api/mcp/file-claims.ts (claim_files, release_files, list_file_claims)
+// - src/services/commands/file-claims.ts (claimFiles, releaseClaimsForAgent, buildReleaseClaimsForClosedIssueStatement)
+// - src/services/commands/file-claim-releases.ts (releaseValidatedFiles)
+// - src/services/file-claim-queries.ts (fileClaimLiveExpr, loadActiveClaimsByPath)
+
+@requirement("REQ-FC-000", "Path-level file claim locking, liveness/TTL reclamation, contention recording, force override, and releases")
+spec FileClaims {
+  enum ClaimState { Unclaimed, HeldByAgent, HeldAgentless }
+  enum IssueId { NoIssue, IssueA, IssueB }
+  enum ReleaseReason { NoRelease, Released, Expired, Overridden, AgentEnded, IssueClosed }
+  enum ClaimOutcome { ClaimIdle, Created, Rejected409 }
+
+  state {
+    claim_state: ClaimState,
+    holder_issue: IssueId,
+    holder_live: Bool,
+    last_release_reason: ReleaseReason,
+    last_outcome: ClaimOutcome,
+    conflict_logged: Bool,
+    conflict_forced: Bool,
+    override_notified: Bool,
+    listed_default: Bool,
+    listed_with_stale: Bool
+  }
+
+  init {
+    claim_state = Unclaimed
+    holder_issue = NoIssue
+    holder_live = false
+    last_release_reason = NoRelease
+    last_outcome = ClaimIdle
+    conflict_logged = false
+    conflict_forced = false
+    override_notified = false
+    listed_default = false
+    listed_with_stale = false
+  }
+
+  @requirement("REQ-FC-001", "Claiming a path reclaims stale holders silently, rejects live contention without force, and overrides with force")
+  action claim_path(
+    requester: IssueId,
+    with_agent: Bool,
+    force: Bool
+  ) {
+    requires requester != NoIssue
+
+    if claim_state == Unclaimed {
+      // Free path: create active claim immediately.
+      conflict_logged = false
+      conflict_forced = false
+      override_notified = false
+      if with_agent {
+        claim_state = HeldByAgent
+      } else {
+        claim_state = HeldAgentless
+      }
+      holder_issue = requester
+      holder_live = true
+      last_outcome = Created
+      listed_default = true
+      listed_with_stale = true
+    } else {
+      if not holder_live {
+        // Stale holder (dead agent or agentless past TTL): reclaim as expired without logging a conflict.
+        conflict_logged = false
+        conflict_forced = false
+        override_notified = false
+        last_release_reason = Expired
+        if with_agent {
+          claim_state = HeldByAgent
+        } else {
+          claim_state = HeldAgentless
+        }
+        holder_issue = requester
+        holder_live = true
+        last_outcome = Created
+        listed_default = true
+        listed_with_stale = true
+      } else {
+        // Live contention: without force, reject 409 and log non-forced conflict; with force, override and notify.
+        if not force {
+          conflict_logged = true
+          conflict_forced = false
+          override_notified = false
+          last_outcome = Rejected409
+        } else {
+          last_release_reason = Overridden
+          conflict_logged = true
+          conflict_forced = true
+          override_notified = true
+          if with_agent {
+            claim_state = HeldByAgent
+          } else {
+            claim_state = HeldAgentless
+          }
+          holder_issue = requester
+          holder_live = true
+          last_outcome = Created
+          listed_default = true
+          listed_with_stale = true
+        }
+      }
+    }
+
+    ensures last_outcome != ClaimIdle
+  }
+
+  @requirement("REQ-FC-002", "An active claim becomes stale when its agent session stops heartbeating or an agentless claim exceeds TTL")
+  action expire_holder() {
+    requires claim_state != Unclaimed
+    requires holder_live
+    holder_live = false
+    listed_default = false
+    listed_with_stale = true
+    ensures not holder_live
+  }
+
+  @requirement("REQ-FC-003", "Explicit release_files frees an active claim with release_reason = released")
+  action release_explicit(scope_issue: IssueId, scoped: Bool) {
+    requires claim_state != Unclaimed
+    requires not scoped or scope_issue == holder_issue
+    claim_state = Unclaimed
+    holder_issue = NoIssue
+    holder_live = false
+    last_release_reason = Released
+    last_outcome = ClaimIdle
+    conflict_logged = false
+    conflict_forced = false
+    override_notified = false
+    listed_default = false
+    listed_with_stale = false
+    ensures claim_state == Unclaimed
+  }
+
+  @requirement("REQ-FC-004", "Ending an agent session eagerly releases its active claims with release_reason = agent_ended")
+  action end_agent_session() {
+    requires claim_state == HeldByAgent
+    claim_state = Unclaimed
+    holder_issue = NoIssue
+    holder_live = false
+    last_release_reason = AgentEnded
+    last_outcome = ClaimIdle
+    conflict_logged = false
+    conflict_forced = false
+    override_notified = false
+    listed_default = false
+    listed_with_stale = false
+    ensures claim_state == Unclaimed
+  }
+
+  @requirement("REQ-FC-005", "Closing an issue to done or cancelled releases its active claims with release_reason = issue_closed")
+  action close_holding_issue() {
+    requires claim_state != Unclaimed
+    claim_state = Unclaimed
+    holder_issue = NoIssue
+    holder_live = false
+    last_release_reason = IssueClosed
+    last_outcome = ClaimIdle
+    conflict_logged = false
+    conflict_forced = false
+    override_notified = false
+    listed_default = false
+    listed_with_stale = false
+    ensures claim_state == Unclaimed
+  }
+
+  @requirement("REQ-FC-INV-001", "Unclaimed paths have no holder and are never live")
+  invariant UnclaimedHasNoHolder {
+    (claim_state == Unclaimed) == (holder_issue == NoIssue)
+  }
+
+  @requirement("REQ-FC-INV-002", "An unclaimed path is never marked live")
+  invariant UnclaimedNotLive {
+    (claim_state == Unclaimed) => not holder_live
+  }
+
+  @requirement("REQ-FC-INV-003", "Reclaiming a stale holder never logs a contention conflict")
+  invariant StaleReclaimNeverLogsConflict {
+    (last_outcome == Created and last_release_reason == Expired) => not conflict_logged
+  }
+
+  @requirement("REQ-FC-INV-004", "Rejected live contention logs a non-forced conflict and keeps the existing holder live")
+  invariant RejectionLogsNonForcedConflict {
+    (last_outcome == Rejected409) => (conflict_logged and not conflict_forced and claim_state != Unclaimed)
+  }
+
+  @requirement("REQ-FC-INV-005", "Force override always logs a forced conflict and emits override notifications")
+  invariant ForceOverrideLogsAndNotifies {
+    (last_outcome == Created and last_release_reason == Overridden) => (
+      conflict_logged and conflict_forced and override_notified
+    )
+  }
+
+  @requirement("REQ-FC-INV-006", "Default list_file_claims returns only live active claims")
+  invariant DefaultListingOnlyLive {
+    listed_default == (claim_state != Unclaimed and holder_live)
+  }
+
+  @requirement("REQ-FC-INV-007", "list_file_claims with includeStale returns all active claims including stale ones")
+  invariant IncludeStaleListingAllActive {
+    listed_with_stale == (claim_state != Unclaimed)
+  }
+
+  @requirement("REQ-FC-001", "Stale claim is reclaimed cleanly by another issue without logging a conflict")
+  reachable ReachStaleReclaim {
+    claim_state == HeldByAgent and holder_issue == IssueB and last_release_reason == Expired and not conflict_logged
+  }
+
+  @requirement("REQ-FC-001", "Live contention without force returns 409 and records contention")
+  reachable ReachContentionRejected {
+    last_outcome == Rejected409 and conflict_logged and not conflict_forced and holder_issue == IssueA
+  }
+
+  @requirement("REQ-FC-001", "Live contention with force overrides holder and notifies both issues")
+  reachable ReachForceOverride {
+    last_outcome == Created and last_release_reason == Overridden and holder_issue == IssueB and override_notified
+  }
+}

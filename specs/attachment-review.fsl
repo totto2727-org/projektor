@@ -1,0 +1,153 @@
+// Formal specification of Projektor attachment review status lifecycle, eligibility constraints,
+// active filtering, and automatic closure on issue completion/cancellation.
+// Mirrors:
+// - src/api/http/attachment-review.ts (readAttachmentReview)
+// - src/contracts/review-targets.ts (REVIEW_STATUSES, REVIEW_FILTERS)
+// - src/services/commands/files.ts (setAttachmentReviewStatus)
+// - src/services/commands/review-targets.ts (buildCloseIssueReviewTargetsStatement)
+// - src/services/files.ts (listIssueReviewTargets)
+// - src/services/issues.ts (review='active' filter)
+
+@requirement("REQ-AR-000", "Attachment review eligibility, status transitions, active filter semantics, and issue-close transitions")
+spec AttachmentReview {
+  enum EntityType { EntityIssue, EntityWikiPage }
+  enum AttachmentKind { KindFile, KindUrl, KindWikiRef }
+  enum ProjectState { ProjectActive, ProjectArchived }
+  enum ReviewStatus { NoReview, Fixing, InReview, ChangesRequested, ReviewDone }
+  enum OpOutcome { OpIdle, OpOk, OpValidation400, OpForbidden403, OpNotFound404 }
+
+  state {
+    entity_type: EntityType,
+    kind: AttachmentKind,
+    project_state: ProjectState,
+    review_status: ReviewStatus,
+    last_outcome: OpOutcome,
+    matches_active_filter: Bool,
+    in_review_targets_list: Bool,
+    in_review_priority_first: Bool
+  }
+
+  init {
+    entity_type = EntityIssue
+    kind = KindFile
+    project_state = ProjectActive
+    review_status = NoReview
+    last_outcome = OpIdle
+    matches_active_filter = false
+    in_review_targets_list = false
+    in_review_priority_first = false
+  }
+
+  @requirement("REQ-AR-001", "Configure attachment entity type and kind before review operations")
+  action configure_attachment(etype: EntityType, akind: AttachmentKind) {
+    requires last_outcome == OpIdle
+    requires review_status == NoReview
+    entity_type = etype
+    kind = akind
+    ensures entity_type == etype
+    ensures kind == akind
+  }
+
+  @requirement("REQ-AR-002", "Setting review status requires valid input, issue edit permission, active project, and an issue file/url attachment")
+  action set_review_status(
+    target: ReviewStatus,
+    valid_input: Bool,
+    can_edit: Bool
+  ) {
+    if not valid_input {
+      last_outcome = OpValidation400
+    } else {
+      if not can_edit {
+        last_outcome = OpForbidden403
+      } else {
+        if entity_type != EntityIssue or kind == KindWikiRef or project_state != ProjectActive {
+          last_outcome = OpNotFound404
+        } else {
+          review_status = target
+          last_outcome = OpOk
+          matches_active_filter = (target == Fixing or target == InReview or target == ChangesRequested)
+          in_review_targets_list = (target != NoReview)
+          in_review_priority_first = (target == InReview)
+        }
+      }
+    }
+    ensures last_outcome != OpIdle
+  }
+
+  @requirement("REQ-AR-003", "Closing an issue to Done promotes every non-null review target on that issue to ReviewDone")
+  action close_issue_done() {
+    requires entity_type == EntityIssue
+    if kind != KindWikiRef and review_status != NoReview {
+      review_status = ReviewDone
+      matches_active_filter = false
+      in_review_targets_list = true
+      in_review_priority_first = false
+    }
+    last_outcome = OpOk
+    ensures last_outcome == OpOk
+  }
+
+  @requirement("REQ-AR-004", "Closing an issue to Cancelled clears every non-null review target on that issue to NoReview")
+  action close_issue_cancelled() {
+    requires entity_type == EntityIssue
+    if kind != KindWikiRef and review_status != NoReview {
+      review_status = NoReview
+      matches_active_filter = false
+      in_review_targets_list = false
+      in_review_priority_first = false
+    }
+    last_outcome = OpOk
+    ensures last_outcome == OpOk
+  }
+
+  @requirement("REQ-AR-005", "Archiving a project prevents further review-status edits while preserving existing review state")
+  action archive_project() {
+    requires project_state == ProjectActive
+    project_state = ProjectArchived
+    ensures project_state == ProjectArchived
+  }
+
+  @requirement("REQ-AR-INV-001", "Wiki page attachments and wiki_ref links can never carry a non-null review status")
+  invariant NonEligibleNeverHasReviewStatus {
+    (entity_type != EntityIssue or kind == KindWikiRef) => (review_status == NoReview)
+  }
+
+  @requirement("REQ-AR-INV-002", "The 'active' review filter matches exactly Fixing, InReview, and ChangesRequested")
+  invariant ActiveFilterMatchesWorkingStates {
+    matches_active_filter == (
+      review_status == Fixing or review_status == InReview or review_status == ChangesRequested
+    )
+  }
+
+  @requirement("REQ-AR-INV-003", "listIssueReviewTargets includes an attachment iff it is an eligible issue attachment with non-null status")
+  invariant ReviewTargetsListMatchesNonNullEligible {
+    in_review_targets_list == (
+      entity_type == EntityIssue and kind != KindWikiRef and review_status != NoReview
+    )
+  }
+
+  @requirement("REQ-AR-INV-004", "InReview targets are always ranked ahead of other review statuses")
+  invariant InReviewRankedFirst {
+    in_review_priority_first == (in_review_targets_list and review_status == InReview)
+  }
+
+  @requirement("REQ-AR-002", "Eligible issue URL attachment can enter InReview and appear prioritized in review targets")
+  reachable ReachUrlInReview {
+    entity_type == EntityIssue and kind == KindUrl and review_status == InReview and in_review_priority_first
+  }
+
+  @requirement("REQ-AR-003", "Closing an issue to Done transitions an active review target to ReviewDone")
+  reachable ReachClosedToDone {
+    review_status == ReviewDone and in_review_targets_list and not matches_active_filter
+  }
+
+  @requirement("REQ-AR-004", "Closing an issue to Cancelled clears an active review target to NoReview")
+  reachable ReachClosedToCancelled {
+    last_outcome == OpOk and review_status == NoReview and not in_review_targets_list
+  }
+
+  @requirement("REQ-AR-005", "Editing review status on an archived project fails with 404")
+  reachable ReachArchivedProjectRejected {
+    project_state == ProjectArchived and last_outcome == OpNotFound404
+  }
+}
