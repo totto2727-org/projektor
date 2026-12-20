@@ -1,10 +1,8 @@
 import { Effect } from 'effect'
-import type { CSSProperties } from 'react'
 
 import { deploymentBrand } from '#contracts/deployment-brand.ts'
 import type { BrandConfig } from '#contracts/deployment-brand.ts'
 import { firstCodePoint, isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { WorkspaceBrand } from '#contracts/web-brand.ts'
 import { makeCoreClient } from '#core/client.ts'
 
@@ -19,13 +17,13 @@ export type { BrandConfig } from '#contracts/deployment-brand.ts'
  * Cosmetic failures do not turn otherwise valid project data into an error page.
  *
  * @param {Env} env The deployment defaults and Core binding.
- * @param {RequestScope | null} scope The workspace or project selection, when available.
+ * @param {RequestScope | undefined} scope The workspace or project selection, when available.
  * @param {Request} [request] The incoming request used for the Core read.
  * @returns {Effect.Effect<BrandConfig>} An effect that resolves the brand using deployment defaults and any available workspace overrides.
  */
 export const loadBrand = function loadBrand(
   env: Env,
-  scope: RequestScope | null,
+  scope: RequestScope | undefined,
   request?: Request,
 ): Effect.Effect<BrandConfig> {
   const brand = deploymentBrand(env)
@@ -45,18 +43,15 @@ export const loadBrand = function loadBrand(
   ).pipe(
     Effect.map((override) => {
       const name = override.displayName ?? brand.name
-      return fieldsInOrder([
-        ['name', name],
-        [
-          'mark',
-          isNonEmptyText(override.displayName)
-            ? (firstCodePoint(name.trim())?.toUpperCase() ?? brand.mark)
-            : brand.mark,
-        ],
-        ['accent', override.accent ?? brand.accent],
-        ['onAccent', override.onAccent ?? brand.onAccent],
-        ['logoUrl', override.logoUrl ?? brand.logoUrl],
-      ])
+      const { displayName: _displayName, ...overrides } = override
+      return {
+        ...brand,
+        ...overrides,
+        name,
+        mark: isNonEmptyText(override.displayName)
+          ? (firstCodePoint(name.trim())?.toUpperCase() ?? brand.mark)
+          : brand.mark,
+      }
     }),
     Effect.orElseSucceed(() => brand),
   )
@@ -66,17 +61,23 @@ export const loadBrand = function loadBrand(
  * Emit preferences before paint without a client-side, cross-workspace brand cache.
  *
  * @param {BrandConfig} brand The resolved brand preferences.
- * @returns {CSSProperties} The configured CSS custom properties for theme colors.
+ * @returns {Record<string, string>} The configured CSS custom properties for theme colors.
  */
-export const brandStyles = function brandStyles(brand: BrandConfig): CSSProperties {
-  const styles: CSSProperties & Record<string, string> = {}
-  if (isNonEmptyText(brand.accent)) {
-    styles['--light-accent'] = brand.accent
-    styles['--dark-accent'] = brand.accent
-  }
-  if (isNonEmptyText(brand.onAccent)) {
-    styles['--light-on-accent'] = brand.onAccent
-    styles['--dark-on-accent'] = brand.onAccent
-  }
-  return styles
+export const brandStyles = function brandStyles(brand: BrandConfig): Record<string, string> {
+  const { accent, onAccent } = brand
+  const entries = [
+    ...(isNonEmptyText(accent)
+      ? ([
+          ['--light-accent', accent],
+          ['--dark-accent', accent],
+        ] as const)
+      : []),
+    ...(isNonEmptyText(onAccent)
+      ? ([
+          ['--light-on-accent', onAccent],
+          ['--dark-on-accent', onAccent],
+        ] as const)
+      : []),
+  ]
+  return Object.fromEntries(entries)
 }

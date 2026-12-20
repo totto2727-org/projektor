@@ -1,3 +1,5 @@
+import { Effect, Schema } from 'effect'
+
 import {
   createLinkAttachment,
   deleteAttachment,
@@ -5,11 +7,19 @@ import {
   listAttachments,
   setAttachmentReviewStatus,
 } from '#api/services/files.ts'
-import { REVIEW_STATUSES } from '#contracts/review-targets.ts'
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
+import {
+  CreateLinkAttachmentMcpSchema,
+  DeleteAttachmentSchema,
+  GetAttachmentSchema,
+  ListAttachmentsSchema,
+  SetAttachmentReviewStatusSchema,
+} from '#contracts/inputs/files.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
-import { requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
+
+const decodeCreateLinkAttachmentMcp = Schema.decodeUnknownResult(CreateLinkAttachmentMcpSchema)
 
 /*
  * Binary upload and streamed download can't cross JSON-RPC, so those two operations
@@ -21,33 +31,21 @@ export const filesTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description:
-      'Select or update an issue-owned file or URL review target. Set status to null to remove it from review targets. Wiki references are not eligible.',
-    async handler(input, ctx) {
-      const result = await setAttachmentReviewStatus(ctx, input)
-      return result
+      'Change an issue-owned file or URL review target. Use action {kind:"set",status} to select or update it ' +
+      'or action {kind:"clear"} to remove it from review. Wiki references are not eligible.',
+    handler(input, ctx) {
+      return setAttachmentReviewStatus(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['issueId', 'attachmentId', 'status'], {
-      issueId: { type: 'string' },
-      attachmentId: { type: 'string' },
-      status: {
-        type: ['string', 'null'],
-
-        // oxlint-disable-next-line unicorn/no-null -- A literal null clears the review status and must remain in the advertised enum.
-        enum: [...REVIEW_STATUSES, null],
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(SetAttachmentReviewStatusSchema).schema,
     name: 'set_attachment_review_status',
   },
   {
     annotations: READ,
     description: 'List attachments (files, wiki-page links, URLs) on an issue or wiki page',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return listAttachments(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['entityType', 'entityId'], {
-      entityType: { type: 'string', enum: ['issue', 'wiki_page'] },
-      entityId: { type: 'string' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListAttachmentsSchema).schema,
     name: 'list_attachments',
   },
   {
@@ -55,37 +53,34 @@ export const filesTools: MCPTool[] = [
     description:
       "Get attachment metadata by id. For kind 'file' the bytes themselves are only " +
       "available over REST (GET /api/files/:id) — binary content can't cross JSON-RPC.",
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return getAttachment(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['id'], { id: { type: 'string' } }),
+    inputSchema: Schema.toJsonSchemaDocument(GetAttachmentSchema).schema,
     name: 'get_attachment',
   },
   {
     annotations: CREATE,
     description: 'Attach a wiki-page reference or an external URL to an issue or wiki page',
-    async handler(input, ctx) {
-      const result = await createLinkAttachment(ctx, input)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        yield* decodeEffectWith(decodeCreateLinkAttachmentMcp, input)
+        return yield* createLinkAttachment(ctx, input)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['kind', 'entityType', 'entityId'], {
-      kind: { type: 'string', enum: ['wiki_ref', 'url'] },
-      entityType: { type: 'string', enum: ['issue', 'wiki_page'] },
-      entityId: { type: 'string' },
-      wikiPageId: describedInputProperty('string', "Required when kind is 'wiki_ref'"),
-      url: describedInputProperty('string', "Required when kind is 'url'"),
-      label: describedInputProperty('string', "Optional display label when kind is 'url'"),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(CreateLinkAttachmentMcpSchema).schema,
     name: 'create_link_attachment',
   },
   {
     annotations: DESTRUCTIVE,
     description: 'Delete an attachment by id',
-    async handler(input, ctx) {
-      await deleteAttachment(ctx, input)
-      return { ok: true }
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        yield* deleteAttachment(ctx, input)
+        return { ok: true }
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], { id: { type: 'string' } }),
+    inputSchema: Schema.toJsonSchemaDocument(DeleteAttachmentSchema).schema,
     name: 'delete_attachment',
   },
 ]

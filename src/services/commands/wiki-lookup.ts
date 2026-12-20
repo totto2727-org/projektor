@@ -1,8 +1,3 @@
-import { eq, sql } from 'drizzle-orm'
-import type { SQL } from 'drizzle-orm'
-
-import { schema } from '#db'
-
 /*
  * PROJ-812: page ids come from crypto.randomUUID() (dashed) or, for pages seeded by
  * migration 0047, lower(hex(randomblob(16))) (32 hex chars, no dashes). Both shapes
@@ -17,23 +12,6 @@ export const isIdShapedSlug = function isIdShapedSlug(slug: string): boolean {
 
 /*
  * PROJ-820: single source of truth for the wiki hierarchy's maximum nesting depth
- * (root = depth 0 .. WIKI_MAX_NESTING_DEPTH - 1, i.e. 5 levels total). Shared by
- * wiki.ts's validateParentDepth (the authoritative check, applied at write time) and
- * wiki-watchers.ts's ancestor walks (which must never stop short of a tree that
- * validateParentDepth would have allowed).
+ * (root = depth 0 .. WIKI_MAX_NESTING_DEPTH - 1, i.e. 5 levels total).
  */
 export const WIKI_MAX_NESTING_DEPTH = 5
-
-/*
- * WHERE fragment for "this id, or this slug". Pair it with idFirst() in orderBy so a
- * row whose id matches always wins over a row whose slug happens to equal that id.
- * Slugs shaped like ids are rejected on write, but pages created before PROJ-812 may
- * still carry one, so the ordering is what guarantees a single, unambiguous result.
- */
-export const idOrSlugMatch = function idOrSlugMatch(value: string): SQL {
-  return sql`(${eq(schema.wikiPages.id, value)} or ${eq(schema.wikiPages.slug, value)})`
-}
-
-export const idFirst = function idFirst(value: string): SQL {
-  return sql`CASE WHEN ${schema.wikiPages.id} = ${value} THEN 0 ELSE 1 END`
-}

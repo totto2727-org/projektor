@@ -1,5 +1,5 @@
+import { describe, expect, test, assert } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, assert } from 'vite-plus/test'
 
 import { env } from '#api/test/fixture-api.ts'
 import { authHeaders, seedIssue, seedProject, seedProjectFixture } from '#api/test/helpers.ts'
@@ -27,13 +27,16 @@ describe('issues API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(childRes.status).toBe(201)
+
     const { id: childId } = await readNativeJson(childRes, IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${childId}`, {
       headers: authHeaders(token, slug),
     })
     const child = await readNativeJson(getRes, Schema.Struct({ parent_id: Schema.String }))
+
     expect(child.parent_id).toBe(parentId)
   })
 
@@ -58,6 +61,7 @@ describe('issues API', () => {
       rollup: Schema.Struct({ byStatus: Schema.Record(Schema.String, Schema.Number), total: Schema.Number }),
     })
     const issue = await readNativeJson(getRes, issueShape)
+
     expect(issue.rollup.total).toBe(3)
     expect(issue.rollup.byStatus.backlog).toBe(2)
     expect(issue.rollup.byStatus.done).toBe(1)
@@ -79,10 +83,12 @@ describe('issues API', () => {
       rollup: Schema.Struct({ byStatus: Schema.Record(Schema.String, Schema.Number), total: Schema.Number }),
     })
     const issue = await readNativeJson(getRes, issueShape)
+
     expect(issue.rollup.total).toBe(0)
-    expect(issue.rollup.byStatus).toStrictEqual({})
+    expect(Object.keys(issue.rollup.byStatus)).toStrictEqual([])
   })
 })
+
 describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', () => {
   // PROJ-441
   test('includeRollups=1 attaches a rollup per item for parents with mixed-status children', async () => {
@@ -99,6 +105,7 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
 
     const { page } = await listIssues(`http://localhost/api/issues?noParent=true&includeRollups=1`)
     const parentItem = page.items.find((item) => item.id === parentId)
+
     expect(parentItem).toMatchObject({ rollup: { total: 3, byStatus: { backlog: 2, done: 1 }, done: 1, remaining: 2 } })
   })
 
@@ -110,6 +117,7 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
       method: 'POST',
     })
     const { page } = await listIssues('http://localhost/api/issues')
+
     expect(page.items).toHaveLength(1)
     expect('rollup' in page.items[0]).toBe(false)
   })
@@ -133,14 +141,20 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
       getRes,
       Schema.Struct({ rollup: Schema.Struct({ done: Schema.Number, total: Schema.Number }) }),
     )
+
     expect(single.rollup.total).toBe(1)
     expect(single.rollup.done).toBe(1)
 
     const { page } = await listIssues(`http://localhost/api/issues?noParent=true&includeRollups=1`)
     const parentItem = page.items.find((item) => item.id === parentId)
+
     expect(parentItem).toHaveProperty('rollup.total', single.rollup.total)
     expect(parentItem).toHaveProperty('rollup.done', single.rollup.done)
   })
+})
+
+describe('issues API — includeRollups/includeBody/assignee=me (perf sweep) (continued)', () => {
+  // PROJ-441
 
   test('includeRollups groups by raw status even when status_category diverges, matching getIssue', async () => {
     const { listIssues, projectId, slug, token, userId, workspaceId } = await seedIssueRollupFixture()
@@ -175,11 +189,13 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
     const { page } = await listIssues(`http://localhost/api/issues?noParent=true&includeRollups=1`)
     const parentItem = page.items.find((item) => item.id === parentId)
     assert.exists(parentItem)
+
     expect(parentItem.rollup).toStrictEqual(single.rollup)
     expect(single.rollup.byStatus).toStrictEqual({ backlog: 1 })
     expect(parentItem).toHaveProperty('rollup.done', 0)
   })
 })
+
 describe('issues KV cache', () => {
   test('getIssue: row is always fresh; rollup/custom fields come from the KV cache (PROJ-863)', async () => {
     const { projectId, slug, token } = await seedProjectFixture()
@@ -206,6 +222,7 @@ describe('issues KV cache', () => {
       },
     })
     const firstIssue = await readNativeJson(first, Schema.Struct({ title: Schema.String }))
+
     expect(firstIssue.title).toBe('Cache me')
 
     // Change the row AND add a child behind the service's back: the row is re-read
@@ -232,6 +249,7 @@ describe('issues KV cache', () => {
       second,
       Schema.Struct({ rollup: Schema.Struct({ total: Schema.Number }), title: Schema.String }),
     )
+
     expect(secondIssue.title).toBe('D1 was read')
     expect(secondIssue.rollup.total).toBe(0)
   })

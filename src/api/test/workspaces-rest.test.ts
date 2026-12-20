@@ -1,5 +1,5 @@
+import { describe, test, expect } from '@effect/vitest'
 import { Schema, String } from 'effect'
-import { describe, test, expect } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -32,8 +32,11 @@ describe('handles DELETE /api/workspaces/:slug (PROJ-96)', () => {
       headers: ownerHeaders,
       method: 'DELETE',
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, Schema.Struct({ ok: Schema.Boolean }))
+
     expect(body.ok).toBe(true)
   })
 
@@ -47,6 +50,7 @@ describe('handles DELETE /api/workspaces/:slug (PROJ-96)', () => {
       headers: authHeaders(memberToken, ws.slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -61,6 +65,7 @@ describe('handles DELETE /api/workspaces/:slug (PROJ-96)', () => {
       headers: authHeaders(ownerTok, 'projektor'),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -71,6 +76,7 @@ describe('handles DELETE /api/workspaces/:slug (PROJ-96)', () => {
       headers: ownerHeaders,
       method: 'DELETE',
     })
+
     expect(res.status).toBe(409)
   })
 
@@ -87,11 +93,13 @@ describe('handles DELETE /api/workspaces/:slug (PROJ-96)', () => {
       // X-Workspace-Slug: slug (the fixture workspace, not `other`)
       headers: ownerHeaders,
     })
+
     expect(res.status).toBe(404)
 
     const stillThere = await fetchNativeApi(`http://localhost/api/workspaces/${slug}`, {
       headers: ownerHeaders,
     })
+
     expect(stillThere.status).toBe(200)
   })
 })
@@ -116,6 +124,7 @@ describe('member removal tombstone (PROJ-436)', () => {
       `http://localhost/api/workspaces/${fixture.workspace.slug}/members/${memberUser.id}`,
       { headers: ownerHeaders, method: 'DELETE' },
     )
+
     expect(delRes.status).toBe(200)
     await expect(tombstoneRow(fixture.workspace.id, memberUser.id)).resolves.not.toBeNull()
 
@@ -124,6 +133,7 @@ describe('member removal tombstone (PROJ-436)', () => {
       headers: ownerHeaders,
       method: 'POST',
     })
+
     expect(inviteRes.status).toBe(201)
     await expect(tombstoneRow(fixture.workspace.id, memberUser.id)).resolves.toBeNull()
   })
@@ -135,11 +145,14 @@ describe('handles GET /api/workspaces/:slug (currentUserRole)', () => {
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${fixture.workspace.slug}`, {
       headers: authHeaders(fixture.token, fixture.workspace.slug),
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(
       res,
       Schema.Struct({ currentUserRole: Schema.String, members: Schema.Array(Schema.Unknown).pipe(Schema.mutable) }),
     )
+
     expect(body.currentUserRole).toBe('owner')
     expect(Array.isArray(body.members)).toBe(true)
   })
@@ -149,8 +162,11 @@ describe('handles GET /api/workspaces/:slug (currentUserRole)', () => {
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${fixture.workspace.slug}`, {
       headers: authHeaders(fixture.token, fixture.workspace.slug),
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, Schema.Struct({ currentUserRole: Schema.String }))
+
     expect(body.currentUserRole).toBe('viewer')
   })
 })
@@ -177,7 +193,9 @@ describe('handles GET /api/workspaces/:slug/mcp-info (PROJ-83)', () => {
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/mcp-info`, {
       headers: memberHeaders,
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(
       res,
       Schema.Struct({
@@ -187,9 +205,12 @@ describe('handles GET /api/workspaces/:slug/mcp-info (PROJ-83)', () => {
         workspaceSlug: Schema.String,
       }),
     )
+
     expect(body).toMatchObject({ workspaceId, workspaceSlug: slug })
     expect(body.mcpUrl).toMatch(/\/mcp\//u)
+
     const expectedParts = ['claude mcp add', '{{TOKEN}}', slug]
+
     expect(expectedParts.filter((part) => !body.mcpAddCommandTemplate.includes(part))).toStrictEqual([])
   })
 

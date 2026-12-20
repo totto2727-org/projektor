@@ -1,14 +1,43 @@
-import { Predicate } from 'effect'
+import { Effect, Predicate, Schema } from 'effect'
 
 import * as wikiService from '#api/services/wiki.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import {
+  CreatePageSchema,
+  DeleteWikiPageOptionsSchema,
+  PatchWikiPageMcpSchema,
+  UpdatePageFields,
+} from '#contracts/inputs/wiki.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { CREATE, DESTRUCTIVE, PLAIN_WRITE } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 import { WELL_KNOWN_TYPES } from './wiki-tool-fields.ts'
+
+const UpdateWikiPageMcpSchema = Schema.Struct({
+  id: Schema.optionalKey(Schema.String.annotate({ description: 'Page ID' })),
+  slug: Schema.optionalKey(Schema.String.annotate({ description: 'Page slug (alternative to id)' })),
+  title: UpdatePageFields.fields.title,
+  content: UpdatePageFields.fields.content,
+  parent: UpdatePageFields.fields.parent,
+  newSlug: Schema.optionalKey(
+    Schema.String.annotate({
+      description: "Rename the page's slug; the old slug becomes a redirect so existing links keep resolving",
+    }),
+  ),
+  baseRevision: UpdatePageFields.fields.baseRevision,
+  summary: UpdatePageFields.fields.summary,
+})
+
+const DeleteWikiPageMcpSchema = Schema.Struct({
+  slug: EntityIdSchema,
+  ...DeleteWikiPageOptionsSchema.fields,
+})
+
+const decodeDeleteWikiPage = Schema.decodeUnknownResult(DeleteWikiPageMcpSchema)
+const decodePatchWikiPageMcp = Schema.decodeUnknownResult(PatchWikiPageMcpSchema)
 
 export const wikiEditTools: MCPTool[] = [
   {
@@ -29,79 +58,39 @@ export const wikiEditTools: MCPTool[] = [
           "`templateSlug` that doesn't resolve to a page flagged template:true is rejected.",
       ],
     ]),
-    inputSchema: requiredObjectInputSchema(['title'], {
-      title: { type: 'string' },
-      slug: describedInputProperty('string', 'URL-safe identifier; auto-generated from title if omitted'),
-      content: describedInputProperty(
-        'string',
-        'Markdown content, optionally starting with a YAML frontmatter block. ' +
-          'Mutually exclusive with templateSlug.',
-      ),
-      templateSlug: describedInputProperty(
-        'string',
-        "Seed this page's content from the template page at this slug/id (see " +
-          'list_wiki_templates). Mutually exclusive with content.',
-      ),
-      parentId: describedInputProperty('string', 'Parent page ID for nested pages'),
-      projectId: describedInputProperty('string', 'Project ID to scope this page to'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(CreatePageSchema).schema,
     ...fieldsInOrder([['annotations', CREATE]]),
-    async handler(input, ctx) {
-      const result = await wikiService.createWikiPage(ctx, input)
-      return result
+    handler(input, ctx) {
+      return wikiService.createWikiPage(ctx, input)
     },
   },
   {
     annotations: PLAIN_WRITE,
     description:
       'Update a wiki page by id or slug (saves a revision when content changes). Pass ' +
-      'baseRevisionId (the current revision id from list_wiki_revisions/get_wiki_revision, ' +
-      'or null if the page has never been revised) for conflict-safe writes: if the page ' +
-      'advanced since baseRevisionId, the write is rejected with a structured conflict ' +
+      '`baseRevision: {kind:"matches", revisionId}` using `get_wiki_page`, or ' +
+      '`baseRevision: {kind:"no-revision"}` if it returned no revision ID. If the page ' +
+      'advanced since that base, the write is rejected with a structured conflict ' +
       '(currentRevisionId + a unified diff) instead of silently overwriting. Omitting ' +
-      "baseRevisionId is DEPRECATED — it keeps today's last-write-wins behavior during the " +
-      'transition and will be rejected in a future version. The revision pointer only ' +
-      "advances on content edits, so baseRevisionId doesn't cover title/slug/parentId-only " +
+      '`baseRevision` is deprecated and keeps last-write-wins behavior. The revision pointer only ' +
+      "advances on content edits, so `baseRevision` doesn't cover title/slug/parent-only " +
       'changes; those are last-write-wins against writes that finished before your call, ' +
       'but any write that lands while your call is in flight returns a 409. `content` may include a YAML ' +
       "frontmatter block (see create_wiki_page); it's re-parsed on every content edit, " +
       "replacing the page's previously-stored metadata. Omitting `content` leaves the " +
       "page's existing frontmatter metadata unchanged.",
-    async handler(input, ctx) {
-      const { id, slug, newSlug, ...rest } = Predicate.isObject(input) ? input : {}
-      const idOrSlug = id ?? slug
-      if (!isNonEmptyText(idOrSlug)) {
-        throw new ValidationError(validationIssues(['Either id or slug must be provided'], {}))
-      }
-      const payload = Predicate.isNotNullish(newSlug) ? { ...rest, slug: newSlug } : rest
-      const result = await wikiService.updateWikiPage(ctx, idOrSlug, payload)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id, slug, newSlug, ...rest } = input
+        const idOrSlug = id ?? slug
+        if (!isNonEmptyText(idOrSlug)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['Either id or slug must be provided'])))
+        }
+        const payload = Predicate.isNotNullish(newSlug) ? { ...rest, slug: newSlug } : rest
+        return yield* wikiService.updateWikiPage(ctx, idOrSlug, payload)
+      })
     },
-    inputSchema: objectInputSchema({
-      id: describedInputProperty('string', 'Page ID'),
-      slug: describedInputProperty('string', 'Page slug (alternative to id)'),
-      title: { type: 'string' },
-      content: describedInputProperty('string', 'Markdown content, optionally starting with a YAML frontmatter block'),
-      parentId: {
-        type: 'string',
-        nullable: true,
-        description: 'Parent page ID (null to unset parent, omit to leave unchanged)',
-      },
-      newSlug: describedInputProperty(
-        'string',
-        "Rename the page's slug; the old slug becomes a redirect so existing links keep resolving",
-      ),
-      baseRevisionId: {
-        type: ['string', 'null'],
-        description:
-          'Deprecated if omitted (see tool description). The revision id this edit is ' +
-          'based on — null if the page has never been revised.',
-      },
-      summary: describedInputProperty(
-        'string',
-        'Optional edit message/changelog note, recorded on the created revision',
-      ),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateWikiPageMcpSchema).schema,
     name: 'update_wiki_page',
   },
   {
@@ -116,56 +105,31 @@ export const wikiEditTools: MCPTool[] = [
       "section's body), replace_section (replace the section's body, heading kept), " +
       'insert_after_heading (insert text directly under the heading, before the ' +
       'existing body), append_to_page (append at the very end of the document, no ' +
-      "heading needed), set_frontmatter (merge `values` into the page's YAML " +
-      'frontmatter block without touching the rest of the content — a key set to ' +
-      'null is removed; a page with no frontmatter block gains one). ' +
-      'baseRevisionId is required (the current revision id from ' +
-      'list_wiki_revisions/get_wiki_revision, or null if never revised) — conflict ' +
+      "heading needed), set_frontmatter (set `values` and delete the keys in `remove` in the page's YAML " +
+      'frontmatter without changing the rest of the content). ' +
+      '`baseRevision` is required. Use `{kind:"matches", revisionId}` from `get_wiki_page` ' +
+      'or `{kind:"no-revision"}` if no revision ID was returned. Conflict ' +
       'detection is SECTION-scoped, not whole-page: two agents patching different ' +
       "sections never conflict, even if the page's revision advanced between their " +
       'reads — only the SAME section changing underneath the caller conflicts ' +
-      '(append_to_page and set_frontmatter skip this check; baseRevisionId is only ' +
+      '(append_to_page and set_frontmatter skip this check; the revision ID is only ' +
       'validated as belonging to the page). A heading miss (never existed, or ' +
-      "deleted/renamed since baseRevisionId) returns the page's current headings so " +
+      "deleted/renamed since the base revision) returns the page's current headings so " +
       'a caller can retry against reality. Creates a revision like update_wiki_page; ' +
       'ops other than set_frontmatter leave frontmatter metadata untouched beyond ' +
       'reparsing it (never stamps verified_at).',
-    async handler(input, ctx) {
-      const { id, slug, ...rest } = Predicate.isObject(input) ? input : {}
-      const idOrSlug = id ?? slug
-      if (!isNonEmptyText(idOrSlug)) {
-        throw new ValidationError(validationIssues(['Either id or slug must be provided'], {}))
-      }
-      const result = await wikiService.patchWikiPage(ctx, idOrSlug, rest)
-      return result
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        yield* decodeEffectWith(decodePatchWikiPageMcp, input)
+        const { id, slug, ...rest } = input
+        const idOrSlug = id ?? slug
+        if (!isNonEmptyText(idOrSlug)) {
+          return yield* Effect.fail(new ValidationError(validationIssues(['Either id or slug must be provided'])))
+        }
+        return yield* wikiService.patchWikiPage(ctx, idOrSlug, rest)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['op', 'baseRevisionId'], {
-      id: describedInputProperty('string', 'Page ID'),
-      slug: describedInputProperty('string', 'Page slug (alternative to id)'),
-      op: {
-        type: 'string',
-        enum: ['append_to_section', 'replace_section', 'insert_after_heading', 'append_to_page', 'set_frontmatter'],
-      },
-      heading: describedInputProperty(
-        'string',
-        "Target section's heading text (required for append_to_section, replace_section, insert_after_heading)",
-      ),
-      text: describedInputProperty('string', 'Text to add/replace (required for every op except set_frontmatter)'),
-      values: describedInputProperty(
-        'object',
-        'set_frontmatter only: frontmatter keys to set (type, tags, status, ' +
-          'verified_at, verified_by, owners, verify_interval, template). A key set ' +
-          "to null is removed from the page's frontmatter.",
-      ),
-      baseRevisionId: {
-        type: ['string', 'null'],
-        description: 'The revision id this patch is based on — null if the page has never been revised.',
-      },
-      summary: describedInputProperty(
-        'string',
-        'Optional edit message/changelog note, recorded on the created revision',
-      ),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(PatchWikiPageMcpSchema).schema,
     name: 'patch_wiki_page',
   },
   {
@@ -173,19 +137,13 @@ export const wikiEditTools: MCPTool[] = [
     description:
       'Delete a wiki page by slug (not allowed for viewers). By default any child pages are ' +
       "promoted to the deleted page's parent; pass cascade=true to delete the whole subtree instead.",
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; cascade remains unknown for the downstream delete-options schema.
-      const { slug, cascade } = input as { slug: string; cascade?: unknown }
-      return wikiService.deleteWikiPage(ctx, slug, { cascade })
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug, cascade } = yield* decodeEffectWith(decodeDeleteWikiPage, input)
+        return yield* wikiService.deleteWikiPage(ctx, slug, { cascade })
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], {
-      slug: { type: 'string' },
-      cascade: {
-        type: 'boolean',
-        default: false,
-        description: 'Delete all descendant pages too, instead of promoting them',
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(DeleteWikiPageMcpSchema).schema,
     name: 'delete_wiki_page',
   },
 ]

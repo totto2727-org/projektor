@@ -1,6 +1,6 @@
 type FieldEntry<Value = unknown> = Readonly<[key: string, value: Value]>
 
-export type FieldEntries<Value = unknown> = Readonly<FieldEntry<Value>[]>
+export type FieldEntries<Value = unknown> = FieldEntry<Value>[]
 
 type FieldName<Entry extends FieldEntry> = Entry extends Readonly<[infer Key extends string, unknown]> ? Key : never
 

@@ -1,13 +1,12 @@
-import { String, Predicate, Iterable, Effect, Schema, Option, Result } from 'effect'
+import { String, Predicate, Effect, Schema, Option, Result } from 'effect'
 import type { Types } from 'effect'
 
 import * as sources from '#commands/feedback-sources.ts'
 import * as commands from '#commands/feedback.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { ScopeError } from '#contracts/errors.ts'
-import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
-import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import type { CorePlatformServices } from '#contracts/runtime-platform.ts'
 import { checkedPageRead, requireDataProject, requireDataWorkspace } from '#contracts/web-data.ts'
 import {
   FeedbackIndexSchema,
@@ -17,25 +16,24 @@ import {
   Converted,
   Ok,
 } from '#contracts/web-schemas/feedback.ts'
-import type { Source, Summary } from '#contracts/web-schemas/feedback.ts'
 import type { CoreReply } from '#core/contract.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { SQLITE_TRUE } from '#db/sqlite-boolean.ts'
 import * as queries from '#services/feedback.ts'
 
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
 import type { BrowserCommand } from './command-contract.ts'
-import { browserCommand } from './command.ts'
+import { browserEffectCommand } from './command.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
-type FeedbackCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
+type FeedbackCommand<R, Args extends unknown[] = []> = (
+  proof: BrowserCommand,
+  ...args: Args
+) => CoreReply<R | CorePlatformServices>
 interface FeedbackHandlers<R> {
-  webFeedbackIndex: (request: WebRequest, workspaceId: string, projectId: string) => CoreReply<R>
-  webFeedbackDetail: (
-    ...args: [request: WebRequest, sourceId: string, status: string, workspaceId?: string]
-  ) => CoreReply<R>
+  webFeedbackIndex: (request: WebRequest, workspaceId: string, projectId: string) => CoreReply<R | CorePlatformServices>
+  webFeedbackDetail: (input: FeedbackDetailInput) => CoreReply<R | CorePlatformServices>
   webCreateFeedbackSource: FeedbackCommand<R, [input: unknown]>
   webUpdateFeedbackSource: FeedbackCommand<R, [input: unknown]>
   webRotateFeedbackSourceToken: FeedbackCommand<R, [input: unknown]>
@@ -53,75 +51,26 @@ const admin = function admin(role: string): void {
     throw new ScopeError(HTTP_FORBIDDEN, 'Insufficient permissions')
   }
 }
-const TOKEN_PREVIEW_LENGTH = 12
-const NO_RATINGS = 0
-const PERCENT_UNIT = 100
-
-type SourceProjection = Omit<Types.Mutable<typeof Source.Type>, 'allowedOrigins'> & { allowedOrigins: unknown }
-type SummaryProjection = Types.DeepMutable<typeof Summary.Type> & { sourceName: string | null }
 type SummaryQueryError = Effect.Error<ReturnType<typeof queries.readFeedbackSummary>>
-
-const parseAllowedOrigins = function parseAllowedOrigins(origins: string | null): unknown {
-  // oxlint-disable-next-line unicorn/no-null -- The source RPC encodes an unconfigured allowedOrigins list as null.
-  return isNonEmptyText(origins) ? JSON.parse(origins) : null
-}
-
-const sourceDto = function sourceDto(row: queries.FeedbackSourceListRow): SourceProjection {
-  return fieldsInOrder([
-    ['id', row.id],
-    ['name', row.name],
-    ['description', row.description],
-    ['isActive', row.is_active === SQLITE_TRUE],
-    ['allowedOrigins', parseAllowedOrigins(row.allowed_origins)],
-    ['tokenPreview', `${String.takeLeft(row.token_hash, TOKEN_PREVIEW_LENGTH)}…`],
-    ['createdAt', row.created_at],
-    ['revokedAt', row.revoked_at],
-  ])
-}
-const summaryDtos = function summaryDtos(rows: queries.FeedbackSummaryRow[]): SummaryProjection[] {
-  const map = new Map<string, SummaryProjection>()
-  Iterable.forEach(rows, (row) => {
-    const existing = map.get(row.source_id)
-    const source = existing ?? { sourceId: row.source_id, sourceName: row.source_name, totalCount: 0, versions: [] }
-    if (!existing) {
-      map.set(row.source_id, source)
-    }
-    source.totalCount += row.total
-    source.versions.push(
-      fieldsInOrder([
-        ['appVersion', row.app_version],
-        ['totalCount', row.total],
-        ['withCommentCount', row.with_comment_count],
-        [
-          'thumbsUpPct',
-          // oxlint-disable-next-line unicorn/no-null -- The feedback summary RPC encodes an unrated aggregate as null.
-          row.thumbs_total > NO_RATINGS ? Math.round((row.thumbs_up / row.thumbs_total) * PERCENT_UNIT) : null,
-        ],
-        // oxlint-disable-next-line unicorn/no-null -- The feedback summary RPC encodes an unrated aggregate as null.
-        ['avgFiveStar', row.five_star_total > NO_RATINGS ? row.five_star_avg : null],
-        ['lastSeenAt', row.last_seen_at],
-      ]),
-    )
-  })
-  return [...map.values()]
-}
 const loadSources = function loadSources(
   env: CoreEnvironment,
   workspaceId: string,
   projectId: string,
-): Effect.Effect<SourceProjection[], unknown> {
+): Effect.Effect<sources.FeedbackSourceView[], unknown> {
   return queries
     .listFeedbackSources(env.DB, workspaceId, { projectId })
     .pipe(
-      Effect.flatMap((rows) => Effect.try({ catch: publicWebFailure, try: () => rows.map((row) => sourceDto(row)) })),
+      Effect.flatMap((rows) =>
+        Effect.try({ catch: publicWebFailure, try: () => rows.map((row) => sources.feedbackSourceView(row)) }),
+      ),
     )
 }
 const loadSummaries = function loadSummaries(
   env: CoreEnvironment,
   workspaceId: string,
   projectId: string,
-): Effect.Effect<SummaryProjection[], SummaryQueryError> {
-  return queries.readFeedbackSummary(env.DB, workspaceId, { projectId }).pipe(Effect.map(summaryDtos))
+): Effect.Effect<commands.FeedbackSourceSummary[], SummaryQueryError> {
+  return queries.readFeedbackSummary(env.DB, workspaceId, { projectId }).pipe(Effect.map(commands.feedbackSummaryView))
 }
 
 interface FeedbackDetailInput {
@@ -134,7 +83,7 @@ interface FeedbackDetailInput {
 const readFeedbackDetail = function readFeedbackDetail(
   env: CoreEnvironment,
   { request, sourceId, status, workspaceId }: FeedbackDetailInput,
-): Effect.Effect<unknown, unknown> {
+): Effect.Effect<unknown, unknown, CorePlatformServices> {
   return Effect.gen(function* () {
     const scope = yield* loadBrowserScope(env, request, { workspaceHint: '', projectHint: '' })
     const feedbackStatus = yield* decodeFeedbackStatusQuery(status).pipe(
@@ -158,8 +107,7 @@ const readFeedbackDetail = function readFeedbackDetail(
       ),
     )
     if (Option.isNone(visibleMatch)) {
-      // oxlint-disable-next-line unicorn/no-null -- The feedback detail RPC returns null when the requested source is unavailable.
-      return null
+      return yield* coreFailure(HTTP_NOT_FOUND, 'Feedback source not found.')
     }
     const { workspace, projectId } = visibleMatch.value
     yield* checkedPageRead(() => {
@@ -174,46 +122,26 @@ const readFeedbackDetail = function readFeedbackDetail(
           .listFeedback(env.DB, workspace.id, {
             projectId,
             sourceId,
-            ...(feedbackStatus ? { status: feedbackStatus } : {}),
+            ...(feedbackStatus ? { status: feedbackStatus } : undefined),
           })
-          .pipe(
-            Effect.map((rows) =>
-              rows.map((item) =>
-                fieldsInOrder([
-                  ['id', item.id],
-                  ['sourceId', item.source_id],
-                  ['sourceName', item.source_name],
-                  ['rating', item.rating],
-                  ['ratingScale', item.rating_scale],
-                  ['body', item.body],
-                  ['submitterLabel', item.submitter_label],
-                  ['sourceUrl', item.source_url],
-                  ['appVersion', item.app_version],
-                  ['status', item.status],
-                  ['linkedIssueId', item.linked_issue_id],
-                  ['createdAt', item.created_at],
-                ]),
-              ),
-            ),
-          ),
+          .pipe(Effect.map((rows) => rows.map((row) => commands.feedbackView(row)))),
       },
       { concurrency: 3 },
     )
     const source = loaded.sources.find((item) => item.id === sourceId)
     if (!source) {
-      // oxlint-disable-next-line unicorn/no-null -- The feedback detail RPC returns null when the requested source is unavailable.
-      return null
+      return yield* coreFailure(HTTP_NOT_FOUND, 'Feedback source not found.')
     }
-    return fieldsInOrder([
-      ['source', source],
-      ['sources', loaded.sources],
-      ['rows', loaded.rows],
-      // oxlint-disable-next-line unicorn/no-null -- The detail RPC includes a null summary when the source has no aggregate.
-      ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
-      ['status', feedbackStatus],
-      ['projectId', projectId],
-      ['workspaceSlug', workspace.slug],
-    ])
+    const summary = loaded.summaries.find((item) => item.sourceId === sourceId)
+    return {
+      source,
+      sources: loaded.sources,
+      rows: loaded.rows,
+      ...(summary ? { summary } : undefined),
+      status: feedbackStatus,
+      projectId,
+      workspaceSlug: workspace.slug,
+    }
   })
 }
 
@@ -221,7 +149,11 @@ const makeFeedbackReadHandlers = function makeFeedbackReadHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): Pick<FeedbackHandlers<R>, 'webFeedbackIndex' | 'webFeedbackDetail'> {
   return {
-    webFeedbackIndex: (request: WebRequest, workspaceId: string, projectId: string): CoreReply<R> =>
+    webFeedbackIndex: (
+      request: WebRequest,
+      workspaceId: string,
+      projectId: string,
+    ): CoreReply<R | CorePlatformServices> =>
       Effect.flatMap(envSource, (env) =>
         coreReply(
           'webFeedbackIndex',
@@ -244,13 +176,12 @@ const makeFeedbackReadHandlers = function makeFeedbackReadHandlers<R>(
           ),
         ),
       ),
-    // oxlint-disable-next-line max-params -- The public feedback-detail RPC takes request, source ID, status and optional workspace ID in this order.
-    webFeedbackDetail: (request: WebRequest, sourceId: string, status: string, workspaceId?: string): CoreReply<R> =>
+    webFeedbackDetail: (input) =>
       Effect.flatMap(envSource, (env) =>
         coreReply(
           'webFeedbackDetail',
           FeedbackDetailSchema,
-          readFeedbackDetail(env, { request, sourceId, status, workspaceId }).pipe(Effect.mapError(publicWebFailure)),
+          readFeedbackDetail(env, input).pipe(Effect.mapError(publicWebFailure)),
         ),
       ),
   }
@@ -259,37 +190,37 @@ const makeFeedbackReadHandlers = function makeFeedbackReadHandlers<R>(
 const makeFeedbackMutationHandlers = function makeFeedbackMutationHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): Omit<FeedbackHandlers<R>, 'webFeedbackIndex' | 'webFeedbackDetail'> {
-  const mutation = function mutation<S extends Schema.Top, A>(
+  const effectMutation = function effectMutation<S extends Schema.Top, A>(
     name: string,
     schema: S,
-    operation: (ctx: ServiceCtx, input: unknown) => Promise<A>,
-  ): (proof: BrowserCommand, input: unknown) => CoreReply<R, S> {
+    operation: (ctx: ServiceCtx, input: unknown) => Effect.Effect<A, unknown, CorePlatformServices>,
+  ): (proof: BrowserCommand, input: unknown) => CoreReply<R | CorePlatformServices, S> {
     return (proof, input) =>
       Effect.flatMap(envSource, (env) =>
         coreReply(
           name,
           schema,
-          browserCommand(env, proof, async (ctx) => operation(ctx, input)),
+          browserEffectCommand(env, proof, (ctx) => operation(ctx, input)),
         ),
       )
   }
   return {
-    webCreateFeedbackSource: mutation('webCreateFeedbackSource', CreatedSource, sources.createFeedbackSource),
-    webUpdateFeedbackSource: mutation('webUpdateFeedbackSource', Ok, sources.updateFeedbackSource),
-    webRotateFeedbackSourceToken: mutation(
+    webCreateFeedbackSource: effectMutation('webCreateFeedbackSource', CreatedSource, sources.createFeedbackSource),
+    webUpdateFeedbackSource: effectMutation('webUpdateFeedbackSource', Ok, sources.updateFeedbackSource),
+    webRotateFeedbackSourceToken: effectMutation(
       'webRotateFeedbackSourceToken',
       Schema.Struct({ token: Schema.String }),
       sources.rotateFeedbackSourceToken,
     ),
-    webRevokeFeedbackSource: mutation('webRevokeFeedbackSource', Ok, sources.revokeFeedbackSource),
-    webUpdateFeedbackStatus: mutation('webUpdateFeedbackStatus', Ok, commands.updateFeedbackStatus),
-    webConvertFeedback: mutation('webConvertFeedback', Converted, commands.convertFeedbackToIssue),
-    webBulkReviewFeedback: mutation(
+    webRevokeFeedbackSource: effectMutation('webRevokeFeedbackSource', Ok, sources.revokeFeedbackSource),
+    webUpdateFeedbackStatus: effectMutation('webUpdateFeedbackStatus', Ok, commands.updateFeedbackStatus),
+    webConvertFeedback: effectMutation('webConvertFeedback', Converted, commands.convertFeedbackToIssue),
+    webBulkReviewFeedback: effectMutation(
       'webBulkReviewFeedback',
       Schema.Struct({ updated: Schema.Number }),
       commands.bulkMarkReviewed,
     ),
-    webBulkConvertFeedback: mutation(
+    webBulkConvertFeedback: effectMutation(
       'webBulkConvertFeedback',
       Schema.Struct({ ...Converted.fields, convertedCount: Schema.Number }),
       commands.bulkConvertToIssue,

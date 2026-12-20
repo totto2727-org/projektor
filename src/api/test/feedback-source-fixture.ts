@@ -33,7 +33,7 @@ export const mintSource = async function mintSource(
 export const seedFeedbackRow = async function seedFeedbackRow(
   sourceId: string,
   { workspaceId, projectId }: Readonly<{ workspaceId: string; projectId: string }>,
-  opts: Readonly<{ body?: string; status?: string }> = {},
+  opts?: Readonly<{ body?: string; status?: string }>,
 ): Promise<string> {
   const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
@@ -41,7 +41,7 @@ export const seedFeedbackRow = async function seedFeedbackRow(
     `INSERT INTO feedback (id, source_id, workspace_id, project_id, body, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, sourceId, workspaceId, projectId, opts.body ?? 'seed', opts.status ?? 'new', now)
+    .bind(id, sourceId, workspaceId, projectId, opts?.body ?? 'seed', opts?.status ?? 'new', now)
     .run()
   return id
 }

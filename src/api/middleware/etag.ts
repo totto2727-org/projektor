@@ -1,73 +1,39 @@
-import { String, Predicate } from 'effect'
-import type { Context, Next } from 'hono'
+import * as CacheControl from '@totto2727/effect-http/cacheControl'
+import * as ConditionalRequest from '@totto2727/effect-http/conditionalRequest'
+import { Effect, Match, Option } from 'effect'
+import type { Digest } from 'effect/crypto'
+import { Headers, HttpServerResponse } from 'effect/http'
 
+import { ApiRequest } from '#api/http/request.ts'
 import { HTTP_OK } from '#contracts/http-status.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
-import type { HonoEnv } from '#types'
 
-/*
- * PROJ-439: conditional GETs on the read-heavy JSON routes.
- *
- * The tag is a hash of the response body, computed after the handler has run. That
- * costs the D1/KV read either way — it saves the payload, the client's JSON.parse and
- * the island re-render, not server time. The alternative (deriving from updated_at or a
- * version counter, so the query could be skipped) was measured against the tree and
- * rejected on the ticket: getIssue/listProjects/listTaskStatuses already read through a
- * KV cache, so a version probe trades one read for another, and a `no-cache` ETag has no
- * TTL to bound a missed invalidation the way that cache's 60-300s does.
- *
- * Deliberately not `hono/etag`: it guards on neither method nor status, so a repeat
- * request carrying a matching If-None-Match gets a 304 in place of its 403.
- */
-
-/*
- * `private` — these are per-user authorised responses behind Cloudflare Access, so no
- * shared cache may hold them. `no-cache` means "store, but revalidate every time",
- * which is the point; a max-age would risk showing one user a stale or foreign view.
- */
-const CACHE_CONTROL = 'private, no-cache'
+const CACHE_CONTROL = CacheControl.format({ private: true, noCache: true })
 const ETAG_DIGEST_PREFIX_BYTES = 16
 
-const stripWeakPrefix = function stripWeakPrefix(tag: string): string {
-  return tag.trim().replace(/^W\//u, '')
-}
-
-const ifNoneMatchMatches = function ifNoneMatchMatches(header: string | undefined, etag: string): boolean {
-  if (Predicate.isNullish(header) || String.isEmpty(header)) {
-    return false
-  }
-  if (header.trim() === '*') {
-    return true
-  }
-  return header.split(',').some((tag) => stripWeakPrefix(tag) === stripWeakPrefix(etag))
-}
-
-export const etagMiddleware = async function etagMiddleware(
-  httpContext: Context<HonoEnv>,
-  continueRequest: Next,
-): Promise<void> {
-  await continueRequest()
-
-  /*
-   * Registered after authMiddleware/workspaceMiddleware on the same prefixes, so an
-   * unauthorised request never reaches here. This guard is the second lock: a 304 must
-   * never stand in for a 401/403/404.
-   */
-  if (httpContext.req.method !== 'GET' || httpContext.res.status !== HTTP_OK) {
-    return
-  }
-
-  const body = await httpContext.res.clone().arrayBuffer()
-  const etag = `"${await sha256Hex(body, ETAG_DIGEST_PREFIX_BYTES)}"`
-
-  if (ifNoneMatchMatches(httpContext.req.header('If-None-Match'), etag)) {
-    httpContext.res = new Response(undefined, {
-      headers: { ETag: etag, 'Cache-Control': CACHE_CONTROL },
-      status: 304,
-    })
-    return
-  }
-
-  httpContext.res.headers.set('ETag', etag)
-  httpContext.res.headers.set('Cache-Control', CACHE_CONTROL)
-}
+// PROJ-439: revalidate successful, authorized GETs without making personalized responses public.
+export const etagMiddleware = <E, R>(
+  handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, E, ApiRequest | Digest.Digest | R> =>
+  Effect.gen(function* () {
+    const { request } = yield* ApiRequest
+    const response = yield* handler
+    if (request.method !== 'GET' || response.status !== HTTP_OK) {
+      return response
+    }
+    const bytes = Match.value(response.body).pipe(
+      Match.tag('Uint8Array', ({ body }) => new Uint8Array(body)),
+      Match.tag('Empty', () => ''),
+      Match.option,
+    )
+    if (Option.isNone(bytes)) {
+      return response
+    }
+    const value = yield* sha256Hex(bytes.value, ETAG_DIGEST_PREFIX_BYTES)
+    const ifNoneMatch = request.headers.get('If-None-Match') ?? undefined
+    // Conditional reads deliberately ignore write preconditions and do not synthesize HEAD validators.
+    return ConditionalRequest.apply(
+      HttpServerResponse.setHeaders(response, { 'Cache-Control': CACHE_CONTROL, ETag: `"${value}"` }),
+      { method: request.method, headers: Headers.fromInput({ 'if-none-match': ifNoneMatch }) },
+    )
+  })

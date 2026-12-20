@@ -1,5 +1,5 @@
+import { describe, test, expect, assert } from '@effect/vitest'
 import { String } from 'effect'
-import { describe, test, expect, assert } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -104,6 +104,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const res = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${hiddenIssueId}`, {
         headers: asMember(visibilityFixture),
       })
+
       expect(res.status).toBe(200)
       /*
        * The filename alone is the leak this closes — "acquisition-terms.pdf" on a ticket
@@ -121,6 +122,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const res = await fetchNativeApi(`http://localhost/api/files/${hiddenAttachmentId}/metadata`, {
         headers: asMember(visibilityFixture),
       })
+
       expect(res.status).toBe(404)
     },
   ],
@@ -133,6 +135,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const res = await fetchNativeApi(`http://localhost/api/files/${hiddenAttachmentId}`, {
         headers: asMember(visibilityFixture),
       })
+
       expect(res.status).toBe(404)
       /*
        * Assert on the body too: the route 404s separately when the R2 object is missing,
@@ -152,9 +155,12 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: asMember(visibilityFixture),
         method: 'DELETE',
       })
+
       expect(res.status).toBe(404)
       await expect(env.R2.get(hiddenR2Key)).resolves.not.toBeNull()
+
       const row = await env.DB.prepare('SELECT id FROM attachments WHERE id = ?').bind(hiddenAttachmentId).first()
+
       expect(row).not.toBeNull()
     },
   ],
@@ -203,6 +209,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const scoped = await fetchNativeApi(`http://localhost/api/files?entityType=wiki_page&entityId=${pages.scoped}`, {
         headers: asMember(visibilityFixture),
       })
+
       await expect(scoped.json()).resolves.toStrictEqual([])
 
       /*
@@ -213,6 +220,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: asMember(visibilityFixture),
       })
       const visibleAttachments = await readNativeJson(global, ApiResults.apiListAttachments)
+
       expect(visibleAttachments).toHaveLength(1)
     },
   ],
@@ -229,11 +237,13 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: authHeaders(adminToken, slug),
       })
       const attachments = await readNativeJson(list, ApiResults.apiListAttachments)
+
       expect(attachments).toHaveLength(1)
 
       const meta = await fetchNativeApi(`http://localhost/api/files/${hiddenAttachmentId}/metadata`, {
         headers: authHeaders(adminToken, slug),
       })
+
       expect(meta.status).toBe(200)
     },
   ],
@@ -252,6 +262,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: asMember(visibilityFixture),
       })
       const attachments = await readNativeJson(res, ApiResults.apiListAttachments)
+
       expect(attachments.map((attachment) => attachment.filename)).toStrictEqual(['orphan.txt'])
     },
   ],
@@ -273,6 +284,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: { Authorization: `Bearer ${memberToken}`, 'X-Workspace-Slug': slug },
         method: 'POST',
       })
+
       /*
        * 404, not 403: an invisible project 404s so its existence never leaks (see
        * requireProjectAccess).
@@ -282,6 +294,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const after = await env.DB.prepare('SELECT COUNT(*) AS n FROM attachments WHERE workspace_id = ?')
         .bind(workspaceId)
         .first<{ n: number }>()
+
       expect(after?.n).toBe(before?.n)
 
       /*
@@ -289,6 +302,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
        * every rejected upload leaves a billable orphan.
        */
       const keys = await env.R2.list({ prefix: `${workspaceId}/` })
+
       expect(keys.objects.map((object) => object.key)).toStrictEqual([hiddenR2Key])
     },
   ],
@@ -306,6 +320,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
           JSON.stringify({ kind: 'url', entityType: 'issue', entityId: hiddenIssueId, url: 'https://example.com' }),
         ),
       )
+
       expect(res.status).toBe(404)
     },
   ],
@@ -329,6 +344,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: { Authorization: `Bearer ${viewerToken}`, 'X-Workspace-Slug': slug },
         method: 'POST',
       })
+
       /*
        * 403, not 404: the project is visible to them, the write is what's refused. Their
        * workspace role is `member`, so the flat requireAttachmentWrite guard passes and only
@@ -352,6 +368,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: { Authorization: `Bearer ${memberToken}`, 'X-Workspace-Slug': slug },
         method: 'POST',
       })
+
       expect(res.status).toBe(201)
     },
   ],
@@ -366,14 +383,17 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         { name: 'get_attachment', arguments: { id: hiddenAttachmentId } },
         asMember(visibilityFixture),
       )
+
       expect('error' in res).toBe(false)
       expect(toolError(res)?.code).toBe('not_found')
     },
   ],
 ]
+
 describe('attachment project visibility', () => {
   test.for(scenarios)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

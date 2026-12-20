@@ -1,31 +1,40 @@
-import { String, Array, Iterable, Predicate, Number, Option, Struct } from 'effect'
-import { z } from 'zod'
+import {
+  Array,
+  Iterable,
+  Number,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  SchemaTransformation,
+  String,
+  Struct,
+} from 'effect'
 
 import { ValidationError } from '#contracts/errors.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { FieldEntries } from '#contracts/ordered-fields.ts'
 
 /*
  * PROJ-891 (builds on PROJ-931): MCP-only response shaping. Applied in the MCP layer, not
- * the service, so REST keeps returning the full shape — the service is the single source
- * of truth for the data, this is presentation for the token-metered MCP surface.
- * Conventions: apps/docs/src/content/docs/agents/response-conventions.md.
+ * the service. This is presentation for the token-metered MCP surface.
  */
 
-export const RESPONSE_CONVENTIONS_DOC = '/projektor/agents/response-conventions/'
-
 /** Every tool description that shapes results says this, so a caller sees the contract. */
-export const OMISSION_NOTE = `Omitted keys are null/empty/false; pass verbose:true for the raw shape. See ${RESPONSE_CONVENTIONS_DOC}.`
+export const OMISSION_NOTE =
+  'Missing values are omitted. Pass verbose:true to include present empty/default/internal fields.'
 
 /** Per-result size ceiling (characters of serialized JSON). */
 export const MAX_RESULT_CHARS = 20_000
 const MIN_CAPPED_ITEMS = 1
+const FIRST_PAGE_ITEM_INDEX = 0
 const EMPTY_ROLLUP_TOTAL = 0
 const MCP_NUMERIC_FALSE = 0
 
 /*
  * Every key any issue-returning tool can emit (get_issue's full shape ∪ list items ∪ the
  * derived `ref`/`type`/`updated`). `fields` is checked against this so a typo is a
- * validation error, not a silent `null`.
+ * validation error rather than an omitted field.
  */
 export const ISSUE_FIELD_NAMES = [
   'ref',
@@ -66,86 +75,86 @@ export const ISSUE_FIELD_NAMES = [
   'url',
 ] as const
 
-export const VIEW_FIELDS_PROPS = {
-  ...fieldsInOrder([
-    [
-      'view',
-      fieldsInOrder([
-        ['type', 'string'],
-        ['enum', ['summary', 'full']],
-        [
-          'description',
-          [
-            'summary = {ref,title,status,priority,type,parent?,assignee?,updated} per issue; ',
-            'full (default) = every non-empty field. See ',
-            RESPONSE_CONVENTIONS_DOC,
-          ].join(''),
-        ],
-      ]),
-    ],
-    [
-      'verbose',
-      fieldsInOrder([
-        ['type', 'boolean'],
-        ['description', 'Include normally-omitted empty/default/internal fields (default false)'],
-      ]),
-    ],
-    [
-      'fields',
-      fieldsInOrder([
-        ['type', ['array', 'string']],
-        ['items', { type: 'string' }],
-        [
-          'description',
-          'Return only these fields (array, or comma-separated string), with their real values ' +
-            '(null if the issue has no such value). Every named field is always present. Unknown ' +
-            `names are rejected. See ${RESPONSE_CONVENTIONS_DOC}`,
-        ],
-      ]),
-    ],
-  ]),
-} as const
+const IssueFieldName = Schema.Literals(ISSUE_FIELD_NAMES)
+const StringArray = Schema.Array(Schema.String)
+const IssueFieldList = Schema.Array(IssueFieldName).check(Schema.isMaxLength(ISSUE_FIELD_NAMES.length))
 
-const IssueFieldSelection = z
-  .union([z.string(), z.array(z.string())])
-  .transform((csv) =>
-    (Predicate.isString(csv) ? csv.split(',') : csv)
-      .map((entry) => entry.trim())
-      .filter((entry) => String.isNonEmpty(entry)),
-  )
-  .pipe(z.array(z.enum(ISSUE_FIELD_NAMES)).max(ISSUE_FIELD_NAMES.length))
+type StringList = typeof StringArray.Type
 
-const shapeOptionFields = fieldsInOrder([
-  ['view', z.enum(['summary', 'full']).optional()],
-  ['verbose', z.boolean().optional()],
-  ['fields', IssueFieldSelection.optional()],
+const IssueFieldSelection = Schema.Union([Schema.String, StringArray]).pipe(
+  Schema.decodeTo(
+    StringArray,
+    SchemaTransformation.transform<StringList, string | StringList>({
+      decode: (csv) =>
+        (Predicate.isString(csv) ? csv.split(',') : csv)
+          .map((entry) => entry.trim())
+          .filter((entry) => String.isNonEmpty(entry)),
+      encode: (fields) => fields,
+    }),
+  ),
+  Schema.decodeTo(IssueFieldList),
+)
+
+export const ShapeOptsFields = fieldsInOrder([
+  [
+    'view',
+    Schema.optionalKey(
+      Schema.Literals(['summary', 'full']).annotate({
+        description:
+          'summary = {ref,title,status,priority,type,parent?,assignee?,updated} per issue; ' +
+          'full (default) = the compact detailed view.',
+      }),
+    ),
+  ],
+  [
+    'verbose',
+    Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Include normally-omitted empty/default/internal fields (default false)',
+      }),
+    ),
+  ],
+  [
+    'fields',
+    Schema.optionalKey(
+      IssueFieldSelection.annotate({
+        description:
+          'Return only these fields (array, or comma-separated string). Missing values are omitted; ' +
+          'present empty values, false, and zero are returned. Unknown names are rejected.',
+      }),
+    ),
+  ],
 ])
 
-const ShapeOptsSchema = z.object(shapeOptionFields)
+const ShapeOptsSchema = Schema.Struct(ShapeOptsFields)
+const decodeShapeOpts = Schema.decodeUnknownResult(ShapeOptsSchema)
 
-export type ShapeOpts = z.infer<typeof ShapeOptsSchema>
+export type ShapeOpts = typeof ShapeOptsSchema.Type
 
 /**
  * Pulls the MCP-only view/verbose/fields options out of the raw tool input before it
  * reaches the (`.strict()`) service schema, validating them first.
  *
- * @param {unknown} input The unvalidated MCP tool input.
+ * @param {Readonly<Record<string, unknown>>} input The MCP argument object with unvalidated shaping fields.
  * @returns {{rest: Record<string, unknown>} & ShapeOpts} The validated shaping options and remaining service input.
  */
-export const splitShapeOpts = function splitShapeOpts(input: unknown): { rest: Record<string, unknown> } & ShapeOpts {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Keep JavaScript destructuring of direct primitive inputs; shaping fields are validated below.
-  const { view, verbose, fields, ...rest } = (input ?? {}) as Record<string, unknown>
-  const result = ShapeOptsSchema.safeParse(
-    fieldsInOrder([
-      ['view', view],
-      ['verbose', verbose],
-      ['fields', fields],
-    ]),
+export const splitShapeOpts = function splitShapeOpts(
+  input: Readonly<Record<string, unknown>>,
+): { rest: Record<string, unknown> } & ShapeOpts {
+  const { view, verbose, fields, ...rest } = input
+  const entries: FieldEntries = [
+    ['view', view],
+    ['verbose', verbose],
+    ['fields', fields],
+  ]
+  const raw: Record<string, unknown> = Object.fromEntries(
+    entries.filter(([, value]) => Option.isSome(Option.fromUndefinedOr(value))),
   )
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
+  const result = decodeShapeOpts(raw)
+  if (Result.isFailure(result)) {
+    throw ValidationError.fromSchemaError(result.failure)
   }
-  return { rest, ...result.data }
+  return { rest, ...result.success }
 }
 
 const isEmptyArray = function isEmptyArray(value: unknown): boolean {
@@ -171,11 +180,7 @@ const isZeroRollup = function isZeroRollup(value: unknown): boolean {
   return Predicate.isObjectOrArray(value) && Reflect.get(value, 'total') === EMPTY_ROLLUP_TOTAL
 }
 
-/*
- * Dropped when null/unset: a caller checks the id, and the key/name pair only exists to
- * save a lookup, so it is noise once the id is gone.
- */
-const NULLABLE_DEFAULT_KEYS = ['sprint_id', 'parent_id', 'completed_at', 'author_kind', 'status_category'] as const
+const EMPTY_TEXT_DEFAULT_KEYS = ['sprint_id', 'parent_id', 'completed_at', 'author_kind', 'status_category'] as const
 
 /*
  * Internal ids a caller never needs: the workspace is the URL, the project is in `ref`,
@@ -199,20 +204,8 @@ const refOf = function refOf(issue: Record<string, unknown>): string | undefined
     : undefined
 }
 
-const appendSummaryPreview = function appendSummaryPreview(
-  issue: Record<string, unknown>,
-  out: Record<string, unknown>,
-): void {
-  out.updated = issue.updated_at
-  // PROJ-892: present only when the caller asked for a body preview (bodyChars).
-  if (Predicate.isString(issue.body)) {
-    out.body = issue.body
-  }
-  const bodyTruncated = Boolean(issue.bodyTruncated)
-  if (bodyTruncated) {
-    out.bodyTruncated = bodyTruncated
-  }
-}
+const presentFields = (entries: FieldEntries): Record<string, unknown> =>
+  Object.fromEntries(entries.filter(([, value]) => Predicate.isNotNullish(value)))
 
 /**
  * Select the fields needed to triage and address an issue in the summary view.
@@ -221,29 +214,22 @@ const appendSummaryPreview = function appendSummaryPreview(
  * @returns {Record<string, unknown>} The summary fields, including a reference or ID when available.
  */
 const summarize = function summarize(issue: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
   const ref = refOf(issue)
-  if (Predicate.isNotNullish(ref) && String.isNonEmpty(ref)) {
-    out.ref = ref
-  } else if (Predicate.isNotNullish(issue.id)) {
-    out.id = issue.id
-  }
-  out.title = issue.title
-  out.status = issue.status
-  out.priority = issue.priority
-  if (Predicate.isNotNullish(issue.type_key)) {
-    out.type = issue.type_key
-  }
-  // Until refs are available on parents (PROJ-890) this is the parent's id.
-  if (Predicate.isNotNullish(issue.parent_id)) {
-    out.parent = issue.parent_id
-  }
-  const assignee = issue.assignee_name ?? issue.assignee_id
-  if (Predicate.isNotNullish(assignee)) {
-    out.assignee = assignee
-  }
-  appendSummaryPreview(issue, out)
-  return out
+  const bodyTruncated = Boolean(issue.bodyTruncated)
+  return presentFields([
+    Predicate.isNotNullish(ref) && String.isNonEmpty(ref) ? ['ref', ref] : ['id', issue.id],
+    ['title', issue.title],
+    ['status', issue.status],
+    ['priority', issue.priority],
+    ['type', issue.type_key],
+    // Until refs are available on parents (PROJ-890) this is the parent's id.
+    ['parent', issue.parent_id],
+    ['assignee', issue.assignee_name ?? issue.assignee_id],
+    ['updated', issue.updated_at],
+    // PROJ-892: present only when the caller asked for a body preview (bodyChars).
+    ['body', Predicate.isString(issue.body) ? issue.body : undefined],
+    ['bodyTruncated', bodyTruncated || undefined],
+  ])
 }
 
 const selectIssueFields = function selectIssueFields(
@@ -257,13 +243,12 @@ const selectIssueFields = function selectIssueFields(
     type: issue.type_key,
     updated: issue.updated_at,
   }
-  const picked: Record<string, unknown> = {}
-  Iterable.forEach(fields, (field) => {
-    // oxlint-disable-next-line unicorn/no-null -- MCP field selection includes every requested key, including missing values.
-    picked[field] = (Object.hasOwn(source, field) ? source[field] : undefined) ?? null
-  })
-  return picked
+  const entries = fields.map((field) => [field, Object.hasOwn(source, field) ? source[field] : undefined] as const)
+  return presentFields(entries)
 }
+
+const withoutMissingFields = (issue: Record<string, unknown>): Record<string, unknown> =>
+  presentFields(Object.entries(issue))
 
 const omitEmptyIssueFields = function omitEmptyIssueFields(out: Record<string, unknown>): void {
   if (isEmptyArray(out.links)) {
@@ -288,7 +273,7 @@ const shapeFullIssue = function shapeFullIssue(
   issue: Record<string, unknown>,
   ref: string | undefined,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...issue }
+  const out = withoutMissingFields(issue)
   if (Predicate.isNotNullish(ref) && String.isNonEmpty(ref)) {
     out.ref = ref
   }
@@ -302,9 +287,9 @@ const shapeFullIssue = function shapeFullIssue(
     delete out.labels
   }
   omitEmptyIssueFields(out)
-  const emptyDefaults = NULLABLE_DEFAULT_KEYS.filter((key) => {
+  const emptyDefaults = EMPTY_TEXT_DEFAULT_KEYS.filter((key) => {
     const value = out[key]
-    return Predicate.isNullish(value) || (Predicate.isString(value) && String.isEmpty(value))
+    return Predicate.isString(value) && String.isEmpty(value)
   })
   const compacted = Struct.omit(out, [...INTERNAL_ID_KEYS, ...DUPLICATE_KEYS, ...emptyDefaults])
   /*
@@ -320,11 +305,10 @@ const shapeFullIssue = function shapeFullIssue(
 /**
  * One serializer for every issue the MCP surface returns.
  *
- * - `fields`: an allowlist. Every named key is present with its real value (null only when
- *   the issue has no such value) so `fields:["assignee_id"]` never returns `{}`.
- * - `verbose`: the raw service shape, untouched.
+ * - `fields`: an allowlist, excluding requested keys with no value.
+ * - `verbose`: the full service shape, excluding missing values.
  * - `view:"summary"`: the compact triage shape.
- * - otherwise (`full`, the default): drops null/empty/false defaults and internal ids,
+ * - otherwise (`full`, the default): drops missing/empty/false defaults and internal ids,
  *   parses `labels` to an array, and adds `ref` and `type`.
  *
  * @param {Record<string, unknown>} issue The raw issue result from the service.
@@ -333,72 +317,86 @@ const shapeFullIssue = function shapeFullIssue(
  */
 export const shapeIssue = function shapeIssue(
   issue: Record<string, unknown>,
-  opts: ShapeOpts = {},
+  opts?: ShapeOpts,
 ): Record<string, unknown> {
   const ref = refOf(issue)
-  if (opts.fields && Array.isArrayNonEmpty(opts.fields)) {
+  if (opts?.fields && Array.isReadonlyArrayNonEmpty(opts.fields)) {
     return selectIssueFields(issue, opts.fields, ref)
   }
-  if (opts.verbose === true) {
-    return issue
+  if (opts?.verbose === true) {
+    return withoutMissingFields(issue)
   }
-  if (opts.view === 'summary') {
+  if (opts?.view === 'summary') {
     return summarize(issue)
   }
 
   return shapeFullIssue(issue, ref)
 }
 
+type Page<Item> = { items: Item[]; next?: string } & Record<string, unknown>
+
 /**
  * Assemble the shared MCP list response shape.
  *
  * @param {T[]} items The rows on this page.
- * @param {string | number | null} [next] The cursor for the following page, when available.
+ * @param {string | number} [next] The cursor for the following page, when available.
  * @param {Record<string, unknown>} [extra] Additional fields supplied by the tool.
- * @returns {{items: T[], next?: string} & Record<string, unknown>} The list response with a string cursor when present.
+ * @returns {Page<T>} The list response with a string cursor when present.
  */
-export const toPage = function toPage<T>(
-  items: T[],
-  next?: string | number | null,
-  extra: Record<string, unknown> = {},
-): { items: T[]; next?: string } & Record<string, unknown> {
-  return { items, ...(Predicate.isNotNullish(next) ? { next: globalThis.String(next) } : {}), ...extra }
+export const toPage = function toPage<T>(items: T[], next?: string | number, extra?: Record<string, unknown>): Page<T> {
+  return { items, ...(Predicate.isNotNullish(next) ? { next: globalThis.String(next) } : undefined), ...extra }
 }
 
-const largestFittingCount = function largestFittingCount(
-  lower: number,
-  upper: number,
-  fits: (count: number) => boolean,
-): number {
-  if (lower >= upper) {
-    return lower
-  }
-  // oxlint-disable-next-line eslint/no-magic-numbers -- A binary search divides the remaining interval into two halves.
-  const middle = Math.ceil((lower + upper) / 2)
-  return fits(middle)
-    ? largestFittingCount(middle, upper, fits)
-    : largestFittingCount(lower, Number.decrement(middle), fits)
+interface CapInput {
+  items: unknown[]
+  next?: string
+  truncated?: unknown
+  hint?: unknown
 }
 
-const largestResumableCount = function largestResumableCount(
-  upper: number,
-  canCutAt: (count: number) => boolean,
-): number {
-  if (upper <= MIN_CAPPED_ITEMS) {
-    return upper
-  }
-  const counts = Iterable.makeBy((offset) => upper - offset, { length: upper - MIN_CAPPED_ITEMS })
-  return Option.getOrElse(Iterable.findFirst(counts, canCutAt), () => MIN_CAPPED_ITEMS)
-}
-
-type CappedPage<P extends { items: unknown[] }> =
+type CappedPage<P extends CapInput> =
   | P
   | (Omit<P, 'items' | 'next' | 'truncated' | 'hint'> & {
       items: P['items'][number][]
       next?: string
       truncated: true
-      hint?: string | (P extends { hint?: infer H } ? H : never)
+      hint?: P['hint'] | string
     })
+
+interface PageCut {
+  kept: number
+  next?: string
+}
+
+interface PageCapOptions {
+  max?: number
+  cursorOf?: (index: number) => string | undefined
+  /** Whether the page may end after `kept` items (e.g. not mid-way through one timestamp). */
+  canCutAt?: (kept: number) => boolean
+}
+
+const resumeCursor = (cursor: string | undefined): string | undefined =>
+  Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? cursor : undefined
+
+const cursorChars = (next: string): number => JSON.stringify({ next }).length - '{}'.length + ','.length
+
+const findPageCut = (
+  items: unknown[],
+  availableChars: number,
+  opts: PageCapOptions | undefined,
+): Option.Option<PageCut> => {
+  const initial = { itemChars: 0, best: Option.none<PageCut>() }
+  return Iterable.reduce(items, initial, (prefix, item, index) => {
+    // Tool rows are JSON data. A singleton array measures escaping and omitted elements as on the wire.
+    const separator = index === FIRST_PAGE_ITEM_INDEX ? '' : ','
+    const itemChars = prefix.itemChars + JSON.stringify([item]).length - '[]'.length + separator.length
+    const kept = Number.increment(index)
+    const next = resumeCursor(opts?.cursorOf?.(index))
+    const pageChars = Predicate.isNullish(next) ? itemChars : itemChars + cursorChars(next)
+    const fits = pageChars <= availableChars && (opts?.canCutAt?.(kept) ?? true)
+    return { itemChars, best: fits ? Option.some({ kept, next }) : prefix.best }
+  }).best
+}
 
 /**
  * Keeps a `{items, ...}` result under `max` serialized chars by dropping trailing items,
@@ -409,51 +407,41 @@ type CappedPage<P extends { items: unknown[] }> =
  * any pre-existing `next` is dropped (it would skip the items that were cut).
  *
  * @param {P} page The uncapped page, including any tool-specific fields and next cursor.
- * @param {{max?: number, cursorOf?: (index: number) => (string | undefined), canCutAt?: (kept: number) => boolean}} [opts]
+ * @param {PageCapOptions} [opts]
  * The size ceiling, cursor lookup for the last kept item and optional safe-cut check.
  * @returns {CappedPage<P>} The original page or its truncated wire representation.
  */
-export const capPage = function capPage<P extends { items: unknown[]; next?: string }>(
-  page: P,
-  opts: {
-    max?: number
-    cursorOf?: (index: number) => string | undefined
-    /** Whether the page may end after `kept` items (e.g. not mid-way through one timestamp). */
-    canCutAt?: (kept: number) => boolean
-  } = {},
-): CappedPage<P> {
-  const max = opts.max ?? MAX_RESULT_CHARS
+export const capPage = function capPage<P extends CapInput>(page: P, opts?: PageCapOptions): CappedPage<P> {
+  const max = opts?.max ?? MAX_RESULT_CHARS
   if (Array.isArrayEmpty(page.items) || JSON.stringify(page).length <= max) {
     return page
   }
 
-  // oxlint-disable-next-line typescript/explicit-function-return-type -- Infer the spread metadata and rebuilt cursor from the input page.
-  const build = (keptCount: number) => {
-    const { next: _drop, ...rest } = page
-    const cursor = opts.cursorOf?.(Number.decrement(keptCount))
-    return {
-      ...rest,
-      items: Array.take<P['items'][number]>(page.items, keptCount),
-      truncated: true as const,
-      ...(Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { next: cursor } : {}),
-      ...(opts.cursorOf ? {} : { hint: `Result capped at ${max} chars; lower limit or narrow the filters.` }),
-    }
-  }
+  const { items, next: _next, truncated: _truncated, hint, ...metadata } = page
+  const priorHint = Object.hasOwn(page, 'hint') && Predicate.isNotNullish(hint) ? { hint } : undefined
+  const outputHint = opts?.cursorOf
+    ? priorHint
+    : { hint: `Result capped at ${max} chars; lower limit or narrow the filters.` }
+  const build = ({ kept, next }: PageCut): CappedPage<P> => ({
+    items: Array.take<P['items'][number]>(items, kept),
+    ...metadata,
+    truncated: true,
+    ...(Predicate.isNotNullish(next) ? { next } : undefined),
+    ...outputHint,
+  })
 
-  // Largest k (≥1) whose serialized form fits; one oversized item is still returned whole.
-  const fittingCount = largestFittingCount(
-    MIN_CAPPED_ITEMS,
-    page.items.length,
-    (count) => JSON.stringify(build(count)).length <= max,
-  )
+  const headerChars = JSON.stringify(build({ kept: 0 })).length
+  const best = findPageCut(items, max - headerChars, opts)
+  if (Option.isSome(best)) {
+    return build(best.value)
+  }
   /*
    * Back off to a cut the tool says is resumable. If none exists (e.g. every event shares
    * one second), an over-cap page is better than a cursor that silently skips items.
    */
-  const keptCount = largestResumableCount(fittingCount, (count) => !opts.canCutAt || opts.canCutAt(count))
-  if (opts.canCutAt && !opts.canCutAt(keptCount)) {
+  if (opts?.canCutAt?.(MIN_CAPPED_ITEMS) === false) {
     return page
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The spread preserves other metadata, then replaces items and truncated and rebuilds next and hint.
-  return build(keptCount) as CappedPage<P>
+  const firstCursor = resumeCursor(opts?.cursorOf?.(FIRST_PAGE_ITEM_INDEX))
+  return build({ kept: MIN_CAPPED_ITEMS, next: firstCursor })
 }

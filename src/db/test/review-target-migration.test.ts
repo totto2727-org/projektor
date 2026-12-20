@@ -1,8 +1,7 @@
-// oxlint-disable-next-line rules/no-node-imports -- This test builds the schema before migration 0069 and seeds attachments before the review_status column exists.
 import { DatabaseSync } from 'node:sqlite'
 
+import { describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { sqliteRowFields, sqliteRowsFields } from '#tests/sqlite-records.ts'
 
@@ -28,6 +27,7 @@ describe('covers attachment review target migration', () => {
     `)
       const expected = db.prepare('SELECT attachments.*, NULL AS review_status FROM attachments ORDER BY id').all()
       db.exec(migration)
+
       expect(sqliteRowsFields(db.prepare('SELECT * FROM attachments ORDER BY id').all())).toStrictEqual(
         sqliteRowsFields(expected),
       )

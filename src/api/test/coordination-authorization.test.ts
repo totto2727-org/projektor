@@ -1,6 +1,4 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { listMessages, postMessage } from '#commands/agent-messages.ts'
 import { registerAgent } from '#commands/agents.ts'
@@ -8,12 +6,11 @@ import { claimFiles, releaseFiles } from '#commands/file-claims.ts'
 import { claimIssue, releaseIssue } from '#commands/issue-leases.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedFixture, seedGroupGrant, seedIssue, seedProject } from './helpers.ts'
-
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 const expectHidden = async function expectHidden(result: Promise<unknown>): Promise<void> {
   await expect(result).rejects.toMatchObject({ kind: 'not_found' })
@@ -43,6 +40,7 @@ const fixture = async function fixture(): Promise<
 describe('coordination project authorization', () => {
   test('does not expose or displace a hidden project claim through a visible issue', async () => {
     expect.hasAssertions()
+
     const testFixture = await fixture()
     await seedGroupGrant(testFixture.workspace.id, testFixture.user.id, testFixture.project.id, 'member')
     const hiddenProject = await seedProject(testFixture.workspace.id, 'HIDDEN')
@@ -59,10 +57,13 @@ describe('coordination project authorization', () => {
         kind: 'not_found',
       })
     })
-    await expect(releaseFiles(testFixture.ctx, { paths: ['src/shared.ts'] })).rejects.toMatchObject({
+
+    await expect(runTestEffect(releaseFiles(testFixture.ctx, { paths: ['src/shared.ts'] }))).rejects.toMatchObject({
       kind: 'not_found',
     })
+
     const claim = await env.DB.prepare('SELECT released_at FROM issue_file_claims WHERE id = ?').bind(id).first()
+
     expect(claim?.released_at).toBeNull()
     await expect(
       env.DB.prepare('SELECT COUNT(*) AS n FROM claim_conflicts WHERE workspace_id = ?')
@@ -73,19 +74,22 @@ describe('coordination project authorization', () => {
 
   test('rejects hidden project coordination before any side effect', async () => {
     expect.hasAssertions()
+
     const testFixture = await fixture()
     await expectHidden(runTestEffect(registerAgent(testFixture.ctx, { name: 'agent', issueId: testFixture.issue.id })))
     const agentId = await runTestEffect(fixtureUuid)
     await expectHidden(runTestEffect(claimIssue(testFixture.ctx, { issueId: testFixture.issue.id, agentId })))
-    await expectHidden(releaseIssue(testFixture.ctx, { issueId: testFixture.issue.id }))
+    await expectHidden(runTestEffect(releaseIssue(testFixture.ctx, { issueId: testFixture.issue.id })))
     await expectHidden(
       runTestEffect(claimFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] })),
     )
-    await expectHidden(releaseFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] }))
+    await expectHidden(
+      runTestEffect(releaseFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] })),
+    )
     await expectHidden(
       runTestEffect(postMessage(testFixture.ctx, { scope: `issue:${testFixture.issue.id}`, body: 'secret' })),
     )
-    await expectHidden(listMessages(testFixture.ctx, { scope: `issue:${testFixture.issue.id}` }))
+    await expectHidden(runTestEffect(listMessages(testFixture.ctx, { scope: `issue:${testFixture.issue.id}` })))
     await runInOrder(
       ['agent_sessions', 'issue_leases', 'issue_file_claims', 'agent_messages'],
       async (table): Promise<void> => {
@@ -105,23 +109,30 @@ describe('coordination project authorization', () => {
     const claim = await runTestEffect(
       claimFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] }),
     )
+
     expect(claim.created).toHaveLength(1)
+
     await runTestEffect(postMessage(testFixture.ctx, { scope: `issue:${testFixture.issue.id}`, body: 'visible' }))
     await env.DB.prepare('UPDATE group_project_grants SET role = ? WHERE project_id = ?')
       .bind('viewer', testFixture.project.id)
       .run()
+
     await expect(
       runTestEffect(claimFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/b.ts'] })),
     ).rejects.toMatchObject({
       kind: 'forbidden',
     })
-    await expect(releaseFiles(testFixture.ctx, { paths: ['src/a.ts'] })).rejects.toMatchObject({ kind: 'forbidden' })
+    await expect(runTestEffect(releaseFiles(testFixture.ctx, { paths: ['src/a.ts'] }))).rejects.toMatchObject({
+      kind: 'forbidden',
+    })
     await expect(
       runTestEffect(postMessage(testFixture.ctx, { scope: `issue:${testFixture.issue.id}`, body: 'blocked' })),
     ).rejects.toMatchObject({
       kind: 'forbidden',
     })
-    await expect(listMessages(testFixture.ctx, { scope: `issue:${testFixture.issue.id}` })).resolves.toMatchObject({
+    await expect(
+      runTestEffect(listMessages(testFixture.ctx, { scope: `issue:${testFixture.issue.id}` })),
+    ).resolves.toMatchObject({
       items: [{ body: 'visible' }],
     })
   })

@@ -1,9 +1,10 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
-import { z } from 'zod'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from '@effect/vitest'
+import { Result, Schema } from 'effect'
 
 import { getIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { ApiResults } from '#contracts/api-results.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedIssueFixture, seedTaskStatus } from './helpers.ts'
@@ -39,7 +40,7 @@ const issueRequests = function issueRequests(fixture: IssueFixture): IssueReques
 }
 
 // These tests make more calls per token than vite.config.ts's RATE_LIMIT_API_MAX.
-const issueRef = z.object({ project_key: z.string(), number: z.number() })
+const decodeIssueRef = Schema.decodeUnknownResult(Schema.Struct({ project_key: Schema.String, number: Schema.Finite }))
 
 const prevApiMax = env.RATE_LIMIT_API_MAX
 const raiseApiLimit = (): void => {
@@ -65,7 +66,9 @@ const warmIssueCache = async (context: IssueCacheTestContext & { expect: typeof 
 
 describe('fresh linked issue data', () => {
   beforeAll(raiseApiLimit)
+
   beforeEach<IssueCacheTestContext>(warmIssueCache)
+
   afterEach(() => vi.restoreAllMocks())
 
   afterAll(restoreApiLimit)
@@ -73,6 +76,7 @@ describe('fresh linked issue data', () => {
   test<IssueCacheTestContext>('renaming the linked issue', async ({ issueCache: { call, fixture, get, otherId } }) => {
     await call('PATCH', `/api/issues/${otherId}`, { title: 'Other (renamed)' })
     const result = await get(fixture.issueId)
+
     expect(result.links[0].linkedIssueTitle).toBe('Other (renamed)')
   })
 
@@ -85,21 +89,28 @@ describe('fresh linked issue data', () => {
       .bind(todo.id, otherId)
       .run()
     const resolvedValue = await get(fixture.issueId)
+
     expect(resolvedValue.links[0].linkedIssueStatusCategory).toBe('todo')
+
     await call('PATCH', `/api/issues/${otherId}`, { statusId: done.id })
     const response = await get(fixture.issueId)
+
     expect(response.links[0].linkedIssueStatusCategory).toBe('done')
   })
 
   test<IssueCacheTestContext>('deleting the linked issue', async ({ issueCache: { call, fixture, get, otherId } }) => {
     await call('DELETE', `/api/issues/${otherId}`)
     const response = await get(fixture.issueId)
+
     expect(response.links).toStrictEqual([])
   })
 })
+
 describe('fresh status, project and sprint data', () => {
   beforeAll(raiseApiLimit)
+
   beforeEach<IssueCacheTestContext>(warmIssueCache)
+
   afterEach(() => vi.restoreAllMocks())
 
   afterAll(restoreApiLimit)
@@ -108,15 +119,19 @@ describe('fresh status, project and sprint data', () => {
     const st = await seedTaskStatus(fixture.workspaceId, { name: 'Doing' })
     await env.DB.prepare('UPDATE issues SET status_id = ? WHERE id = ?').bind(st.id, fixture.issueId).run()
     const response = await get(fixture.issueId)
+
     expect(response.status_name).toBe('Doing')
+
     await call('PATCH', `/api/task-statuses/${st.id}`, { name: 'In flight' })
     const apiResponse = await get(fixture.issueId)
+
     expect(apiResponse.status_name).toBe('In flight')
   })
 
   test<IssueCacheTestContext>('changing the project key', async ({ issueCache: { call, fixture, get } }) => {
     await call('PATCH', `/api/projects/${fixture.projectId}`, { key: 'NEWK' })
     const issue = await get(fixture.issueId)
+
     expect(issue.project_key).toBe('NEWK')
     expect(issue.url).toContain('/NEWK/')
   })
@@ -124,20 +139,29 @@ describe('fresh status, project and sprint data', () => {
   test<IssueCacheTestContext>("deleting the issue's sprint", async ({ issueCache: { call, fixture, get } }) => {
     const created = await call('POST', '/api/sprints', { projectId: fixture.projectId, name: 'S1' })
     const sprint = await readNativeJson(created, IdResponse)
+
     expect(created.status).toBe(201)
+
     await env.DB.prepare('UPDATE issues SET sprint_id = ? WHERE id = ?').bind(sprint.id, fixture.issueId).run()
     const response = await get(fixture.issueId)
+
     expect(response.sprint_id).toBe(sprint.id)
+
     const del = await call('DELETE', `/api/sprints/${sprint.id}`)
+
     expect({ status: del.status, body: await del.text() }).toMatchObject({ status: 200 })
+
     const after = await get(fixture.issueId)
-    expect(after.sprint_id).toBeNull()
+
+    expect(after).not.toHaveProperty('sprint_id')
   })
 })
 
 describe('covers PROJ-863: a cache hit stays cheap', () => {
   beforeAll(raiseApiLimit)
+
   beforeEach<IssueCacheTestContext>(warmIssueCache)
+
   afterEach(() => vi.restoreAllMocks())
 
   afterAll(restoreApiLimit)
@@ -151,10 +175,12 @@ describe('covers PROJ-863: a cache hit stays cheap', () => {
       userId: fixture.userId,
       role: 'owner',
     }
-    const { project_key, number } = issueRef.parse(await getIssue(ctx, { id: fixture.issueId }))
+    const issue = await runTestEffect(getIssue(ctx, { id: fixture.issueId }))
+    const { project_key, number } = Result.getOrThrow(decodeIssueRef(issue))
     const orig = env.DB.prepare.bind(env.DB)
     const preparations = vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => orig(sql))
-    await getIssue(ctx, { ref: `${project_key}-${number}` })
+    await runTestEffect(getIssue(ctx, { ref: `${project_key}-${number}` }))
+
     expect(preparations.mock.calls.length).toBeLessThanOrEqual(5)
   })
 })

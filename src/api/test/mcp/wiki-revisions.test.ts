@@ -1,5 +1,5 @@
+import { describe, expect, test, beforeAll, beforeEach } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, beforeAll, beforeEach } from 'vite-plus/test'
 
 import { toolError, authHeaders, seedFixture } from '#api/test/helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from '#api/test/native-fetch.ts'
@@ -65,6 +65,7 @@ describe('covers MCP endpoint', () => {
       headers,
     })
     const revisions = await readNativeJson(revRes, JsonListResponse)
+
     expect(revisions).toHaveLength(1)
   })
 
@@ -77,6 +78,7 @@ describe('covers MCP endpoint', () => {
       headers,
     })
     const revisions = await readNativeJson(revRes, JsonListResponse)
+
     expect(revisions).toHaveLength(0)
   })
 
@@ -98,12 +100,14 @@ describe('covers MCP endpoint', () => {
 
     const pageRes = await fetchNativeApi('http://localhost/api/wiki/slug-update', { headers })
     const page = await readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))
+
     expect(page.content).toBe('updated')
   })
 
   test('covers MCP create_wiki_page with invalid title returns a validation tool error', async () => {
     const { headers, workspaceId } = await seedTestData()
     const res = await mcpCall(workspaceId, { arguments: { title: '' }, name: 'create_wiki_page' }, headers)
+
     expect('error' in (res as object)).toBe(false)
     expect(toolError(res)?.code).toBe('validation')
   })
@@ -116,6 +120,7 @@ describe('covers MCP endpoint', () => {
       { name: 'delete_wiki_page', arguments: { slug: parent.slug, cascade: true } },
       ownerHeaders,
     )
+
     expect(JSON.parse(delRes.result.content[0].text)).toStrictEqual({
       deletedCount: 2,
       linkedByCount: 0,
@@ -125,6 +130,7 @@ describe('covers MCP endpoint', () => {
     const childRes2 = await fetchNativeApi(`http://localhost/api/wiki/${child.slug}`, {
       headers: ownerHeaders,
     })
+
     expect(childRes2.status).toBe(404)
   })
 
@@ -136,14 +142,15 @@ describe('covers MCP endpoint', () => {
     const childRes2 = await fetchNativeApi(`http://localhost/api/wiki/${child.slug}`, {
       headers: ownerHeaders,
     })
+
     expect(childRes2.status).toBe(200)
-    const childPage = await readNativeJson(
-      childRes2,
-      Schema.Struct({ parent_id: Schema.Union([Schema.String, Schema.Null]) }),
-    )
-    expect(childPage.parent_id).toBeNull()
+
+    const childPage = await readNativeJson(childRes2, Schema.Struct({ parent_id: Schema.optional(Schema.String) }))
+
+    expect(childPage).not.toHaveProperty('parent_id')
   })
 })
+
 describe('covers PROJ-891: MCP tools', () => {
   beforeAll(raiseResponseRateLimit)
 
@@ -164,6 +171,7 @@ describe('covers PROJ-891: MCP tools', () => {
       },
       CursorPage,
     )
+
     expect(none.items).toStrictEqual([])
     expect(none).not.toHaveProperty('next')
 
@@ -175,6 +183,7 @@ describe('covers PROJ-891: MCP tools', () => {
       },
       ItemsResponse,
     )
+
     expect(empty.items).toStrictEqual([])
   })
 
@@ -200,9 +209,12 @@ describe('covers PROJ-891: MCP tools', () => {
       },
       CursorPage,
     )
+
     expect(changes.items.length).toBeGreaterThan(0)
     expect(changes.next).toBeTypeOf('string')
+
     const sec = await tool(fixture, { arguments: { section: 'B', slug }, name: 'get_wiki_page' }, WikiSectionResult)
+
     expect(sec.contentTruncated).toBe(true)
   })
 })

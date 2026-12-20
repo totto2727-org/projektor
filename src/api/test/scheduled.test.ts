@@ -1,5 +1,5 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { MutableRef, Predicate, String } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import {
@@ -99,17 +99,23 @@ const runBudgetedWikiPurge = async function runBudgetedWikiPurge(
   initialPages: number,
   countRemainingPages: () => Promise<number>,
 ): Promise<{ iterations: number; remainingPages: number }> {
-  const progress = { iterations: 0, remainingPages: initialPages }
-  while (progress.remainingPages > 0 && progress.iterations < 20) {
+  const MAX_PURGE_ITERATIONS = 20
+  const MAX_SUBREQUESTS_PER_FIRE = 100
+  const fire = async (
+    iterations: number,
+    remainingPages: number,
+  ): Promise<{ iterations: number; remainingPages: number }> => {
+    if (remainingPages <= 0 || iterations >= MAX_PURGE_ITERATIONS) {
+      return { iterations, remainingPages }
+    }
     const { env: countedEnv, count } = countSubrequests(env)
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Await this cron fire before checking its subrequest budget and querying outstanding pages.
     await runTestEffect(purgeAllWorkspacesExpiredWikiPages(countedEnv))
-    expect(count()).toBeLessThanOrEqual(100)
-    progress.iterations += 1
-    // oxlint-disable-next-line eslint/no-await-in-loop -- The count after this fire determines whether another fire is needed.
-    progress.remainingPages = await countRemainingPages()
+
+    expect(count()).toBeLessThanOrEqual(MAX_SUBREQUESTS_PER_FIRE)
+
+    return fire(iterations + 1, await countRemainingPages())
   }
-  return progress
+  return fire(0, initialPages)
 }
 
 const fetchAfterRateLimitReset = async function fetchAfterRateLimitReset(
@@ -171,6 +177,7 @@ describe('scheduled wiki trash purge (PROJ-496)', () => {
 
   test('does not throw when a workspace has no expired trash', async () => {
     await seedFixture({ role: 'admin' })
+
     await expect(runTestEffect(purgeAllWorkspacesExpiredWikiPages(env))).resolves.toBeUndefined()
   })
 })
@@ -301,7 +308,7 @@ describe('scheduled retention purge (PROJ-869)', () => {
     const { expiredNoLeaseId, expiredWithLease, live } = await seedRetentionSessions(workspaceId, issueId)
     const { expiredActivityId, freshActivityId } = await seedRetentionActivity(workspaceId, issueId, userId)
 
-    await purgeExpiredRetentionData(env)
+    await runTestEffect(purgeExpiredRetentionData(env))
 
     await expect(
       env.DB.prepare('SELECT id FROM wiki_notifications WHERE id = ?').bind(expiredNotificationId).first(),
@@ -321,7 +328,7 @@ describe('scheduled retention purge (PROJ-869)', () => {
   })
 
   test('does not throw when there is nothing expired', async () => {
-    await expect(purgeExpiredRetentionData(env)).resolves.toBeUndefined()
+    await expect(runTestEffect(purgeExpiredRetentionData(env))).resolves.toBeUndefined()
   })
 })
 
@@ -410,17 +417,21 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       })
 
       expect(remainingPages).toBe(0)
+
       const leftoverPages = await env.DB.prepare(
         'SELECT COUNT(*) AS n FROM wiki_pages WHERE id IN (SELECT value FROM json_each(?))',
       )
         .bind(JSON.stringify(pageIds))
         .first<{ n: number }>()
+
       expect(leftoverPages).toMatchObject({ n: 0 })
+
       const leftoverAttachments = await env.DB.prepare(
         "SELECT COUNT(*) AS n FROM attachments WHERE entity_type = 'wiki_page' AND entity_id IN (SELECT value FROM json_each(?))",
       )
         .bind(JSON.stringify(pageIds))
         .first<{ n: number }>()
+
       expect(leftoverAttachments).toMatchObject({ n: 0 })
     },
   ],
@@ -483,18 +494,22 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       expect(remainingPages).toBe(0)
       // 500 pages couldn't have drained in a single call
       expect(iterations).toBeGreaterThan(1)
+
       const leftover = await env.DB.prepare(
         'SELECT COUNT(*) AS n FROM wiki_pages WHERE id IN (SELECT value FROM json_each(?))',
       )
         .bind(JSON.stringify(pageIds))
         .first<{ n: number }>()
+
       expect(leftover).toMatchObject({ n: 0 })
     },
   ],
 ]
+
 describe('scheduled wiki trash purge scaling (PROJ-865)', () => {
   test.for(scenarios)('%s', { timeout: 60_000 }, async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })
@@ -536,9 +551,9 @@ describe('scheduled one-off wiki_fts dedupe (PROJ-816)', () => {
 
     const { spyEnv, calls } = observeFtsDedupe()
 
-    await runFtsDedupeOnce(spyEnv)
+    await runTestEffect(runFtsDedupeOnce(spyEnv))
     // Second cron fire: must be a no-op, guarded by the KV flag
-    await runFtsDedupeOnce(spyEnv)
+    await runTestEffect(runFtsDedupeOnce(spyEnv))
 
     expect(MutableRef.get(calls)).toBe(1)
     await expect(env.DB.prepare('SELECT rowid FROM wiki_fts WHERE rowid = 999999999').first()).resolves.toBeNull()

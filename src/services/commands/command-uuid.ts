@@ -1,3 +1,3 @@
-import { Crypto } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
-export const commandUuid = Crypto.Crypto.use((service) => service.randomUUIDv4())
+export const commandUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())

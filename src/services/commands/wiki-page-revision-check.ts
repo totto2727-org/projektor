@@ -1,6 +1,6 @@
 import { Predicate } from 'effect'
 
-import type { WikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
+import type { PageRevision } from '#contracts/inputs/wiki.ts'
 import * as wikiData from '#services/wiki.ts'
 
 import { ConflictError } from './errors.ts'
@@ -10,8 +10,7 @@ import { getLatestRevisionId, resolveBaseContent } from './wiki-page-write.ts'
 const { buildUnifiedDiff } = wikiData
 
 /*
- * PROJ-484: optimistic locking. Omitting baseRevisionId keeps today's last-write-wins
- * behavior during the transition (deprecated — see mcp/wiki.ts docs). When supplied, it
+ * PROJ-484: optimistic locking. Omitting baseRevision leaves the write unchecked. When supplied, it
  * must match the page's current latest revision id, or the write is rejected with a
  * structured conflict (current revision id + a unified diff) so the caller can rebase
  * and retry.
@@ -19,9 +18,9 @@ const { buildUnifiedDiff } = wikiData
 export const assertNoUpdateConflict = async function assertNoUpdateConflict(
   db: D1Database,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
-  precondition: WikiRevisionPrecondition,
+  precondition?: PageRevision,
 ): Promise<void> {
-  if (precondition.kind === 'unconditional') {
+  if (Predicate.isNullish(precondition)) {
     return
   }
   const currentRevisionId = await getLatestRevisionId(db, page.id)
@@ -35,7 +34,7 @@ export const assertNoUpdateConflict = async function assertNoUpdateConflict(
         ? await resolveBaseContent(db, page)
         : await resolveBaseContent(db, page, precondition.revisionId)
     const diff = buildUnifiedDiff(baseContent, page.content)
-    throw new ConflictError('Wiki page has been modified since baseRevisionId; rebase and retry', {
+    throw new ConflictError('Wiki page has been modified since the base revision; rebase and retry', {
       currentRevisionId,
       diff,
     })

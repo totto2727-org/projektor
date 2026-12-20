@@ -4,7 +4,7 @@
  * page_id column across every tenant's pages.
  */
 
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { createWikiPage, updateWikiPage } from '#commands/wiki.ts'
@@ -40,6 +40,7 @@ describe("covers PROJ-816: wiki_fts is keyed by the page's search_rowid", () => 
       'x',
       'y',
     )
+
     /*
      * FTS5 reports its xBestIndex choice as "VIRTUAL TABLE INDEX <n>:<constraints>";
      * a rowid-equality lookup carries an '=' constraint, the page_id filter none.
@@ -68,6 +69,7 @@ describe("covers PROJ-816: wiki_fts is keyed by the page's search_rowid", () => 
       .bind(alphaPage.id, betaPage.id)
       .all<{ page_id: string; content: string; keyed: number }>()
     const byPage = Object.fromEntries(rows.results.map((result) => [result.page_id, result]))
+
     expect(rows.results).toHaveLength(2)
     expect(byPage[alphaPage.id].content).toBe('five')
     expect(byPage[betaPage.id].content).toBe('two')
@@ -88,6 +90,7 @@ describe("covers PROJ-816: wiki_fts is keyed by the page's search_rowid", () => 
     )
       .bind(page.id)
       .first<{ r: number | null; n: number }>()
+
     expect(row?.r).not.toBeNull()
     expect(row?.n).toBe(1)
   })

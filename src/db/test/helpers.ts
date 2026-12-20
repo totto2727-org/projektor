@@ -1,13 +1,11 @@
-// oxlint-disable-next-line rules/no-node-imports -- Reread migrations on each call so missing files throw during synchronous setup and reject asynchronous reads.
-import { promises, readdirSync, readFileSync } from 'node:fs'
-// oxlint-disable-next-line rules/no-node-imports -- Join literal directory entries as native paths so names containing # or % and the path reported by ENOENT are preserved.
-import nodePath from 'node:path'
-// oxlint-disable-next-line rules/no-node-imports -- This fixture opens the native database, applies migrations synchronously and hands the open handle to its caller.
+import { readdirSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
-import { String, Iterable } from 'effect'
+import { Effect, FileSystem, Iterable, Path, String } from 'effect'
+import type { PlatformError } from 'effect'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
 const FTS5_PATTERN = new RegExp(`\\b${asciiCaseInsensitiveSource('fts5')}\\b`, 'u')
 const SEARCH_TABLE_PATTERN = new RegExp(
@@ -15,7 +13,15 @@ const SEARCH_TABLE_PATTERN = new RegExp(
   'u',
 )
 
-const MIGRATIONS_DIR = nodePath.join(import.meta.dirname, '../../../migrations')
+const runMigrationFileEffect = async function runMigrationFileEffect<A>(
+  program: Effect.Effect<A, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path>,
+): Promise<A> {
+  return runNodeTestEffect(program.pipe(Effect.mapError((failure) => failure.cause ?? failure)))
+}
+
+const paths = await runMigrationFileEffect(Path.Path)
+const MIGRATIONS_DIR = paths.join(import.meta.dirname, '../../../migrations')
+const migrationText = new TextDecoder('utf-8', { ignoreBOM: true })
 
 /*
  * Mirrors src/api/test/migrations.ts's statement splitting: DatabaseSync.exec()
@@ -31,12 +37,17 @@ const splitStatements = function splitStatements(sql: string): string[] {
 }
 
 export const listMigrationFiles = async function listMigrationFiles(): Promise<string[]> {
-  const entries = await promises.readdir(nodePath.join(MIGRATIONS_DIR, './'))
+  const entries = await runMigrationFileEffect(
+    Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readDirectory(MIGRATIONS_DIR)),
+  )
   return entries.filter((name) => name.endsWith('.sql')).toSorted()
 }
 
 export const readMigration = async function readMigration(filename: string): Promise<string> {
-  return promises.readFile(nodePath.join(MIGRATIONS_DIR, filename), 'utf8')
+  const bytes = await runMigrationFileEffect(
+    Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readFile(paths.join(MIGRATIONS_DIR, filename))),
+  )
+  return migrationText.decode(bytes)
 }
 
 export const loadMigrations = function loadMigrations(): string[] {
@@ -46,7 +57,7 @@ export const loadMigrations = function loadMigrations(): string[] {
       .filter((file) => file.endsWith('.sql'))
       .toSorted()
       // oxlint-disable-next-line node/no-sync -- Read the sorted migrations in order so an unreadable file throws during synchronous database setup.
-      .map((file) => readFileSync(nodePath.join(MIGRATIONS_DIR, file), 'utf8'))
+      .map((file) => readFileSync(paths.join(MIGRATIONS_DIR, file), 'utf8'))
   )
 }
 

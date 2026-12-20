@@ -6,12 +6,15 @@ import { ApiResults } from '#contracts/api-results.ts'
 
 const responseSchemas = {
   attachment: Schema.Struct({ id: Schema.String }),
+  attachmentMetadata: ApiResults.apiGetAttachment,
+  attachments: ApiResults.apiListAttachments,
   feedbackSource: ApiResults.apiCreateFeedbackSource,
   group: ApiResults.apiCreateGroup,
   issue: ApiResults.apiCreateIssue,
   linkedAttachment: ApiResults.apiCreateLinkAttachment,
   metrics: ApiResults.apiGetFlowMetrics,
   project: ApiResults.apiCreateProject,
+  projectDetail: ApiResults.apiGetProject,
   session: ApiUserBootstrap,
   share: ApiResults.apiCreateShareToken,
   sprint: ApiResults.apiCreateSprint,

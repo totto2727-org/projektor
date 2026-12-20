@@ -1,9 +1,11 @@
+import { afterEach, assert, describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { CoreActor } from '#core/authorization.ts'
 import { CORE_ACTOR_HEADER } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
+import { streamR2Fixture } from '#tests/r2-stream.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -15,11 +17,13 @@ interface BinaryFixture {
   env: CoreEnvironment
   bytes: Uint8Array
   cancel: (reason?: unknown) => void
+  buffer: () => never
   request: (method?: string) => Request<unknown, CfProperties>
-  get: () => Promise<{ body: ReadableStream<Uint8Array>; httpMetadata: { contentType: string } }>
+  upload: () => Request<unknown, CfProperties>
+  get: R2Bucket['get']
 }
 
-const fixture = function fixture(): BinaryFixture {
+const fixture = async function fixture(scope = 'projektor:read'): Promise<BinaryFixture> {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -27,21 +31,12 @@ const fixture = function fixture(): BinaryFixture {
     INSERT INTO workspaces(id,name,slug,brand,created_at) VALUES('w','Workspace','workspace','{"logoR2Key":"w/brand-logo/logo"}',1);
     INSERT INTO workspace_members(workspace_id,user_id,role,joined_at) VALUES('w','u','owner',1);
   `)
-  const cancel = vi.fn<(reason?: unknown) => void>()
   const bytes = new Uint8Array([0, 255, 128, 7])
-  const get = vi.fn<() => Promise<{ body: ReadableStream<Uint8Array>; httpMetadata: { contentType: string } }>>(
-    // oxlint-disable-next-line typescript/require-await -- R2 get returns a Promise and each call must allocate a fresh body so cancellation and reads stay independent.
-    async () => ({
-      body: new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(bytes)
-        },
-        cancel,
-      }),
-      httpMetadata: { contentType: 'image/png' },
-    }),
-  )
-  const streamBucket = { get }
+  const { bucket, get, cancel, buffer } = await streamR2Fixture({
+    key: 'w/brand-logo/logo',
+    bytes,
+    contentType: 'image/png',
+  })
   const env: CoreEnvironment = {
     DB: database.db,
     KV: inMemoryKV(),
@@ -49,8 +44,7 @@ const fixture = function fixture(): BinaryFixture {
     ENVIRONMENT: 'production',
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The R2 test double supplies only the observed stream operations so each GET has its own cancellable body.
-    R2: streamBucket as unknown as R2Bucket,
+    R2: bucket,
   }
   const actor: CoreActor = {
     requestUrl: 'https://api.test/api/workspaces/workspace/brand/logo',
@@ -60,15 +54,15 @@ const fixture = function fixture(): BinaryFixture {
       email: 'u@example.test',
       name: 'User',
       workspaceId: 'w',
-      scopes: ['projektor:read'],
+      scopes: [scope],
     },
   }
-  const request = (method = 'GET'): Request<unknown, CfProperties> =>
-    new Request('https://core.internal/workspace-logo?workspaceId=w', {
-      method,
-      headers: { [CORE_ACTOR_HEADER]: JSON.stringify(actor) },
-    })
-  return { ...database, env, get, cancel, bytes, request }
+  const url = 'https://core.internal/workspace-logo?workspaceId=w'
+  const headers = { [CORE_ACTOR_HEADER]: JSON.stringify(actor) }
+  const request = (method = 'GET'): Request<unknown, CfProperties> => new Request(url, { method, headers })
+  const upload = (): Request<unknown, CfProperties> =>
+    new Request(url, { method: 'POST', headers, body: new FormData() })
+  return { ...database, env, get, cancel, buffer, bytes, request, upload }
 }
 
 describe('covers API Core binary workspace logos', () => {
@@ -79,33 +73,70 @@ describe('covers API Core binary workspace logos', () => {
   })
 
   test('streams bytes without buffering and propagates consumer cancellation', async () => {
-    const testFixture = fixture()
-    const response = await handleApiBinaryRequest(testFixture.request(), testFixture.env)
+    const testFixture = await fixture()
+    const response = await runTestEffect(handleApiBinaryRequest(testFixture.request(), testFixture.env))
+    const other = await runTestEffect(handleApiBinaryRequest(testFixture.request(), testFixture.env))
     assert.exists(response)
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-type')).toBe('image/png')
+
+    expect([response.status, response.headers.get('content-type')]).toStrictEqual([200, 'image/png'])
+
     const { body } = response
     assert.exists(body)
     const reader = body.getReader()
     const result = await reader.read()
+
     expect(result.value).toStrictEqual(testFixture.bytes)
+
     await reader.cancel('consumer canceled')
+
     expect(testFixture.cancel).toHaveBeenCalledWith('consumer canceled')
+
+    assert.exists(other?.body)
+    const otherReader = other.body.getReader()
+    const otherResult = await otherReader.read()
+
+    expect(otherResult.value).toStrictEqual(testFixture.bytes)
+
+    await otherReader.cancel()
+
+    expect(testFixture.buffer).not.toHaveBeenCalled()
   })
 
   test('releases the R2 body on HEAD without reading it', async () => {
-    const testFixture = fixture()
-    const response = await handleApiBinaryRequest(testFixture.request('HEAD'), testFixture.env)
+    const testFixture = await fixture()
+    const response = await runTestEffect(handleApiBinaryRequest(testFixture.request('HEAD'), testFixture.env))
+
     expect(response?.status).toBe(200)
     expect(response?.body).toBeNull()
     expect(testFixture.cancel).toHaveBeenCalledOnce()
+    expect(testFixture.buffer).not.toHaveBeenCalled()
   })
 
   test('checks current membership before accessing R2', async () => {
-    const testFixture = fixture()
+    const testFixture = await fixture()
     testFixture.sqlite.exec("DELETE FROM workspace_members WHERE workspace_id='w'")
-    const response = await handleApiBinaryRequest(testFixture.request(), testFixture.env)
+    const response = await runTestEffect(handleApiBinaryRequest(testFixture.request(), testFixture.env))
+
     expect(response?.status).toBe(403)
     expect(testFixture.get).not.toHaveBeenCalled()
+  })
+
+  test('rejects a read-only actor before parsing a logo upload', async () => {
+    const testFixture = await fixture()
+    const request = testFixture.upload()
+    const response = await runTestEffect(handleApiBinaryRequest(request, testFixture.env))
+
+    expect(response?.status).toBe(403)
+    expect(request.bodyUsed).toBe(false)
+  })
+
+  test('rejects a non-admin member before reading the upload even with a write scope', async () => {
+    const testFixture = await fixture('projektor:write')
+    testFixture.sqlite.exec("UPDATE workspace_members SET role='member' WHERE workspace_id='w'")
+    const request = testFixture.upload()
+    const response = await runTestEffect(handleApiBinaryRequest(request, testFixture.env))
+
+    expect(response?.status).toBe(403)
+    expect(request.bodyUsed).toBe(false)
   })
 })

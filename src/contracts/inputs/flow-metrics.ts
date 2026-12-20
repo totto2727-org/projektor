@@ -1,10 +1,10 @@
-import { Predicate } from 'effect'
-import { z } from 'zod'
+import { Effect, Predicate, Schema } from 'effect'
+import type { SchemaIssue } from 'effect'
 
 import { flowMetricsDefaultStarts } from '#contracts/flow-metrics-range.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 
-import { objectInOrder } from './common.ts'
+import { NonNegativeInt, fieldIssue, structInOrder } from './common.ts'
 
 export { flowMetricsDefaultStarts, mondayAtOrBefore } from '#contracts/flow-metrics-range.ts'
 
@@ -22,7 +22,11 @@ const DAYS_PER_COMMON_YEAR = 365
 const MAX_DAY_WINDOW_SECONDS = MAX_DAILY_WINDOW_DAYS * SECONDS_PER_DAY
 const MAX_WEEK_WINDOW_SECONDS = MAX_WEEKLY_WINDOW_YEARS * DAYS_PER_COMMON_YEAR * SECONDS_PER_DAY
 
-type FlowGranularity = 'day' | 'week'
+const FlowGranularitySchema = Schema.Literals(['day', 'week']).annotate({
+  description: "Throughput bucket granularity, 'day' or 'week' (default 'week')",
+})
+
+type FlowGranularity = typeof FlowGranularitySchema.Type
 
 interface FlowWindow {
   granularity: FlowGranularity
@@ -31,50 +35,69 @@ interface FlowWindow {
   until: number
 }
 
-const checkFlowWindowSpan = function checkFlowWindowSpan(
-  context: z.RefinementCtx,
-  { granularity, path, since, until }: FlowWindow,
-): void {
+const checkFlowWindowSpan = function checkFlowWindowSpan({
+  granularity,
+  path,
+  since,
+  until,
+}: FlowWindow): SchemaIssue.Pointer | undefined {
   const maxRange = granularity === 'day' ? MAX_DAY_WINDOW_SECONDS : MAX_WEEK_WINDOW_SECONDS
   if (until - since > maxRange) {
-    context.addIssue({
-      code: 'custom',
-      message:
-        granularity === 'day'
-          ? 'Window too large for granularity "day": max 366 days'
-          : 'Window too large for granularity "week": max 5 years',
-      path: [path],
-    })
+    return fieldIssue(
+      path,
+      granularity === 'day'
+        ? 'Window too large for granularity "day": max 366 days'
+        : 'Window too large for granularity "week": max 5 years',
+    )
   }
+  return undefined
 }
 
-const checkFlowWindowWithSince = function checkFlowWindowWithSince(
-  context: z.RefinementCtx,
-  { granularity, since, until }: { granularity: FlowGranularity; since: number; until: number | undefined },
-): void {
+const checkFlowWindowWithSince = function checkFlowWindowWithSince({
+  granularity,
+  since,
+  until,
+}: {
+  granularity: FlowGranularity
+  since: number
+  until: number | undefined
+}): SchemaIssue.Pointer | undefined {
   const now = currentEpochSeconds()
   const end = until ?? now
   if (end < since) {
-    context.addIssue({
-      code: 'custom',
-      message: 'until must be >= since',
-      path: ['until'],
-    })
-    return
+    return fieldIssue('until', 'until must be >= since')
   }
-  checkFlowWindowSpan(context, { granularity, path: 'since', since, until: end })
+  return checkFlowWindowSpan({ granularity, path: 'since', since, until: end })
 }
 
-export const GetFlowMetricsSchema = objectInOrder([
-  ['projectId', z.string().nonempty()],
-  ['since', z.number().int().nonnegative().optional()],
-  ['until', z.number().int().nonnegative().optional()],
-  ['granularity', z.enum(['day', 'week']).default('week')],
-]).superRefine((data, context) => {
-  const { granularity, since, until } = data
+const DefaultFlowGranularity = FlowGranularitySchema.pipe(
+  Schema.withDecodingDefaultKey(Effect.succeed('week' as const)),
+)
+
+const FlowMetricsBase = structInOrder([
+  ['projectId', Schema.NonEmptyString.annotate({ description: 'Project UUID' })],
+  [
+    'since',
+    Schema.optionalKey(
+      NonNegativeInt.annotate({ description: 'Only issues completed/active at/after this epoch-seconds time' }),
+    ),
+  ],
+  [
+    'until',
+    Schema.optionalKey(
+      NonNegativeInt.annotate({ description: 'Only issues completed/active at/before this epoch-seconds time' }),
+    ),
+  ],
+  ['granularity', DefaultFlowGranularity],
+])
+
+const checkFlowMetricsWindow = function checkFlowMetricsWindow({
+  granularity,
+  since,
+  until,
+}: typeof FlowMetricsBase.Type): SchemaIssue.Pointer | undefined {
   if (Predicate.isNotNullish(since)) {
-    checkFlowWindowWithSince(context, { granularity, since, until })
-    return
+    return checkFlowWindowWithSince({ granularity, since, until })
   }
   if (Predicate.isNotNullish(until)) {
     /*
@@ -84,6 +107,9 @@ export const GetFlowMetricsSchema = objectInOrder([
      */
     const defaults = flowMetricsDefaultStarts(currentEpochSeconds())
     const start = Math.min(defaults.bucketSince, defaults.wipSince)
-    checkFlowWindowSpan(context, { granularity, path: 'until', since: start, until })
+    return checkFlowWindowSpan({ granularity, path: 'until', since: start, until })
   }
-})
+  return undefined
+}
+
+export const GetFlowMetricsSchema = FlowMetricsBase.check(Schema.makeFilter(checkFlowMetricsWindow))

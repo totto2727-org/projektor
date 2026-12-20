@@ -1,10 +1,9 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema, Iterable } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -49,8 +48,11 @@ describe('custom Field Definitions API', () => {
     const res = await fetchNativeApi('http://localhost/api/custom-fields', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const list = await readNativeJson(res, JsonListResponse)
+
     expect(Array.isArray(list)).toBe(true)
     expect(list).toHaveLength(0)
   })
@@ -62,8 +64,11 @@ describe('custom Field Definitions API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, Schema.Struct({ id: Schema.String, key: Schema.String }))
+
     expect(isNonEmptyText(body.id)).toBe(true)
     expect(body.key).toBe('sprint')
   })
@@ -75,6 +80,7 @@ describe('custom Field Definitions API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
   })
 
@@ -90,6 +96,7 @@ describe('custom Field Definitions API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
   })
 
@@ -101,6 +108,7 @@ describe('custom Field Definitions API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(409)
   })
 
@@ -111,6 +119,7 @@ describe('custom Field Definitions API', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -125,6 +134,7 @@ describe('custom Field Definitions API', () => {
       headers: authHeaders(memberToken, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(403)
   })
 })
@@ -143,6 +153,7 @@ describe('custom field updates and deletion', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
 
     const listRes = await fetchNativeApi('http://localhost/api/custom-fields', {
@@ -152,6 +163,7 @@ describe('custom field updates and deletion', () => {
       listRes,
       Schema.Array(Schema.Struct({ key: Schema.String, label: Schema.String })).pipe(Schema.mutable),
     )
+
     expect(list.find((field) => field.key === 'sp')?.label).toBe('Points')
   })
 
@@ -168,6 +180,7 @@ describe('custom field updates and deletion', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
   })
 
@@ -178,9 +191,12 @@ describe('custom field updates and deletion', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(404)
   })
+})
 
+describe('custom field updates and deletion (continued)', () => {
   test('handles DELETE /api/custom-fields/:id removes a field', async () => {
     const { slug, token, workspaceId } = await seedTestData()
     const { id } = await seedCustomFieldDef(workspaceId, { key: 'sprint', type: 'text' })
@@ -189,12 +205,14 @@ describe('custom field updates and deletion', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(200)
 
     const listRes = await fetchNativeApi('http://localhost/api/custom-fields', {
       headers: authHeaders(token, slug),
     })
     const list = await readNativeJson(listRes, JsonListResponse)
+
     expect(list).toHaveLength(0)
   })
 
@@ -211,6 +229,7 @@ describe('custom field updates and deletion', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(409)
   })
 
@@ -223,6 +242,7 @@ describe('custom field updates and deletion', () => {
       headers: authHeaders(other.token, other.workspace.slug),
     })
     const list = await readNativeJson(res, JsonListResponse)
+
     expect(list).toHaveLength(0)
   })
 })
@@ -237,6 +257,7 @@ describe('custom Field Values — validation', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -248,6 +269,7 @@ describe('custom Field Values — validation', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -259,6 +281,7 @@ describe('custom Field Values — validation', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -275,6 +298,7 @@ describe('custom Field Values — validation', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -291,6 +315,7 @@ describe('custom Field Values — validation', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
   })
 
@@ -302,6 +327,7 @@ describe('custom Field Values — validation', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
   })
 
@@ -313,6 +339,7 @@ describe('custom Field Values — validation', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 })
@@ -341,13 +368,17 @@ describe('custom Fields — resolved on read', () => {
       customFields: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })).pipe(Schema.mutable),
     })
     const issue = await readNativeJson(getRes, issueShape)
+
     expect(Array.isArray(issue.customFields)).toBe(true)
+
     const sp = issue.customFields.find((field) => field.key === 'sp')
+
     expect(sp?.value).toBe('8')
   })
 
   test('handles GET /api/issues list returns customFields per issue (batch-loaded, no N+1)', async () => {
     expect.hasAssertions()
+
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
     const { id: fieldId } = await seedCustomFieldDef(workspaceId, {
       key: 'sp',
@@ -364,14 +395,20 @@ describe('custom Fields — resolved on read', () => {
       headers: authHeaders(token, slug),
     })
     const page = await readNativeJson(res, IssueListCustomFieldsSchema)
+
     expect(page.items).toHaveLength(3)
+
     Iterable.forEach(page.items, (item) => {
       expect(Array.isArray(item.customFields)).toBe(true)
+
       const sp = item.customFields.find((field) => field.key === 'sp')
+
       expect(sp).toBeDefined()
     })
   })
+})
 
+describe('custom Fields — resolved on read (continued)', () => {
   test('handles PATCH /api/issues/:id updates a custom field value', async () => {
     const { projectId, slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
     await seedCustomFieldDef(workspaceId, { key: 'sp', label: 'SP', type: 'number' })
@@ -395,6 +432,7 @@ describe('custom Fields — resolved on read', () => {
       customFields: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })).pipe(Schema.mutable),
     })
     const issue = await readNativeJson(getRes, issueShape)
+
     expect(issue.customFields.find((field) => field.key === 'sp')?.value).toBe('13')
   })
 
@@ -410,6 +448,7 @@ describe('custom Fields — resolved on read', () => {
       res,
       Schema.Struct({ customFields: Schema.Array(Schema.Unknown).pipe(Schema.mutable) }),
     )
+
     expect(Array.isArray(body.customFields)).toBe(true)
     expect(body.customFields).toHaveLength(0)
   })
@@ -438,6 +477,7 @@ describe('custom Fields — list_issues filter', () => {
       items: Schema.Array(Schema.Struct({ title: Schema.String })).pipe(Schema.mutable),
     })
     const page = await readNativeJson(res, pageShape)
+
     expect(page.items).toHaveLength(1)
     expect(page.items[0].title).toBe('SP5')
   })
@@ -464,8 +504,11 @@ describe('custom Fields — list_issues filter', () => {
       items: Schema.Array(Schema.Struct({ title: Schema.String })).pipe(Schema.mutable),
     })
     const page = await readNativeJson(res, pageShape)
+
     expect(page.items).toHaveLength(2)
+
     const titles = page.items.map((item) => item.title).toSorted()
+
     expect(titles).toStrictEqual(['SP13', 'SP8'])
   })
 
@@ -474,6 +517,7 @@ describe('custom Fields — list_issues filter', () => {
     const res = await fetchNativeApi('http://localhost/api/issues?cfKey=nonexistent&cfOp=eq&cfValue=x', {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(400)
   })
 })
@@ -489,7 +533,7 @@ describe('custom Fields — story_points seed', () => {
       .bind(ws, 'Test WS', `seed-test-${ws.slice(0, 8)}`, now)
       .run()
 
-    await runTestCrypto(seedDefaultCustomFields(env.DB, ws))
+    await runTestEffect(seedDefaultCustomFields(env.DB, ws))
 
     const row = await env.DB.prepare(
       `SELECT key, label, type FROM custom_field_definitions WHERE workspace_id = ? AND key = 'story_points'`,
@@ -497,6 +541,7 @@ describe('custom Fields — story_points seed', () => {
       .bind(ws)
       .first<{ key: string; label: string; type: string }>()
     assert.isNotNull(row)
+
     expect(row.key).toBe('story_points')
     expect(row.label).toBe('Story Points')
     expect(row.type).toBe('number')
@@ -510,14 +555,15 @@ describe('custom Fields — story_points seed', () => {
       .bind(ws, 'Test WS 2', `seed-idempotent-${ws.slice(0, 8)}`, now)
       .run()
 
-    await runTestCrypto(seedDefaultCustomFields(env.DB, ws))
-    await runTestCrypto(seedDefaultCustomFields(env.DB, ws))
+    await runTestEffect(seedDefaultCustomFields(env.DB, ws))
+    await runTestEffect(seedDefaultCustomFields(env.DB, ws))
 
     const { results } = await env.DB.prepare(
       `SELECT id FROM custom_field_definitions WHERE workspace_id = ? AND key = 'story_points'`,
     )
       .bind(ws)
       .all()
+
     expect(results).toHaveLength(1)
   })
 })

@@ -12,28 +12,18 @@ const P90_FRACTION = 0.9
 
 export const NO_EVENTS = 0
 
-const EMPTY_RATIO = 0
-
 const FULL_RATIO = 1
 
 export interface Distribution {
   count: number
-  avg: number | null
-  p50: number | null
-  p90: number | null
+  avg?: number
+  p50?: number
+  p90?: number
 }
 
-export const summarize = function summarize(durations: Readonly<number[]>): Distribution {
+export const summarize = function summarize(durations: number[]): Distribution {
   if (Array.isReadonlyArrayEmpty(durations)) {
-    return fieldsInOrder([
-      ['count', NO_EVENTS],
-      // oxlint-disable-next-line unicorn/no-null -- Empty distributions serialize unavailable statistics as null.
-      ['avg', null],
-      // oxlint-disable-next-line unicorn/no-null -- Empty distributions serialize unavailable statistics as null.
-      ['p50', null],
-      // oxlint-disable-next-line unicorn/no-null -- Empty distributions serialize unavailable statistics as null.
-      ['p90', null],
-    ])
+    return { count: NO_EVENTS }
   }
   const sorted = [...durations].toSorted((left, right) => left - right)
   const avg = sorted.reduce((sum, duration) => sum + duration, MIN_DURATION_SECONDS) / sorted.length
@@ -50,13 +40,13 @@ export const summarize = function summarize(durations: Readonly<number[]>): Dist
 export interface FlowIssueRow {
   id: string
   createdAt: number
-  readyAt: number | null
-  claimedAt: number | null
-  doneAt: number | null
-  inReviewAt: number | null
+  readyAt?: number
+  claimedAt?: number
+  doneAt?: number
+  inReviewAt?: number
   reviewBounceCount: number
   status: string
-  typeKey: string | null
+  typeKey?: string
 }
 
 type IssueStartTimeField = 'readyAt' | 'claimedAt' | 'inReviewAt'
@@ -69,7 +59,7 @@ interface CompletedIssueTiming {
 }
 
 const completedIssueTimings = function completedIssueTimings(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   startField: IssueStartTimeField,
   inWindow: (timestamp: number) => boolean,
 ): CompletedIssueTiming[] {
@@ -86,7 +76,7 @@ const completedIssueTimings = function completedIssueTimings(
 }
 
 export const computeCoreDistributions = function computeCoreDistributions(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   inWindow: (timestamp: number) => boolean,
 ): {
   leadTimes: number[]
@@ -115,7 +105,7 @@ export const computeCoreDistributions = function computeCoreDistributions(
  * out of review. The primary "how much human attention did this take" signal.
  */
 export const computeHumanInterventions = function computeHumanInterventions(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   humanCommentCounts: Map<string, number>,
   inWindow: (timestamp: number) => boolean,
 ): number[] {
@@ -127,12 +117,12 @@ export const computeHumanInterventions = function computeHumanInterventions(
 const leaseRatio = function leaseRatio(
   { duration, issue }: CompletedIssueTiming,
   leaseHeldSeconds: ReadonlyMap<string, number>,
-): number {
+): Result.Result<number, void> {
   if (duration <= MIN_DURATION_SECONDS) {
-    return EMPTY_RATIO
+    return Result.failVoid
   }
   const held = leaseHeldSeconds.get(issue.id) ?? MIN_DURATION_SECONDS
-  return Math.min(FULL_RATIO, held / duration)
+  return Result.succeed(Math.min(FULL_RATIO, held / duration))
 }
 
 /*
@@ -140,11 +130,13 @@ const leaseRatio = function leaseRatio(
  * to [0, 1] — sequential re-leases can sum close to the full cycle but shouldn't exceed it.
  */
 export const computeAutonomyRatios = function computeAutonomyRatios(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   leaseHeldSeconds: Map<string, number>,
   inWindow: (timestamp: number) => boolean,
 ): number[] {
-  return completedIssueTimings(issues, 'claimedAt', inWindow).map((timing) => leaseRatio(timing, leaseHeldSeconds))
+  return Array.filterMap(completedIssueTimings(issues, 'claimedAt', inWindow), (timing) =>
+    leaseRatio(timing, leaseHeldSeconds),
+  )
 }
 
 /*
@@ -156,11 +148,13 @@ export const computeAutonomyRatios = function computeAutonomyRatios(
  * same reason as autonomyRatio (sequential re-leases can sum close to the full lead time).
  */
 export const computeFlowEfficiencies = function computeFlowEfficiencies(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   leaseHeldSeconds: Map<string, number>,
   inWindow: (timestamp: number) => boolean,
 ): number[] {
-  return completedIssueTimings(issues, 'readyAt', inWindow).map((timing) => leaseRatio(timing, leaseHeldSeconds))
+  return Array.filterMap(completedIssueTimings(issues, 'readyAt', inWindow), (timing) =>
+    leaseRatio(timing, leaseHeldSeconds),
+  )
 }
 
 /*
@@ -172,7 +166,7 @@ export const computeFlowEfficiencies = function computeFlowEfficiencies(
  * investigating before they finish and pollute the cycle-time percentiles.
  */
 export const buildAgingWip = function buildAgingWip(
-  issues: Readonly<FlowIssueRow[]>,
+  issues: FlowIssueRow[],
   now: number,
 ): { id: string; status: 'in_progress' | 'in_review'; ageSeconds: number }[] {
   return Array.filterMap(issues, (issue) => {

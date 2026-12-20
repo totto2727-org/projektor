@@ -1,5 +1,5 @@
+import { expect } from '@effect/vitest'
 import { Predicate, String } from 'effect'
-import { expect } from 'vite-plus/test'
 
 import { HTTP_CREATED, HTTP_OK } from '#contracts/http-status.ts'
 import { currentEpochSeconds, SECONDS_PER_DAY } from '#contracts/time.ts'

@@ -1,45 +1,42 @@
-import { Hono } from 'hono'
+import { Effect } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 import { makeCoreClient } from 'projektor/core-client'
 
-import { jsonBody } from '#api/http/body.ts'
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
+import { authenticatedRoute, workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import { composePlaybook } from '#api/services/playbook-compose.ts'
 import { getPlaybook, listPlaybooks } from '#api/services/playbooks.ts'
-import { ctxFromHono } from '#api/services/types.ts'
-import type { HonoEnv } from '#types'
+import { serviceContext } from '#api/services/types.ts'
+import { ComposePlaybookParams } from '#contracts/inputs/playbooks.ts'
 
-export const playbooksRouter = new Hono<HonoEnv>()
-
-playbooksRouter.get('/', async (httpContext) => {
-  try {
-    return httpContext.json(
-      await listPlaybooks({ core: makeCoreClient(httpContext.env.CORE), actor: httpContext.get('coreActor') }),
-    )
-  } catch (error) {
-    return serviceErrToResponse(httpContext, error)
-  }
-})
-
-playbooksRouter.post('/:name/compose', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(
-      await composePlaybook(ctx, { name: httpContext.req.param('name'), params: await jsonBody(httpContext) }),
-    )
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-playbooksRouter.get('/:name', async (httpContext) => {
-  try {
-    return httpContext.json(
-      await getPlaybook(
-        { core: makeCoreClient(httpContext.env.CORE), actor: httpContext.get('coreActor') },
-        httpContext.req.param('name'),
-      ),
-    )
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+export const playbooksRoutes = [
+  authenticatedRoute('GET', '/api/playbooks', (httpContext) =>
+    Effect.gen(function* () {
+      return jsonResponse(
+        yield* listPlaybooks({ core: makeCoreClient(httpContext.env.CORE), actor: httpContext.identity.actor }),
+      )
+    }),
+  ),
+  workspaceRoute('POST', '/api/playbooks/:name/compose', {
+    payload: HttpServerRequest.schemaBodyJson(ComposePlaybookParams),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(
+          yield* composePlaybook(ctx, {
+            name: pathParam(httpContext, 'name'),
+            params: payload,
+          }),
+        )
+      }),
+  }),
+  authenticatedRoute('GET', '/api/playbooks/:name', (httpContext) =>
+    Effect.gen(function* () {
+      return jsonResponse(
+        yield* getPlaybook(
+          { core: makeCoreClient(httpContext.env.CORE), actor: httpContext.identity.actor },
+          pathParam(httpContext, 'name'),
+        ),
+      )
+    }),
+  ),
+]

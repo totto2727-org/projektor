@@ -18,6 +18,7 @@ export const REGISTRATION_ENDPOINT = '/oauth/register'
 export interface OAuthEnvironment {
   OAUTH_KV: KVNamespace
 }
+export type OAuthFetchHandler<E extends OAuthEnvironment> = Required<Pick<ExportedHandler<E>, 'fetch'>>
 
 // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 const validateNativeClient = function validateNativeClient({
@@ -43,16 +44,15 @@ const validateNativeClient = function validateNativeClient({
 /**
  * Define the routes and protocol options shared by the OAuth provider's entry points.
  *
- * @param {ExportedHandler<E>} app The Worker handler for API and fallback requests.
+ * @param {OAuthFetchHandler<E>} app The Worker fetch handler for API and fallback requests.
  * @returns {OAuthProviderOptions<E>} The endpoint, registration and scope settings for that handler.
  */
 export const providerOptions = function providerOptions<E extends OAuthEnvironment>(
-  app: ExportedHandler<E>,
+  app: OAuthFetchHandler<E>,
 ): OAuthProviderOptions<E> {
   return {
     apiRoute: '/mcp/',
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Hono and the maintenance fetch handler both implement fetch, which Cloudflare's ExportedHandler declares optional and the OAuth SDK requires.
-    apiHandler: app as OAuthProviderOptions<E>['apiHandler'],
+    apiHandler: app,
     defaultHandler: app,
     authorizeEndpoint: AUTHORIZE_ENDPOINT,
     tokenEndpoint: TOKEN_ENDPOINT,
@@ -64,7 +64,7 @@ export const providerOptions = function providerOptions<E extends OAuthEnvironme
   }
 }
 
-const UNUSED_HANDLER: ExportedHandler<OAuthEnvironment> = { fetch: () => new Response('Not found', { status: 404 }) }
+const UNUSED_HANDLER: OAuthFetchHandler<OAuthEnvironment> = { fetch: () => new Response('Not found', { status: 404 }) }
 
 /**
  * Delegate the credential lifecycle to the OAuth provider and its dedicated KV namespace.

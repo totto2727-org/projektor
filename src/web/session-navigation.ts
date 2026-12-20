@@ -1,20 +1,20 @@
-import { Array, Effect, Predicate, Schema, Stream, String } from 'effect'
-import { HttpServerRequest, HttpServerResponse, UrlParams } from 'effect/http'
+import { Array, ByteSize, Effect, Predicate, Schema, String } from 'effect'
+import { HttpIncomingMessage, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
+import { withHttpBodyBudget } from '#contracts/structured-body-budget.ts'
 
 import { ApiError, checkSameOriginMutation } from './server/server-context.ts'
 
-const MAX_SESSION_FORM_BYTES = 8192
-const INITIAL_SESSION_FORM_SIZE_BYTES = 0
+const SESSION_FORM_KIB = 8
+const SESSION_FORM_BUDGET = ByteSize.kibibytes(SESSION_FORM_KIB)
 
-const FlatFormFields = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)]))
 const SessionForm = Schema.Struct({
   action: Schema.Literals(['login', 'logout']),
   redirect_url: Schema.optional(Schema.String),
 })
 
-const decodeSessionForm = Schema.decodeEffect(FlatFormFields.pipe(Schema.decodeTo(SessionForm)))
+const decodeSessionForm = HttpIncomingMessage.schemaBodyUrlParams(SessionForm)
 
 const sessionRedirect = (location: string): HttpServerResponse.HttpServerResponse =>
   HttpServerResponse.redirect(location, {
@@ -28,7 +28,7 @@ const sessionRedirect = (location: string): HttpServerResponse.HttpServerRespons
  * @param {Request} request The native browser POST carrying the session navigation form.
  * @returns {Effect.Effect<HttpServerResponse.HttpServerResponse, ApiError>} An effect that returns the login or logout redirect or the corresponding request error.
  */
-export const sessionNavigation = function sessionNavigation(
+const handleSessionNavigation = function handleSessionNavigation(
   request: Request,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, ApiError> {
   return Effect.gen(function* () {
@@ -48,31 +48,7 @@ export const sessionNavigation = function sessionNavigation(
         message: 'A session navigation form is required.',
       })
     }
-    // The Web adapter's text/form accessors do not enforce MaxBodySize in rc.116.
-    const text = yield* incoming.stream.pipe(
-      Stream.mapAccumEffect(
-        () => INITIAL_SESSION_FORM_SIZE_BYTES,
-        (size, chunk) => {
-          const next = size + chunk.byteLength
-          return next > MAX_SESSION_FORM_BYTES
-            ? Effect.fail(
-                new ApiError({
-                  kind: 'request',
-                  status: HTTP_BAD_REQUEST,
-                  message: 'The session navigation form is too large.',
-                }),
-              )
-            : Effect.succeed([next, [chunk]] as const)
-        },
-      ),
-      Stream.decodeText(),
-      Stream.mkString,
-      Effect.mapError(
-        () => new ApiError({ kind: 'request', status: HTTP_BAD_REQUEST, message: 'Invalid session navigation form.' }),
-      ),
-    )
-    const params = UrlParams.fromInput(new URLSearchParams(text))
-    const form = yield* decodeSessionForm(UrlParams.toRecord(params)).pipe(
+    const form = yield* decodeSessionForm(incoming).pipe(
       Effect.mapError(
         () => new ApiError({ kind: 'request', status: HTTP_BAD_REQUEST, message: 'Invalid session navigation form.' }),
       ),
@@ -97,3 +73,7 @@ export const sessionNavigation = function sessionNavigation(
     return sessionRedirect(location)
   })
 }
+
+const limitSessionNavigation = withHttpBodyBudget(SESSION_FORM_BUDGET)
+export const sessionNavigation = (request: Request): Effect.Effect<HttpServerResponse.HttpServerResponse, ApiError> =>
+  limitSessionNavigation(handleSessionNavigation(request))

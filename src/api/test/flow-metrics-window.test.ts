@@ -1,5 +1,5 @@
+import { describe, expect, test, vi } from '@effect/vitest'
 import { Effect, Iterable, Schema } from 'effect'
-import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { getFlowMetrics } from '#commands/flow-metrics.ts'
 /*
@@ -43,8 +43,11 @@ describe('covers PROJ-866: flow-metrics window validation', () => {
     const now = currentEpochSeconds()
     const since = now - 400 * 86_400
     const res = await requestFlowMetrics(fixture, `since=${since}&until=${now}&granularity=day`)
+
     expect(res.status).toBe(400)
+
     const body = await readNativeJson(res, Schema.Struct({ error: Schema.Unknown }))
+
     expect(JSON.stringify(body)).toMatch(/366 days/u)
   })
 
@@ -53,6 +56,7 @@ describe('covers PROJ-866: flow-metrics window validation', () => {
     const now = currentEpochSeconds()
     const since = now - 366 * 86_400
     const res = await requestFlowMetrics(fixture, `since=${since}&until=${now}&granularity=day`)
+
     expect(res.status).toBe(200)
   })
 
@@ -61,8 +65,11 @@ describe('covers PROJ-866: flow-metrics window validation', () => {
     const now = currentEpochSeconds()
     const since = now - (5 * 365 * 86_400 + 86_400)
     const res = await requestFlowMetrics(fixture, `since=${since}&until=${now}&granularity=week`)
+
     expect(res.status).toBe(400)
+
     const body = await readNativeJson(res, Schema.Struct({ error: Schema.Unknown }))
+
     expect(JSON.stringify(body)).toMatch(/5 years/u)
   })
 
@@ -71,12 +78,14 @@ describe('covers PROJ-866: flow-metrics window validation', () => {
     const now = currentEpochSeconds()
     const since = now - 5 * 365 * 86_400
     const res = await requestFlowMetrics(fixture, `since=${since}&until=${now}&granularity=week`)
+
     expect(res.status).toBe(200)
   })
 
   test('400s `since=0` with day granularity (the reported case) instead of computing tens of thousands of buckets', async () => {
     const fixture = await seedProjectFixture({ role: 'owner' })
     const res = await requestFlowMetrics(fixture, 'since=0&granularity=day')
+
     expect(res.status).toBe(400)
   })
 
@@ -84,12 +93,14 @@ describe('covers PROJ-866: flow-metrics window validation', () => {
     const fixture = await seedProjectFixture({ role: 'owner' })
     const now = currentEpochSeconds()
     const res = await requestFlowMetrics(fixture, `since=${now}&until=${now - 1000}`)
+
     expect(res.status).toBe(400)
   })
 
   test('does not require since/until at all — the fully-default call is unaffected', async () => {
     const fixture = await seedProjectFixture({ role: 'owner' })
     const res = await requestFlowMetrics(fixture, '')
+
     expect(res.status).toBe(200)
   })
 
@@ -98,6 +109,7 @@ describe('covers PROJ-866: flow-metrics window validation', () => {
     const now = currentEpochSeconds()
     const since = now - 400 * 86_400
     const res = await requestFlowMetrics(fixture, `since=${since}&granularity=day`)
+
     expect(res.status).toBe(400)
   })
 })
@@ -223,7 +235,9 @@ describe('covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative
       `http://localhost/api/projects/${projectId}/flow-metrics?since=${since}&until=${until}&granularity=day`,
       { headers: authHeaders(token, slug) },
     )
+
     expect(res.status).toBe(200)
+
     const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
     expect(metrics).toMatchSnapshot()
@@ -320,16 +334,7 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
 
     const prepares = vi.spyOn(env.DB, 'prepare')
 
-    const metrics = (await getFlowMetrics(ctx, {
-      projectId,
-      since,
-      until,
-      granularity: 'week',
-    })) as {
-      cycleTime: { count: number }
-      humanInterventions: { count: number; avg: number | null }
-      autonomyRatio: { count: number; avg: number | null }
-    }
+    const metrics = await runTestEffect(getFlowMetrics(ctx, { projectId, since, until, granularity: 'week' }))
     const queryCount = prepares.mock.calls.length
     vi.restoreAllMocks()
 
@@ -349,6 +354,7 @@ describe('covers PROJ-866 review: window defaults and aging WIP', () => {
     const fixture = await seedProjectFixture({ role: 'owner' })
     const now = currentEpochSeconds()
     const res = await requestFlowMetrics(fixture, `until=${now - 90 * 86_400}&granularity=day`)
+
     expect(res.status).toBe(200)
   })
 
@@ -361,11 +367,13 @@ describe('covers PROJ-866 review: window defaults and aging WIP', () => {
      */
     const now = currentEpochSeconds()
     const res = await requestFlowMetrics(fixture, `until=${now + 340 * 86_400}&granularity=day`)
+
     expect(res.status).toBe(400)
   })
 
   test('agingWip keeps currently open issues outside the window without changing the windowed series', async () => {
     expect.hasAssertions()
+
     const fixture = await seedProjectFixture({ role: 'owner' })
     const { workspaceId, projectId, userId } = fixture
     const DAY = 86_400
@@ -413,8 +421,11 @@ describe('covers PROJ-866 review: window defaults and aging WIP', () => {
     })
 
     const res = await requestFlowMetrics(fixture, `since=${since}&until=${until}&granularity=week`)
+
     expect(res.status).toBe(200)
+
     const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
+
     expect(metrics.agingWip.map((issue) => issue.id).toSorted()).toStrictEqual([newer, reopened].toSorted())
     /*
      * Neither issue was active in the window: no WIP, arrivals or completions there,
@@ -422,10 +433,13 @@ describe('covers PROJ-866 review: window defaults and aging WIP', () => {
      */
     expect(metrics.wipOverTime.every((bucket) => bucket.count === 0)).toBe(true)
     expect(metrics.arrivalVsCompletionOverTime.length).toBeGreaterThan(0)
+
     Iterable.forEach(metrics.arrivalVsCompletionOverTime, (bucket) => {
       expect(bucket).toMatchObject({ created: 0, completed: 0 })
     })
+
     expect(metrics.cfdOverTime.length).toBeGreaterThan(0)
+
     Iterable.forEach(metrics.cfdOverTime, (bucket) => {
       expect(bucket).toMatchObject({ done: 1, inProgress: 0 })
     })

@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture, seedUserToken } from './helpers.ts'
@@ -57,6 +57,7 @@ const expectHumanRevocation = async function expectHumanRevocation(
       method: 'DELETE',
     }),
   )
+
   expect(byHuman.status).toBe(200)
   await expect(tokenRow('human-minted')).resolves.toBeNull()
 }
@@ -72,8 +73,11 @@ describe('covers PROJ-917: workspace tokens require a human session', () => {
         JSON.stringify({ name: 'sibling', scopes: ['*'] }),
       ),
     )
+
     expect(res.status).toBe(403)
+
     const problem = await readNativeJson(res, ErrorMessageResponse)
+
     expect(problem.error).toMatch(/signed-in browser session/u)
     await expect(tokenRow('sibling')).resolves.toBeNull()
   })
@@ -89,6 +93,7 @@ describe('covers PROJ-917: workspace tokens require a human session', () => {
         JSON.stringify({ name: 'via-pat', scopes: ['read'] }),
       ),
     )
+
     expect(res.status).toBe(403)
     await expect(tokenRow('via-pat')).resolves.toBeNull()
   })
@@ -101,14 +106,18 @@ describe('covers PROJ-917: workspace tokens require a human session', () => {
       slug,
       JSON.stringify({ name: 'human-minted', scopes: ['read'] }),
     )
+
     expect(mint.status).toBe(201)
+
     const { id, token } = await readNativeJson(mint, Schema.Struct({ id: Schema.String, token: Schema.String }))
+
     expect(token).toMatch(/^pk_/u)
 
     const byToken = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/tokens/${id}`, {
       headers: authHeaders(testFixture.token, slug),
       method: 'DELETE',
     })
+
     expect(byToken.status).toBe(403)
     await expect(tokenRow('human-minted')).resolves.not.toBeNull()
 
@@ -122,6 +131,7 @@ describe('covers PROJ-917: workspace tokens require a human session', () => {
       testFixture.workspace.slug,
       JSON.stringify({ name: 'member-minted', scopes: ['read'] }),
     )
+
     expect(res.status).toBe(403)
     await expect(tokenRow('member-minted')).resolves.toBeNull()
   })
@@ -129,6 +139,7 @@ describe('covers PROJ-917: workspace tokens require a human session', () => {
   test('malformed JSON from a human session is a 400, not a 500', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const res = await mintAsHuman(testFixture.user.email, testFixture.workspace.slug, '{bad json')
+
     expect(res.status).toBe(400)
     expect(JSON.stringify(await res.json())).toMatch(/valid JSON/u)
   })
@@ -138,6 +149,7 @@ describe('covers PROJ-917: workspace tokens require a human session', () => {
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${testFixture.workspace.slug}/tokens`, {
       headers: authHeaders(testFixture.token, testFixture.workspace.slug),
     })
+
     expect(res.status).toBe(200)
   })
 })

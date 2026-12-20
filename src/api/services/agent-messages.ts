@@ -1,18 +1,20 @@
+import { decodeCoreReply } from 'projektor/core-client'
+
 import { ApiResults } from '#contracts/api-results.ts'
 import type { CoreRpcShape } from '#core/contract.ts'
 
-import { apiReply } from './reply.ts'
+import type { ApiEffect } from './reply.ts'
 import type { ApiOperationArgs, ApiServiceCtx } from './types.ts'
 
-export const postMessage = async function postMessage(
+export const postMessage = function postMessage(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiPostMessage']>
-): Promise<typeof ApiResults.apiPostMessage.Type> {
-  return apiReply(ApiResults.apiPostMessage, ctx.core.apiPostMessage(ctx.actor, ctx.workspaceId, ...args))
+): ApiEffect<typeof ApiResults.apiPostMessage.Type> {
+  return decodeCoreReply(ApiResults.apiPostMessage, ctx.core.apiPostMessage(ctx.actor, ctx.workspaceId, ...args))
 }
-export const listMessages = async function listMessages(
+export const listMessages = function listMessages(
   ctx: ApiServiceCtx,
   ...args: ApiOperationArgs<CoreRpcShape['apiListMessages']>
-): Promise<typeof ApiResults.apiListMessages.Type> {
-  return apiReply(ApiResults.apiListMessages, ctx.core.apiListMessages(ctx.actor, ctx.workspaceId, ...args))
+): ApiEffect<typeof ApiResults.apiListMessages.Type> {
+  return decodeCoreReply(ApiResults.apiListMessages, ctx.core.apiListMessages(ctx.actor, ctx.workspaceId, ...args))
 }

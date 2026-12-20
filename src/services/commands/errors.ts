@@ -3,9 +3,8 @@ export {
   ForbiddenError,
   NotFoundError,
   PayloadTooLargeError,
-  ServiceError,
   UnsupportedMediaTypeError,
   ValidationError,
   validationIssues,
-  type ZodFlattenOutput,
+  type ValidationIssuesOutput,
 } from '#contracts/errors.ts'

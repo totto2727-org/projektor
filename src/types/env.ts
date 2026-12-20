@@ -1,7 +1,6 @@
-import type { RateLimiter } from '#api/lib/rate-limiter-do.ts'
-import type { CoreActor } from '#core/authorization.ts'
+import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 
-import type { AuthInfo } from './plugin.ts'
+import type { RateLimiter } from '#api/lib/rate-limiter-do.ts'
 
 export interface CoreEnv {
   DB: D1Database
@@ -122,7 +121,7 @@ export interface CoreEnv {
 }
 
 /** Public API has protocol configuration and native bindings, never D1 or R2. */
-export type ApiEnv = Omit<CoreEnv, 'DB' | 'KV' | 'R2'> & { CORE: Fetcher }
+export type ApiEnv = Omit<CoreEnv, 'DB' | 'KV' | 'R2'> & { CORE: Fetcher; OAUTH_PROVIDER?: OAuthHelpers }
 
 export interface RealtimeEvent<T = unknown> {
   type: string
@@ -130,40 +129,6 @@ export interface RealtimeEvent<T = unknown> {
   projectId?: string | null
   data: T
   timestamp: number
-}
-
-export interface Variables {
-  coreActor: CoreActor
-  user: { id: string; email: string; name: string }
-  workspace: { id: string; name: string; slug: string }
-  role: string
-  // Undefined = CF Access / dev-bypass auth (no token); null = user-scoped token; string = workspace-scoped token
-  tokenWorkspaceId: string | null | undefined
-  /*
-   * Scopes carried by an API token (PROJ-17). Undefined when auth came from a
-   * Cloudflare Access session or the dev bypass — those are governed by member
-   * role only, not by token scope.
-   */
-  tokenScopes: string[] | undefined
-  /*
-   * PROJ-328: the authenticated principal type, derived from which auth path fired
-   * (Cloudflare Access / dev bypass => "human", Bearer API token => "agent") — not a
-   * caller-declared field like the deprecated agent_sessions.kind (PROJ-336).
-   */
-  authKind: 'human' | 'agent'
-  // PROJ-889: method + credential behind authKind. Set by every auth strategy.
-  auth: AuthInfo
-  /*
-   * PROJ-494: opt-in, set by worker.ts ahead of workspaceMiddleware for GET requests
-   * that a browser subresource load (e.g. an <img> tag rendering an inline attachment)
-   * can't attach a custom X-Workspace-Slug header to. See middleware/workspace.ts.
-   */
-  allowQueryWorkspaceFallback: boolean | undefined
-}
-
-export interface HonoEnv {
-  Bindings: ApiEnv
-  Variables: Variables
 }
 
 /** RPC surface of the RateLimiter Durable Object (src/api/lib/rate-limiter-do.ts). */

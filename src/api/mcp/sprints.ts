@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { Effect, Schema } from 'effect'
 
 import {
   completeSprint,
@@ -9,114 +9,102 @@ import {
   moveIssuesToSprint,
   updateSprint,
 } from '#api/services/sprints.ts'
-import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import {
+  CreateSprintSchema,
+  ListSprintsSchema,
+  MoveIssuesToSprintSchema,
+  UpdateSprintFields,
+} from '#contracts/inputs/sprints.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, PLAIN_WRITE, READ } from './annotations.ts'
-import { requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
+
+const SprintIdInput = Schema.Struct({
+  id: EntityIdSchema.annotate({ description: 'Sprint UUID' }),
+})
+const UpdateSprintMcpInput = Schema.Struct({
+  id: EntityIdSchema,
+  ...UpdateSprintFields.fields,
+})
+
+const decodeSprintId = Schema.decodeUnknownResult(SprintIdInput)
 
 export const sprintsTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List sprints for a project, ordered by creation date',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return listSprints(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['projectId'], {
-      projectId: describedInputProperty('string', 'Project UUID'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListSprintsSchema).schema,
     name: 'list_sprints',
   },
   {
     annotations: READ,
     description: 'Get a sprint by ID',
-    async handler(input, ctx) {
-      const { id } = Predicate.isObject(input) ? input : {}
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
-      }
-      return getSprint(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeSprintId, input)
+        return yield* getSprint(ctx, id)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: describedInputProperty('string', 'Sprint UUID'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(SprintIdInput).schema,
     name: 'get_sprint',
   },
   {
     annotations: CREATE,
     description: 'Create a new sprint in a project',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return createSprint(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['projectId', 'name'], {
-      projectId: { type: 'string' },
-      name: { type: 'string' },
-      goal: describedInputProperty('string', 'Sprint goal description'),
-      startDate: describedInputProperty('number', 'Unix timestamp for sprint start'),
-      endDate: describedInputProperty('number', 'Unix timestamp for sprint end'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(CreateSprintSchema).schema,
     name: 'create_sprint',
   },
   {
     annotations: IDEMPOTENT_WRITE,
-    description: 'Update sprint fields — name, goal, status, start/end dates',
-    async handler(input, ctx) {
-      const { id, ...fields } = Predicate.isObject(input) ? input : {}
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
-      }
-      return updateSprint(ctx, id, fields)
+    description: 'Update sprint name, goal, status or dates. Use clear to remove optional fields.',
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeSprintId, input)
+        const { id: _id, ...fields } = input
+        return yield* updateSprint(ctx, id, fields)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: { type: 'string' },
-      name: { type: 'string' },
-      goal: { type: 'string', nullable: true },
-      status: { type: 'string', enum: ['planned', 'active', 'completed'] },
-      startDate: { type: 'number', nullable: true },
-      endDate: { type: 'number', nullable: true },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateSprintMcpInput).schema,
     name: 'update_sprint',
   },
   {
     annotations: PLAIN_WRITE,
     description: 'Mark an active sprint as completed',
-    async handler(input, ctx) {
-      const { id } = Predicate.isObject(input) ? input : {}
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
-      }
-      return completeSprint(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeSprintId, input)
+        return yield* completeSprint(ctx, id)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: describedInputProperty('string', 'Sprint UUID'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(SprintIdInput).schema,
     name: 'complete_sprint',
   },
   {
     annotations: DESTRUCTIVE,
     description: 'Delete a sprint (issues in the sprint will have their sprint_id cleared)',
-    async handler(input, ctx) {
-      const { id } = Predicate.isObject(input) ? input : {}
-      if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
-      }
-      return deleteSprint(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeSprintId, input)
+        return yield* deleteSprint(ctx, id)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], {
-      id: describedInputProperty('string', 'Sprint UUID'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(SprintIdInput).schema,
     name: 'delete_sprint',
   },
   {
     annotations: PLAIN_WRITE,
     description: 'Bulk move issues into a sprint by setting their sprint_id',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return moveIssuesToSprint(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['sprintId', 'issueIds'], {
-      sprintId: describedInputProperty('string', 'Target sprint UUID'),
-      issueIds: { type: 'array', items: { type: 'string' }, description: 'Issue UUIDs to move (max 500)' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(MoveIssuesToSprintSchema).schema,
     name: 'move_issues_to_sprint',
   },
 ]

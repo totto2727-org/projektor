@@ -1,5 +1,5 @@
+import { onTestFinished, describe, expect, test, vi } from '@effect/vitest'
 import { Effect } from 'effect'
-import { onTestFinished, describe, expect, test, vi } from 'vite-plus/test'
 
 import { DataQueryError } from '#services/errors.ts'
 import { findFeedbackSourceById, listFeedback, listFeedbackSources, readFeedbackSummary } from '#services/feedback.ts'
@@ -37,28 +37,26 @@ const seedDatabase = function seedDatabase(): ReturnType<typeof createTestDataba
 describe('sprint and feedback database read models', () => {
   test('retains sprint model columns, creation ordering and explicit workspace/project scope', async () => {
     expect.hasAssertions()
+
     const { db } = seedDatabase()
     const rows = await runTestEffect(listSprints(db, 'wa', { projectId: 'pa' }))
+
     expect(rows.map((row) => row.id)).toStrictEqual(['s1', 's2'])
     expect(rows[0]).toStrictEqual({
       createdAt: 10,
-      // oxlint-disable-next-line unicorn/no-null -- The planned sprint has no persisted end date.
-      endDate: null,
-      // oxlint-disable-next-line unicorn/no-null -- The sprint row includes its unset goal.
-      goal: null,
       id: 's1',
       name: 'Earlier',
       projectId: 'pa',
-      // oxlint-disable-next-line unicorn/no-null -- The planned sprint has no persisted start date.
-      startDate: null,
       status: 'planned',
       updatedAt: 11,
       workspaceId: 'wa',
     })
     await expect(runTestEffect(listSprints(db, 'wa', { projectId: 'pb' }))).resolves.toStrictEqual([])
+
     await runInOrder(['sb', 'missing'], async (id): Promise<void> => {
       await expect(runTestEffect(findSprintById(db, 'wa', id))).resolves.toBeUndefined()
     })
+
     await expect(runTestEffect(findSprintById(db, 'wa', 's2'))).resolves.toStrictEqual(rows[1])
   })
 })
@@ -67,6 +65,7 @@ describe('feedback database read models', () => {
   test('retains raw feedback list rows, descending order and combined filters', async () => {
     const { db } = seedDatabase()
     const rows = await runTestEffect(listFeedback(db, 'wa', { projectId: 'pa' }))
+
     expect(rows.map((row) => row.id)).toStrictEqual(['f5', 'f4', 'f3', 'f2', 'f1'])
     expect({ ...rows[4] }).toStrictEqual({
       app_version: '1',
@@ -85,7 +84,9 @@ describe('feedback database read models', () => {
       // oxlint-disable-next-line unicorn/no-null -- The anonymous submission has no submitter label.
       submitter_label: null,
     })
+
     const result = await runTestEffect(listFeedback(db, 'wa', { projectId: 'pa', sourceId: 'sa', status: 'new' }))
+
     expect(result.map((row) => row.id)).toStrictEqual(['f4', 'f1'])
     await expect(runTestEffect(listFeedback(db, 'wa', { projectId: 'pb' }))).resolves.toStrictEqual([])
   })
@@ -94,6 +95,7 @@ describe('feedback database read models', () => {
     const { db } = seedDatabase()
     const rows = await runTestEffect(readFeedbackSummary(db, 'wa', { projectId: 'pa' }))
     const columnValues = rows.map((row) => Object.fromEntries(Object.entries(row)))
+
     expect(columnValues).toStrictEqual([
       {
         app_version: '2',
@@ -141,8 +143,10 @@ describe('feedback database read models', () => {
 describe('feedback source metadata and query errors', () => {
   test('retains raw source metadata and revoked rows without producing API previews', async () => {
     expect.hasAssertions()
+
     const { db } = seedDatabase()
     const rows = await runTestEffect(listFeedbackSources(db, 'wa', { projectId: 'pa' }))
+
     expect(rows.map((row) => row.id)).toStrictEqual(['sa2', 'sa'])
     expect({ ...rows[0] }).toStrictEqual({
       // oxlint-disable-next-line unicorn/no-null -- The raw source row preserves its unset origin list.
@@ -156,14 +160,18 @@ describe('feedback source metadata and query errors', () => {
       revoked_at: 25,
       token_hash: 'hash-a2',
     })
+
     const source = await runTestEffect(findFeedbackSourceById(db, 'wa', 'sa'))
+
     expect({ ...source }).toStrictEqual({
       ...rows[1],
       project_id: 'pa',
     })
+
     await runInOrder(['sb', 'missing'], async (id): Promise<void> => {
       await expect(runTestEffect(findFeedbackSourceById(db, 'wa', id))).resolves.toBeNull()
     })
+
     await expect(runTestEffect(listFeedbackSources(db, 'wa', { projectId: 'pb' }))).resolves.toStrictEqual([])
   })
 
@@ -177,8 +185,11 @@ describe('feedback source metadata and query errors', () => {
       throw cause
     })
     const effect = listFeedback(db, 'wa', { projectId: 'pa' })
+
     expect(prepare).not.toHaveBeenCalled()
+
     const result = await runTestEffect(Effect.flip(effect))
+
     expect(prepare).toHaveBeenCalledOnce()
     expect(result).toBeInstanceOf(DataQueryError)
     expect(result).toHaveProperty('_tag', 'DataQueryError')

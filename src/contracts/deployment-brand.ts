@@ -1,30 +1,19 @@
-import { Schema } from 'effect'
+import { Predicate, Schema } from 'effect'
 
 import { firstCodePoint, trimNonEmptyText } from './non-empty-text.ts'
-import { fieldsInOrder } from './ordered-fields.ts'
+import { structInOrder } from './ordered-schema.ts'
 
-const DeploymentBrand = Schema.Struct(
-  fieldsInOrder([
-    ['name', Schema.String],
-    ['mark', Schema.String],
-    ['accent', Schema.NullOr(Schema.String)],
-    ['onAccent', Schema.NullOr(Schema.String)],
-    ['logoUrl', Schema.NullOr(Schema.String)],
-  ]),
-)
+export const DeploymentBrand = structInOrder([
+  ['name', Schema.String],
+  ['mark', Schema.String],
+  ['accent', Schema.optionalKey(Schema.String)],
+  ['onAccent', Schema.optionalKey(Schema.String)],
+  ['logoUrl', Schema.optionalKey(Schema.String)],
+])
 
 export type BrandConfig = Schema.Schema.Type<typeof DeploymentBrand>
 
-export const defaultBrand: BrandConfig = fieldsInOrder([
-  ['name', 'Projektor'],
-  ['mark', 'P'],
-  // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-  ['accent', null],
-  // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-  ['onAccent', null],
-  // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-  ['logoUrl', null],
-])
+export const defaultBrand: BrandConfig = { name: 'Projektor', mark: 'P' }
 
 interface BrandEnvironment {
   BRAND_NAME?: string
@@ -38,16 +27,16 @@ export const deriveBrandMark = function deriveBrandMark(name: string): string {
   return firstCodePoint(name.trim())?.toUpperCase() ?? 'P'
 }
 
-export const deploymentBrand = function deploymentBrand(env: BrandEnvironment): BrandConfig {
-  const name = trimNonEmptyText(env.BRAND_NAME) ?? defaultBrand.name
-  return fieldsInOrder([
-    ['name', name],
-    ['mark', firstCodePoint(env.BRAND_MARK?.trim() ?? '') ?? deriveBrandMark(name)],
-    // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-    ['accent', trimNonEmptyText(env.BRAND_ACCENT) ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-    ['onAccent', trimNonEmptyText(env.BRAND_ON_ACCENT) ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-    ['logoUrl', trimNonEmptyText(env.BRAND_LOGO_URL) ?? null],
-  ])
+export const deploymentBrand = function deploymentBrand(env?: BrandEnvironment): BrandConfig {
+  const name = trimNonEmptyText(env?.BRAND_NAME) ?? defaultBrand.name
+  const accent = trimNonEmptyText(env?.BRAND_ACCENT)
+  const onAccent = trimNonEmptyText(env?.BRAND_ON_ACCENT)
+  const logoUrl = trimNonEmptyText(env?.BRAND_LOGO_URL)
+  return {
+    name,
+    mark: firstCodePoint(env?.BRAND_MARK?.trim() ?? '') ?? deriveBrandMark(name),
+    ...(Predicate.isNullish(accent) ? undefined : { accent }),
+    ...(Predicate.isNullish(onAccent) ? undefined : { onAccent }),
+    ...(Predicate.isNullish(logoUrl) ? undefined : { logoUrl }),
+  }
 }

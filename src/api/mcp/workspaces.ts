@@ -1,6 +1,8 @@
-import { flattenError } from 'zod'
+import { Effect, Schema } from 'effect'
+import { decodeCoreReply } from 'projektor/core-client'
 
-import { apiReply } from '#api/services/reply.ts'
+import type { ApiEffect } from '#api/services/reply.ts'
+import type { ApiServiceCtx } from '#api/services/types.ts'
 import {
   deleteWorkspace,
   getWorkspaceBrand,
@@ -13,43 +15,61 @@ import {
 } from '#api/services/workspaces.ts'
 import { ApiWorkspace } from '#contracts/api-auth.ts'
 import { ApiResults } from '#contracts/api-results.ts'
-import { ValidationError } from '#contracts/errors.ts'
-import { DeleteWorkspaceInput } from '#contracts/inputs/workspaces.ts'
+import { EMPTY_OBJECT_INPUT_SCHEMA, RoleSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import { UpdateWorkspaceBrandSchema } from '#contracts/inputs/workspace-brand.ts'
+import {
+  CreateWorkspaceSchema,
+  DeleteWorkspaceInput,
+  InviteMemberSchema,
+  UpdateWorkspaceSchema,
+} from '#contracts/inputs/workspaces.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
-import type { MCPTool, PluginContext } from './types.ts'
+import type { MCPTool } from './types.ts'
 
-const currentWorkspace = async function currentWorkspace(ctx: PluginContext): Promise<typeof ApiWorkspace.Type> {
-  return apiReply(ApiWorkspace, ctx.core.apiResolveWorkspace(ctx.actor, { kind: 'id', value: ctx.workspaceId }))
+const RemoveMemberInput = Schema.Struct({
+  userId: Schema.String.annotate({ description: 'ID of the user to remove' }),
+})
+
+const UpdateMemberRoleInput = Schema.Struct({
+  userId: Schema.String.annotate({ description: 'ID of the user whose role to change' }),
+  role: RoleSchema.annotate({ description: 'New role to assign' }),
+})
+
+const decodeCreateWorkspace = Schema.decodeUnknownResult(CreateWorkspaceSchema)
+const decodeDeleteWorkspace = Schema.decodeUnknownResult(DeleteWorkspaceInput)
+const decodeRemoveMember = Schema.decodeUnknownResult(RemoveMemberInput)
+const decodeUpdateMemberRole = Schema.decodeUnknownResult(UpdateMemberRoleInput)
+
+const currentWorkspace = function currentWorkspace(ctx: ApiServiceCtx): ApiEffect<typeof ApiWorkspace.Type> {
+  return decodeCoreReply(ApiWorkspace, ctx.core.apiResolveWorkspace(ctx.actor, { kind: 'id', value: ctx.workspaceId }))
 }
 
-const currentWorkspaceSlug = async function currentWorkspaceSlug(ctx: PluginContext): Promise<string> {
-  const result = await currentWorkspace(ctx)
-  return result.slug
+const currentWorkspaceSlug = function currentWorkspaceSlug(ctx: ApiServiceCtx): ApiEffect<string> {
+  return Effect.map(currentWorkspace(ctx), (result) => result.slug)
 }
 
 export const workspacesTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'List all workspaces the authenticated user belongs to, with their role in each',
-    async handler(_input, ctx) {
-      return apiReply(ApiResults.apiListWorkspaces, ctx.core.apiListWorkspaces(ctx.actor))
+    handler(_input, ctx) {
+      return decodeCoreReply(ApiResults.apiListWorkspaces, ctx.core.apiListWorkspaces(ctx.actor))
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'list_workspaces',
   },
   {
     annotations: CREATE,
     description:
       'Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields.',
-    async handler(input, ctx) {
-      return apiReply(ApiResults.apiCreateWorkspace, ctx.core.apiCreateWorkspace(ctx.actor, input))
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const parsed = yield* decodeEffectWith(decodeCreateWorkspace, input)
+        return yield* decodeCoreReply(ApiResults.apiCreateWorkspace, ctx.core.apiCreateWorkspace(ctx.actor, parsed))
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug', 'name'], {
-      slug: describedInputProperty('string', 'URL-safe identifier for the workspace (e.g. "my-team")'),
-      name: describedInputProperty('string', 'Human-readable display name for the workspace'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(CreateWorkspaceSchema).schema,
     name: 'create_workspace',
   },
   {
@@ -57,121 +77,100 @@ export const workspacesTools: MCPTool[] = [
     description:
       'Permanently delete a workspace. Owner-only. The default workspace cannot be deleted. ' +
       'All projects must be removed first.',
-    async handler(input, ctx) {
-      const parsed = DeleteWorkspaceInput.safeParse(input)
-      if (!parsed.success) {
-        throw new ValidationError(flattenError(parsed.error))
-      }
-      const { workspaceSlug } = parsed.data
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { workspaceSlug } = yield* decodeEffectWith(decodeDeleteWorkspace, input)
 
-      /*
-       * PROJ-884: only the workspace named in the MCP URL (ctx.workspaceId, set by
-       * middleware) can be deleted. Never retarget ctx at a slug-resolved workspace —
-       * ctx.role and token confinement belong to the URL's workspace, not the target.
-       * deleteWorkspace 404s when workspaceSlug isn't ctx's workspace.
-       */
-      const result = await deleteWorkspace(ctx, workspaceSlug, 'projektor')
-      return result
+        /*
+         * PROJ-884: only the workspace named in the MCP URL (ctx.workspaceId, set by
+         * middleware) can be deleted. Never retarget ctx at a slug-resolved workspace —
+         * ctx.role and token confinement belong to the URL's workspace, not the target.
+         * deleteWorkspace 404s when workspaceSlug isn't ctx's workspace.
+         */
+        return yield* deleteWorkspace(ctx, workspaceSlug, 'projektor')
+      })
     },
-    inputSchema: requiredObjectInputSchema(['workspaceSlug'], {
-      workspaceSlug: describedInputProperty('string', 'Slug of the workspace to delete'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(DeleteWorkspaceInput).schema,
     name: 'delete_workspace',
   },
   {
     annotations: IDEMPOTENT_WRITE,
     description: 'Rename the current workspace. Admin+ only.',
-    async handler(input, ctx) {
-      const result = await updateWorkspace(ctx, input)
-      return result
+    handler(input, ctx) {
+      return updateWorkspace(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['name'], {
-      name: describedInputProperty('string', 'New display name for the workspace'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateWorkspaceSchema).schema,
     name: 'update_workspace',
   },
   {
     annotations: READ,
     description: 'List all members of the current workspace with their roles',
-    async handler(_input, ctx) {
-      const ws = await currentWorkspace(ctx)
-      const result = await getWorkspaceWithMembers(ctx, ws)
-      return result.members
+    handler(_input, ctx) {
+      return Effect.gen(function* () {
+        const ws = yield* currentWorkspace(ctx)
+        const result = yield* getWorkspaceWithMembers(ctx, ws)
+        return result.members
+      })
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'list_members',
   },
   {
     annotations: PLAIN_WRITE,
     description:
       'Invite a user to the workspace by email. Admin+ only. Creates the user record if they do not exist yet.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return inviteMember(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(['email', 'role'], {
-      email: describedInputProperty('string', 'Email address of the user to invite'),
-      role: {
-        type: 'string',
-        enum: ['owner', 'admin', 'member', 'viewer'],
-        description: 'Role to assign to the invited user',
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(InviteMemberSchema).schema,
     name: 'invite_member',
   },
   {
     annotations: DESTRUCTIVE,
     description: 'Remove a member from the workspace. Owner only. Cannot remove yourself.',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string userId; direct calls still forward their supplied value.
-      const { userId } = input as { userId: string }
-      return removeMember(ctx, userId)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { userId } = yield* decodeEffectWith(decodeRemoveMember, input)
+        return yield* removeMember(ctx, userId)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['userId'], {
-      userId: describedInputProperty('string', 'ID of the user to remove'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(RemoveMemberInput).schema,
     name: 'remove_member',
   },
   {
     annotations: DESTRUCTIVE,
     description: "Change a workspace member's role. Owner only.",
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string userId and a declared role; direct calls still reach service validation.
-      const { userId, role } = input as { userId: string; role: string }
-      return updateMemberRole(ctx, userId, { role })
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { userId, role } = yield* decodeEffectWith(decodeUpdateMemberRole, input)
+        return yield* updateMemberRole(ctx, userId, { role })
+      })
     },
-    inputSchema: requiredObjectInputSchema(['userId', 'role'], {
-      userId: describedInputProperty('string', 'ID of the user whose role to change'),
-      role: { type: 'string', enum: ['owner', 'admin', 'member', 'viewer'], description: 'New role to assign' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateMemberRoleInput).schema,
     name: 'update_member_role',
   },
   {
     annotations: READ,
     description:
-      "Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are null.",
-    async handler(_input, ctx) {
-      return getWorkspaceBrand(ctx, await currentWorkspaceSlug(ctx))
+      "Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are omitted.",
+    handler(_input, ctx) {
+      return Effect.gen(function* () {
+        return yield* getWorkspaceBrand(ctx, yield* currentWorkspaceSlug(ctx))
+      })
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'get_workspace_brand',
   },
   {
     annotations: IDEMPOTENT_WRITE,
     description:
-      "Update the current workspace's white-label branding overrides. Admin+ only. Pass a field as null to clear it back to the deploy-level default; omit a field to leave it unchanged.",
-    async handler(input, ctx) {
-      return updateWorkspaceBrand(ctx, await currentWorkspaceSlug(ctx), input)
+      "Update the current workspace's white-label branding overrides. Admin+ only. List fields in clear to restore their deployment defaults. Leave a field out to keep it unchanged.",
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        return yield* updateWorkspaceBrand(ctx, yield* currentWorkspaceSlug(ctx), input)
+      })
     },
-    inputSchema: objectInputSchema({
-      displayName: { type: ['string', 'null'], description: 'Workspace display name override' },
-      accent: { type: ['string', 'null'], description: 'Accent color as a hex string, e.g. #ff8800' },
-      onAccent: {
-        type: ['string', 'null'],
-        description: 'Text/icon color to use on top of the accent color, as a hex string',
-      },
-      fontFamily: { type: ['string', 'null'], description: 'CSS font-family override' },
-      fontUrl: { type: ['string', 'null'], description: 'URL of a stylesheet defining fontFamily' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(UpdateWorkspaceBrandSchema).schema,
     name: 'update_workspace_brand',
   },
 ]

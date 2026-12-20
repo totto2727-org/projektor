@@ -1,7 +1,7 @@
+import * as Cloudflare from '@alchemy.run/cloudflare'
+import type { Worker, WorkerBindingProps } from '@alchemy.run/cloudflare/Workers'
 import { ALCHEMY_DEV, ALCHEMY_PHASE, RemovalPolicy } from 'alchemy'
 import { AdoptPolicy, adopt } from 'alchemy/AdoptPolicy'
-import * as Cloudflare from 'alchemy/Cloudflare'
-import type { Worker, WorkerBindingProps } from 'alchemy/Cloudflare/Workers'
 import * as Output from 'alchemy/Output'
 import { Config, Context, Effect, Layer, Option, Redacted } from 'effect'
 
@@ -35,9 +35,9 @@ export const LocalDatabase = Cloudflare.D1.Database('LocalDatabase', {
 export class DeploymentEnvironment extends Context.Service<
   DeploymentEnvironment,
   Readonly<{
-    apiEnv: WorkerBindingProps
-    frontendEnv: WorkerBindingProps
-    coreEnv: WorkerBindingProps
+    apiEnv?: WorkerBindingProps
+    frontendEnv?: WorkerBindingProps
+    coreEnv?: WorkerBindingProps
     bindApi: (api: Worker) => Effect.Effect<void>
     bindCore: (core: Worker) => Effect.Effect<void>
   }>
@@ -85,7 +85,6 @@ const ProductionEnvironment = Layer.effect(
     })
     const oauth = yield* Cloudflare.KV.Namespace('OAuth', { title: deployment.storage.oauth.title })
     const secret = yield* Config.Redacted('JWT_SECRET').pipe(Config.option, Effect.orDie)
-    const secretEnv: WorkerBindingProps = Option.isSome(secret) ? { JWT_SECRET: secret.value } : {}
     const sharedEnvironment = {
       ...commonApplicationEnvironment,
       /* The databaseId value is stable and resolves before migrations. This nonstable output
@@ -94,7 +93,11 @@ const ProductionEnvironment = Layer.effect(
       ADMIN_EMAILS: 'kaihatu.totto2727@gmail.com',
     }
     return {
-      apiEnv: { ...sharedEnvironment, ...secretEnv, OAUTH_KV: oauth },
+      apiEnv: {
+        ...sharedEnvironment,
+        ...(Option.isSome(secret) ? { JWT_SECRET: secret.value } : undefined),
+        OAUTH_KV: oauth,
+      },
       frontendEnv: sharedEnvironment,
       coreEnv: {
         ...sharedEnvironment,
@@ -131,9 +134,6 @@ export const ProductionLayer = Layer.mergeAll(Layer.succeed(AdoptPolicy, true), 
 const RuntimeLayer = Layer.mergeAll(
   Layer.succeed(AdoptPolicy, false),
   Layer.succeed(DeploymentEnvironment, {
-    apiEnv: {},
-    frontendEnv: {},
-    coreEnv: {},
     bindApi: () => Effect.void,
     bindCore: () => Effect.void,
   }),

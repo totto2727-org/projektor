@@ -23,16 +23,17 @@ interface DevelopmentBootstrap {
 const requireDevelopmentBootstrap = function requireDevelopmentBootstrap(
   env: CoreEnvironment,
   provided: string | undefined,
-): void {
+): Effect.Effect<void, ReturnType<typeof coreFailure>> {
   if (env.ENVIRONMENT !== 'development') {
-    throw coreFailure(HTTP_FORBIDDEN, 'Not available in production')
+    return Effect.fail(coreFailure(HTTP_FORBIDDEN, 'Not available in production'))
   }
   if (!isNonEmptyText(env.BOOTSTRAP_SECRET)) {
-    throw coreFailure(HTTP_FORBIDDEN, 'Not available')
+    return Effect.fail(coreFailure(HTTP_FORBIDDEN, 'Not available'))
   }
   if (provided !== env.BOOTSTRAP_SECRET) {
-    throw coreFailure(HTTP_FORBIDDEN, 'Forbidden')
+    return Effect.fail(coreFailure(HTTP_FORBIDDEN, 'Forbidden'))
   }
+  return Effect.void
 }
 
 const developmentConnection = function developmentConnection(
@@ -62,7 +63,7 @@ export const bootstrapDevelopment = Effect.fn('bootstrapDevelopment')(function* 
   provided: string | undefined,
   requestUrl: string,
 ) {
-  requireDevelopmentBootstrap(env, provided)
+  yield* requireDevelopmentBootstrap(env, provided)
   const email = env.DEV_USER_EMAIL ?? 'admin@projektor.dev'
   const now = currentEpochSeconds()
   const userInsert = env.DB.prepare(`INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)

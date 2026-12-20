@@ -1,7 +1,7 @@
-import { Hono } from 'hono'
+import { Effect, Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 
-import { jsonBody } from '#api/http/body.ts'
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
+import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
   addGroupMember,
   createGroup,
@@ -14,107 +14,79 @@ import {
   setGroupGrant,
   updateGroup,
 } from '#api/services/groups.ts'
-import { ctxFromHono } from '#api/services/types.ts'
+import { serviceContext } from '#api/services/types.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
-import type { HonoEnv } from '#types'
-
-export const groupsRouter = new Hono<HonoEnv>()
-
-groupsRouter.get('/:slug/groups', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await listGroups(ctx))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-groupsRouter.post('/:slug/groups', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await createGroup(ctx, await jsonBody(httpContext)), HTTP_CREATED)
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
 
 // Per-member group membership for the members-admin screen. Registered before
 // /:slug/groups/:groupId so "member-groups" isn't captured as a group id.
-groupsRouter.get('/:slug/member-groups', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await listMemberGroups(ctx))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
 
-groupsRouter.get('/:slug/groups/:groupId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await getGroup(ctx, httpContext.req.param('groupId')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+export const groupsRoutes = [
+  workspaceRoute('GET', '/api/workspaces/:slug/groups', (httpContext) =>
+    Effect.map(listGroups(serviceContext(httpContext)), (group) => jsonResponse(group)),
+  ),
+  workspaceRoute('POST', '/api/workspaces/:slug/groups', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* createGroup(ctx, payload), HTTP_CREATED)
+      }),
+  }),
+  workspaceRoute('GET', '/api/workspaces/:slug/member-groups', (httpContext) =>
+    Effect.map(listMemberGroups(serviceContext(httpContext)), (group) => jsonResponse(group)),
+  ),
+  workspaceRoute('GET', '/api/workspaces/:slug/groups/:groupId', (httpContext) =>
+    Effect.map(getGroup(serviceContext(httpContext), pathParam(httpContext, 'groupId')), (group) =>
+      jsonResponse(group),
+    ),
+  ),
+  workspaceRoute('PATCH', '/api/workspaces/:slug/groups/:groupId', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* updateGroup(ctx, pathParam(httpContext, 'groupId'), payload))
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/workspaces/:slug/groups/:groupId', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-groupsRouter.patch('/:slug/groups/:groupId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await updateGroup(ctx, httpContext.req.param('groupId'), await jsonBody(httpContext)))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* deleteGroup(ctx, pathParam(httpContext, 'groupId')))
+    }),
+  ),
+  workspaceRoute('POST', '/api/workspaces/:slug/groups/:groupId/members', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* addGroupMember(ctx, pathParam(httpContext, 'groupId'), payload), HTTP_CREATED)
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/workspaces/:slug/groups/:groupId/members/:userId', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-groupsRouter.delete('/:slug/groups/:groupId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await deleteGroup(ctx, httpContext.req.param('groupId')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(
+        yield* removeGroupMember(ctx, pathParam(httpContext, 'groupId'), pathParam(httpContext, 'userId')),
+      )
+    }),
+  ),
+  workspaceRoute('PUT', '/api/workspaces/:slug/groups/:groupId/grants', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* setGroupGrant(ctx, pathParam(httpContext, 'groupId'), payload))
+      }),
+  }),
+  workspaceRoute('DELETE', '/api/workspaces/:slug/groups/:groupId/grants/:projectId', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-groupsRouter.post('/:slug/groups/:groupId/members', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(
-      await addGroupMember(ctx, httpContext.req.param('groupId'), await jsonBody(httpContext)),
-      HTTP_CREATED,
-    )
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-groupsRouter.delete('/:slug/groups/:groupId/members/:userId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(
-      await removeGroupMember(ctx, httpContext.req.param('groupId'), httpContext.req.param('userId')),
-    )
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-groupsRouter.put('/:slug/groups/:groupId/grants', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await setGroupGrant(ctx, httpContext.req.param('groupId'), await jsonBody(httpContext)))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-groupsRouter.delete('/:slug/groups/:groupId/grants/:projectId', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(
-      await removeGroupGrant(ctx, httpContext.req.param('groupId'), httpContext.req.param('projectId')),
-    )
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(
+        yield* removeGroupGrant(ctx, pathParam(httpContext, 'groupId'), pathParam(httpContext, 'projectId')),
+      )
+    }),
+  ),
+]

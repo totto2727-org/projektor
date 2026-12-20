@@ -1,12 +1,13 @@
-import { Schema } from 'effect'
-import type { Context, Next } from 'hono'
-import { makeCoreClient } from 'projektor/core-client'
+import { Effect, Option, Schema } from 'effect'
+import { HttpServerResponse } from 'effect/http'
+import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
+import type { CorePublicError } from 'projektor/core-client'
 
-import { apiReply } from '#api/services/reply.ts'
+import { ApiRequest } from '#api/http/request.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_TOO_MANY_REQUESTS } from '#contracts/http-status.ts'
 import { RateLimitResult, rateLimitTestPolicy } from '#contracts/request-rate-limit.ts'
-import type { ApiEnv, HonoEnv } from '#types'
+import type { ApiEnv } from '#types'
 
 export { LIMITER_TIMEOUT_MS, rateLimiterObjectName } from '#contracts/request-rate-limit.ts'
 
@@ -16,14 +17,14 @@ export { LIMITER_TIMEOUT_MS, rateLimiterObjectName } from '#contracts/request-ra
  * @param {ApiEnv} env The API bindings and optional test policy.
  * @param {string} key The counter key for the request category.
  * @param {number} windowSecs The fixed window length in seconds.
- * @returns {Promise<number>} The count after Core increments the current window.
+ * @returns {Effect.Effect<number, CorePublicError>} The count after Core increments the current window.
  */
-export const bumpRateCounter = async function bumpRateCounter(
+export const bumpRateCounterEffect = (
   env: ApiEnv,
   key: string,
   windowSecs: number,
-): Promise<number> {
-  return apiReply(
+): Effect.Effect<number, CorePublicError> =>
+  decodeCoreReply(
     Schema.Number,
     makeCoreClient(env.CORE).apiBumpRateCounter({
       key,
@@ -31,44 +32,37 @@ export const bumpRateCounter = async function bumpRateCounter(
       testPolicy: rateLimitTestPolicy(env),
     }),
   )
-}
 
-const checkRateLimit = async function checkRateLimit(
-  httpContext: Context<HonoEnv>,
-): Promise<NonNullable<typeof RateLimitResult.Type> | undefined> {
-  try {
-    const result = await apiReply(
-      RateLimitResult,
-      makeCoreClient(httpContext.env.CORE).apiCheckRateLimit({
-        authorization: httpContext.req.header('Authorization'),
-        ip: httpContext.req.header('CF-Connecting-IP'),
-        testPolicy: rateLimitTestPolicy(httpContext.env),
+const checkRateLimit = ({ request, env }: ApiRequest['Service']): Effect.Effect<typeof RateLimitResult.Type> =>
+  decodeCoreReply(
+    RateLimitResult,
+    makeCoreClient(env.CORE).apiCheckRateLimit({
+      authorization: request.headers.get('Authorization') ?? undefined,
+      ip: request.headers.get('CF-Connecting-IP') ?? undefined,
+      testPolicy: rateLimitTestPolicy(env),
+    }),
+  ).pipe(
+    Effect.tapError(() =>
+      Effect.sync(() => {
+        // Preserve fail-open outage policy without logging credentials or remote diagnostics.
+        hostDiagnostics.error('Core rate-limit service unavailable, failing open')
       }),
-    )
-    return result ?? undefined
-  } catch {
-    // Preserve fail-open outage policy without logging credentials or remote diagnostics.
-    hostDiagnostics.error('Core rate-limit service unavailable, failing open')
-    return undefined
-  }
-}
+    ),
+    Effect.orElseSucceed(Option.none),
+  )
 
-/**
- * HTTP response shaping stays at the API boundary, policy and storage do not.
- *
- * @param {Context<HonoEnv>} httpContext The request and API bindings.
- * @param {Next} continueRequest The next handler for an allowed request.
- * @returns {Promise<Response | undefined>} The rejection response when limited, or undefined after continuing.
- */
-export const rateLimitMiddleware = async function rateLimitMiddleware(
-  httpContext: Context<HonoEnv>,
-  continueRequest: Next,
-): Promise<Response | undefined> {
-  const limited = await checkRateLimit(httpContext)
-  if (limited) {
-    httpContext.header('Retry-After', String(limited.retryAfter))
-    return httpContext.json({ error: 'Too Many Requests' }, HTTP_TOO_MANY_REQUESTS)
-  }
-  await continueRequest()
-  return undefined
-}
+// HTTP response shaping stays at the API boundary. Policy and storage stay in Core.
+export const rateLimitMiddleware = <E, R>(
+  handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, E, ApiRequest | R> =>
+  Effect.gen(function* () {
+    const invocation = yield* ApiRequest
+    const result = yield* checkRateLimit(invocation)
+    if (Option.isSome(result)) {
+      return HttpServerResponse.jsonUnsafe(
+        { error: 'Too Many Requests' },
+        { status: HTTP_TOO_MANY_REQUESTS, headers: { 'Retry-After': String(result.value.retryAfter) } },
+      )
+    }
+    return yield* handler
+  })

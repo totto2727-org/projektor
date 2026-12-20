@@ -1,6 +1,7 @@
-import { String, Array, Iterable, Predicate, Effect, Number } from 'effect'
-import { flattenError } from 'zod'
+import { Array, Effect, Function, Iterable, Number, Predicate, Schema, String } from 'effect'
+import type { Digest, SecureRandom } from 'effect/crypto'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import {
   BulkFeedbackIdsSchema,
   ConvertFeedbackSchema,
@@ -11,7 +12,8 @@ import { sha256Hex } from '#contracts/sha256.ts'
 import * as feedbackQueries from '#services/feedback.ts'
 
 import { canWriteProject, requireProjectAccess, requireProjectInWorkspace } from './access.ts'
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
+import { ConflictError, ForbiddenError, NotFoundError } from './errors.ts'
+import { readFeedbackOrigins } from './feedback-source-origins.ts'
 import { insertFeedbackRow, parseSubmitFeedbackBody } from './feedback-submission.ts'
 import type { FeedbackSubmissionSource } from './feedback-submission.ts'
 import { createIssueFromFeedback } from './issues.ts'
@@ -25,29 +27,32 @@ const CONVERTED_TITLE_MAX_LENGTH = 120
 const NO_RATINGS = 0
 const PERCENT_MULTIPLIER = 100
 
-const requireProjectWriteAccess = async function requireProjectWriteAccess(
+const requireProjectWriteAccess = Effect.fn('requireProjectWriteAccess')(function* (
   ctx: ServiceCtx,
   projectId: string,
-): Promise<void> {
-  await requireProjectInWorkspace(ctx, projectId)
-  const role = await requireProjectAccess(ctx, projectId)
+): Effect.fn.Return<void, ForbiddenError | NotFoundError> {
+  yield* requireProjectInWorkspace(ctx, projectId)
+  const role = yield* requireProjectAccess(ctx, projectId)
   if (!canWriteProject(role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
-}
+})
 
-const readAuthorizedProjectFeedback = async function readAuthorizedProjectFeedback<A, E>(
+const readAuthorizedProjectFeedback = function readAuthorizedProjectFeedback<A, E>(
   ctx: ServiceCtx,
   projectId: string,
   makeQuery: () => Effect.Effect<A, E>,
-): Promise<A> {
-  await requireProjectInWorkspace(ctx, projectId)
-  await requireProjectAccess(ctx, projectId)
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise read commands must finish both access checks before starting the selected D1 query.
-  return Effect.runPromise(makeQuery())
+): Effect.Effect<A, unknown> {
+  return Effect.gen(function* () {
+    yield* requireProjectInWorkspace(ctx, projectId)
+    yield* requireProjectAccess(ctx, projectId)
+    return yield* makeQuery()
+  })
 }
 
-export const hashFeedbackToken = async function hashFeedbackToken(token: string): Promise<string> {
+export const hashFeedbackToken = function hashFeedbackToken(
+  token: string,
+): Effect.Effect<string, never, Digest.Digest> {
   return sha256Hex(token)
 }
 
@@ -57,146 +62,139 @@ interface SubmitSourceRow extends FeedbackSubmissionSource {
   revoked_at: number | null
 }
 
-const resolveFeedbackSource = async function resolveFeedbackSource(
+const resolveFeedbackSource = Effect.fn('resolveFeedbackSource')(function* (
   db: D1Database,
   tokenHash: string,
-): Promise<SubmitSourceRow> {
-  const source = await db
-    .prepare(
-      `SELECT id, workspace_id, project_id, is_active, allowed_origins, revoked_at
+): Effect.fn.Return<SubmitSourceRow, ForbiddenError | NotFoundError> {
+  const source = yield* Effect.promise(async () =>
+    db
+      .prepare(
+        `SELECT id, workspace_id, project_id, is_active, allowed_origins, revoked_at
        FROM feedback_sources WHERE token_hash = ?`,
-    )
-    .bind(tokenHash)
-    .first<SubmitSourceRow>()
+      )
+      .bind(tokenHash)
+      .first<SubmitSourceRow>(),
+  )
 
   // Unknown or revoked → treated as an invalid credential (route maps NotFound → 401).
   if (!source || Predicate.isNotNullish(source.revoked_at)) {
-    throw new NotFoundError('Invalid feedback token')
+    return yield* Effect.fail(new NotFoundError('Invalid feedback token'))
   }
   // Inactive → the credential is real but the source is paused (kill switch) → 403.
   if (source.is_active !== ACTIVE_SOURCE_FLAG) {
-    throw new ForbiddenError('Feedback source is inactive')
+    return yield* Effect.fail(new ForbiddenError('Feedback source is inactive'))
   }
 
   return source
-}
-
-const resolveCorsAllowOrigin = function resolveCorsAllowOrigin(
-  source: SubmitSourceRow,
-  requestOrigin: string | null,
-): string | undefined {
-  const origins = source.allowed_origins ?? ''
-  const allowed: unknown = String.isNonEmpty(origins) ? JSON.parse(origins) : undefined
-  if (!Predicate.isTruthy(allowed) || Predicate.isNullish(requestOrigin) || !String.isNonEmpty(requestOrigin)) {
-    return undefined
-  }
-  if (!Predicate.isString(allowed) && !globalThis.Array.isArray(allowed)) {
-    // oxlint-disable-next-line rules/require-tagged-error -- A truthy stored JSON value without includes raises this native TypeError after the feedback row is written.
-    throw new TypeError('allowed.includes is not a function')
-  }
-  return allowed.includes(requestOrigin) ? requestOrigin : undefined
-}
+})
 
 export const submitFeedback = Effect.fn('submitFeedback')(function* (
   db: D1Database,
-  { token, body, origin }: { token: string; body: unknown; origin: string | null },
+  { token, body, origin }: { token: string; body: unknown; origin?: string },
 ) {
-  const tokenHash = yield* Effect.promise(async () => hashFeedbackToken(token))
-  const source = yield* Effect.promise(async () => resolveFeedbackSource(db, tokenHash))
-  const input = parseSubmitFeedbackBody(body)
+  const tokenHash = yield* hashFeedbackToken(token)
+  const source = yield* resolveFeedbackSource(db, tokenHash)
+  const input = yield* parseSubmitFeedbackBody(body)
+  const allowedOrigins = yield* Effect.fromResult(readFeedbackOrigins(source.allowed_origins))
+  const shouldReflectOrigin =
+    Predicate.isNotNullish(origin) && String.isNonEmpty(origin) && allowedOrigins?.includes(origin) === true
   const id = yield* insertFeedbackRow(db, source, input)
-  return {
-    id,
-    // oxlint-disable-next-line unicorn/no-null -- The public Core submission reply requires a nullable CORS origin.
-    corsAllowOrigin: resolveCorsAllowOrigin(source, origin) ?? null,
-  }
+  return { id, ...(shouldReflectOrigin ? { corsAllowOrigin: origin } : undefined) }
 })
 
 export interface FeedbackView {
   id: string
   sourceId: string
-  sourceName: string | null
-  rating: number | null
-  ratingScale: string | null
-  body: string | null
-  submitterLabel: string | null
-  sourceUrl: string | null
-  appVersion: string | null
+  sourceName?: string
+  rating?: number
+  ratingScale?: string
+  body?: string
+  submitterLabel?: string
+  sourceUrl?: string
+  appVersion?: string
   status: string
-  linkedIssueId: string | null
+  linkedIssueId?: string
   createdAt: number
 }
 
-export const listFeedback = async function listFeedback(ctx: ServiceCtx, input: unknown): Promise<FeedbackView[]> {
-  const parsed = ListFeedbackSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { projectId, status, sourceId } = parsed.data
+export const feedbackView = (row: feedbackQueries.FeedbackJoinRow): FeedbackView => ({
+  id: row.id,
+  sourceId: row.source_id,
+  ...(Predicate.isNullish(row.source_name) ? undefined : { sourceName: row.source_name }),
+  ...(Predicate.isNullish(row.rating) ? undefined : { rating: row.rating }),
+  ...(Predicate.isNullish(row.rating_scale) ? undefined : { ratingScale: row.rating_scale }),
+  ...(Predicate.isNullish(row.body) ? undefined : { body: row.body }),
+  ...(Predicate.isNullish(row.submitter_label) ? undefined : { submitterLabel: row.submitter_label }),
+  ...(Predicate.isNullish(row.source_url) ? undefined : { sourceUrl: row.source_url }),
+  ...(Predicate.isNullish(row.app_version) ? undefined : { appVersion: row.app_version }),
+  status: row.status,
+  ...(Predicate.isNullish(row.linked_issue_id) ? undefined : { linkedIssueId: row.linked_issue_id }),
+  createdAt: row.created_at,
+})
 
-  const results = await readAuthorizedProjectFeedback(ctx, projectId, () =>
+const decodeListFeedback = Schema.decodeUnknownResult(ListFeedbackSchema)
+const decodeUpdateFeedback = Schema.decodeUnknownResult(UpdateFeedbackSchema)
+const decodeConvertFeedback = Schema.decodeUnknownResult(ConvertFeedbackSchema)
+const decodeBulkFeedbackIds = Schema.decodeUnknownResult(BulkFeedbackIdsSchema)
+
+export const listFeedback = Effect.fn('listFeedback')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<FeedbackView[], unknown> {
+  const { projectId, status, sourceId } = yield* decodeEffectWith(decodeListFeedback, input)
+
+  const results = yield* readAuthorizedProjectFeedback(ctx, projectId, () =>
     feedbackQueries.listFeedback(ctx.db, ctx.workspaceId, { projectId, status, sourceId }),
   )
 
-  return results.map((result) => ({
-    id: result.id,
-    sourceId: result.source_id,
-    sourceName: result.source_name,
-    rating: result.rating,
-    ratingScale: result.rating_scale,
-    body: result.body,
-    submitterLabel: result.submitter_label,
-    sourceUrl: result.source_url,
-    appVersion: result.app_version,
-    status: result.status,
-    linkedIssueId: result.linked_issue_id,
-    createdAt: result.created_at,
-  }))
-}
+  return results.map((row) => feedbackView(row))
+})
 
 // REST always passes the URL path's projectId (scoping the lookup, 404 on mismatch);
 // MCP omits it and the row's own project_id is used instead.
-const requireWritableFeedbackProject = async function requireWritableFeedbackProject(
+const requireWritableFeedbackProject = Effect.fn('requireWritableFeedbackProject')(function* (
   ctx: ServiceCtx,
   feedbackId: string,
   projectId: string | undefined,
-): Promise<string> {
+): Effect.fn.Return<string, ForbiddenError | NotFoundError> {
   const clauses = ['id = ?', 'workspace_id = ?']
   const binds: unknown[] = [feedbackId, ctx.workspaceId]
   if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
     clauses.push('project_id = ?')
     binds.push(projectId)
   }
-  const feedbackProject = await ctx.db
-    .prepare(`SELECT project_id FROM feedback WHERE ${clauses.join(' AND ')}`)
-    .bind(...binds)
-    .first<string>('project_id')
+  const feedbackProject = yield* Effect.promise(async () =>
+    ctx.db
+      .prepare(`SELECT project_id FROM feedback WHERE ${clauses.join(' AND ')}`)
+      .bind(...binds)
+      .first<string>('project_id'),
+  )
   if (Predicate.isNullish(feedbackProject)) {
-    throw new NotFoundError('Feedback not found')
+    return yield* Effect.fail(new NotFoundError('Feedback not found'))
   }
-  await requireProjectWriteAccess(ctx, feedbackProject)
+  yield* requireProjectWriteAccess(ctx, feedbackProject)
   return feedbackProject
-}
+})
 
-export const updateFeedbackStatus = async function updateFeedbackStatus(
+export const updateFeedbackStatus = Effect.fn('updateFeedbackStatus')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ ok: true }> {
-  const parsed = UpdateFeedbackSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { projectId, feedbackId, status } = parsed.data
+): Effect.fn.Return<{ ok: true }, unknown> {
+  const { projectId, feedbackId, status } = yield* decodeEffectWith(decodeUpdateFeedback, input)
 
-  await requireWritableFeedbackProject(ctx, feedbackId, projectId)
+  yield* requireWritableFeedbackProject(ctx, feedbackId, projectId)
 
-  await ctx.db
-    .prepare('UPDATE feedback SET status = ? WHERE id = ? AND workspace_id = ?')
-    .bind(status, feedbackId, ctx.workspaceId)
-    .run()
+  yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      ctx.db
+        .prepare('UPDATE feedback SET status = ? WHERE id = ? AND workspace_id = ?')
+        .bind(status, feedbackId, ctx.workspaceId)
+        .run(),
+  })
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 const ratingLabel = function ratingLabel(rating: number | null, scale: string | null): string {
   if (Predicate.isNullish(rating)) {
@@ -221,34 +219,32 @@ const feedbackFooter = (feedback: Pick<ConversionFields, 'submitter_label' | 'ra
   return `— submitted via feedback source${submitter}${rating}`
 }
 
-export const convertFeedbackToIssue = async function convertFeedbackToIssue(
+export const convertFeedbackToIssue = Effect.fn('convertFeedbackToIssue')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ id: string; number?: number }> {
-  const parsed = ConvertFeedbackSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { projectId, feedbackId } = parsed.data
+): Effect.fn.Return<{ id: string; number?: number }, unknown, SecureRandom.SecureRandom> {
+  const { projectId, feedbackId } = yield* decodeEffectWith(decodeConvertFeedback, input)
 
-  const resolvedProjectId = await requireWritableFeedbackProject(ctx, feedbackId, projectId)
+  const resolvedProjectId = yield* requireWritableFeedbackProject(ctx, feedbackId, projectId)
 
-  const fb = await ctx.db
-    .prepare(
-      `SELECT rating, rating_scale, body, submitter_label, status, linked_issue_id
+  const fb = yield* Effect.promise(async () =>
+    ctx.db
+      .prepare(
+        `SELECT rating, rating_scale, body, submitter_label, status, linked_issue_id
        FROM feedback WHERE id = ? AND project_id = ? AND workspace_id = ?`,
-    )
-    .bind(feedbackId, resolvedProjectId, ctx.workspaceId)
-    .first<ConversionFields & Pick<feedbackQueries.FeedbackJoinRow, 'status'>>()
+      )
+      .bind(feedbackId, resolvedProjectId, ctx.workspaceId)
+      .first<ConversionFields & Pick<feedbackQueries.FeedbackJoinRow, 'status'>>(),
+  )
   if (!fb) {
-    throw new NotFoundError('Feedback not found')
+    return yield* Effect.fail(new NotFoundError('Feedback not found'))
   }
   /*
    * Already converted — reject re-conversion rather than silently creating a
    * second issue or re-linking; the caller should follow the existing linked issue.
    */
   if (String.isNonEmpty(fb.linked_issue_id ?? '')) {
-    throw new ConflictError('Feedback already converted to an issue')
+    return yield* Effect.fail(new ConflictError('Feedback already converted to an issue'))
   }
 
   const body = fb.body ?? ''
@@ -257,7 +253,7 @@ export const convertFeedbackToIssue = async function convertFeedbackToIssue(
     : `${ratingLabel(fb.rating, fb.rating_scale)} feedback`
   const footer = feedbackFooter(fb)
 
-  return createIssueFromFeedback(
+  return yield* createIssueFromFeedback(
     ctx,
     {
       projectId: resolvedProjectId,
@@ -267,46 +263,44 @@ export const convertFeedbackToIssue = async function convertFeedbackToIssue(
     },
     [feedbackId],
   )
-}
+})
 
-export const bulkMarkReviewed = async function bulkMarkReviewed(
+export const bulkMarkReviewed = Effect.fn('bulkMarkReviewed')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ updated: number }> {
-  const parsed = BulkFeedbackIdsSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { projectId, feedbackIds } = parsed.data
+): Effect.fn.Return<{ updated: number }, unknown> {
+  const { projectId, feedbackIds: rawFeedbackIds } = yield* decodeEffectWith(decodeBulkFeedbackIds, input)
+  const feedbackIds = [...rawFeedbackIds]
 
-  await requireProjectWriteAccess(ctx, projectId)
+  yield* requireProjectWriteAccess(ctx, projectId)
 
-  const changes = await inChunks(feedbackIds, async (chunk) => {
-    const placeholders = chunk.map(() => '?').join(', ')
-    const result = await ctx.db
-      .prepare(
-        `UPDATE feedback SET status = 'reviewed'
+  const changes = yield* Effect.tryPromise({
+    catch: Function.identity,
+    try: async () =>
+      inChunks(feedbackIds, async (chunk) => {
+        const placeholders = chunk.map(() => '?').join(', ')
+        const result = await ctx.db
+          .prepare(
+            `UPDATE feedback SET status = 'reviewed'
          WHERE id IN (${placeholders}) AND project_id = ? AND workspace_id = ?`,
-      )
-      .bind(...chunk, projectId, ctx.workspaceId)
-      .run()
-    return [result.meta.changes]
+          )
+          .bind(...chunk, projectId, ctx.workspaceId)
+          .run()
+        return [result.meta.changes]
+      }),
   })
 
   return { updated: Number.sumAll(changes) }
-}
+}, Effect.uninterruptible)
 
-export const bulkConvertToIssue = async function bulkConvertToIssue(
+export const bulkConvertToIssue = Effect.fn('bulkConvertToIssue')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ id: string; number?: number; convertedCount: number }> {
-  const parsed = BulkFeedbackIdsSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { projectId, feedbackIds } = parsed.data
+): Effect.fn.Return<{ id: string; number?: number; convertedCount: number }, unknown, SecureRandom.SecureRandom> {
+  const { projectId, feedbackIds: rawFeedbackIds } = yield* decodeEffectWith(decodeBulkFeedbackIds, input)
+  const feedbackIds = [...rawFeedbackIds]
 
-  await requireProjectWriteAccess(ctx, projectId)
+  yield* requireProjectWriteAccess(ctx, projectId)
 
   // Each group keeps IN's duplicate handling before the public missing/linked checks.
   const reads = Array.chunksOf(feedbackIds, FEEDBACK_READ_GROUP_SIZE).map((chunk) => {
@@ -318,17 +312,19 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
       )
       .bind(...chunk, projectId, ctx.workspaceId)
   })
-  const batches = await ctx.db.batch<ConversionFields & Pick<feedbackQueries.FeedbackJoinRow, 'id'>>(reads)
+  const batches = yield* Effect.promise(async () =>
+    ctx.db.batch<ConversionFields & Pick<feedbackQueries.FeedbackJoinRow, 'id'>>(reads),
+  )
   const rows = batches.flatMap((batch) => batch.results)
   if (rows.length !== feedbackIds.length) {
-    throw new NotFoundError('Feedback not found')
+    return yield* Effect.fail(new NotFoundError('Feedback not found'))
   }
   /*
    * All-or-nothing: any row already converted rejects the whole batch rather than
    * partially converting or silently re-linking.
    */
   if (rows.some((row) => String.isNonEmpty(row.linked_issue_id ?? ''))) {
-    throw new ConflictError('One or more selected items are already linked to an issue')
+    return yield* Effect.fail(new ConflictError('One or more selected items are already linked to an issue'))
   }
 
   const byId = new Map(rows.map((row) => [row.id, row]))
@@ -342,7 +338,7 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
     })
     .join('\n\n')
 
-  const issue = await createIssueFromFeedback(
+  const issue = yield* createIssueFromFeedback(
     ctx,
     {
       projectId,
@@ -354,56 +350,58 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
   )
 
   return { ...issue, convertedCount: feedbackIds.length }
-}
+})
 
 export interface FeedbackVersionSummary {
-  appVersion: string | null
+  appVersion?: string
   totalCount: number
   withCommentCount: number
-  thumbsUpPct: number | null
-  avgFiveStar: number | null
+  thumbsUpPct?: number
+  avgFiveStar?: number
   lastSeenAt: number
 }
 
 export interface FeedbackSourceSummary {
   sourceId: string
-  sourceName: string | null
+  sourceName?: string
   totalCount: number
   versions: FeedbackVersionSummary[]
 }
 
-export const getFeedbackSummary = async function getFeedbackSummary(
-  ctx: ServiceCtx,
-  input: Readonly<{ projectId: string }>,
-): Promise<FeedbackSourceSummary[]> {
-  const { projectId } = input
-
-  const results = await readAuthorizedProjectFeedback(ctx, projectId, () =>
-    feedbackQueries.readFeedbackSummary(ctx.db, ctx.workspaceId, { projectId }),
-  )
-
+export const feedbackSummaryView = (results: feedbackQueries.FeedbackSummaryRow[]): FeedbackSourceSummary[] => {
   const bySource = new Map<string, FeedbackSourceSummary>()
   Iterable.forEach(results, (result) => {
     const src: FeedbackSourceSummary = bySource.get(result.source_id) ?? {
       sourceId: result.source_id,
-      sourceName: result.source_name,
+      ...(Predicate.isNullish(result.source_name) ? undefined : { sourceName: result.source_name }),
       totalCount: 0,
       versions: [],
     }
     src.totalCount += result.total
     src.versions.push({
-      appVersion: result.app_version,
+      ...(Predicate.isNullish(result.app_version) ? undefined : { appVersion: result.app_version }),
       totalCount: result.total,
       withCommentCount: result.with_comment_count,
-      thumbsUpPct:
-        result.thumbs_total > NO_RATINGS
-          ? Math.round((result.thumbs_up / result.thumbs_total) * PERCENT_MULTIPLIER)
-          : // oxlint-disable-next-line unicorn/no-null -- The feedback summary uses null when no thumbs ratings exist.
-            null,
-      avgFiveStar: result.five_star_avg,
+      ...(result.thumbs_total > NO_RATINGS
+        ? { thumbsUpPct: Math.round((result.thumbs_up / result.thumbs_total) * PERCENT_MULTIPLIER) }
+        : undefined),
+      ...(Predicate.isNullish(result.five_star_avg) ? undefined : { avgFiveStar: result.five_star_avg }),
       lastSeenAt: result.last_seen_at,
     })
     bySource.set(result.source_id, src)
   })
   return [...bySource.values()]
 }
+
+export const getFeedbackSummary = Effect.fn('getFeedbackSummary')(function* (
+  ctx: ServiceCtx,
+  input: Readonly<{ projectId: string }>,
+): Effect.fn.Return<FeedbackSourceSummary[], unknown> {
+  const { projectId } = input
+
+  const results = yield* readAuthorizedProjectFeedback(ctx, projectId, () =>
+    feedbackQueries.readFeedbackSummary(ctx.db, ctx.workspaceId, { projectId }),
+  )
+
+  return feedbackSummaryView(results)
+})

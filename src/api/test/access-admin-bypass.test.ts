@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Order } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 
@@ -38,6 +38,7 @@ const createIssue = async function createIssue(
     headers: authHeaders(token, slug),
     method: 'POST',
   })
+
   expect(res.status).toBe(201)
 }
 
@@ -51,9 +52,12 @@ describe('covers PROJ-319 admin bypass pinning', () => {
     await createIssue(roles.owner.token, slug, { projectId: p2.id, title: 'sentinel-bypass-token' })
 
     const result = await search(roles.owner.token, slug, 'sentinel-bypass-token')
+
     expect(result.status).toBe(200)
+
     const compareProjectIds = Order.mapInput(Order.String, globalThis.String)
     const projectIds = result.body.map((issue) => issue.project_id).toSorted(compareProjectIds)
+
     expect(projectIds).toStrictEqual([p1.id, p2.id].toSorted(compareProjectIds))
   })
 
@@ -68,8 +72,11 @@ describe('covers PROJ-319 admin bypass pinning', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${project.id}/flow-metrics`, {
       headers: authHeaders(roles.owner.token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
+
     expect(metrics.leadTime).toBeDefined()
   })
 
@@ -83,6 +90,7 @@ describe('covers PROJ-319 admin bypass pinning', () => {
     await seedGroupGrant(roles.workspace.id, roles.member.user.id, p1.id, 'member')
 
     const result = await search(roles.member.token, slug, 'sentinel-scoped-token')
+
     expect(result.status).toBe(200)
     expect(result.body.map((issue) => issue.project_id)).toStrictEqual([p1.id])
   })
@@ -98,6 +106,7 @@ describe('covers PROJ-319 admin bypass pinning', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${project.id}/flow-metrics`, {
       headers: authHeaders(roles.member.token, slug),
     })
+
     expect(res.status).toBe(404)
   })
 })

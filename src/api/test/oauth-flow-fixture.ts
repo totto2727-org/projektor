@@ -1,5 +1,5 @@
+import { assert, expect } from '@effect/vitest'
 import { String, Predicate } from 'effect'
-import { assert, expect } from 'vite-plus/test'
 
 import { HTTP_OK, HTTP_FOUND } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -7,14 +7,13 @@ import { SECONDS_PER_HOUR, currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
-import { b64urlEncode, generateAccessSigningKeys, signTestJwt } from './access-signing-fixture.ts'
+import { generateAccessSigningKeys, signTestJwt } from './access-signing-fixture.ts'
+import type { AccessSigningKey } from './access-signing-fixture.ts'
 import { env, resetCoreAuthCaches } from './fixture-api.ts'
 import { seedMember, seedUser, seedWorkspace } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody, stringifyOrderedFields } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody, stringifyOrderedFields, nativeMcpRequest } from './native-fetch.ts'
 
 const UUID_PREFIX_LENGTH = 8
-const PKCE_VERIFIER_BYTES = 32
-const MCP_REQUEST_ID = 1
 const EXCHANGE_HOST_COUNT = 250
 const FIRST_EXCHANGE_HOST = 1
 const BROWSER_HOST_COUNT = 200
@@ -32,11 +31,11 @@ export const ORCA_REDIRECT = 'http://127.0.0.1:40927/callback'
  */
 export interface OAuthBrowser {
   clientIp: string
-  signingKey: CryptoKey
+  signingKey: AccessSigningKey
 }
 export const browserHeaders = function browserHeaders(
   browser: OAuthBrowser,
-  extra: Record<string, string> = {},
+  extra?: Record<string, string>,
 ): Record<string, string> {
   return { 'CF-Connecting-IP': browser.clientIp, ...extra }
 }
@@ -51,7 +50,7 @@ export const browserHeaders = function browserHeaders(
 const CF_DOMAIN = 'test-oauth.example.com'
 const CF_AUDIENCE = 'oauth-test-audience'
 
-const installAccessKeys = async function installAccessKeys(): Promise<CryptoKey> {
+const installAccessKeys = async function installAccessKeys(): Promise<AccessSigningKey> {
   const pair = await generateAccessSigningKeys()
   await resetCoreAuthCaches()
   env.CF_ACCESS_TEAM_DOMAIN = CF_DOMAIN
@@ -110,12 +109,10 @@ export const seedOAuthClientId = async function seedOAuthClientId(
   return clientId
 }
 
-export const pkce = async function pkce(): Promise<{ verifier: string; challenge: string }> {
-  // oxlint-disable-next-line rules/no-raw-crypto -- The OAuth client generates a fresh 32-byte PKCE verifier for each authorization flow.
-  const verifier = b64urlEncode(crypto.getRandomValues(new Uint8Array(PKCE_VERIFIER_BYTES)))
-  // oxlint-disable-next-line rules/no-raw-crypto -- Derive the S256 challenge with the browser API independently of the provider under test.
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  return { verifier, challenge: b64urlEncode(new Uint8Array(digest)) }
+// RFC 7636 Appendix B supplies an independent S256 verifier and challenge.
+export const PKCE = {
+  verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+  challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
 }
 
 export const authorizeUrl = function authorizeUrl(
@@ -199,7 +196,7 @@ export const exchange = async function exchange(body: Record<string, string>, ip
 // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 export const registerClient = async function registerClient(
   browser: OAuthBrowser,
-  metadata: Record<string, unknown> = {},
+  metadata?: Record<string, unknown>,
 ): Promise<Response> {
   return fetchNativeApi(
     `${HOST}/oauth/register`,
@@ -262,7 +259,7 @@ export const connect = async function connect(
   const jwt = await accessJwt(browser, opts.email)
   // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   const clientId = opts.clientId ?? (await seedOAuthClientId(opts.redirectUris))
-  const { verifier, challenge } = await pkce()
+  const { verifier, challenge } = PKCE
   const resource = `${HOST}/mcp/${opts.workspaceId}`
 
   const consentPage = await fetchNativeApi(
@@ -306,15 +303,10 @@ export const mcpCall = async function mcpCall(
 ): Promise<Response> {
   return fetchNativeApi(
     `${HOST}/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      { name: tool.name, arguments: tool.arguments ?? undefined },
       { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      stringifyOrderedFields([
-        ['jsonrpc', '2.0'],
-        ['id', MCP_REQUEST_ID],
-        ['method', 'tools/call'],
-        ['params', { name: tool.name, arguments: tool.arguments ?? {} }],
-      ]),
     ),
   )
 }
@@ -348,7 +340,7 @@ export const fetchConsentPage = async function fetchConsentPage(
   { email, workspaceId }: ConsentFixture,
 ): Promise<Response> {
   const clientId = await seedOAuthClientId()
-  const { challenge } = await pkce()
+  const { challenge } = PKCE
   return fetchNativeApi(authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }), {
     headers: browserHeaders(browser, { 'Cf-Access-Jwt-Assertion': await accessJwt(browser, email) }),
   })

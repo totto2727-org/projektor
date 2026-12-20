@@ -1,5 +1,5 @@
+import { expect } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { expect } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { HTTP_OK } from '#contracts/http-status.ts'

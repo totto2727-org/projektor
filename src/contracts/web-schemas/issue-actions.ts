@@ -18,18 +18,6 @@ export const SelectorFields = fieldsInOrder([
 ])
 export const IssueIdentitySchema = Schema.Struct({ ...SelectorFields, issueId: NonEmpty })
 
-const StoryPointsPatchSchema = Schema.Struct({ story_points: Schema.NullOr(Schema.String) })
-export const IssuePatchSchema = structInOrder([
-  ['title', Schema.optional(NonEmpty)],
-  ['body', Schema.optional(Schema.String)],
-  ['statusId', Schema.optional(NonEmpty)],
-  ['priority', Schema.optional(Schema.String)],
-  ['typeId', Schema.optional(Schema.NullOr(NonEmpty))],
-  ['assigneeId', Schema.optional(Schema.NullOr(NonEmpty))],
-  ['parentId', Schema.optional(Schema.NullOr(NonEmpty))],
-  ['customFields', Schema.optional(StoryPointsPatchSchema)],
-])
-
 const IssueBodySchema = Schema.String.check(Schema.isMaxLength(MAX_ISSUE_BODY_LENGTH))
 const CreateIssueFields = fieldsInOrder([
   ['projectId', NonEmpty],
@@ -37,7 +25,7 @@ const CreateIssueFields = fieldsInOrder([
   [
     'title',
     Schema.String.check(
-      Schema.isPattern(/\S/u, { toJsonSchema: () => [{}, true] }),
+      Schema.makeFilter((title) => /\S/u.test(title), { expected: String.raw`a string matching the RegExp \S` }),
       Schema.isMaxLength(MAX_ISSUE_TITLE_LENGTH),
     ),
   ],
@@ -79,9 +67,9 @@ export const SearchResultsSchema = Schema.Array(
     ['title', Schema.String],
     ['status', Schema.String],
     ['priority', Schema.String],
-    ['project_id', Schema.NullOr(Schema.String)],
-    ['project_key', Schema.NullOr(Schema.String)],
-    ['project_name', Schema.NullOr(Schema.String)],
+    ['project_id', Schema.optionalKey(Schema.String)],
+    ['project_key', Schema.optionalKey(Schema.String)],
+    ['project_name', Schema.optionalKey(Schema.String)],
     ['reviewTargets', Schema.Array(ReviewTargetSchema)],
   ]),
 )
@@ -90,7 +78,7 @@ export const WikiSearchResultsSchema = Schema.Array(
     ['id', Schema.String],
     ['title', Schema.String],
     ['slug', Schema.String],
-    ['project_id', Schema.NullOr(Schema.String)],
+    ['project_id', Schema.optionalKey(Schema.String)],
   ]),
 )
 export const OkSchema = Schema.Struct({ ok: Schema.Boolean })

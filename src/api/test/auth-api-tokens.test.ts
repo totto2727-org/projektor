@@ -1,5 +1,5 @@
+import { assert, afterEach, describe, expect, test } from '@effect/vitest'
 import { String, Predicate, Schema } from 'effect'
-import { assert, afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -9,7 +9,7 @@ import { runTestEffect } from '#tests/run-effect.ts'
 import { generateAccessSigningKeys, signTestJwt } from './access-signing-fixture.ts'
 import { env, resetCoreAuthCaches } from './fixture-api.ts'
 import { authHeaders, hashToken, seedFixture, seedMember, seedToken, seedUserToken, seedWorkspace } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody, nativeMcpRequest } from './native-fetch.ts'
 import { ErrorMessageResponse, TokenResponse, readNativeJson } from './response-json.ts'
 
 describe('covers PROJ-360: api_tokens.last_used_at write throttling', () => {
@@ -27,11 +27,13 @@ describe('covers PROJ-360: api_tokens.last_used_at write throttling', () => {
     const res = await fetchNativeApi('http://localhost/auth/me', {
       headers: { Authorization: `Bearer ${fixture.token}` },
     })
+
     expect(res.status).toBe(200)
 
     const row = await env.DB.prepare('SELECT last_used_at FROM api_tokens WHERE token_hash = ?')
       .bind(hash)
       .first<{ last_used_at: number }>()
+
     expect(row?.last_used_at).toBe(recentTimestamp)
   })
 
@@ -47,11 +49,13 @@ describe('covers PROJ-360: api_tokens.last_used_at write throttling', () => {
     const res = await fetchNativeApi('http://localhost/auth/me', {
       headers: { Authorization: `Bearer ${fixture.token}` },
     })
+
     expect(res.status).toBe(200)
 
     const row = await env.DB.prepare('SELECT last_used_at FROM api_tokens WHERE token_hash = ?')
       .bind(hash)
       .first<{ last_used_at: number }>()
+
     expect(row?.last_used_at).not.toBe(staleTimestamp)
     expect(row?.last_used_at).toBeGreaterThanOrEqual(now)
   })
@@ -79,8 +83,11 @@ describe('covers PROJ-274: read-scoped token is denied write on every request', 
         JSON.stringify({ key: 'BLK', name: 'Blocked' }),
       ),
     )
+
     expect(res.status).toBe(403)
+
     const body = await readNativeJson(res, ErrorMessageResponse)
+
     expect(body.error).toMatch(asciiCaseInsensitivePattern('scope'))
   })
 
@@ -92,21 +99,17 @@ describe('covers PROJ-274: read-scoped token is denied write on every request', 
 
     const res = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
-      requestOptionsWithBody(
-        'POST',
+      nativeMcpRequest(
+        'tools/call',
+        { arguments: { name: 'Blocked', key: 'BLK' }, name: 'create_project' },
         authHeaders(readOnlyToken, fixture.workspace.slug),
-        JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: { name: 'Blocked', key: 'BLK' }, name: 'create_project' },
-        }),
       ),
     )
     const bodyShape = Schema.Struct({
       error: Schema.optional(Schema.Struct({ code: Schema.Number, message: Schema.String })),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.error).toBeDefined()
     expect(body.error?.code).toBe(-32_003)
     expect(body.error?.message).toMatch(asciiCaseInsensitivePattern('scope'))
@@ -120,6 +123,7 @@ describe('covers PROJ-274: read-scoped token is denied write on every request', 
     const res = await fetchNativeApi('http://localhost/api/issues', {
       headers: authHeaders(fixture.token, otherWs.slug),
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -138,6 +142,7 @@ describe('covers PROJ-274: read-scoped token is denied write on every request', 
     const res = await fetchNativeApi('http://localhost/api/issues', {
       headers: authHeaders(fixture.token, fixture.workspace.slug),
     })
+
     expect(res.status).toBe(403)
   })
 })
@@ -160,11 +165,10 @@ describe('covers PROJ-660: dev bypass and /mcp/', () => {
     const ws = await seedWorkspace()
     env.DEV_USER_EMAIL = 'dev@projektor.dev'
 
-    const res = await fetchNativeApi(`http://localhost/mcp/${ws.id}`, {
-      body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
-      headers: { 'Content-Type': 'application/json' },
-      method: 'POST',
-    })
+    const res = await fetchNativeApi(
+      `http://localhost/mcp/${ws.id}`,
+      nativeMcpRequest('tools/list', undefined, { 'Content-Type': 'application/json' }),
+    )
 
     expect(res.status).toBe(401)
     expect(res.headers.get('WWW-Authenticate')).toContain('resource_metadata=')
@@ -174,8 +178,11 @@ describe('covers PROJ-660: dev bypass and /mcp/', () => {
     env.DEV_USER_EMAIL = 'dev@projektor.dev'
 
     const res = await fetchNativeApi('http://localhost/auth/me')
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, Schema.Struct({ user: Schema.Struct({ email: Schema.String }) }))
+
     expect(body.user.email).toBe('dev@projektor.dev')
   })
 })
@@ -198,6 +205,7 @@ describe('covers PROJ-373: PUBLIC_READ_ONLY anonymous viewer', () => {
   test('anonymous request still 401s when PUBLIC_READ_ONLY is unset (default)', async () => {
     env.PUBLIC_READ_ONLY = undefined
     const res = await fetchNativeApi('http://localhost/auth/me')
+
     expect(res.status).toBe(401)
   })
 
@@ -208,14 +216,19 @@ describe('covers PROJ-373: PUBLIC_READ_ONLY anonymous viewer', () => {
     env.PUBLIC_READ_ONLY = 'true'
 
     const res = await fetchNativeApi('http://localhost/auth/me')
+
     expect(res.status).toBe(200)
+
     const bodyShape = Schema.Struct({
       user: Schema.Struct({ email: Schema.String }),
       workspaces: Schema.Array(Schema.Struct({ role: Schema.String, slug: Schema.String })).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.user.email).toBe('public-viewer@projektor.local')
+
     const membership = body.workspaces.find((workspace) => workspace.slug === slug)
+
     expect(membership?.role).toBe('viewer')
   })
 
@@ -244,8 +257,11 @@ describe('covers PROJ-373: PUBLIC_READ_ONLY anonymous viewer', () => {
     const res = await fetchNativeApi('http://localhost/auth/me', {
       headers: { 'Cf-Access-Jwt-Assertion': jwt },
     })
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(res, Schema.Struct({ user: Schema.Struct({ email: Schema.String }) }))
+
     expect(body.user.email).toBe(email)
   })
 
@@ -260,6 +276,7 @@ describe('covers PROJ-373: PUBLIC_READ_ONLY anonymous viewer', () => {
       headers: { 'X-Workspace-Slug': slug, 'Content-Type': 'application/json' },
       method: 'POST',
     })
+
     expect(res.status).toBe(403)
   })
 })
@@ -271,6 +288,7 @@ describe('covers PROJ-373: PUBLIC_READ_ONLY anonymous viewer', () => {
 describe('covers PROJ-79: GET /auth/me', () => {
   test('returns 401 without any authentication', async () => {
     const res = await fetchNativeApi('http://localhost/auth/me')
+
     expect(res.status).toBe(401)
   })
 
@@ -278,6 +296,7 @@ describe('covers PROJ-79: GET /auth/me', () => {
     const res = await fetchNativeApi('http://localhost/auth/me', {
       headers: { Authorization: 'Bearer tok_totally_fake_token' },
     })
+
     expect(res.status).toBe(401)
   })
 
@@ -286,12 +305,15 @@ describe('covers PROJ-79: GET /auth/me', () => {
     const res = await fetchNativeApi('http://localhost/auth/me', {
       headers: { Authorization: `Bearer ${fixture.token}` },
     })
+
     expect(res.status).toBe(200)
+
     const bodyShape = Schema.Struct({
       user: Schema.Struct({ email: Schema.String, id: Schema.String }),
       workspaces: Schema.Array(Schema.Struct({ id: Schema.String, role: Schema.String })).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.user).toMatchObject({ id: fixture.user.id, email: fixture.user.email })
     expect(Array.isArray(body.workspaces)).toBe(true)
     expect(body.workspaces.length).toBeGreaterThan(0)
@@ -312,6 +334,7 @@ describe('covers PROJ-79: GET /auth/me', () => {
     })
     const body = await readNativeJson(res, bodyShape)
     const ids = body.workspaces.map((workspace) => workspace.id)
+
     expect(ids).toContain(fixture.workspace.id)
     expect(ids).toContain(ws2.id)
   })
@@ -339,8 +362,11 @@ describe('covers PROJ-79: POST /auth/tokens', () => {
       },
       body: JSON.stringify({ name: 'ci-token', workspaceId: fixture.workspace.id, scopes: ['read', 'write'] }),
     })
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, TokenResponse)
+
     expect(body.token).toSatisfy(Predicate.isString)
     expect(body.token.length).toBeGreaterThan(0)
   })
@@ -354,6 +380,7 @@ describe('covers PROJ-79: POST /auth/tokens', () => {
       },
       body: JSON.stringify({ name: 't', workspaceId: 'not-a-uuid', scopes: ['read'] }),
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -366,6 +393,7 @@ describe('covers PROJ-79: POST /auth/tokens', () => {
       },
       body: JSON.stringify({ name: 't', workspaceId: fixture.workspace.id, scopes: [] }),
     })
+
     expect(res.status).toBe(400)
   })
 
@@ -376,6 +404,7 @@ describe('covers PROJ-79: POST /auth/tokens', () => {
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     })
+
     expect(res.status).toBe(401)
   })
 })
@@ -392,6 +421,7 @@ describe('covers PROJ-79: DELETE /auth/tokens/:id', () => {
       },
       body: JSON.stringify({ name: 'to-delete', workspaceId: fixture.workspace.id, scopes: ['read'] }),
     })
+
     expect(createRes.status).toBe(201)
 
     // Retrieve the token ID by looking up the DB (the POST response only returns token value)
@@ -403,8 +433,11 @@ describe('covers PROJ-79: DELETE /auth/tokens/:id', () => {
     const deleteRes = await humanFetch(fixture.user.email, `http://localhost/auth/tokens/${tokenRow.id}`, {
       method: 'DELETE',
     })
+
     expect(deleteRes.status).toBe(200)
+
     const body = await readNativeJson(deleteRes, Schema.Struct({ ok: Schema.Boolean }))
+
     expect(body.ok).toBe(true)
   })
 
@@ -426,6 +459,7 @@ describe('covers PROJ-79: DELETE /auth/tokens/:id', () => {
     const res = await humanFetch(alice.user.email, `http://localhost/auth/tokens/${bobTokenRow.id}`, {
       method: 'DELETE',
     })
+
     // The endpoint returns 200 ok (no error — just no rows deleted)
     expect(res.status).toBe(200)
 
@@ -433,6 +467,7 @@ describe('covers PROJ-79: DELETE /auth/tokens/:id', () => {
     const stillThere = await env.DB.prepare('SELECT id FROM api_tokens WHERE id = ?')
       .bind(bobTokenRow.id)
       .first<{ id: string }>()
+
     expect(stillThere).not.toBeNull()
   })
 
@@ -440,6 +475,7 @@ describe('covers PROJ-79: DELETE /auth/tokens/:id', () => {
     const res = await fetchNativeApi(`http://localhost/auth/tokens/${await runTestEffect(fixtureUuid)}`, {
       method: 'DELETE',
     })
+
     expect(res.status).toBe(401)
   })
 })

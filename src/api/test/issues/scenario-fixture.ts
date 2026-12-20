@@ -1,8 +1,8 @@
-import { assert } from 'vite-plus/test'
+import { assert } from '@effect/vitest'
 
 import { env } from '#api/test/fixture-api.ts'
 import { authHeaders, seedFixture, seedProject, seedProjectFixture } from '#api/test/helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from '#api/test/native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from '#api/test/native-fetch.ts'
 import { RecordItemsResponse, readNativeJson } from '#api/test/response-json.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 
@@ -15,11 +15,7 @@ export const callMcpTool = async function callMcpTool(
 }> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
-      { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-      JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/call', params }),
-    ),
+    nativeMcpRequest('tools/call', params, { ...authHeaders(token, slug), 'Content-Type': 'application/json' }),
   )
   return res.json()
 }
@@ -134,19 +130,11 @@ export const seedPrioritizedMcpFixture = async function seedPrioritizedMcpFixtur
     role: 'owner',
   })
 
-  const callPrioritized = async function callPrioritized(
-    args: Record<string, unknown> = {},
-  ): Promise<PrioritizedMcpReply> {
-    const res = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: args, name: 'get_prioritized_issues' },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+  const callPrioritized = async function callPrioritized(args?: Record<string, unknown>): Promise<PrioritizedMcpReply> {
+    const res = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest('tools/call', { arguments: args, name: 'get_prioritized_issues' }, authHeaders(token, slug)),
+    )
     return res.json()
   }
   return { callPrioritized, projectId, slug, token, userId, workspaceId }

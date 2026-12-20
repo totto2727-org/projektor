@@ -96,10 +96,7 @@ export const parseHeadingSections = function parseHeadingSections(content: strin
   })
 }
 
-export const findSections = function findSections(
-  sections: Readonly<HeadingSection[]>,
-  heading: string,
-): HeadingSection[] {
+export const findSections = function findSections(sections: HeadingSection[], heading: string): HeadingSection[] {
   const target = heading.trim()
   return sections.filter((section) => section.heading === target)
 }
@@ -108,7 +105,7 @@ export const extractSectionText = function extractSectionText(content: string, s
   return content.split('\n').slice(section.startLine, section.endLine).join('\n')
 }
 
-const trimTrailingBlankLines = function trimTrailingBlankLines(lines: Readonly<string[]>): string[] {
+const trimTrailingBlankLines = function trimTrailingBlankLines(lines: string[]): string[] {
   const out = [...lines]
   while (Array.isArrayNonEmpty(out) && String.isEmpty(Array.lastNonEmpty(out).trim())) {
     out.pop()
@@ -116,7 +113,7 @@ const trimTrailingBlankLines = function trimTrailingBlankLines(lines: Readonly<s
   return out
 }
 
-const trimLeadingBlankLines = function trimLeadingBlankLines(lines: Readonly<string[]>): string[] {
+const trimLeadingBlankLines = function trimLeadingBlankLines(lines: string[]): string[] {
   const out = [...lines]
   while (Array.isArrayNonEmpty(out) && String.isEmpty(out[0].trim())) {
     out.shift()
@@ -142,10 +139,7 @@ type SectionPatch = Extract<
   { op: 'append_to_section' | 'replace_section' | 'insert_after_heading' }
 >
 
-const sectionBodyAfterPatch = function sectionBodyAfterPatch(
-  bodyLines: Readonly<string[]>,
-  patch: SectionPatch,
-): string[] {
+const sectionBodyAfterPatch = function sectionBodyAfterPatch(bodyLines: string[], patch: SectionPatch): string[] {
   if (patch.op === 'append_to_section') {
     const trimmedBody = trimTrailingBlankLines(bodyLines)
     return Array.isArrayNonEmpty(trimmedBody) ? [...trimmedBody, '', ...patch.text.split('\n')] : patch.text.split('\n')
@@ -219,7 +213,7 @@ export const applySectionOp = function applySectionOp(
  * consistency and because a revision snapshot is still created either way.
  */
 export const findUniqueSectionOrThrow = function findUniqueSectionOrThrow(
-  currentSections: Readonly<HeadingSection[]>,
+  currentSections: HeadingSection[],
   heading: string,
 ): HeadingSection {
   const currentMatches = findSections(currentSections, heading)

@@ -25,8 +25,6 @@ interface ReviewIssue {
 
 const NO_MATCHES = 0
 
-const SINGLE_MATCH = 1
-
 const EXTENDED_SCENARIO_TIMEOUT_MS = 120_000
 
 const createReviewWorkspace = async (
@@ -86,7 +84,7 @@ const seedCrossProjectReviews = async ({
     const project = projects[fixture.project]
     const title = `Cross review ${suffix} ${fixture.tag}`
     const created = await request.post('http://127.0.0.1:4392/api/issues', {
-      data: { projectId: project.id, title, status: 'backlog', ...(fixture.assigned ? { assigneeId: user.id } : {}) },
+      data: { projectId: project.id, title, status: 'backlog', assigneeId: fixture.assigned ? user.id : undefined },
       headers,
     })
     expect(created.status(), await created.text()).toBe(HTTP_CREATED)
@@ -106,7 +104,7 @@ const seedCrossProjectReviews = async ({
       expect(linked.status(), await linked.text()).toBe(HTTP_CREATED)
       const attachment = await readAcceptanceJson(linked, 'linkedAttachment')
       const selected = await request.patch(`http://127.0.0.1:4392/api/files/${attachment.id}/review-status`, {
-        data: { issueId: issue.id, status: fixture.review },
+        data: { issueId: issue.id, action: { kind: 'set', status: fixture.review } },
         headers,
       })
       expect(selected.status(), await selected.text()).toBe(HTTP_OK)
@@ -138,6 +136,7 @@ const verifyProjectReviewSelection = async ({
     (url) =>
       url.searchParams.get('workspace') === workspaceSlug &&
       url.searchParams.get('review') === 'in_review' &&
+      url.searchParams.get('view') === 'list' &&
       !url.searchParams.has('projectId') &&
       !url.searchParams.has('project'),
   )
@@ -158,6 +157,7 @@ const verifyProjectReviewSelection = async ({
         (url) =>
           url.searchParams.get('workspace') === workspaceSlug &&
           url.searchParams.get('tab') === 'review-targets' &&
+          url.hash === '#review-targets' &&
           url.pathname.startsWith(`/projects/${issue.project.key}/issues/${issue.number}/`),
       )
       await expect(page.getByRole('heading', { exact: true, name: issue.title })).toBeVisible()
@@ -180,22 +180,25 @@ const verifyReviewPagination = async ({
   visibleTitles: () => Locator
   testInfo: TestInfo
 }): Promise<void> => {
+  const [firstTitle, secondTitle] = await visibleTitles().allTextContents()
   const paged = new URL(reviewUrl)
   paged.searchParams.set('limit', '1')
   await page.goto(paged.href)
-  await expect(visibleTitles()).toHaveCount(SINGLE_MATCH)
-  const firstTitle = (await visibleTitles().textContent()) ?? ''
+  await expect(visibleTitles()).toHaveText([firstTitle])
   const pagination = page.getByRole('navigation', { exact: true, name: 'Issue pagination' })
   await pagination.getByRole('button', { exact: true, name: 'Next page' }).click()
   await expect(page).toHaveURL(
     (url) =>
       url.searchParams.has('cursor') &&
+      url.searchParams.get('workspace') === paged.searchParams.get('workspace') &&
       url.searchParams.get('review') === 'in_review' &&
       url.searchParams.get('limit') === '1',
   )
-  await expect(visibleTitles()).toHaveCount(SINGLE_MATCH)
-  await expect(visibleTitles()).not.toHaveText(firstTitle)
-  await expect(pagination.getByRole('link', { exact: true, name: 'First page' })).toBeVisible()
+  await expect(visibleTitles()).toHaveText([secondTitle])
+  await expect(pagination.getByRole('link', { exact: true, name: 'First page' })).toHaveAttribute(
+    'href',
+    `${paged.pathname}${paged.search}`,
+  )
   await checkpoint(page, testInfo, 'cross-project-review-native-next-page')
 }
 
@@ -212,7 +215,12 @@ const verifyStatusTabs = async ({
 }): Promise<void> => {
   const tabs = page.getByRole('navigation', { exact: true, name: 'レビューステータスで課題を絞り込む' })
   await tabs.getByRole('link', { exact: true, name: '修正中' }).click()
-  await expect(page).toHaveURL((url) => url.searchParams.get('review') === 'fixing' && !url.searchParams.has('cursor'))
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get('review') === 'fixing' &&
+      url.searchParams.get('limit') === '1' &&
+      !url.searchParams.has('cursor'),
+  )
   await assertReviewResults('fixing')
   const fullPage = new URL(page.url())
   fullPage.searchParams.set('limit', '30')
@@ -262,8 +270,19 @@ const verifyColdWorkspaceReview = async ({
   try {
     const cold = await coldContext.newPage()
     observeBrowser(cold, testInfo)
-    const coldPageResponse = await cold.goto(page.url())
+    const unsearched = new URL(page.url())
+    unsearched.searchParams.delete('q')
+    const coldPageResponse = await cold.goto(unsearched.href)
     expect(coldPageResponse?.status()).toBe(HTTP_OK)
+    const search = cold.getByRole('searchbox', { exact: true, name: 'Search issues' })
+    await search.fill(suffix)
+    await search.press('Enter')
+    await expect(cold).toHaveURL(
+      (url) =>
+        url.searchParams.get('workspace') === unsearched.searchParams.get('workspace') &&
+        url.searchParams.get('review') === 'active' &&
+        url.searchParams.get('q') === suffix,
+    )
     await runInOrder(issues, async (issue): Promise<void> => {
       const link = cold.getByRole('link', { exact: true, name: issue.title }).filter({ visible: true })
       const assertion =
@@ -279,6 +298,7 @@ const verifyColdWorkspaceReview = async ({
     await expect(cold).toHaveURL(
       (url) => url.searchParams.get('review') === 'changes_requested' && url.searchParams.get('q') === suffix,
     )
+    await expect(search).toHaveValue(suffix)
     await expect(
       cold
         .getByRole('link', { exact: true, name: `Cross review ${suffix} Changes requested` })

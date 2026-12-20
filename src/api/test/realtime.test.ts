@@ -1,18 +1,17 @@
+import { assert, beforeEach, describe, expect, test, vi } from '@effect/vitest'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { Hono } from 'hono'
-import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { WorkspaceHub } from '#api/realtime/workspace-hub.ts'
 import type { SocketAttachment } from '#api/realtime/workspace-hub.ts'
-import { realtimeRouter } from '#api/routes/realtime.ts'
+import apiWorker from '#api/worker.ts'
 import { createIssue } from '#commands/issues.ts'
 import { broadcastWorkspaceEvent } from '#commands/realtime.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { CORE_ACTOR_HEADER } from '#core/contract.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
-import type { ApiEnv, HonoEnv, RealtimeEvent } from '#types'
+import { runTestEffect } from '#tests/run-effect.ts'
+import type { ApiEnv, RealtimeEvent } from '#types'
 
 import { env } from './fixture-api.ts'
 import {
@@ -59,7 +58,6 @@ const socket = function socket(initial: SocketAttachment): Socket {
   })
 }
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The native API test project binds CORE to the session proxy and FIXTURE_WORKSPACE_HUB to the configured workspace Durable Object.
 const apiBindings = env as typeof env & Pick<ApiEnv, 'CORE'> & { FIXTURE_WORKSPACE_HUB: DurableObjectNamespace }
 
 const socketClosed = async (client: WebSocket): Promise<CloseEvent> => {
@@ -79,7 +77,6 @@ const hubFor = function hubFor(sockets: Socket[] = []): {
     acceptWebSocket: vi.fn<(ws: WebSocket) => void>(),
     getWebSockets: vi.fn<(tag?: string) => Socket[]>(() => sockets),
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only workerd can construct a DurableObjectState; these tests observe its accepted and hibernating sockets.
   const hub = new WorkspaceHub(state as unknown as DurableObjectState, apiBindings)
   return { hub, state }
 }
@@ -105,7 +102,7 @@ const setupRealtime = async function setupRealtime(scenario: RealtimeFixture): P
 const attachmentFor = function attachmentFor(
   scenario: RealtimeFixture,
   principal: 'owner' | 'member' | 'viewer' = 'member',
-  overrides: Partial<SocketAttachment> = {},
+  overrides?: Partial<SocketAttachment>,
 ): SocketAttachment {
   return {
     actor: actorFor(scenario.roles[principal].token),
@@ -132,7 +129,7 @@ const upgradeRequest = function upgradeRequest(
   })
 }
 
-const event = function event(scenario: RealtimeFixture, overrides: Partial<RealtimeEvent> = {}): RealtimeEvent {
+const event = function event(scenario: RealtimeFixture, overrides?: Partial<RealtimeEvent>): RealtimeEvent {
   return {
     type: 'issue.created',
     workspaceId: scenario.roles.workspace.id,
@@ -147,17 +144,17 @@ describe('realtime WebSockets (Opt-In)', () => {
   beforeEach<RealtimeFixture>(setupRealtime)
 
   test<RealtimeFixture>('returns 501 when WORKSPACE_HUB is not configured (graceful degradation)', async (scenario) => {
-    const app = new Hono<HonoEnv>()
-    app.route('/api', realtimeRouter)
     const unconfigured = { ...apiBindings, WORKSPACE_HUB: undefined }
     const executionContext = createExecutionContext()
-    const response = await app.request(
-      `http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`,
-      { headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' } },
+    const response = await apiWorker.fetch(
+      new Request(`http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`, {
+        headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' },
+      }),
       unconfigured,
       executionContext,
     )
     await waitOnExecutionContext(executionContext)
+
     expect(response.status).toBe(501)
     await expect(response.json()).resolves.toStrictEqual({
       error:
@@ -166,26 +163,28 @@ describe('realtime WebSockets (Opt-In)', () => {
   })
 
   test<RealtimeFixture>('completes an authenticated native Hub connection and close handshake when configured', async (scenario) => {
-    const app = new Hono<HonoEnv>()
-    app.route('/api', realtimeRouter)
     const configured = {
       ...apiBindings,
       WORKSPACE_HUB: apiBindings.FIXTURE_WORKSPACE_HUB,
     }
     const executionContext = createExecutionContext()
-    const response = await app.request(
-      `http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`,
-      { headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' } },
+    const response = await apiWorker.fetch(
+      new Request(`http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`, {
+        headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' },
+      }),
       configured,
       executionContext,
     )
     await waitOnExecutionContext(executionContext)
+
     expect(response.status).toBe(101)
+
     const client = response.webSocket
     assert(client, 'Expected an upgraded WebSocket')
     client.accept()
     const closed = socketClosed(client)
     client.close(1000, 'Finished')
+
     await expect(closed).resolves.toMatchObject({ code: 1000 })
   })
 
@@ -194,6 +193,7 @@ describe('realtime WebSockets (Opt-In)', () => {
       workspaceId: scenario.roles.workspace.id,
       userId: scenario.roles.owner.user.id,
     })
+
     await expect(
       broadcastWorkspaceEvent(ctx, { type: 'issue.created', projectId: scenario.projectId, data: { id: 'test-id' } }),
     ).resolves.toBeUndefined()
@@ -215,6 +215,7 @@ describe('socket upgrade authorization', () => {
         },
       }),
     )
+
     expect(response.status).toBe(401)
     expect(state.acceptWebSocket).not.toHaveBeenCalled()
   })
@@ -222,6 +223,7 @@ describe('socket upgrade authorization', () => {
   test('requires a WebSocket upgrade before accepting a connection', async () => {
     const { hub, state } = hubFor()
     const result = await hub.fetch(new Request('http://localhost/realtime'))
+
     expect(result.status).toBe(426)
     expect(state.acceptWebSocket).not.toHaveBeenCalled()
   })
@@ -232,9 +234,12 @@ describe('socket upgrade authorization', () => {
     request.headers.set('X-Internal-User-Id', scenario.roles.owner.user.id)
     request.headers.set('X-Internal-Role', 'owner')
     const response = await hub.fetch(request)
+
     expect(response.status).toBe(101)
     expect(state.acceptWebSocket).toHaveBeenCalledOnce()
+
     const [[accepted]] = state.acceptWebSocket.mock.calls
+
     expect(accepted.deserializeAttachment()).toMatchObject({
       actor: actorFor(scenario.roles.member.token),
       userId: scenario.roles.member.user.id,
@@ -247,9 +252,12 @@ describe('socket upgrade authorization', () => {
   test<RealtimeFixture>('computes all project IDs for an owner on upgrade', async (scenario) => {
     const { hub, state } = hubFor()
     const resolvedValue = await hub.fetch(upgradeRequest(scenario, scenario.roles.owner.token))
+
     expect(resolvedValue.status).toBe(101)
+
     const [[accepted]] = state.acceptWebSocket.mock.calls
     const attachment: unknown = accepted.deserializeAttachment()
+
     expect(attachment).toHaveProperty('role', 'owner')
     expect(attachment).toHaveProperty(
       'visibleProjectIds',
@@ -264,6 +272,7 @@ describe('socket upgrade authorization', () => {
       .run()
     const { hub, state } = hubFor()
     const response = await hub.fetch(upgradeRequest(scenario, scenario.roles.member.token))
+
     expect(response.status).toBe(401)
     expect(state.acceptWebSocket).not.toHaveBeenCalled()
   })
@@ -276,6 +285,7 @@ describe('socket subscriptions and visibility', () => {
     const ws = socket(attachmentFor(scenario, 'member', { visibleProjectIds: [] }))
     const { hub } = hubFor()
     await hub.webSocketMessage(ws, JSON.stringify({ action: 'ping' }))
+
     expect(ws.serializeAttachment).toHaveBeenCalledWith(
       expect.objectContaining({ role: 'member', visibleProjectIds: [scenario.projectId] }),
     )
@@ -293,6 +303,7 @@ describe('socket subscriptions and visibility', () => {
         eventTypes: ['issue.*'],
       }),
     )
+
     expect(ws.deserializeAttachment().filters).toStrictEqual({
       eventTypes: ['issue.*'],
       projects: [scenario.projectId],
@@ -304,6 +315,7 @@ describe('socket subscriptions and visibility', () => {
     const ws = socket(attachmentFor(scenario))
     const { hub } = hubFor()
     await hub.webSocketMessage(ws, JSON.stringify({ action: 'subscribe' }))
+
     expect(ws.deserializeAttachment().filters).toStrictEqual({ eventTypes: undefined, projects: [scenario.projectId] })
   })
 
@@ -319,6 +331,7 @@ describe('socket subscriptions and visibility', () => {
     )
     const { hub } = hubFor([matching, otherProject, otherType])
     const broadcast = event(scenario)
+
     await expect(hub.broadcast(broadcast)).resolves.toStrictEqual({ recipientCount: 1 })
     expect(matching.send).toHaveBeenCalledWith(JSON.stringify(broadcast))
     expect(otherProject.send).not.toHaveBeenCalled()
@@ -330,6 +343,7 @@ describe('socket subscriptions and visibility', () => {
     const forbidden = socket(attachmentFor(scenario, 'viewer'))
     const admin = socket(attachmentFor(scenario, 'owner'))
     const { hub } = hubFor([allowed, forbidden, admin])
+
     await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 2 })
     expect(allowed.send).toHaveBeenCalledOnce()
     expect(forbidden.send).not.toHaveBeenCalled()
@@ -344,6 +358,7 @@ describe('socket subscriptions and visibility', () => {
       }),
     )
     const { hub } = hubFor([ws])
+
     await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 0 })
     expect(ws.deserializeAttachment().visibleProjectIds).toStrictEqual([scenario.otherProjectId])
     expect(ws.send).not.toHaveBeenCalled()
@@ -353,6 +368,7 @@ describe('socket subscriptions and visibility', () => {
     const member = socket(attachmentFor(scenario))
     const admin = socket(attachmentFor(scenario, 'owner'))
     const { hub } = hubFor([member, admin])
+
     await expect(
       hub.broadcast(event(scenario, { type: 'workspace.announcement', projectId: undefined })),
     ).resolves.toStrictEqual({
@@ -369,12 +385,15 @@ describe('socket membership and credential revocation', () => {
   test<RealtimeFixture>('denies a removed admin without sending a pong or a later workspace broadcast', async (scenario) => {
     const ws = socket(attachmentFor(scenario, 'owner'))
     const { hub } = hubFor([ws])
+
     await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 1 })
+
     ws.send.mockClear()
     await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
       .bind(scenario.roles.workspace.id, scenario.roles.owner.user.id)
       .run()
     await hub.webSocketMessage(ws, JSON.stringify({ action: 'ping' }))
+
     expect(ws.send).not.toHaveBeenCalled()
     await expect(
       hub.broadcast(event(scenario, { type: 'workspace.event', projectId: undefined })),
@@ -387,13 +406,16 @@ describe('socket membership and credential revocation', () => {
   test<RealtimeFixture>('drops a revoked grant on a passive socket immediately without a ping or stale-snapshot delay', async (scenario) => {
     const ws = socket(attachmentFor(scenario, 'member', { snapshotAt: currentEpochSeconds() }))
     const { hub } = hubFor([ws])
+
     await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 1 })
+
     ws.send.mockClear()
     await env.DB.prepare(
       'DELETE FROM group_project_grants WHERE project_id = ? AND group_id IN (SELECT group_id FROM user_group_members WHERE user_id = ?)',
     )
       .bind(scenario.projectId, scenario.roles.member.user.id)
       .run()
+
     await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 0 })
     expect(ws.deserializeAttachment().visibleProjectIds).toStrictEqual([])
     expect(ws.send).not.toHaveBeenCalled()
@@ -402,25 +424,35 @@ describe('socket membership and credential revocation', () => {
   test<RealtimeFixture>('denies passive broadcasts immediately after token revocation', async (scenario) => {
     const ws = socket(attachmentFor(scenario, 'owner', { snapshotAt: currentEpochSeconds() }))
     const { hub } = hubFor([ws])
+
     await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 1 })
+
     ws.send.mockClear()
     await env.DB.prepare('DELETE FROM api_tokens WHERE token_hash = ?')
       .bind(await hashToken(scenario.roles.owner.token))
       .run()
+
     await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 0 })
     expect(ws.send).not.toHaveBeenCalled()
   })
+})
+
+describe('socket membership and credential revocation (continued)', () => {
+  beforeEach<RealtimeFixture>(setupRealtime)
 
   test<RealtimeFixture>('drops cached elevated access immediately after an owner is demoted', async (scenario) => {
     const ws = socket(
       attachmentFor(scenario, 'owner', { visibleProjectIds: [scenario.projectId, scenario.otherProjectId] }),
     )
     const { hub } = hubFor([ws])
+
     await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 1 })
+
     ws.send.mockClear()
     await env.DB.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?')
       .bind('member', scenario.roles.workspace.id, scenario.roles.owner.user.id)
       .run()
+
     await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 0 })
     expect(ws.deserializeAttachment()).toMatchObject({ role: 'member', visibleProjectIds: [] })
     expect(ws.send).not.toHaveBeenCalled()
@@ -442,12 +474,12 @@ describe('socket membership and credential revocation', () => {
         userId: scenario.roles.owner.user.id,
         role: 'owner',
       }),
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The workerd namespace returns a branded stub; this case records the outgoing issue broadcast fetch.
       workspaceHub: namespace as unknown as DurableObjectNamespace,
     }
-    const created = await runTestCrypto(
+    const created = await runTestEffect(
       createIssue(ctx, { projectId: scenario.projectId, title: 'Realtime test issue' }),
     )
+
     expect(isNonEmptyText(created.id)).toBe(true)
     expect(fetchMock.mock.calls.some(isIssueCreatedBroadcast)).toBe(true)
   })
@@ -476,7 +508,8 @@ describe('covers WorkspaceHub native WebSocket close handling', () => {
     const closed = socketClosed(client)
     const { hub } = hubFor()
     try {
-      await expect(hub.webSocketClose(server, peerCode, 'Peer disconnected', false)).resolves.toBeUndefined()
+      hub.webSocketClose(server, peerCode)
+
       await expect(closed).resolves.toMatchObject({ code: expectedCode, reason: 'Closed' })
     } finally {
       client.close(1000, 'Finished')

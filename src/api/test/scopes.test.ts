@@ -1,5 +1,5 @@
+import { assert, afterEach, beforeEach, describe, expect, test } from '@effect/vitest'
 import { Iterable } from 'effect'
-import { assert, afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import {
   capabilityForMcpTool,
@@ -123,12 +123,14 @@ describe('covers PROJ-17: REST scope enforcement', () => {
     const headers = authHeaders(token, slug)
 
     const getRes = await fetchNativeApi('http://localhost/api/issues', { headers })
+
     expect(getRes.status).toBe(200)
 
     const postRes = await fetchNativeApi(
       'http://localhost/api/issues',
       requestOptionsWithBody('POST', headers, JSON.stringify({ projectId, title: 'should be blocked' })),
     )
+
     expect(postRes.status).toBe(403)
     await expect(postRes.json()).resolves.toHaveProperty('error', expect.stringContaining('write'))
   })
@@ -141,6 +143,7 @@ describe('covers PROJ-17: REST scope enforcement', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
   })
 
@@ -150,11 +153,14 @@ describe('covers PROJ-17: REST scope enforcement', () => {
     const headers = authHeaders(token, slug)
 
     const response = await fetchNativeApi('http://localhost/api/issues', { headers })
+
     expect(response.status).toBe(200)
+
     const postRes = await fetchNativeApi(
       'http://localhost/api/issues',
       requestOptionsWithBody('POST', headers, JSON.stringify({ projectId, title: 'written by wildcard token' })),
     )
+
     expect(postRes.status).toBe(201)
   })
 
@@ -165,6 +171,7 @@ describe('covers PROJ-17: REST scope enforcement', () => {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(403)
   })
 })
@@ -192,7 +199,8 @@ describe('covers PROJ-17: MCP scope enforcement', () => {
     const token = await seedToken(workspaceId, userId, { scopes: ['read'] })
     const headers = authHeaders(token, slug)
 
-    const listed = await mcpCall(workspaceId, { name: 'list_issues', arguments: {} }, headers)
+    const listed = await mcpCall(workspaceId, { name: 'list_issues' }, headers)
+
     expect(isMcpError(listed)).toBe(false)
 
     const created = await mcpCall(
@@ -200,8 +208,11 @@ describe('covers PROJ-17: MCP scope enforcement', () => {
       { name: 'create_issue', arguments: { projectId, title: 'blocked' } },
       headers,
     )
+
     expect(isMcpError(created)).toBe(true)
+
     assert('error' in created, 'Expected a JSON-RPC error')
+
     expect(created.error.code).toBe(-32_003)
     expect(created.error.message).toContain('write')
   })
@@ -214,6 +225,7 @@ describe('covers PROJ-17: MCP scope enforcement', () => {
       { name: 'create_issue', arguments: { projectId, title: 'made via mcp' } },
       authHeaders(token, slug),
     )
+
     expect(isMcpError(created)).toBe(false)
   })
 })
@@ -256,6 +268,7 @@ describe('covers PROJ-17: POST /auth/tokens', () => {
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     })
+
     expect(res.status).toBe(201)
     await expect(res.json()).resolves.toHaveProperty('token', expect.any(String))
   })
@@ -268,6 +281,7 @@ describe('covers PROJ-17: POST /auth/tokens', () => {
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     })
+
     expect(res.status).toBe(403)
   })
 
@@ -277,6 +291,7 @@ describe('covers PROJ-17: POST /auth/tokens', () => {
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     })
+
     expect(res.status).toBe(400)
   })
 })
@@ -299,12 +314,13 @@ describe('covers OAuth wire scope names (PROJ-655)', () => {
 
   test('fails closed on a scope it does not issue', () => {
     expect.hasAssertions()
+
     /*
      * Notably the bare internal names: they are NOT valid on the wire, so a
      * client that guesses them gets nothing rather than accidental read access.
      */
     Iterable.forEach(['read', 'write', '*', 'offline_access', 'projektor:admin', ''], (scope) => {
-      expect(capabilityForOAuthScope(scope)).toBeNull()
+      expect(capabilityForOAuthScope(scope)).toBeUndefined()
     })
   })
 })

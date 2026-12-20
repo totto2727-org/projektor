@@ -1,14 +1,13 @@
-import { String, Predicate } from 'effect'
-import type { Context } from 'hono'
-import { Hono } from 'hono'
-import { logger } from 'hono/logger'
-import { makeCoreClient, CorePublicError } from 'projektor/core-client'
+import { Effect, Option, Predicate, Result, Schema, String } from 'effect'
+import { HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
+import type { CorePublicError } from 'projektor/core-client'
 
 import { readBearerToken } from '#api/auth/bearer.ts'
-import { jsonBody } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
-import { bumpRateCounter } from '#api/middleware/rate-limit.ts'
-import { apiReply } from '#api/services/reply.ts'
+import { publicRoute, jsonResponse, payloadError } from '#api/http/route.ts'
+import type { RequestInput } from '#api/http/route.ts'
+import { bumpRateCounterEffect } from '#api/middleware/rate-limit.ts'
 import { ApiSubmittedFeedback } from '#contracts/api-public.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import {
@@ -22,40 +21,17 @@ import {
 } from '#contracts/http-status.ts'
 import { parseRateLimitSetting } from '#contracts/request-rate-limit.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
-import type { HonoEnv } from '#types'
-
-export const feedbackPublicRouter = new Hono<HonoEnv>()
-
-/*
- * PROJ-378: this router is mounted ahead of the global app.use("*", logger())
- * in worker.ts (see Step 6 below), so it needs its own logging or submit
- * requests go unlogged entirely.
- */
-feedbackPublicRouter.use('*', logger())
 
 /*
  * Anonymous end-user feedback preflight. We cannot know the source (no token on a
  * preflight), so reflect the requesting Origin; the POST response is what actually
  * enforces the per-source allow-list.
  */
-feedbackPublicRouter.options('/submit', (httpContext) => {
-  const origin = httpContext.req.header('Origin')
-  const headers: Record<string, string> = {
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-    'Access-Control-Max-Age': '86400',
-  }
-  if (Predicate.isNotNullish(origin) && String.isNonEmpty(origin)) {
-    headers['Access-Control-Allow-Origin'] = origin
-  }
-  // oxlint-disable-next-line unicorn/no-null -- Hono requires a null body for a bodyless 204 response.
-  return httpContext.body(null, HTTP_NO_CONTENT, headers)
-})
 
-const checkFeedbackRateLimit = async function checkFeedbackRateLimit(
-  httpContext: Context<HonoEnv>,
+const checkFeedbackRateLimit = Effect.fn('projektor.api.feedback.rateLimit')(function* (
+  httpContext: RequestInput,
   token: string,
-): Promise<Response | undefined> {
+) {
   /*
    * Dual-keyed rate limit (token hash + IP) — reject if either trips its bucket.
    * Dedicated PROJ-378 env vars, not RATE_LIMIT_API_MAX/RATE_LIMIT_AUTH_MAX: this
@@ -65,80 +41,93 @@ const checkFeedbackRateLimit = async function checkFeedbackRateLimit(
   const windowSecs = parseRateLimitSetting(httpContext.env.RATE_LIMIT_WINDOW_SECS ?? '60')
   const tokenLimit = parseRateLimitSetting(httpContext.env.RATE_LIMIT_FEEDBACK_MAX ?? '30')
   const ipLimit = parseRateLimitSetting(httpContext.env.RATE_LIMIT_FEEDBACK_IP_MAX ?? '100')
-  const ip = httpContext.req.header('CF-Connecting-IP') ?? '127.0.0.1'
-  const tokenHash = await sha256Hex(token)
+  const ip = httpContext.request.headers.get('CF-Connecting-IP') ?? '127.0.0.1'
+  const tokenHash = yield* sha256Hex(token)
   // PROJ-867: both counters in parallel; a limiter outage fails open rather than 500ing.
-  try {
-    const [tokenCount, ipCount] = await Promise.all([
-      bumpRateCounter(httpContext.env, `feedback:${tokenHash}`, windowSecs),
-      bumpRateCounter(httpContext.env, `feedback-ip:${ip}`, windowSecs),
-    ])
-    if (!(tokenCount > tokenLimit || ipCount > ipLimit)) {
-      return undefined
-    }
-  } catch (error) {
-    hostDiagnostics.error('feedback rate-limit counter unavailable, failing open', { err: globalThis.String(error) })
-    return undefined
+  const counts = yield* Effect.result(
+    Effect.all(
+      [
+        bumpRateCounterEffect(httpContext.env, `feedback:${tokenHash}`, windowSecs),
+        bumpRateCounterEffect(httpContext.env, `feedback-ip:${ip}`, windowSecs),
+      ],
+      { concurrency: 'unbounded' },
+    ),
+  )
+  if (Result.isFailure(counts)) {
+    hostDiagnostics.error('feedback rate-limit counter unavailable, failing open', {
+      err: globalThis.String(counts.failure),
+    })
+    return Option.none()
   }
-  return httpContext.json({ error: 'Too Many Requests' }, HTTP_TOO_MANY_REQUESTS)
-}
-
-const parseFeedbackBody = async function parseFeedbackBody(httpContext: Context<HonoEnv>): Promise<unknown> {
-  try {
-    return await jsonBody(httpContext)
-  } catch {
-    return {}
-  }
-}
+  const [tokenCount, ipCount] = counts.success
+  return tokenCount > tokenLimit || ipCount > ipLimit
+    ? Option.some(jsonResponse({ error: 'Too Many Requests' }, HTTP_TOO_MANY_REQUESTS))
+    : Option.none()
+})
 
 const submitFeedbackErrorResponse = function submitFeedbackErrorResponse(
-  httpContext: Context<HonoEnv>,
-  failure: unknown,
-): Response {
+  failure: CorePublicError,
+): HttpServerResponse.HttpServerResponse {
   /*
    * Endpoint-specific mapping: an unknown/revoked source is an invalid
    * credential (401), an inactive source is a paused resource (403), a bad
    * body is 400. (NotFound → 401 here, unlike every other endpoint.)
    */
-  if (failure instanceof CorePublicError) {
-    if (failure.kind === 'validation') {
-      return httpContext.json({ error: failure.details }, HTTP_BAD_REQUEST)
-    }
-    if (failure.status === HTTP_FORBIDDEN || failure.status === HTTP_NOT_FOUND) {
-      return httpContext.json(
-        { error: failure.message },
-        failure.status === HTTP_NOT_FOUND ? HTTP_UNAUTHORIZED : HTTP_FORBIDDEN,
-      )
-    }
-    return serviceErrToResponse(httpContext, failure)
+  if (failure.kind === 'validation') {
+    return jsonResponse({ error: failure.details }, HTTP_BAD_REQUEST)
   }
-  throw failure
+  if (failure.status === HTTP_FORBIDDEN || failure.status === HTTP_NOT_FOUND) {
+    return jsonResponse(
+      { error: failure.message },
+      failure.status === HTTP_NOT_FOUND ? HTTP_UNAUTHORIZED : HTTP_FORBIDDEN,
+    )
+  }
+  return serviceErrToResponse(failure)
 }
 
-feedbackPublicRouter.post('/submit', async (httpContext) => {
-  const token = readBearerToken(httpContext.req.header('Authorization'))
-  if (Predicate.isNullish(token)) {
-    return httpContext.json({ error: 'Unauthorized' }, HTTP_UNAUTHORIZED)
-  }
-  const origin = httpContext.req.raw.headers.get('Origin')
-
-  const rateLimited = await checkFeedbackRateLimit(httpContext, token)
-  if (rateLimited) {
-    return rateLimited
-  }
-
-  const rawBody = await parseFeedbackBody(httpContext)
-
-  try {
-    const { id, corsAllowOrigin } = await apiReply(
-      ApiSubmittedFeedback,
-      makeCoreClient(httpContext.env.CORE).apiSubmitFeedback(token, rawBody, origin),
-    )
-    if (Predicate.isNotNullish(corsAllowOrigin) && String.isNonEmpty(corsAllowOrigin)) {
-      httpContext.header('Access-Control-Allow-Origin', corsAllowOrigin)
+export const feedbackPublicRoutes = [
+  publicRoute('OPTIONS', '/api/feedback/submit', (httpContext) => {
+    const origin = httpContext.request.headers.get('Origin') ?? undefined
+    const headers: Record<string, string> = {
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      'Access-Control-Max-Age': '86400',
     }
-    return httpContext.json({ id }, HTTP_CREATED)
-  } catch (caughtError) {
-    return submitFeedbackErrorResponse(httpContext, caughtError)
-  }
-})
+    if (Predicate.isNotNullish(origin) && String.isNonEmpty(origin)) {
+      headers['Access-Control-Allow-Origin'] = origin
+    }
+    return HttpServerResponse.empty({ status: HTTP_NO_CONTENT, headers })
+  }),
+  publicRoute('POST', '/api/feedback/submit', (httpContext) =>
+    Effect.gen(function* () {
+      const token = readBearerToken(httpContext.request.headers.get('Authorization') ?? undefined)
+      if (Predicate.isNullish(token)) {
+        return jsonResponse({ error: 'Unauthorized' }, HTTP_UNAUTHORIZED)
+      }
+      const origin = httpContext.request.headers.get('Origin') ?? undefined
+
+      const rateLimited = yield* checkFeedbackRateLimit(httpContext, token)
+      if (Option.isSome(rateLimited)) {
+        return rateLimited.value
+      }
+
+      const rawBody = yield* HttpServerRequest.schemaBodyJson(Schema.JsonObject).pipe(Effect.mapError(payloadError))
+
+      return yield* decodeCoreReply(
+        ApiSubmittedFeedback,
+        makeCoreClient(httpContext.env.CORE).apiSubmitFeedback(token, rawBody, origin),
+      ).pipe(
+        Effect.match({
+          onFailure: submitFeedbackErrorResponse,
+          onSuccess: ({ id, corsAllowOrigin }) => {
+            const headers =
+              Predicate.isNotNullish(corsAllowOrigin) && String.isNonEmpty(corsAllowOrigin)
+                ? { 'Access-Control-Allow-Origin': corsAllowOrigin }
+                : undefined
+            return jsonResponse({ id }, HTTP_CREATED, headers)
+          },
+        }),
+      )
+    }),
+  ),
+]

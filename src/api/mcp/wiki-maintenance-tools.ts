@@ -1,13 +1,38 @@
+import { Effect, Schema } from 'effect'
+
 import * as wikiService from '#api/services/wiki.ts'
+import { EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import {
+  BackfillWikiLinksInputSchema,
+  ListBrokenWikiLinksInputSchema,
+  ListStaleWikiPagesInputSchema,
+  ListWikiTemplatesInputSchema,
+  WikiRevisionDiffInputSchema,
+  WikiTreeInputSchema,
+} from '#contracts/inputs/wiki.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import { toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
-import { INCLUDE_WORKSPACE_PAGES_PROPERTY } from './wiki-tool-fields.ts'
 
-const DEFAULT_WIKI_MAINTENANCE_LIMIT = 50
-const DEFAULT_WIKI_MAINTENANCE_OFFSET = 0
+const BacklinksSlugInput = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug to find backlinks for' }),
+})
+const WikiSlugInput = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug' }),
+})
+const WikiRevisionInput = Schema.Struct({
+  slug: EntityIdSchema,
+  revisionId: EntityIdSchema,
+})
+const WikiRevisionDiffMcpInput = Schema.Struct({
+  slug: EntityIdSchema,
+  revisionId: EntityIdSchema,
+  against: WikiRevisionDiffInputSchema.fields.against,
+})
+
+const decodeWikiSlug = Schema.decodeUnknownResult(WikiSlugInput)
+const decodeWikiRevision = Schema.decodeUnknownResult(WikiRevisionInput)
 
 export const wikiMaintenanceTools: MCPTool[] = [
   {
@@ -15,13 +40,12 @@ export const wikiMaintenanceTools: MCPTool[] = [
     description:
       'Get the wiki page hierarchy as a nested tree, optionally filtered by project. Returns ' +
       '`{items}` — the root nodes (see /projektor/agents/response-conventions/).',
-    async handler(input, ctx) {
-      return toPage(await wikiService.getWikiTree(ctx, input))
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        return toPage(yield* wikiService.getWikiTree(ctx, input))
+      })
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty('string', 'Filter to pages belonging to this project ID'),
-      includeWorkspacePages: INCLUDE_WORKSPACE_PAGES_PROPERTY,
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiTreeInputSchema).schema,
     name: 'wiki_tree',
   },
   {
@@ -30,14 +54,13 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'List pages that link to the given page via a resolved [[wikilink]] or same-workspace ' +
       'URL (id-backed, so renames never break a backlink). Each result includes a snippet of ' +
       "the citing text when it can still be located in the source page's current content.",
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiService.getWikiBacklinks(ctx, slug)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiService.getWikiBacklinks(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], {
-      slug: describedInputProperty('string', 'Page ID or slug to find backlinks for'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(BacklinksSlugInput).schema,
     name: 'get_backlinks',
   },
   {
@@ -48,12 +71,10 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'A broken link auto-resolves when a page matching its title/slug is created, ' +
       'renamed to match it, or restored from the trash (PROJ-814); backfill_wiki_links ' +
       '(or re-saving the linking page) also still re-resolves it.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.listBrokenWikiLinks(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty('string', 'Restrict to links from pages in this project'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListBrokenWikiLinksInputSchema).schema,
     name: 'list_broken_wiki_links',
   },
   {
@@ -62,47 +83,36 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'Idempotent, safe-to-re-run recompute of the wiki_links graph for pages in the ' +
       'workspace, one page-budget-sized chunk per call (default 200, max 500) so it can run ' +
       'incrementally and resume after a timeout. Skips trashed pages. Pass back `nextCursor` ' +
-      'as `cursor` to continue; call repeatedly until `nextCursor` is null. `updatedSince` ' +
+      'as `cursor` to continue; call repeatedly until `nextCursor` is absent. `updatedSince` ' +
       '(unix seconds) limits the scope to pages touched at/after that time. Owner/admin only.',
-    async handler(input, ctx) {
-      const result = await wikiService.backfillWikiLinks(ctx, input)
-      return result
+    handler(input, ctx) {
+      return wikiService.backfillWikiLinks(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      cursor: {
-        type: 'object',
-        description: "Resume point from a previous call's nextCursor",
-        required: ['updatedAt', 'id'],
-        properties: { updatedAt: { type: 'number' }, id: { type: 'string' } },
-      },
-      pageBudget: describedInputProperty('number', 'Max pages to process in this call (1-500, default 200)'),
-      updatedSince: describedInputProperty('number', 'Only process pages updated at/after this unix-seconds timestamp'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(BackfillWikiLinksInputSchema).schema,
     name: 'backfill_wiki_links',
   },
   {
     annotations: READ,
     description: 'List revision history for a wiki page',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiService.listWikiRevisions(ctx, slug)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiService.listWikiRevisions(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], { slug: { type: 'string' } }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiSlugInput).schema,
     name: 'list_wiki_revisions',
   },
   {
     annotations: READ,
     description: 'Get the content of a specific wiki revision by its ID',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug and revisionId strings; direct calls still forward both values.
-      const { slug, revisionId } = input as { slug: string; revisionId: string }
-      return wikiService.getWikiRevision(ctx, slug, revisionId)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug, revisionId } = yield* decodeEffectWith(decodeWikiRevision, input)
+        return yield* wikiService.getWikiRevision(ctx, slug, revisionId)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug', 'revisionId'], {
-      slug: { type: 'string' },
-      revisionId: { type: 'string' },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiRevisionInput).schema,
     name: 'get_wiki_revision',
   },
   {
@@ -113,20 +123,13 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'string "current" (default when omitted). Same unified diff format as ' +
       "update_wiki_page/patch_wiki_page's conflict responses (--- base / +++ current, " +
       '@@ hunk headers).',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug and revisionId; direct calls and optional against are forwarded unchanged.
-      const { slug, revisionId, against } = input as {
-        slug: string
-        revisionId: string
-        against?: string
-      }
-      return wikiService.getWikiRevisionDiff(ctx, slug, revisionId, { against })
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug, revisionId } = yield* decodeEffectWith(decodeWikiRevision, input)
+        return yield* wikiService.getWikiRevisionDiff(ctx, slug, revisionId, { against: input.against })
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug', 'revisionId'], {
-      slug: { type: 'string' },
-      revisionId: { type: 'string' },
-      against: describedInputProperty('string', 'Another revision id, or "current" (default)'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiRevisionDiffMcpInput).schema,
     name: 'get_wiki_revision_diff',
   },
   {
@@ -137,14 +140,13 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'frontmatter block (creating one if it had none) and records a revision, same as any ' +
       'other content edit — including its conflict check, so a concurrent edit racing the ' +
       'stamp is rejected rather than reverted. Not allowed for viewers.',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiService.verifyWikiPage(ctx, slug)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiService.verifyWikiPage(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], {
-      slug: describedInputProperty('string', 'Page ID or slug'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiSlugInput).schema,
     name: 'verify_wiki_page',
   },
   {
@@ -154,15 +156,10 @@ export const wikiMaintenanceTools: MCPTool[] = [
       '(verify_interval elapsed since verified_at), unverified (verify_interval declared but ' +
       'never verified), or explicitly status: stale|deprecated. Same rule search_wiki uses to ' +
       'demote results (R7).',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.listStaleWikiPages(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty('string', 'Restrict to pages belonging to this project ID'),
-      limit: { type: 'number', default: DEFAULT_WIKI_MAINTENANCE_LIMIT },
-      offset: { type: 'number', default: DEFAULT_WIKI_MAINTENANCE_OFFSET },
-      includeWorkspacePages: INCLUDE_WORKSPACE_PAGES_PROPERTY,
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListStaleWikiPagesInputSchema).schema,
     name: 'list_stale_pages',
   },
   {
@@ -173,12 +170,10 @@ export const wikiMaintenanceTools: MCPTool[] = [
       "workspace-global (living under a workspace 'Templates' page) but a project-scoped " +
       'template is allowed and follows the same project-visibility rule as any other ' +
       'project-scoped page.',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.listWikiTemplates(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty('string', 'Restrict to templates belonging to this project ID'),
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListWikiTemplatesInputSchema).schema,
     name: 'list_wiki_templates',
   },
 ]

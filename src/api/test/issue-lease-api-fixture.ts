@@ -41,7 +41,7 @@ export const release = async function release(
   agentId?: string,
 ): Promise<Response> {
   return fetchNativeApi(`http://localhost/api/issues/${issueId}/release`, {
-    body: JSON.stringify(Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId) ? { agentId } : {}),
+    body: Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId) ? JSON.stringify({ agentId }) : undefined,
     headers: authHeaders(token, slug),
     method: 'POST',
   })

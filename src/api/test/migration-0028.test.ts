@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0028 from '#migrations/0028_downgrade_viewer_grants.sql?raw'
@@ -92,34 +92,42 @@ describe('0028 viewer-preserving migration', () => {
     const grants = await env.DB.prepare('SELECT role FROM group_project_grants WHERE group_id = ?')
       .bind(ctx.viewersGroupId)
       .all<{ role: string }>()
+
     expect(grants.results).toHaveLength(2)
     expect(grants.results.every((result) => result.role === 'viewer')).toBe(true)
   })
 
   test('moves the viewer out of the member group into the read-only group', async () => {
     const { ctx } = await seedTestData()
+
     await expect(memberCount(ctx.viewersGroupId, ctx.viewer.id)).resolves.toBe(1)
     await expect(memberCount(ctx.memberGroupId, ctx.viewer.id)).resolves.toBe(0)
   })
 
   test('leaves the member untouched (member group, member grant)', async () => {
     const { ctx } = await seedTestData()
+
     await expect(memberCount(ctx.memberGroupId, ctx.member.id)).resolves.toBe(1)
     await expect(memberCount(ctx.viewersGroupId, ctx.member.id)).resolves.toBe(0)
+
     const memberGrants = await env.DB.prepare('SELECT DISTINCT role FROM group_project_grants WHERE group_id = ?')
       .bind(ctx.memberGroupId)
       .all<{ role: string }>()
+
     expect(memberGrants.results.map((result) => result.role)).toStrictEqual(['member'])
   })
 
   test('is idempotent — re-running changes nothing', async () => {
     const { ctx } = await seedTestData()
     await runMigration0028()
+
     await expect(memberCount(ctx.viewersGroupId, ctx.viewer.id)).resolves.toBe(1)
     await expect(memberCount(ctx.memberGroupId, ctx.viewer.id)).resolves.toBe(0)
+
     const grants = await env.DB.prepare('SELECT COUNT(*) AS n FROM group_project_grants WHERE group_id = ?')
       .bind(ctx.viewersGroupId)
       .first<{ n: number }>()
+
     expect(grants?.n).toBe(2)
   })
 
@@ -149,6 +157,7 @@ describe('0028 viewer-preserving migration', () => {
     const vg = await env.DB.prepare('SELECT COUNT(*) AS n FROM user_groups WHERE id = ?')
       .bind(`grp-allproj-viewers-${ws.id}`)
       .first<{ n: number }>()
+
     expect(vg?.n).toBe(0)
   })
 })

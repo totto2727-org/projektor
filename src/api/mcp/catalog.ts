@@ -29,7 +29,7 @@ import { workspacesTools } from './workspaces.ts'
 /**
  * A domain-facing grouping of the MCP tool registry.
  *
- * The runtime registry lives in routes/mcp.ts. The source-parity tests keep
+ * The runtime registry lives in core-tools.ts. The source-parity tests keep
  * this catalog in the same order with the same tools as runtime dispatch.
  */
 export interface ToolDomain {

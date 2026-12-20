@@ -16,7 +16,10 @@ export const deployment = {
   },
   frontend: {
     name: 'projektor-frontend',
-    main: './workers/frontend.ts',
+    main: './src/web/worker.ts',
+    documentEntry: '/src/web/effect-ui/entry.server.ts',
+    viteEnvironment: 'worker',
+    clientDirectory: 'dist/client',
     hostname: 'projektor.totto2727.dev',
     origin: 'https://projektor.totto2727.dev',
     compatibility: { date: '2026-09-01', flags: ['nodejs_compat'] },
@@ -38,3 +41,11 @@ export const deployment = {
     domain: 'projektor.totto2727.dev',
   },
 }
+
+/** SSR owns HTML routing, including paths that are present in the Vite client build. */
+export const frontendAssets = {
+  directory: deployment.frontend.clientDirectory,
+  htmlHandling: 'none',
+  notFoundHandling: 'none',
+  runWorkerFirst: true,
+} as const

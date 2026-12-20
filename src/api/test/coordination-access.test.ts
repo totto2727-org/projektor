@@ -1,16 +1,13 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedGroupGrant, seedIssue, seedProject, seedWorkspaceRoles } from './helpers.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { RecordItemsResponse, parseNativeMcpText, RpcTextResponse, readNativeJson } from './response-json.ts'
-
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 /*
  * PROJ-316: the fleet-coordination list surfaces (issue-leases, file-claims,
@@ -40,16 +37,10 @@ const mcpList = async function mcpList(
   token: string,
   workspace: { id: string; slug: string },
 ): Promise<ListResult> {
-  const res = await fetchNativeApi(`http://localhost/mcp/${workspace.id}`, {
-    body: JSON.stringify({
-      id: 1,
-      jsonrpc: '2.0',
-      method: 'tools/call',
-      params: { name: tool, arguments: {} },
-    }),
-    headers: authHeaders(token, workspace.slug),
-    method: 'POST',
-  })
+  const res = await fetchNativeApi(
+    `http://localhost/mcp/${workspace.id}`,
+    nativeMcpRequest('tools/call', { name: tool }, authHeaders(token, workspace.slug)),
+  )
   const body = await readNativeJson(res, RpcTextResponse)
   return parseNativeMcpText(body.result.content[0].text, RecordItemsResponse)
 }
@@ -112,14 +103,17 @@ describe('covers PROJ-316 coordination data respects project visibility', () => 
     const { issueA, issueB, ws } = await seedTestData()
     const { token } = ws.owner
     const leases = await mcpList('list_issue_leases', token, ws.workspace)
+
     expect(leases.items.map((item) => item.issueId).toSorted(lexicalCompare)).toStrictEqual(
       [issueA, issueB].toSorted(lexicalCompare),
     )
 
     const claims = await mcpList('list_file_claims', token, ws.workspace)
+
     expect(claims.items.map((item) => item.path).toSorted(lexicalCompare)).toStrictEqual(['a/only.ts', 'b/secret.ts'])
 
     const agents = await mcpList('list_active_agents', token, ws.workspace)
+
     expect(agents.items.map((item) => item.name).toSorted(lexicalCompare)).toStrictEqual([
       'agent-A',
       'agent-B',
@@ -131,9 +125,11 @@ describe('covers PROJ-316 coordination data respects project visibility', () => 
     const { issueA, ws } = await seedTestData()
     const { token } = ws.member
     const leases = await mcpList('list_issue_leases', token, ws.workspace)
+
     expect(leases.items.map((item) => item.issueId)).toStrictEqual([issueA])
 
     const claims = await mcpList('list_file_claims', token, ws.workspace)
+
     expect(claims.items.map((item) => item.path)).toStrictEqual(['a/only.ts'])
   })
 
@@ -141,6 +137,7 @@ describe('covers PROJ-316 coordination data respects project visibility', () => 
     const { ws } = await seedTestData()
     const agents = await mcpList('list_active_agents', ws.member.token, ws.workspace)
     const names = agents.items.map((item) => item.name).toSorted(lexicalCompare)
+
     expect(names).toStrictEqual(['agent-A', 'floating'])
     expect(names).not.toContain('agent-B')
   })
@@ -150,10 +147,15 @@ describe('covers PROJ-316 coordination data respects project visibility', () => 
     // Viewer has no group grant
     const { token } = ws.viewer
     const leases = await mcpList('list_issue_leases', token, ws.workspace)
+
     expect(leases.items).toHaveLength(0)
+
     const claims = await mcpList('list_file_claims', token, ws.workspace)
+
     expect(claims.items).toHaveLength(0)
+
     const agents = await mcpList('list_active_agents', token, ws.workspace)
+
     // Only the issue-less floating agent leaks nothing about a hidden project
     expect(agents.items.map((item) => item.name)).toStrictEqual(['floating'])
   })

@@ -1,10 +1,11 @@
 import { Schema } from 'effect'
 
 import { structInOrder } from './ordered-schema.ts'
+import { WorkspaceBrandOverridesSchema } from './workspace-brand.ts'
 
 const StringSchema = Schema.String
-const NS = Schema.NullOr(StringSchema)
-export const ApiConsentWorkspace = Schema.NullOr(
+const OptionalSharedText = Schema.optionalKey(StringSchema)
+export const ApiConsentWorkspace = Schema.Option(
   structInOrder([
     ['id', StringSchema],
     ['name', StringSchema],
@@ -14,34 +15,24 @@ export const ApiConsentWorkspace = Schema.NullOr(
 )
 export const ApiSubmittedFeedback = structInOrder([
   ['id', StringSchema],
-  ['corsAllowOrigin', NS],
+  ['corsAllowOrigin', Schema.optionalKey(StringSchema)],
 ])
 export const ApiSharedIssue = structInOrder([
   ['title', StringSchema],
-  ['body', NS],
+  ['body', OptionalSharedText],
   ['priority', StringSchema],
-  ['status_name', NS],
-  ['status_category', NS],
-  ['project_key', NS],
-  ['project_name', NS],
-  ['assignee_name', NS],
+  ['status_name', OptionalSharedText],
+  ['status_category', OptionalSharedText],
+  ['project_key', OptionalSharedText],
+  ['project_name', OptionalSharedText],
+  ['assignee_name', OptionalSharedText],
   ['created_at', Schema.Number],
   ['expires_at', Schema.Number],
   [
     'customFields',
     Schema.Array(Schema.Struct({ key: StringSchema, label: StringSchema, type: StringSchema, value: StringSchema })),
   ],
-  [
-    'brand',
-    structInOrder([
-      ['displayName', NS],
-      ['accent', NS],
-      ['onAccent', NS],
-      ['fontFamily', NS],
-      ['fontUrl', NS],
-      ['logoUrl', NS],
-    ]),
-  ],
+  ['brand', WorkspaceBrandOverridesSchema],
 ])
 export const ApiRealtimeSnapshot = structInOrder([
   ['userId', StringSchema],

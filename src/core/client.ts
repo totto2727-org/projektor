@@ -1,4 +1,4 @@
-import { makeRpcStub, WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
+import { makeRpcStub, WorkerEnvironment } from '@alchemy.run/cloudflare/Workers'
 import { Cause, Console, Effect, Result, Schema } from 'effect'
 
 import { HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'

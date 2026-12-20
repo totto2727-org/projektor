@@ -1,22 +1,23 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { and, eq } from 'drizzle-orm'
 import type { Types } from 'effect'
-import { Crypto, Array, Predicate, Effect, Iterable, Option } from 'effect'
-import { z } from 'zod'
+import { Effect, Iterable, Option, Predicate, Schema } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
-import { BooleanQueryParam, IdSchema } from '#contracts/inputs/common.ts'
-import { CreateProjectSchema, UpdateProjectSchema } from '#contracts/inputs/projects.ts'
+import { decodeEffectWith, decodeEntityId } from '#contracts/inputs/common.ts'
+import { CreateProjectSchema, ListProjectsOptionsSchema, UpdateProjectSchema } from '#contracts/inputs/projects.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { SQL_NULL, buildUpdateSet, d1Commands, sqlNullable } from '#db/reylo.ts'
 import * as data from '#services'
-import type { Project, ProjectSummary } from '#services/projects.ts'
+import type { Project as ProjectRow, ProjectSummary as ProjectSummaryRow } from '#services/projects.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
-import { recordActivity } from './activity.ts'
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
+import { insertActivity } from './activity.ts'
+import { ConflictError, ForbiddenError, NotFoundError } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
+import findProjectIdBySlugQuery from './sql/find-project-id-by-slug.sql'
+import findProjectInWorkspaceQuery from './sql/find-project-in-workspace.sql'
+import insertProjectQuery from './sql/insert-project.sql'
 import type { ServiceCtx } from './types.ts'
 import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
 
@@ -27,48 +28,82 @@ interface ProjectIdentity {
   slug: string
 }
 type CreatedProject = Types.Simplify<ProjectIdentity>
+type Project = Omit<ProjectRow, 'description' | 'agentWipLimit' | 'slug' | 'archivedAt'> & {
+  description?: string
+  agentWipLimit?: number
+  slug?: string
+  archivedAt?: number
+}
+type ProjectSummary = Omit<ProjectSummaryRow, 'description' | 'slug' | 'archived_at'> & {
+  description?: string
+  slug?: string
+  archived_at?: number
+}
+
+const readProject = function readProject({
+  description,
+  agentWipLimit,
+  slug,
+  archivedAt,
+  ...row
+}: ProjectRow): Project {
+  return {
+    ...row,
+    ...(Predicate.isNullish(description) ? undefined : { description }),
+    ...(Predicate.isNullish(agentWipLimit) ? undefined : { agentWipLimit }),
+    ...(Predicate.isNullish(slug) ? undefined : { slug }),
+    ...(Predicate.isNullish(archivedAt) ? undefined : { archivedAt }),
+  }
+}
 
 const projectsCache = createWorkspaceCatalogCache('projects', data.listProjects)
 const invalidateProjectsCache = projectsCache.invalidate
 
-const ListProjectsOptionsSchema = z.object({ includeArchived: BooleanQueryParam.optional() })
+const ListProjectsRequest = Schema.UndefinedOr(ListProjectsOptionsSchema)
+const decodeListProjects = Schema.decodeUnknownResult(ListProjectsRequest)
+const decodeCreateProject = Schema.decodeUnknownResult(CreateProjectSchema)
+const decodeUpdateProject = Schema.decodeUnknownResult(UpdateProjectSchema)
 
 const listCachedActiveProjects = projectsCache.list
 
-const projectUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+const projectUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4())
 
 export const listProjects = Effect.fn('listProjects')(function* (
   ctx: ServiceCtx,
-  opts: unknown = {},
+  opts?: unknown,
 ): Effect.fn.Return<Project[], unknown> {
-  const parsed = ListProjectsOptionsSchema.safeParse(opts)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(parsed.error)))
-  }
+  const parsed = yield* decodeEffectWith(decodeListProjects, opts)
   // PROJ-311: owner/admin share the cached workspace list; others get an uncached per-user set.
-  const visible = visibleProjectPredicate(ctx, schema.projects.id)
-  const includeArchived = parsed.data.includeArchived ?? false
-  if (!visible && !includeArchived) {
-    return yield* Effect.promise(async () => listCachedActiveProjects(ctx))
-  }
-
+  const visible = visibleProjectPredicate(ctx, 'projects.id')
+  const includeArchived = parsed?.includeArchived ?? false
   const options = visible ? { includeArchived, visibility: visible } : { includeArchived }
-  return yield* data.listProjects(ctx.db, ctx.workspaceId, options)
+  const rows =
+    !visible && !includeArchived
+      ? yield* listCachedActiveProjects(ctx)
+      : yield* data.listProjects(ctx.db, ctx.workspaceId, options)
+  return rows.map((row) => readProject(row))
 })
-
-export type { ProjectSummary } from '#services/projects.ts'
 
 export const listProjectsAcrossWorkspaces = Effect.fn('listProjectsAcrossWorkspaces')(function* (
   userId: string,
   db: D1Database,
   includeArchived?: boolean,
 ): Effect.fn.Return<ProjectSummary[], unknown> {
-  /*
-   * PROJ-311: The shared application policy supplies visibility. The generic query
-   * still evaluates it within the user's workspace memberships.
-   */
   const visibility = data.projectSummaryVisibility(userId)
-  return yield* data.listProjectSummaries(db, userId, { visibility, includeArchived: includeArchived ?? false })
+  const rows = yield* data.listProjectSummaries(db, userId, { visibility, includeArchived: includeArchived ?? false })
+  return rows.map(({ description, slug, archived_at, ...row }) => {
+    const project: ProjectSummary = row
+    if (Predicate.isNotNullish(description)) {
+      project.description = description
+    }
+    if (Predicate.isNotNullish(slug)) {
+      project.slug = slug
+    }
+    if (Predicate.isNotNullish(archived_at)) {
+      project.archived_at = archived_at
+    }
+    return project
+  })
 })
 
 const PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9]*$/u
@@ -88,37 +123,17 @@ export const resolveProjectKey = Effect.fn('resolveProjectKey')(function* (
   return row.id
 })
 
-export const resolveProjectIdParam = async function resolveProjectIdParam(
-  ctx: ServiceCtx,
-  param: string,
-): Promise<string> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Issue creation awaits project-key resolution before building its write.
-  return Effect.runPromise(resolveProjectKey(ctx, param))
-}
-
 export const resolveVisibleProject = Effect.fn('resolveVisibleProject')(function* (ctx: ServiceCtx, param: string) {
   if (!PROJECT_KEY_PATTERN.test(param)) {
     return param
   }
 
   const row = yield* data.findProjectIdByKey(ctx.db, ctx.workspaceId, param)
-  if (
-    !row ||
-    (!isWorkspaceAdmin(ctx.role) &&
-      Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, row.id))))
-  ) {
+  if (!row || (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(yield* effectiveProjectRole(ctx, row.id)))) {
     return yield* projectUuid
   }
   return row.id
 })
-
-export const resolveVisibleProjectIdParam = async function resolveVisibleProjectIdParam(
-  ctx: ServiceCtx,
-  param: string,
-): Promise<string> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise commands need the authorized project ID before their work can proceed.
-  return Effect.runPromise(resolveVisibleProject(ctx, param))
-}
 
 export const getProject = Effect.fn('getProject')(function* (
   ctx: ServiceCtx,
@@ -129,20 +144,12 @@ export const getProject = Effect.fn('getProject')(function* (
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  // PROJ-311: default-deny — a non-admin without a grant 404s (existence hidden).
-  if (
-    !isWorkspaceAdmin(ctx.role) &&
-    Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, id)))
-  ) {
+  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(yield* effectiveProjectRole(ctx, id))) {
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
-  return project
+  return readProject(project)
 })
 
-/*
- * PROJ-376: pretty project URLs (/projects/view/<slug>) resolve here instead of
- * the UUID route. Same visibility rules as getProject.
- */
 export const getProjectBySlug = Effect.fn('getProjectBySlug')(function* (
   ctx: ServiceCtx,
   slug: string,
@@ -152,13 +159,10 @@ export const getProjectBySlug = Effect.fn('getProjectBySlug')(function* (
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  if (
-    !isWorkspaceAdmin(ctx.role) &&
-    Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, project.id)))
-  ) {
+  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(yield* effectiveProjectRole(ctx, project.id))) {
     return yield* Effect.fail(new NotFoundError('Project not found'))
   }
-  return project
+  return readProject(project)
 })
 
 const slugify = function slugify(name: string): string {
@@ -171,82 +175,55 @@ const slugify = function slugify(name: string): string {
   )
 }
 
-/*
- * Generates a workspace-unique slug from the project name, appending -2, -3, ...
- * on collision. Bounded query count: at most one SELECT per candidate tried.
- */
 const generateUniqueSlug = Effect.fn('generateUniqueSlug')(function* (
-  orm: ReturnType<typeof drizzle>,
+  db: D1Database,
   workspaceId: string,
   name: string,
 ) {
+  const commands = d1Commands(db)
   const base = slugify(name)
   const firstAttempt = 1
   const candidates = Iterable.map(Iterable.range(firstAttempt), (attempt) =>
     attempt === firstAttempt ? base : `${base}-${attempt}`,
   )
   const free = yield* Effect.findFirst(candidates, (candidate) =>
-    Effect.promise(async () => {
-      const existing = await orm
-        .select({ id: schema.projects.id })
-        .from(schema.projects)
-        .where(and(eq(schema.projects.workspaceId, workspaceId), eq(schema.projects.slug, candidate)))
-        .get()
-      return !existing
-    }),
+    commands.run(findProjectIdBySlugQuery, { slug: candidate, workspaceId }).pipe(Effect.map(Predicate.isNullish)),
   )
-  // The unbounded candidate sequence ends only when a query finds a free slug.
   return Option.getOrThrow(free)
 })
 
 export const createProject = Effect.fn('createProject')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<CreatedProject, unknown> {
+): Effect.fn.Return<CreatedProject, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     return yield* Effect.fail(new ForbiddenError())
   }
 
-  const parsed = CreateProjectSchema.safeParse(input)
-  if (!parsed.success) {
-    return yield* Effect.fail(new ValidationError(z.flattenError(parsed.error)))
-  }
+  const { name, key, description, agentWipLimit } = yield* decodeEffectWith(decodeCreateProject, input)
 
-  const { name, key, description, agentWipLimit } = parsed.data
-
-  const orm = drizzle(ctx.db, { schema })
-  const existing = yield* Effect.promise(async () =>
-    orm
-      .select({ id: schema.projects.id })
-      .from(schema.projects)
-      .where(and(eq(schema.projects.workspaceId, ctx.workspaceId), eq(schema.projects.key, key)))
-      .get(),
-  )
+  const existing = yield* data.findProjectIdByKey(ctx.db, ctx.workspaceId, key)
   if (existing) {
     return yield* Effect.fail(new ConflictError(`Project key ${key} already exists`))
   }
 
   const id = yield* projectUuid
   const now = currentEpochSeconds()
-  const slug = yield* generateUniqueSlug(orm, ctx.workspaceId, name)
+  const slug = yield* generateUniqueSlug(ctx.db, ctx.workspaceId, name)
 
-  yield* Effect.promise(async () =>
-    orm.insert(schema.projects).values(
-      fieldsInOrder([
-        ['id', id],
-        ['workspaceId', ctx.workspaceId],
-        ['name', name],
-        ['key', key],
-        ['slug', slug],
-        ['description', description],
-        ['agentWipLimit', agentWipLimit],
-        ['createdAt', now],
-        ['updatedAt', now],
-      ]),
-    ),
-  )
+  yield* d1Commands(ctx.db).run(insertProjectQuery, {
+    agentWipLimit: sqlNullable(agentWipLimit),
+    createdAt: now,
+    description: sqlNullable(description),
+    id,
+    key,
+    name,
+    slug,
+    updatedAt: now,
+    workspaceId: ctx.workspaceId,
+  })
 
-  yield* Effect.promise(async () => recordActivity(ctx, { action: 'created', entityId: id, entityType: 'project' }))
+  yield* insertActivity(ctx, { action: 'created', entityId: id, entityType: 'project' })
   yield* Effect.promise(async () => invalidateProjectsCache(ctx))
   return fieldsInOrder([
     ['id', id],
@@ -256,85 +233,56 @@ export const createProject = Effect.fn('createProject')(function* (
   ])
 }, Effect.uninterruptible)
 
-const projectChanges = function projectChanges(
-  input: z.infer<typeof UpdateProjectSchema>,
-  now: number,
-): Record<string, unknown> {
-  const changes: Record<string, unknown> = {}
-  if (Predicate.isNotNullish(input.name)) {
-    changes.name = input.name
-  }
-  if (Predicate.isNotNullish(input.key)) {
-    changes.key = input.key
-  }
-  if (Predicate.isNotNullish(input.description)) {
-    changes.description = input.description
-  }
-  const agentWipLimit = Option.fromUndefinedOr(input.agentWipLimit)
-  if (Option.isSome(agentWipLimit)) {
-    changes.agentWipLimit = agentWipLimit.value
-  }
-  if (Predicate.isNotNullish(input.archived)) {
-    // oxlint-disable-next-line unicorn/no-null -- Unarchiving clears the stored archive timestamp.
-    changes.archivedAt = input.archived ? now : null
-  }
-
-  if (Array.isArrayEmpty(Object.keys(changes))) {
-    throw new ValidationError(validationIssues(['Nothing to update'], {}))
-  }
-
-  return changes
-}
-
-export const updateProject = async function updateProject(
+export const updateProject = Effect.fn('updateProject')(function* (
   ctx: ServiceCtx,
   id: string,
   input: unknown,
-): Promise<{ ok: boolean }> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
 
-  const parsed = UpdateProjectSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(z.flattenError(parsed.error))
-  }
-
+  const parsed = yield* decodeEffectWith(decodeUpdateProject, input)
+  const { archived, clear, key, name, description, agentWipLimit } = parsed
   const now = currentEpochSeconds()
+  const archivedAt = archived === true ? now : undefined
 
-  const diff = projectChanges(parsed.data, now)
-
-  const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.projects.id })
-    .from(schema.projects)
-    .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId)))
-    .get()
+  const commands = d1Commands(ctx.db)
+  const existing = yield* commands.run(findProjectInWorkspaceQuery, {
+    projectId: id,
+    workspaceId: ctx.workspaceId,
+  })
   if (!existing) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  await orm
-    .update(schema.projects)
-    .set({ ...diff, updatedAt: now })
-    .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId)))
+  const setClause = buildUpdateSet([
+    ['key', key],
+    ['name', name],
+    ['description', description],
+    ['agent_wip_limit', Predicate.isNotNullish(clear) ? SQL_NULL : agentWipLimit],
+    ['archived_at', Predicate.isNullish(archived) ? undefined : (archivedAt ?? SQL_NULL)],
+    ['updated_at', now],
+  ])
+  if (setClause) {
+    yield* commands.runDynamic({
+      params: [...setClause.params, id, ctx.workspaceId],
+      sql: `UPDATE projects SET ${setClause.sql} WHERE id = ? AND workspace_id = ?`,
+    })
+  }
 
-  await recordActivity(ctx, { action: 'updated', diff, entityId: id, entityType: 'project' })
-  await invalidateProjectsCache(ctx)
+  const diff = Predicate.isNullish(archivedAt) ? parsed : { ...parsed, archivedAt }
+  yield* insertActivity(ctx, { action: 'updated', diff, entityId: id, entityType: 'project' })
+  yield* Effect.promise(async () => invalidateProjectsCache(ctx))
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
 // ?1 = project id, ?2 = workspace id in every statement below.
 const ISSUES_OF_PROJECT = 'SELECT id FROM issues WHERE project_id = ?1 AND workspace_id = ?2'
 const PAGES_OF_PROJECT = 'SELECT id FROM wiki_pages WHERE project_id = ?1 AND workspace_id = ?2'
 
-/*
- * PROJ-819: explicit cleanup for deleteProject, children before parents. Mirrors
- * deleteIssue's per-issue list (PROJ-922) and the wiki purge's per-page list.
- */
-const PROJECT_CLEANUP_SQL: Readonly<string[]> = [
-  // Issue dependents.
+const PROJECT_CLEANUP_SQL: string[] = [
   `DELETE FROM issues_fts WHERE workspace_id = ?2 AND issue_id IN (${ISSUES_OF_PROJECT})`,
   `DELETE FROM issue_comments WHERE issue_id IN (${ISSUES_OF_PROJECT})`,
   `DELETE FROM issue_links WHERE source_issue_id IN (${ISSUES_OF_PROJECT}) OR target_issue_id IN (${ISSUES_OF_PROJECT})`,
@@ -349,9 +297,7 @@ const PROJECT_CLEANUP_SQL: Readonly<string[]> = [
   `DELETE FROM attachments WHERE workspace_id = ?2 AND entity_type = 'issue' AND entity_id IN (${ISSUES_OF_PROJECT})`,
   `UPDATE agent_sessions SET issue_id = NULL WHERE workspace_id = ?2 AND issue_id IN (${ISSUES_OF_PROJECT})`,
   `UPDATE feedback SET linked_issue_id = NULL WHERE workspace_id = ?2 AND linked_issue_id IN (${ISSUES_OF_PROJECT})`,
-  // Issues in other projects parented under one of these.
   `UPDATE issues SET parent_id = NULL WHERE workspace_id = ?2 AND project_id <> ?1 AND parent_id IN (${ISSUES_OF_PROJECT})`,
-  // Wiki page dependents.
   `DELETE FROM wiki_fts WHERE rowid IN (SELECT search_rowid FROM wiki_pages WHERE project_id = ?1 AND workspace_id = ?2)`,
   `DELETE FROM wiki_revisions WHERE page_id IN (${PAGES_OF_PROJECT})`,
   `DELETE FROM wiki_draft_heads WHERE page_id IN (${PAGES_OF_PROJECT})`,
@@ -360,10 +306,6 @@ const PROJECT_CLEANUP_SQL: Readonly<string[]> = [
   `DELETE FROM wiki_notifications WHERE page_id IN (${PAGES_OF_PROJECT})`,
   `DELETE FROM wiki_redirects WHERE page_id IN (${PAGES_OF_PROJECT})`,
   `DELETE FROM wiki_links WHERE source_page_id IN (${PAGES_OF_PROJECT})`,
-  /*
-   * Links from other projects into this one: re-point to another live page they still
-   * match (outside this project), else unresolve — same rule as a wiki purge (PROJ-814).
-   */
   `UPDATE wiki_links SET target_page_id = (
 	   SELECT p.id FROM wiki_pages p
 	   WHERE p.workspace_id = ?2 AND p.deleted_at IS NULL AND (p.project_id IS NULL OR p.project_id <> ?1)
@@ -372,69 +314,57 @@ const PROJECT_CLEANUP_SQL: Readonly<string[]> = [
 	   ORDER BY p.created_at, p.id LIMIT 1)
 	 WHERE workspace_id = ?2 AND target_page_id IN (${PAGES_OF_PROJECT})`,
   `DELETE FROM attachments WHERE workspace_id = ?2 AND entity_type = 'wiki_page' AND entity_id IN (${PAGES_OF_PROJECT})`,
-  // Find wiki_ref attachments elsewhere pointing at this project's pages (the FK column).
   `DELETE FROM attachments WHERE workspace_id = ?2 AND linked_wiki_page_id IN (${PAGES_OF_PROJECT})`,
-  // Project-level rows.
   'DELETE FROM sprints WHERE project_id = ?1 AND workspace_id = ?2',
   'DELETE FROM group_project_grants WHERE project_id = ?1',
   'DELETE FROM feedback WHERE project_id = ?1 AND workspace_id = ?2',
   'DELETE FROM feedback_sources WHERE project_id = ?1 AND workspace_id = ?2',
   'DELETE FROM custom_field_definitions WHERE project_id = ?1 AND workspace_id = ?2',
-  // Then the parents.
   'DELETE FROM issues WHERE project_id = ?1 AND workspace_id = ?2',
   'DELETE FROM wiki_pages WHERE project_id = ?1 AND workspace_id = ?2',
   'DELETE FROM projects WHERE id = ?1 AND workspace_id = ?2',
 ]
 
-export const deleteProject = async function deleteProject(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
-  }
+export const deleteProject = Effect.fn('deleteProject')(function* (
+  ctx: ServiceCtx,
+  id: string,
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
+  yield* decodeEffectWith(decodeEntityId, id)
   if (ctx.role !== 'owner') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
 
-  const orm = drizzle(ctx.db, { schema })
-  const project = await orm
-    .select({ id: schema.projects.id })
-    .from(schema.projects)
-    .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId)))
-    .get()
+  const commands = d1Commands(ctx.db)
+  const project = yield* commands.run(findProjectInWorkspaceQuery, {
+    projectId: id,
+    workspaceId: ctx.workspaceId,
+  })
   if (!project) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  /*
-   * PROJ-819/918: D1 doesn't guarantee the FK cascades the schema declares (PROJ-407),
-   * and several references have no FK at all (FTS mirrors, R2 objects, other projects'
-   * links into this one). Clean everything up explicitly. Every statement is set-based
-   * (subqueries keyed on the project), so the statement and bound-parameter counts stay
-   * constant however large the project is; the whole thing is one atomic batch. R2
-   * objects are listed first and deleted only after the batch commits.
-   */
-  const queryResult = await ctx.db
-    .prepare(
-      `SELECT r2_key AS k FROM attachments
-				 WHERE workspace_id = ?2 AND kind = 'file' AND r2_key IS NOT NULL AND (
-				   (entity_type = 'issue' AND entity_id IN (${ISSUES_OF_PROJECT}))
-				   OR (entity_type = 'wiki_page' AND entity_id IN (${PAGES_OF_PROJECT})))`,
-    )
-    .bind(id, ctx.workspaceId)
-    .all<{ k: string }>()
-  const r2Keys = queryResult.results.map((result) => result.k)
+  const r2Rows = yield* commands.runDynamicAll<{ k: string }>({
+    params: [id, ctx.workspaceId],
+    sql: `SELECT r2_key AS k FROM attachments
+      WHERE workspace_id = ?2 AND kind = 'file' AND r2_key IS NOT NULL AND (
+        (entity_type = 'issue' AND entity_id IN (${ISSUES_OF_PROJECT}))
+        OR (entity_type = 'wiki_page' AND entity_id IN (${PAGES_OF_PROJECT})))`,
+  })
+  const r2Keys = r2Rows.map((result) => result.k)
 
-  await ctx.db.batch(
-    PROJECT_CLEANUP_SQL.map((sql) =>
-      sql.includes('?2') ? ctx.db.prepare(sql).bind(id, ctx.workspaceId) : ctx.db.prepare(sql).bind(id),
+  yield* commands.batch(
+    PROJECT_CLEANUP_SQL.map((query) =>
+      query.includes('?2') ? ctx.db.prepare(query).bind(id, ctx.workspaceId) : ctx.db.prepare(query).bind(id),
     ),
   )
 
-  await deleteR2Keys(ctx.r2, r2Keys, (error) => {
-    hostDiagnostics.error('deleteProject: R2 cleanup failed', { id, err: String(error) })
-  })
+  yield* Effect.promise(async () =>
+    deleteR2Keys(ctx.r2, r2Keys, (failure) => {
+      hostDiagnostics.error('deleteProject: R2 cleanup failed', { id, err: String(failure) })
+    }),
+  )
 
-  await recordActivity(ctx, { action: 'deleted', entityId: id, entityType: 'project' })
-  await invalidateProjectsCache(ctx)
+  yield* insertActivity(ctx, { action: 'deleted', entityId: id, entityType: 'project' })
+  yield* Effect.promise(async () => invalidateProjectsCache(ctx))
   return { ok: true }
-}
+}, Effect.uninterruptible)

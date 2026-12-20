@@ -1,12 +1,12 @@
-import { Hono } from 'hono'
-import type { Context, TypedResponse } from 'hono'
+import type { HttpServerResponse } from 'effect/http'
 
+import { publicRoute, pathParam, jsonResponse } from '#api/http/route.ts'
+import type { RequestInput } from '#api/http/route.ts'
 // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 import { AUTHORIZE_ENDPOINT, REGISTRATION_ENDPOINT, TOKEN_ENDPOINT } from '#api/oauth/provider.ts'
 import { OAUTH_SCOPES_SUPPORTED } from '#contracts/auth-scopes.ts'
 import { HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import type { HonoEnv } from '#types'
 
 /*
  * PROJ-655: the two public OAuth discovery documents, mounted under /.well-known.
@@ -20,8 +20,6 @@ import type { HonoEnv } from '#types'
  * release deploy because `/.well-known/*` is in `run_worker_first` (PROJ-650) — the
  * static-asset handler would otherwise answer with the SPA fallback.
  */
-
-export const oauthMetadataRouter = new Hono<HonoEnv>()
 
 /*
  * Claude caches discovery documents globally by URL for roughly 5 minutes, so a
@@ -42,8 +40,8 @@ const PUBLIC_HEADERS = {
   'Access-Control-Allow-Origin': '*',
 }
 
-const originOf = function originOf(httpContext: { req: { url: string } }): string {
-  return new URL(httpContext.req.url).origin
+const originOf = function originOf(httpContext: RequestInput): string {
+  return httpContext.url.origin
 }
 
 /*
@@ -62,80 +60,12 @@ const originOf = function originOf(httpContext: { req: { url: string } }): strin
  * from the request URL. An id that does not resolve fails later, at the MCP request
  * itself, behind authentication where it belongs.
  */
-oauthMetadataRouter.get('/oauth-protected-resource/mcp/:workspaceId', (httpContext) => {
-  const origin = originOf(httpContext)
-  /*
-   * Re-encode rather than interpolating the raw segment: this value lands in a URL
-   * that clients compare byte-for-byte against the one the user entered.
-   */
-  const workspaceId = encodeURIComponent(httpContext.req.param('workspaceId'))
-
-  return httpContext.json(
-    fieldsInOrder([
-      ['resource', `${origin}/mcp/${workspaceId}`],
-      ['authorization_servers', [origin]],
-      ['bearer_methods_supported', ['header']],
-      /*
-       * No `offline_access`: the MCP spec says a protected resource SHOULD NOT
-       * advertise it. Refresh-token support is advertised where it belongs, in
-       * the authorization server's `grant_types_supported` below.
-       */
-      ['scopes_supported', [...OAUTH_SCOPES_SUPPORTED]],
-    ]),
-    HTTP_OK,
-    PUBLIC_HEADERS,
-  )
-})
 
 /*
  * RFC 8414 authorization server metadata. `issuer` is the bare origin, which is what
  * makes this document's own location (/.well-known/oauth-authorization-server, no
  * path suffix) the correct one per RFC 8414 §3.
  */
-oauthMetadataRouter.get('/oauth-authorization-server', (httpContext) => {
-  const origin = originOf(httpContext)
-
-  return httpContext.json(
-    fieldsInOrder([
-      ['issuer', origin],
-      ['authorization_endpoint', `${origin}${AUTHORIZE_ENDPOINT}`],
-      ['token_endpoint', `${origin}${TOKEN_ENDPOINT}`],
-      // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
-      ['registration_endpoint', `${origin}${REGISTRATION_ENDPOINT}`],
-      /*
-       * Same URL as the token endpoint, not a separate /oauth/revoke: the
-       * provider answers RFC 7009 revocation on the token endpoint itself.
-       * Advertising a path nothing serves would send every revocation to the
-       * SPA fallback, which answers 200 — and a client reading that as success
-       * would report a token revoked that is still live.
-       */
-      ['revocation_endpoint', `${origin}${TOKEN_ENDPOINT}`],
-      ['response_types_supported', ['code']],
-      ['response_modes_supported', ['query']],
-      ['grant_types_supported', ['authorization_code', 'refresh_token']],
-      // OAuth 2.1: PKCE is mandatory and `plain` is not offered.
-      ['code_challenge_methods_supported', ['S256']],
-      /*
-       * The two CIMD gating flags. Claude selects Client ID Metadata Documents
-       * only when `client_id_metadata_document_supported` is true AND "none"
-       * appears in `token_endpoint_auth_methods_supported`. Missing either one
-       * and it silently falls back to hunting for a `registration_endpoint`.
-       */
-      ['token_endpoint_auth_methods_supported', ['none']],
-      ['client_id_metadata_document_supported', true],
-      ['revocation_endpoint_auth_methods_supported', ['none']],
-      /*
-       * RFC 9207. Advertised because PROJ-656 emits `iss` on authorization
-       * responses; a client may reject an `iss` it was not told to expect.
-       */
-      ['authorization_response_iss_parameter_supported', true],
-      ['scopes_supported', [...OAUTH_SCOPES_SUPPORTED]],
-      // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
-    ]),
-    HTTP_OK,
-    PUBLIC_HEADERS,
-  )
-})
 
 /*
  * Deliberately not served: the origin-level `/.well-known/oauth-protected-resource`.
@@ -158,15 +88,8 @@ oauthMetadataRouter.get('/oauth-authorization-server', (httpContext) => {
  * has an ASSETS binding — there, the catch-all already 404s. The regression test
  * asserts the *content type* rather than the status for exactly that reason.
  */
-const discoveryNotFound = (
-  httpContext: Context<HonoEnv>,
-): Response & TypedResponse<{ error: string }, typeof HTTP_NOT_FOUND, 'json'> =>
-  httpContext.json({ error: 'Not Found' }, HTTP_NOT_FOUND)
-
-oauthMetadataRouter.all('/oauth-protected-resource', discoveryNotFound)
-oauthMetadataRouter.all('/oauth-protected-resource/*', discoveryNotFound)
-oauthMetadataRouter.all('/oauth-authorization-server', discoveryNotFound)
-oauthMetadataRouter.all('/oauth-authorization-server/*', discoveryNotFound)
+const discoveryNotFound = (): HttpServerResponse.HttpServerResponse =>
+  jsonResponse({ error: 'Not Found' }, HTTP_NOT_FOUND)
 
 /*
  * PROJ-660, found on a real deployment rather than in a test: the MCP spec lets a
@@ -176,5 +99,77 @@ oauthMetadataRouter.all('/oauth-authorization-server/*', discoveryNotFound)
  * with the app shell — the exact failure this file exists to prevent, just at a URL
  * outside the `oauth-*` namespace. It gets the same clean 404.
  */
-oauthMetadataRouter.all('/openid-configuration', discoveryNotFound)
-oauthMetadataRouter.all('/openid-configuration/*', discoveryNotFound)
+
+export const oauthMetadataRoutes = [
+  publicRoute('GET', '/.well-known/oauth-protected-resource/mcp/:workspaceId', (httpContext) => {
+    const origin = originOf(httpContext)
+    /*
+     * Re-encode rather than interpolating the raw segment: this value lands in a URL
+     * that clients compare byte-for-byte against the one the user entered.
+     */
+    const workspaceId = encodeURIComponent(pathParam(httpContext, 'workspaceId'))
+
+    return jsonResponse(
+      fieldsInOrder([
+        ['resource', `${origin}/mcp/${workspaceId}`],
+        ['authorization_servers', [origin]],
+        ['bearer_methods_supported', ['header']],
+        /*
+         * No `offline_access`: the MCP spec says a protected resource SHOULD NOT
+         * advertise it. Refresh-token support is advertised where it belongs, in
+         * the authorization server's `grant_types_supported` below.
+         */
+        ['scopes_supported', [...OAUTH_SCOPES_SUPPORTED]],
+      ]),
+      HTTP_OK,
+      PUBLIC_HEADERS,
+    )
+  }),
+  publicRoute('GET', '/.well-known/oauth-authorization-server', (httpContext) => {
+    const origin = originOf(httpContext)
+
+    return jsonResponse(
+      fieldsInOrder([
+        ['issuer', origin],
+        ['authorization_endpoint', `${origin}${AUTHORIZE_ENDPOINT}`],
+        ['token_endpoint', `${origin}${TOKEN_ENDPOINT}`],
+        // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
+        ['registration_endpoint', `${origin}${REGISTRATION_ENDPOINT}`],
+        /*
+         * Same URL as the token endpoint, not a separate /oauth/revoke: the
+         * provider answers RFC 7009 revocation on the token endpoint itself.
+         * Advertising a path nothing serves would send every revocation to the
+         * SPA fallback, which answers 200 — and a client reading that as success
+         * would report a token revoked that is still live.
+         */
+        ['revocation_endpoint', `${origin}${TOKEN_ENDPOINT}`],
+        ['response_types_supported', ['code']],
+        ['response_modes_supported', ['query']],
+        ['grant_types_supported', ['authorization_code', 'refresh_token']],
+        // OAuth 2.1: PKCE is mandatory and `plain` is not offered.
+        ['code_challenge_methods_supported', ['S256']],
+        /*
+         * The two CIMD gating flags. Claude selects Client ID Metadata Documents
+         * only when `client_id_metadata_document_supported` is true AND "none"
+         * appears in `token_endpoint_auth_methods_supported`. Missing either one
+         * and it silently falls back to hunting for a `registration_endpoint`.
+         */
+        ['token_endpoint_auth_methods_supported', ['none']],
+        ['client_id_metadata_document_supported', true],
+        ['revocation_endpoint_auth_methods_supported', ['none']],
+        /*
+         * RFC 9207. Advertised because PROJ-656 emits `iss` on authorization
+         * responses; a client may reject an `iss` it was not told to expect.
+         */
+        ['authorization_response_iss_parameter_supported', true],
+        ['scopes_supported', [...OAUTH_SCOPES_SUPPORTED]],
+        // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
+      ]),
+      HTTP_OK,
+      PUBLIC_HEADERS,
+    )
+  }),
+  publicRoute('*', '/.well-known/oauth-protected-resource/*', discoveryNotFound),
+  publicRoute('*', '/.well-known/oauth-authorization-server/*', discoveryNotFound),
+  publicRoute('*', '/.well-known/openid-configuration/*', discoveryNotFound),
+]

@@ -1,5 +1,5 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -37,7 +37,9 @@ const createPage = async function createPage(
       body: JSON.stringify({ content: '', ...body }),
     },
   )
+
   expect(res.status).toBe(201)
+
   return readNativeJson(res, IdAndSlugResponse)
 }
 
@@ -46,7 +48,9 @@ const broken = async function broken(
   slug: string,
 ): Promise<{ sourceSlug: string; targetTitle: string }[]> {
   const res = await call('http://localhost/api/wiki/broken-links', { token, slug })
+
   expect(res.status).toBe(200)
+
   return readNativeJson(
     res,
     Schema.Array(Schema.Struct({ sourceSlug: Schema.String, targetTitle: Schema.String })).pipe(Schema.mutable),
@@ -65,14 +69,18 @@ describe('covers PROJ-818: accented Latin titles fold on both sides', () => {
     const { token, workspace } = await seedFixture({ role: 'owner' })
     const target = await createPage(token, workspace.slug, { title: 'Über uns' })
     const source = await createPage(token, workspace.slug, { title: 'Home', content: 'See [[über uns]].' })
+
     await expect(targetOf(source.id)).resolves.toBe(target.id)
   })
 
   test("a link written before the page exists resolves when 'Über uns' is created", async () => {
     const { token, workspace } = await seedFixture({ role: 'owner' })
     const source = await createPage(token, workspace.slug, { title: 'Home', content: 'See [[ÜBER UNS]].' })
+
     await expect(targetOf(source.id)).resolves.toBeNull()
+
     const target = await createPage(token, workspace.slug, { title: 'über uns' })
+
     await expect(targetOf(source.id)).resolves.toBe(target.id)
   })
 
@@ -86,6 +94,7 @@ describe('covers PROJ-818: accented Latin titles fold on both sides', () => {
       .bind(legacyId, workspace.id, user.id, user.id)
       .run()
     const source = await createPage(token, workspace.slug, { title: 'Links', content: '[[über legacy]]' })
+
     await expect(targetOf(source.id)).resolves.toBe(legacyId)
   })
 })
@@ -109,11 +118,13 @@ describe("covers PROJ-818: link reads don't reveal pages in hidden projects", ()
     const fromIndex = asMember
       .filter((backlink) => backlink.sourceSlug === 'public-index')
       .map((backlink) => backlink.targetTitle)
+
     expect(fromIndex.toSorted()).toStrictEqual(['Secret Plan', secretBySlug.slug].toSorted())
     expect(fromIndex).not.toContain('Other Secret Title')
 
     // The owner can see the project: nothing broken.
     const asOwner = await broken(owner.token, workspace.slug)
+
     expect(asOwner.filter((backlink) => backlink.sourceSlug === 'public-index')).toStrictEqual([])
   })
 })
@@ -133,6 +144,7 @@ describe("covers PROJ-818: legacy link rows don't leak a hidden page's title", (
       .run()
     const rowsResult = await broken(member.token, workspace.slug)
     const rows = rowsResult.filter((backlink) => backlink.sourceSlug === src.slug)
+
     expect(rows).toHaveLength(1)
     expect(rows[0].targetTitle).not.toContain('Hidden')
   })

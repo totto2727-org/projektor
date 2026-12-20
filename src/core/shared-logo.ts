@@ -1,4 +1,5 @@
-import { Predicate } from 'effect'
+import { Effect, identity, Predicate } from 'effect'
+import type { Digest } from 'effect/crypto'
 
 import { getSharedLogo } from '#commands/share.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -10,46 +11,48 @@ import { publicDomainFailure } from './domain-errors.ts'
 import type { CoreEnvironment } from './environment.ts'
 import { logoResponse } from './files.ts'
 
+const shareLogoErrorResponse = (error: unknown): Response => {
+  const selected = publicDomainFailure(error)
+  const problem =
+    selected instanceof CorePublicError
+      ? selected
+      : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
+  if (!(selected instanceof CorePublicError)) {
+    hostDiagnostics.error('[core]', { operation: 'shareLogo', occurrenceId: problem.occurrenceId, cause: error })
+  }
+  return Response.json(
+    { error: problem.message, occurrenceId: problem.occurrenceId },
+    { headers: { 'cache-control': 'private, no-store' }, status: problem.status },
+  )
+}
+
 /**
  * Public share tokens are authorized by the domain operation, never by browser claims.
  *
  * @param {Request} request The internal fetch request with the share token in its path.
  * @param {CoreEnvironment} env The Core bindings for the shared issue record and logo storage.
- * @returns {Promise<Response | undefined>} A logo or public error response. An unrelated path resolves to undefined.
+ * @returns {Effect.Effect<Response | undefined>} A logo or public error response. An unrelated path yields undefined.
  */
-export const handleSharedLogoRequest = async function handleSharedLogoRequest(
+export const handleSharedLogoRequest = (
   request: Request,
   env: CoreEnvironment,
-): Promise<Response | undefined> {
+): Effect.Effect<Response | undefined, never, Digest.Digest> => {
   const groups = /^\/share-logo\/(?<token>[^/]+)$/u.exec(new URL(request.url).pathname)?.groups
   if (!groups) {
-    return undefined
+    return Effect.undefined
   }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
-    return new Response(undefined, { headers: { allow: 'GET, HEAD' }, status: 405 })
+    return Effect.succeed(new Response(undefined, { headers: { allow: 'GET, HEAD' }, status: 405 }))
   }
-  try {
+  return Effect.gen(function* () {
     const token = safeDecodeURIComponent(groups.token)
     if (Predicate.isNullish(token)) {
-      throw coreFailure(HTTP_BAD_REQUEST, 'Invalid logo address.')
+      return yield* Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'Invalid logo address.'))
     }
-    const object = await getSharedLogo(env.DB, env.R2, token)
+    const object = yield* getSharedLogo(env.DB, env.R2, token)
     if (!object) {
-      throw coreFailure(HTTP_NOT_FOUND, 'No logo set')
+      return yield* Effect.fail(coreFailure(HTTP_NOT_FOUND, 'No logo set'))
     }
-    return await logoResponse(request, object, 'private, no-store')
-  } catch (error) {
-    const selected = publicDomainFailure(error)
-    const problem =
-      selected instanceof CorePublicError
-        ? selected
-        : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
-    if (!(selected instanceof CorePublicError)) {
-      hostDiagnostics.error('[core]', { operation: 'shareLogo', occurrenceId: problem.occurrenceId, cause: error })
-    }
-    return Response.json(
-      { error: problem.message, occurrenceId: problem.occurrenceId },
-      { headers: { 'cache-control': 'private, no-store' }, status: problem.status },
-    )
-  }
+    return yield* logoResponse(request, object, 'private, no-store')
+  }).pipe(Effect.catchDefect(Effect.fail), Effect.match({ onSuccess: identity, onFailure: shareLogoErrorResponse }))
 }

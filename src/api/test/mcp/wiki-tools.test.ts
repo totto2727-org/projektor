@@ -1,5 +1,5 @@
+import { describe, expect, test, beforeAll, beforeEach } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test, beforeAll, beforeEach } from 'vite-plus/test'
 
 import { seedIssue, authHeaders, seedFixture, toolError } from '#api/test/helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from '#api/test/native-fetch.ts'
@@ -26,6 +26,7 @@ const wikiExcerpts = Schema.Struct({ items: Schema.Array(wikiExcerpt) })
 const RequiredCursorPage = Schema.Struct({ ...ItemsResponse.fields, next: Schema.String })
 
 const TruncatedPage = Schema.Struct({ ...ItemsResponse.fields, truncated: Schema.optional(Schema.Boolean) })
+
 describe('covers MCP endpoint', () => {
   // --- wiki parity tests ---
 
@@ -46,8 +47,9 @@ describe('covers MCP endpoint', () => {
       ),
     )
 
-    const res = await callMcpTool(workspaceId, { arguments: {}, name: 'list_wiki_pages' }, headers)
+    const res = await callMcpTool(workspaceId, { name: 'list_wiki_pages' }, headers)
     const pages = parseNativeMcpText(res.result.content[0].text, JsonListResponse)
+
     expect(pages).toHaveLength(2)
   })
 
@@ -60,6 +62,7 @@ describe('covers MCP endpoint', () => {
 
     const res = await callMcpTool(workspaceId, { arguments: { query: '' }, name: 'search_wiki' }, headers)
     const results = parseNativeMcpText(res.result.content[0].text, ItemsResponse)
+
     expect(results).toStrictEqual({ items: [] })
   })
 
@@ -73,6 +76,7 @@ describe('covers MCP endpoint', () => {
 
     const res = await callMcpTool(workspaceId, { arguments: { query: 'Verbose' }, name: 'search_wiki' }, headers)
     const results = parseNativeMcpText(res.result.content[0].text, wikiExcerpts).items
+
     expect(results).toHaveLength(1)
     expect(results[0].excerpt.length).toBeLessThanOrEqual(250)
   })
@@ -85,9 +89,11 @@ describe('covers MCP endpoint', () => {
       headers,
     )
     const created = parseNativeMcpText(res.result.content[0].text, SlugResponse)
+
     expect(created.slug).toBe('auto-slug-page')
   })
 })
+
 describe('covers PROJ-891: MCP tools', () => {
   beforeAll(raiseResponseRateLimit)
 
@@ -106,7 +112,9 @@ describe('covers PROJ-891: MCP tools', () => {
       },
       MessageBodiesResponse,
     )
+
     expect(comments.items.map((item) => item.body)).toStrictEqual(['hi'])
+
     const activity = await tool(
       fixture,
       {
@@ -117,6 +125,7 @@ describe('covers PROJ-891: MCP tools', () => {
       },
       ItemsResponse,
     )
+
     expect(Array.isArray(activity.items)).toBe(true)
   })
 
@@ -129,24 +138,31 @@ describe('covers PROJ-891: MCP tools', () => {
       )
     })
     const p1 = await tool(fixture, { arguments: { limit: 2, query: 'alpha' }, name: 'search_wiki' }, CursorPage)
+
     expect(p1.items).toHaveLength(2)
     expect(p1.next).toBe('2')
+
     const p2 = await tool(
       fixture,
       { arguments: { cursor: p1.next, limit: 2, query: 'alpha' }, name: 'search_wiki' },
       CursorPage,
     )
+
     expect([p2.items.length, p2.next]).toStrictEqual([1, undefined])
 
     const changes = await tool(fixture, { arguments: { since: 0 }, name: 'list_wiki_changes' }, RequiredCursorPage)
+
     expect(changes.items.length).toBeGreaterThanOrEqual(3)
+
     const again = await tool(fixture, { arguments: { cursor: changes.next }, name: 'list_wiki_changes' }, CursorPage)
+
     expect(again.items).toStrictEqual([])
   })
 
   test<ResponseShapingTestContext>('wiki_tree returns {items}', async ({ fixture }) => {
     await tool(fixture, { arguments: { content: 'x', title: 'Root' }, name: 'create_wiki_page' }, Schema.Unknown)
-    const tree = await tool(fixture, { arguments: {}, name: 'wiki_tree' }, ItemsResponse)
+    const tree = await tool(fixture, { name: 'wiki_tree' }, ItemsResponse)
+
     expect(tree.items.length).toBeGreaterThan(0)
   })
 
@@ -169,10 +185,12 @@ describe('covers PROJ-891: MCP tools', () => {
       },
       TruncatedPage,
     )
+
     expect(res.items).toHaveLength(30)
     expect(res.truncated).toBeUndefined()
   })
 })
+
 describe('covers PROJ-920: MCP tool arguments are type-checked before the handler runs', () => {
   beforeAll(raiseCatalogRateLimit)
 
@@ -185,6 +203,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       // oxlint-disable-next-line unicorn/no-null -- MCP accepts an explicit null body length for the optional query argument.
       arguments: { bodyChars: null },
     })
+
     expect(toolError(issueList)).toBeUndefined()
 
     const wikiSearch = await rpc(testFixture.workspace.id, headers, {
@@ -192,6 +211,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       // oxlint-disable-next-line unicorn/no-null -- The initial wiki search accepts an explicitly null cursor.
       arguments: { cursor: null, query: 'no matching test page' },
     })
+
     expect(toolError(wikiSearch)).toBeUndefined()
 
     const wikiChanges = await rpc(testFixture.workspace.id, headers, {
@@ -199,6 +219,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       // oxlint-disable-next-line unicorn/no-null -- Wiki changes accepts a supplied null start time.
       arguments: { since: null },
     })
+
     expect(toolError(wikiChanges)?.code).toBe('validation')
   })
 
@@ -207,9 +228,9 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
     const res = await rpc(testFixture.workspace.id, headers, {
       name: 'create_issue',
-      arguments: {},
     })
     const err = toolError(res)
+
     expect(err?.code).toBe('validation')
     expect(err?.message).toContain('Missing required argument(s)')
     expect(err?.fields).toBeDefined()

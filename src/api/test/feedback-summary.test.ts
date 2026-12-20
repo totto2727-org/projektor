@@ -1,7 +1,8 @@
-import { assert, describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from '@effect/vitest'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { sqlNullable } from '#db/reylo.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
@@ -31,28 +32,25 @@ const seedFeedbackRow = async function seedFeedbackRow(
     body?: string
     appVersion?: string
     createdAt?: number
-  }> = {},
+  }>,
 ): Promise<string> {
   const id = await runTestEffect(fixtureUuid)
   const now = opts.createdAt ?? currentEpochSeconds()
   await env.DB.prepare(
-    `INSERT INTO feedback
-       (id, source_id, workspace_id, project_id, rating, rating_scale, body, app_version, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`,
+    `INSERT INTO feedback (
+      id, source_id, workspace_id, project_id, rating, rating_scale, body, app_version, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
       sourceId,
       workspaceId,
       projectId,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent rating as SQL NULL.
-      opts.rating ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent ratingScale as SQL NULL.
-      opts.ratingScale ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent body as SQL NULL.
-      opts.body ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent appVersion as SQL NULL.
-      opts.appVersion ?? null,
+      sqlNullable(opts.rating),
+      sqlNullable(opts.ratingScale),
+      sqlNullable(opts.body),
+      sqlNullable(opts.appVersion),
+      'new',
       now,
     )
     .run()
@@ -105,33 +103,31 @@ describe('handles GET /api/projects/:id/feedback/summary', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback/summary`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
+
     expect(res.status).toBe(200)
+
     const summary = await readNativeJson(res, ApiResults.apiGetFeedbackSummary)
 
-    expect(summary).toHaveLength(1)
-    expect(summary[0]).toMatchObject({ sourceName: 'Widget A', totalCount: 5 })
-
-    expect(summary[0].versions).toMatchObject([
+    expect(summary).toMatchObject([
       {
-        appVersion: 'v1.1.0',
-        avgFiveStar: 4.5,
-        // oxlint-disable-next-line unicorn/no-null -- The summary JSON returns null when this rating scale has no samples.
-        thumbsUpPct: null,
-        withCommentCount: 0,
-      },
-      {
-        appVersion: 'v1.0.0',
-        // oxlint-disable-next-line unicorn/no-null -- The summary JSON returns null when this rating scale has no samples.
-        avgFiveStar: null,
-        thumbsUpPct: 67,
-        withCommentCount: 1,
+        sourceName: 'Widget A',
+        totalCount: 5,
+        versions: [
+          { appVersion: 'v1.1.0', avgFiveStar: 4.5, withCommentCount: 0 },
+          { appVersion: 'v1.0.0', thumbsUpPct: 67, withCommentCount: 1 },
+        ],
       },
     ])
+
+    const [{ versions }] = summary
+
+    expect(versions[0]).not.toHaveProperty('thumbsUpPct')
+    expect(versions[1]).not.toHaveProperty('avgFiveStar')
   })
 })
 
 describe('feedback summary grouping and access', () => {
-  test('groups rows with a null app_version under a null bucket', async () => {
+  test('groups rows with no app version in a bucket without appVersion', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     await mintSource(testFixture)
     const src = await env.DB.prepare('SELECT id FROM feedback_sources WHERE project_id = ?')
@@ -144,7 +140,8 @@ describe('feedback summary grouping and access', () => {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
     const summary = await readNativeJson(res, ApiResults.apiGetFeedbackSummary)
-    expect(summary[0].versions[0].appVersion).toBeNull()
+
+    expect(summary[0].versions[0]).not.toHaveProperty('appVersion')
   })
 
   test('404s for a caller with no project access', async () => {
@@ -153,6 +150,7 @@ describe('feedback summary grouping and access', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${owner.projectId}/feedback/summary`, {
       headers: authHeaders(stranger.token, stranger.slug),
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -161,6 +159,7 @@ describe('feedback summary grouping and access', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback/summary`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
+
     expect(res.status).toBe(200)
   })
 
@@ -169,6 +168,7 @@ describe('feedback summary grouping and access', () => {
     const res = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback/summary`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
+
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toStrictEqual([])
   })

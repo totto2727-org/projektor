@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -36,11 +36,13 @@ describe('covers PROJ-928: issue close releases file claims', () => {
 
     const listRes = await listFileClaims({ path: 'src/done-releases.ts' }, { slug, token })
     const listBody = await readNativeJson(listRes, ItemsResponse)
+
     expect(listBody.items).toHaveLength(0)
 
     const row = await env.DB.prepare('SELECT release_reason FROM issue_file_claims WHERE path = ? AND workspace_id = ?')
       .bind('src/done-releases.ts', workspaceId)
       .first<{ release_reason: string }>()
+
     expect(row?.release_reason).toBe('issue_closed')
   })
 
@@ -53,6 +55,7 @@ describe('covers PROJ-928: issue close releases file claims', () => {
 
     const listRes = await listFileClaims({ path: 'src/cancelled-releases.ts' }, { slug, token })
     const listBody = await readNativeJson(listRes, ItemsResponse)
+
     expect(listBody.items).toHaveLength(0)
   })
 
@@ -60,6 +63,7 @@ describe('covers PROJ-928: issue close releases file claims', () => {
     issueFixture: { issueId, slug, token },
   }) => {
     await expect(patchStatus({ slug, token }, issueId, 'done')).resolves.toHaveProperty('status', 200)
+
     /*
      * A fresh claim made after the issue is already done — a subsequent non-status
      * update must not sweep it up.
@@ -71,10 +75,12 @@ describe('covers PROJ-928: issue close releases file claims', () => {
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(res.status).toBe(200)
 
     const listRes = await listFileClaims({ path: 'src/after-done.ts' }, { slug, token })
     const listBody = await readNativeJson(listRes, ItemsResponse)
+
     expect(listBody.items).toHaveLength(1)
   })
 })
@@ -85,6 +91,7 @@ describe('covers PROJ-928: issue close releases file claims', () => {
  */
 describe('covers PROJ-932: projectId filter and issueRef', () => {
   beforeEach<FileClaimTestContext>(setupClaimFixture)
+
   // The default key from seedProject
   const projectKey = 'PROJ'
 
@@ -102,6 +109,7 @@ describe('covers PROJ-932: projectId filter and issueRef', () => {
       items: Schema.Array(Schema.Struct({ issueRef: Schema.String })).pipe(Schema.mutable),
     })
     const body = await readNativeJson(listRes, bodyShape)
+
     expect(body.items).toHaveLength(1)
     expect(body.items[0].issueRef).toBe(`${projectKey}-${issueRow?.number}`)
   })
@@ -123,12 +131,14 @@ describe('covers PROJ-932: projectId filter and issueRef', () => {
     const byKey = await listFileClaims({ projectId: projectKey }, { slug, token })
     const keyedClaims = await readNativeJson(byKey, ApiResults.apiListFileClaims)
     const byKeyPaths = keyedClaims.items.map((item) => item.path)
+
     expect(byKeyPaths).toContain('src/in-project.ts')
     expect(byKeyPaths).not.toContain('src/in-other.ts')
 
     const byUuid = await listFileClaims({ projectId }, { slug, token })
     const uuidClaims = await readNativeJson(byUuid, ApiResults.apiListFileClaims)
     const byUuidPaths = uuidClaims.items.map((item) => item.path)
+
     expect(byUuidPaths).toContain('src/in-project.ts')
     expect(byUuidPaths).not.toContain('src/in-other.ts')
   })
@@ -143,9 +153,11 @@ describe('covers PROJ-932: projectId filter and issueRef', () => {
       items: Schema.Array(Schema.Struct({ path: Schema.String })).pipe(Schema.mutable),
     })
     const byKeyBody = await readNativeJson(byKey, byKeyBodyShape)
+
     expect(byKeyBody.items.map((item) => item.path)).toContain('src/rest-parity.ts')
 
     const stale = await listFileClaims({ includeStale: 'true' }, { slug, token })
+
     expect(stale.status).toBe(200)
   })
 })
@@ -160,12 +172,14 @@ describe('covers PROJ-932: default excludes stale/expired claims; includeStale i
     issueFixture: { issueId, slug, token, workspaceId },
   }) => {
     const dead = await seedStaleAgentSession({ token, workspaceId })
+
     await expect(
       claimFiles({ issueId, agentId: dead, paths: ['src/stale-agent-932.ts'] }, { slug, token }),
     ).resolves.toHaveProperty('status', 201)
 
     const withoutFlag = await listFileClaims({ path: 'src/stale-agent-932.ts' }, { slug, token })
     const activeClaims = await readNativeJson(withoutFlag, ItemsResponse)
+
     expect(activeClaims.items).toHaveLength(0)
 
     const withFlag = await listFileClaims({ path: 'src/stale-agent-932.ts', includeStale: 'true' }, { slug, token })
@@ -173,6 +187,7 @@ describe('covers PROJ-932: default excludes stale/expired claims; includeStale i
       items: Schema.Array(Schema.Struct({ live: Schema.Boolean })).pipe(Schema.mutable),
     })
     const withBody = await readNativeJson(withFlag, withBodyShape)
+
     expect(withBody.items).toHaveLength(1)
     expect(withBody.items[0].live).toBe(false)
   })
@@ -183,6 +198,7 @@ describe('covers PROJ-932: default excludes stale/expired claims; includeStale i
     await expect(
       claimFiles({ issueId, paths: ['src/expired-agentless-932.ts'] }, { slug, token }),
     ).resolves.toHaveProperty('status', 201)
+
     await env.DB.prepare('UPDATE issue_file_claims SET claimed_at = ? WHERE path = ? AND workspace_id = ?')
       .bind(
         // Past the default 24h TTL
@@ -194,6 +210,7 @@ describe('covers PROJ-932: default excludes stale/expired claims; includeStale i
 
     const withoutFlag = await listFileClaims({ path: 'src/expired-agentless-932.ts' }, { slug, token })
     const activeClaims = await readNativeJson(withoutFlag, ItemsResponse)
+
     expect(activeClaims.items).toHaveLength(0)
 
     const withFlag = await listFileClaims(
@@ -204,10 +221,12 @@ describe('covers PROJ-932: default excludes stale/expired claims; includeStale i
       items: Schema.Array(Schema.Struct({ live: Schema.Boolean })).pipe(Schema.mutable),
     })
     const withBody = await readNativeJson(withFlag, withBodyShape)
+
     expect(withBody.items).toHaveLength(1)
     expect(withBody.items[0].live).toBe(false)
   })
 })
+
 /*
  * PROJ-932: a member without a group grant on a project must get an empty result for
  * that project's key or uuid — not just fewer results, none at all — proving the
@@ -225,7 +244,9 @@ describe('covers PROJ-932: list_file_claims projectId + visibility for a non-adm
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(claimRes.status).toBe(404)
+
     // Seed existing state directly. A member may not create a claim in a hidden project.
     await env.DB.prepare(`INSERT INTO issue_file_claims
       (id, workspace_id, issue_id, path, claimed_at)
@@ -242,10 +263,12 @@ describe('covers PROJ-932: list_file_claims projectId + visibility for a non-adm
 
     const byKey = await list({ projectId: 'HIDN' })
     const keyedClaims = await readNativeJson(byKey, ItemsResponse)
+
     expect(keyedClaims.items).toHaveLength(0)
 
     const byUuid = await list({ projectId: hidden.id })
     const uuidClaims = await readNativeJson(byUuid, ItemsResponse)
+
     expect(uuidClaims.items).toHaveLength(0)
   })
 })

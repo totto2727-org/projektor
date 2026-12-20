@@ -1,14 +1,12 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect, Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test } from '@effect/vitest'
+import { Schema } from 'effect'
 
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { seedFixture, seedMember, seedToken } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { ErrorMessageResponse, JsonListResponse, readNativeJson } from './response-json.ts'
-
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 /*
  * PROJ-348: the MCP endpoint (POST /mcp/<workspaceId>) must resolve its workspace
@@ -23,15 +21,11 @@ const mcpRequest = async function mcpRequest(
 ): Promise<Response> {
   return fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
-      {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        ...extraHeaders,
-      },
-      JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
-    ),
+    nativeMcpRequest('tools/list', undefined, {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...extraHeaders,
+    }),
   )
 }
 
@@ -39,9 +33,12 @@ describe('covers MCP workspace resolution without X-Workspace-Slug (PROJ-348)', 
   test('succeeds with only Authorization when the token matches the path workspace', async () => {
     const fixture = await seedFixture()
     const res = await mcpRequest(fixture.workspace.id, fixture.token)
+
     expect(res.status).toBe(200)
+
     const rpcTools = Schema.Struct({ result: Schema.optional(Schema.Struct({ tools: JsonListResponse })) })
     const body = await readNativeJson(res, rpcTools)
+
     expect(Array.isArray(body.result?.tools)).toBe(true)
   })
 
@@ -53,12 +50,14 @@ describe('covers MCP workspace resolution without X-Workspace-Slug (PROJ-348)', 
     await seedMember(other.workspace.id, owner.user.id, 'member')
 
     const res = await mcpRequest(other.workspace.id, owner.token)
+
     expect(res.status).toBe(403)
   })
 
   test('returns 404 for an unknown workspace UUID in the path', async () => {
     const fixture = await seedFixture()
     const res = await mcpRequest(await runTestEffect(fixtureUuid), fixture.token)
+
     expect(res.status).toBe(404)
   })
 
@@ -67,6 +66,7 @@ describe('covers MCP workspace resolution without X-Workspace-Slug (PROJ-348)', 
     const res = await mcpRequest(fixture.workspace.id, fixture.token, {
       'X-Workspace-Slug': fixture.workspace.slug,
     })
+
     expect(res.status).toBe(200)
   })
 
@@ -79,6 +79,7 @@ describe('covers MCP workspace resolution without X-Workspace-Slug (PROJ-348)', 
      */
     const secondToken = await seedToken(fixture.workspace.id, fixture.user.id)
     const res = await mcpRequest(fixture.workspace.id, secondToken)
+
     expect(res.status).toBe(200)
   })
 })
@@ -93,8 +94,11 @@ describe('non-MCP routes still require X-Workspace-Slug (PROJ-348 scope guard)',
     const res = await fetchNativeApi('http://localhost/api/task-types', {
       headers: { Authorization: `Bearer ${fixture.token}` },
     })
+
     expect(res.status).toBe(400)
+
     const body = await readNativeJson(res, ErrorMessageResponse)
+
     expect(body.error).toContain('X-Workspace-Slug')
   })
 
@@ -106,6 +110,7 @@ describe('non-MCP routes still require X-Workspace-Slug (PROJ-348 scope guard)',
         'X-Workspace-Slug': fixture.workspace.slug,
       },
     })
+
     expect(res.status).toBe(200)
   })
 })

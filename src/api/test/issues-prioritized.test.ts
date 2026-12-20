@@ -1,27 +1,30 @@
-import { Effect, Iterable } from 'effect'
-import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, assert, describe, expect, test, vi } from '@effect/vitest'
+import { Effect, Iterable, Result, Schema } from 'effect'
 /*
  * PROJ-859: get_prioritized_issues ranks in SQL. Parity with the previous in-memory
  * algorithm (reimplemented below as the reference) and a bounded query count.
  */
-import { z } from 'zod'
 
 import { checkDefinitionOfReady } from '#commands/definition-of-ready.ts'
 import { getPrioritizedIssues } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedFixture, seedProject } from './helpers.ts'
 
-const rankedIssue = z.object({ id: z.string(), _score: z.number(), needsGrooming: z.literal(true).optional() })
-const prioritizedResult = z.object({
-  issues: z.array(rankedIssue),
-  droppedNotReady: z.number(),
+const rankedIssue = Schema.Struct({
+  id: Schema.String,
+  _score: Schema.Finite,
+  needsGrooming: Schema.optionalKey(Schema.Literal(true)),
 })
+const prioritizedResult = Schema.Struct({
+  issues: Schema.Array(rankedIssue),
+  droppedNotReady: Schema.Finite,
+})
+const decodePrioritizedResult = Schema.decodeUnknownResult(prioritizedResult)
 const READY_BODY = 'Do the thing.\n\n## Acceptance criteria\n- [ ] it works\n\n## Scope\n`apps/api/src/x.ts`'
 const NOT_READY_BODY = 'Something is off, look into it.'
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'none'] as const
@@ -135,26 +138,26 @@ const reference = async function reference(
     .all<{ issue_id: string; sp: number }>()
 
   const openIds = new Set(open.map((issue) => issue.id))
-  const inDegree: Record<string, number> = {}
+  const inDegree = new Map<string, number>()
   Iterable.forEach(links, (link) => {
     if (openIds.has(link.target_issue_id)) {
-      inDegree[link.target_issue_id] = (inDegree[link.target_issue_id] ?? 0) + 1
+      inDegree.set(link.target_issue_id, (inDegree.get(link.target_issue_id) ?? 0) + 1)
     }
   })
-  const storyPoints: Record<string, number> = {}
+  const storyPoints = new Map<string, number>()
   Iterable.forEach(sps, (storyPointRow) => {
     if (storyPointRow.sp > 0) {
-      storyPoints[storyPointRow.issue_id] = storyPointRow.sp
+      storyPoints.set(storyPointRow.issue_id, storyPointRow.sp)
     }
   })
-  const maxIn = Math.max(...open.map((issue) => inDegree[issue.id] ?? 0), 1)
+  const maxIn = Math.max(...open.map((issue) => inDegree.get(issue.id) ?? 0), 1)
 
   return open
     .map((issue) => {
       const score =
-        0.4 * ((inDegree[issue.id] ?? 0) / maxIn) +
+        0.4 * ((inDegree.get(issue.id) ?? 0) / maxIn) +
         0.4 * ((PRIORITY_SCORE[issue.priority] ?? 0) / 4) +
-        0.2 * (1 / (storyPoints[issue.id] ?? 1))
+        0.2 * (1 / (storyPoints.get(issue.id) ?? 1))
       return { id: issue.id, score, ready: checkDefinitionOfReady(issue.body).ready }
     })
     .toSorted((left, right) => right.score - left.score)
@@ -167,20 +170,25 @@ describe('covers PROJ-859: prioritization parity with the in-memory algorithm', 
     { includeNotReady: false, includeBacklog: false, allowedReadiness: new Set([true]) },
   ])('matches for 220 issues (%o)', async ({ allowedReadiness, ...opts }) => {
     expect.hasAssertions()
+
     const { ctx } = await seedWorkspaceWithIssues(220)
     const expected = await reference(ctx, opts.includeBacklog)
     const limit = 25
 
-    const got = prioritizedResult.parse(await runTestEffect(getPrioritizedIssues(ctx, { limit, ...opts })))
+    const raw = await runTestEffect(getPrioritizedIssues(ctx, { limit, ...opts }))
+    const got = Result.getOrThrow(decodePrioritizedResult(raw))
 
     const wanted = expected.filter(({ ready }) => allowedReadiness.has(ready))
+
     expect(got.issues.map((issue) => issue.id)).toStrictEqual(
       wanted.slice(0, limit).map((expectedIssue) => expectedIssue.id),
     )
+
     got.issues.forEach(({ _score: score, needsGrooming }, index) => {
       expect(score).toBeCloseTo(wanted[index].score, 10)
       expect(needsGrooming === true).toBe(!wanted[index].ready)
     })
+
     expect(got.droppedNotReady).toBe(expected.length - wanted.length)
   })
 })
@@ -196,10 +204,12 @@ describe('covers PROJ-859: bounded query count', () => {
     const stored = await env.DB.prepare('SELECT COUNT(*) AS n FROM issues WHERE workspace_id = ? AND dor_ready IS NULL')
       .bind(ctx.workspaceId)
       .first<{ n: number }>()
+
     expect(stored?.n).toBe(0)
 
     const prepares = vi.spyOn(env.DB, 'prepare')
     const res = (await runTestEffect(getPrioritizedIssues(ctx, { limit: 10 }))) as { issues: unknown[] }
+
     expect(res.issues).toHaveLength(10)
     expect(prepares.mock.calls.length).toBeLessThanOrEqual(10)
   })
@@ -212,10 +222,11 @@ describe('covers PROJ-859: bounded query count', () => {
       .first<{ id: string }>()
     assert.isNotNull(row)
     const { updateIssue } = await import('#commands/issues.ts')
-    await runTestCrypto(updateIssue(ctx, row.id, { body: READY_BODY }))
+    await runTestEffect(updateIssue(ctx, row.id, { body: READY_BODY }))
     const after = await env.DB.prepare('SELECT dor_ready, dor_missing FROM issues WHERE id = ?')
       .bind(row.id)
       .first<{ dor_ready: number; dor_missing: string }>()
+
     expect(after).toStrictEqual({ dor_missing: '[]', dor_ready: 1 })
   })
 })
@@ -242,6 +253,7 @@ describe('covers PROJ-920: string flags and limit are coerced like BooleanQueryP
         includeNotReady: '1',
       }),
     )) as { issues: { id: string }[] }
+
     expect(asString.issues.map((issue) => issue.id)).toStrictEqual(asBool.issues.map((issue) => issue.id))
     expect(asString.issues).toHaveLength(3)
   })

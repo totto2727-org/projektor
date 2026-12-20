@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { Schema } from 'effect'
 
 const MAX_WORKFLOW_VERSION_LENGTH = 64
 
@@ -7,6 +7,12 @@ const MAX_WORKFLOW_VERSION_LENGTH = 64
  * already hold the current content hash. Optional — an absent/mismatched value just
  * returns the full spec (see services/workflow.ts).
  */
-export const GetWorkflowSchema = z.object({
-  ifVersion: z.string().max(MAX_WORKFLOW_VERSION_LENGTH).optional(),
+const WorkflowVersion = Schema.String.check(Schema.isMaxLength(MAX_WORKFLOW_VERSION_LENGTH)).annotate({
+  description:
+    'A version previously returned by get_workflow. If it matches the current version, ' +
+    'the response is `{ unchanged: true, version }` instead of the full spec.',
+})
+
+export const GetWorkflowSchema = Schema.Struct({
+  ifVersion: Schema.optionalKey(WorkflowVersion),
 })

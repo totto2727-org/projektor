@@ -1,89 +1,40 @@
+import { Effect, Predicate, Schema, String } from 'effect'
+import { McpSchema, McpServer } from 'effect/ai'
+
 import { composePlaybook } from '#api/services/playbook-compose.ts'
-import { NotFoundError } from '#contracts/errors.ts'
 
-import type { PluginContext } from './types.ts'
+import { publicMcpFailure } from './error-adapter.ts'
+import { McpInvocation } from './invocation.ts'
 
-interface MCPPromptArgument {
-  name: string
-  description: string
-  required: boolean
-}
+const optionalCount = (value: string | undefined): number | undefined =>
+  Predicate.isNotNullish(value) && String.isNonEmpty(value) ? Number(value) : undefined
 
-interface MCPPromptDescriptor {
-  name: string
-  description: string
-  arguments: MCPPromptArgument[]
-}
-
-/*
- * Native MCP prompts/* primitive (PROJ-600) over the playbook registry, so clients
- * that support it (e.g. Claude Code) surface each composable playbook as a slash
- * command instead of requiring get_playbook/compose_playbook tool calls.
- *
- * epic-goal is the only composable playbook today (see playbook-compose.ts), so this
- * list is hand-maintained rather than derived generically from PLAYBOOKS — same
- * reasoning as playbook-compose.ts's dispatch: not worth building ahead of a second
- * real case.
- */
-const PROMPTS: MCPPromptDescriptor[] = [
-  {
-    name: 'epic-goal',
-    description: 'Compose a standing goal directive for autonomously working an epic (or ticket list) to completion.',
-    arguments: [
-      { name: 'epicRef', description: 'Epic ref, e.g. "PROJ-596"', required: true },
-      { name: 'variant', description: '"bounded" (default) or "full"', required: false },
-      { name: 'reviewModel', description: 'Review model name, default "opus"', required: false },
-      { name: 'cadence', description: 'Ticket review cadence, default 2', required: false },
-      {
-        name: 'checkpointInterval',
-        description: 'Human checkpoint interval in tickets, default 10',
-        required: false,
-      },
-    ],
+export const epicGoalPrompt = McpServer.prompt({
+  name: 'epic-goal',
+  description: 'Compose a standing goal directive for autonomously working an epic (or ticket list) to completion.',
+  parameters: {
+    epicRef: Schema.String.annotate({ description: 'Epic ref, e.g. PROJ-596' }),
+    variant: Schema.optional(Schema.String.annotate({ description: '"bounded" (default) or "full"' })),
+    reviewModel: Schema.optional(Schema.String.annotate({ description: 'Review model name, default "opus"' })),
+    cadence: Schema.optional(Schema.String.annotate({ description: 'Ticket review cadence, default 2' })),
+    checkpointInterval: Schema.optional(
+      Schema.String.annotate({ description: 'Human checkpoint interval in tickets, default 10' }),
+    ),
   },
-]
-
-export const listPrompts = function listPrompts(): MCPPromptDescriptor[] {
-  return PROMPTS
-}
-
-interface MCPPromptResult {
-  description: string
-  messages: { role: 'user'; content: { type: 'text'; text: string } }[]
-}
-
-export const getPrompt = async function getPrompt(
-  ctx: PluginContext,
-  name: string,
-  args: Record<string, string>,
-): Promise<MCPPromptResult> {
-  const prompt = PROMPTS.find((candidate) => candidate.name === name)
-  if (!prompt) {
-    throw new NotFoundError(`Unknown prompt "${name}"`, { validNames: PROMPTS.map((candidate) => candidate.name) })
-  }
-
-  /*
-   * MCP prompt arguments are always string-valued (clients fill a form); compose_playbook
-   * expects cadence as a number and the optional fields as undefined when unset.
-   */
-  const { directive } = await composePlaybook(ctx, {
-    name: 'epic-goal',
-    params: {
-      epicRef: args.epicRef,
-      variant: args.variant || undefined,
-      reviewModel: args.reviewModel || undefined,
-      cadence: args.cadence ? Number(args.cadence) : undefined,
-      checkpointInterval: args.checkpointInterval ? Number(args.checkpointInterval) : undefined,
-    },
-  })
-
-  return {
-    description: prompt.description,
-    messages: [
-      {
-        role: 'user',
-        content: { type: 'text', text: directive },
-      },
-    ],
-  }
-}
+  content: (args) =>
+    Effect.gen(function* () {
+      const { service } = yield* McpInvocation
+      const { cadence: cadenceText, checkpointInterval: checkpointText, ...params } = args
+      const cadence = optionalCount(cadenceText)
+      const checkpointInterval = optionalCount(checkpointText)
+      const { directive } = yield* composePlaybook(service, {
+        name: 'epic-goal',
+        params: {
+          ...params,
+          ...(Predicate.isNotNullish(cadence) ? { cadence } : undefined),
+          ...(Predicate.isNotNullish(checkpointInterval) ? { checkpointInterval } : undefined),
+        },
+      }).pipe(Effect.mapError((error) => new McpSchema.McpErrorBase(publicMcpFailure(error))))
+      return directive
+    }),
+})

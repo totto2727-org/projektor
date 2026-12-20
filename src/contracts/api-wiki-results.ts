@@ -1,36 +1,39 @@
 import { Schema } from 'effect'
 
-import { BooleanSchema, NN, NS, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
+import { BooleanSchema, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
 import { extendStructInOrder, structInOrder } from './ordered-schema.ts'
+import { WikiFreshnessSchema } from './wiki-freshness.ts'
 
-const Freshness = Schema.NullOr(
-  structInOrder([
-    ['state', Schema.Literals(['fresh', 'stale', 'unverified'])],
-    ['staleSince', NN],
-  ]),
-)
+const OptionalString = Schema.optional(StringSchema)
+const OptionalNumber = Schema.optional(NumberSchema)
+const Freshness = Schema.optional(WikiFreshnessSchema)
 
 const WikiMetadataFields = {
-  type: NS,
+  type: OptionalString,
   tags: array(StringSchema),
-  status: NS,
-  verified_at: NN,
-  verified_by: NS,
+  status: OptionalString,
+  verified_at: OptionalNumber,
+  verified_by: OptionalString,
   owners: array(StringSchema),
-  verify_interval: NN,
+  verify_interval: OptionalNumber,
   is_template: BooleanSchema,
 }
 
-const WikiIdentityFields = { id: StringSchema, slug: StringSchema, title: StringSchema, project_id: NS }
+const WikiIdentityFields = { id: StringSchema, slug: StringSchema, title: StringSchema, project_id: OptionalString }
 
-const WikiSummaryFields = { ...WikiIdentityFields, parent_id: NS, updated_at: NumberSchema, ...WikiMetadataFields }
+const WikiSummaryFields = {
+  ...WikiIdentityFields,
+  parent_id: OptionalString,
+  updated_at: NumberSchema,
+  ...WikiMetadataFields,
+}
 
 const WikiSummary = Schema.Struct({ ...WikiSummaryFields, url: StringSchema })
 
 const WikiPage = extendStructInOrder(WikiSummaryFields, [
   ['content', StringSchema],
   ['version', Schema.optional(NumberSchema)],
-  ['revisionId', NS],
+  ['revisionId', OptionalString],
   ['url', StringSchema],
   ['freshness', Freshness],
 ])
@@ -38,7 +41,7 @@ const WikiPage = extendStructInOrder(WikiSummaryFields, [
 const WikiRevisionFields = {
   id: StringSchema,
   title: StringSchema,
-  summary: NS,
+  summary: OptionalString,
   author_id: StringSchema,
   created_at: NumberSchema,
 }
@@ -48,7 +51,7 @@ type WikiTreeNode = Readonly<{
   slug: string
   title: string
   url: string
-  type: string | null
+  type?: string
   children: WikiTreeNode[]
 }>
 
@@ -58,30 +61,32 @@ const WikiTreeNodeCodec: Schema.Codec<WikiTreeNode> = Schema.suspend(() =>
     ['slug', StringSchema],
     ['title', StringSchema],
     ['url', StringSchema],
-    ['type', NS],
+    ['type', OptionalString],
     ['children', array(WikiTreeNodeCodec)],
   ]),
 )
 
-const WikiDraft = Schema.NullOr(
-  structInOrder([
-    ['title', StringSchema],
-    ['content', StringSchema],
-    ['baseRevisionId', NS],
-    ['updatedAt', NumberSchema],
-  ]),
-)
+const WikiDraft = structInOrder([
+  ['title', StringSchema],
+  ['content', StringSchema],
+  ['baseRevisionId', OptionalString],
+  ['updatedAt', NumberSchema],
+])
+const WikiDraftLookup = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('found'), draft: WikiDraft }),
+  Schema.Struct({ kind: Schema.Literal('missing') }),
+])
 
 const WikiChange = structInOrder([
   ['id', StringSchema],
   ['action', Schema.Literals(['created', 'updated', 'deleted'])],
   ['pageId', StringSchema],
-  ['slug', NS],
-  ['title', NS],
-  ['projectId', NS],
-  ['actorId', NS],
+  ['slug', OptionalString],
+  ['title', OptionalString],
+  ['projectId', OptionalString],
+  ['actorId', OptionalString],
   ['createdAt', NumberSchema],
-  ['deletedPageIds', Schema.NullOr(array(StringSchema))],
+  ['deletedPageIds', Schema.optional(array(StringSchema))],
   ['deletedPageIdsTruncated', BooleanSchema],
 ])
 
@@ -91,13 +96,13 @@ export const wikiResults = [
     'apiSearchWiki',
     array(
       extendStructInOrder(WikiIdentityFields, [
-        ['type', NS],
+        ['type', OptionalString],
         ['tags', array(StringSchema)],
-        ['status', NS],
-        ['verified_at', NN],
-        ['verified_by', NS],
+        ['status', OptionalString],
+        ['verified_at', OptionalNumber],
+        ['verified_by', OptionalString],
         ['owners', array(StringSchema)],
-        ['verify_interval', NN],
+        ['verify_interval', OptionalNumber],
         ['excerpt', StringSchema],
         ['rank', NumberSchema],
         ['freshness', Freshness],
@@ -114,7 +119,7 @@ export const wikiResults = [
         ['slug', StringSchema],
         ['title', StringSchema],
         ['url', StringSchema],
-        ['snippet', NS],
+        ['snippet', OptionalString],
       ]),
     ),
   ],
@@ -123,15 +128,15 @@ export const wikiResults = [
     structInOrder([
       ['id', StringSchema],
       ['slug', StringSchema],
-      ['projectId', NS],
+      ['projectId', OptionalString],
       ['url', StringSchema],
-      ['type', NS],
+      ['type', OptionalString],
       ['tags', array(StringSchema)],
-      ['status', NS],
-      ['verifiedAt', NN],
-      ['verifiedBy', NS],
+      ['status', OptionalString],
+      ['verifiedAt', OptionalNumber],
+      ['verifiedBy', OptionalString],
       ['owners', array(StringSchema)],
-      ['verifyInterval', NN],
+      ['verifyInterval', OptionalNumber],
       ['isTemplate', BooleanSchema],
     ]),
   ],
@@ -140,8 +145,8 @@ export const wikiResults = [
     'apiVerifyWikiPage',
     structInOrder([
       ['ok', BooleanSchema],
-      ['verifiedAt', NN],
-      ['verifiedBy', NS],
+      ['verifiedAt', OptionalNumber],
+      ['verifiedBy', OptionalString],
       ['url', StringSchema],
       ['freshness', Freshness],
     ]),
@@ -150,10 +155,10 @@ export const wikiResults = [
     'apiListStaleWikiPages',
     array(
       extendStructInOrder(WikiIdentityFields, [
-        ['status', NS],
-        ['verified_at', NN],
-        ['verified_by', NS],
-        ['verify_interval', NN],
+        ['status', OptionalString],
+        ['verified_at', OptionalNumber],
+        ['verified_by', OptionalString],
+        ['verify_interval', OptionalNumber],
         ['updated_at', NumberSchema],
         ['url', StringSchema],
         ['freshness', Freshness],
@@ -161,7 +166,7 @@ export const wikiResults = [
     ),
   ],
   ['apiPatchWikiPage', Schema.Struct({ ok: BooleanSchema, url: StringSchema })],
-  ['apiListWikiTemplates', array(Schema.Struct({ ...WikiIdentityFields, type: NS, url: StringSchema }))],
+  ['apiListWikiTemplates', array(Schema.Struct({ ...WikiIdentityFields, type: OptionalString, url: StringSchema }))],
   [
     'apiDeleteWikiPage',
     structInOrder([
@@ -184,14 +189,14 @@ export const wikiResults = [
     'apiListWikiTrash',
     array(
       extendStructInOrder(WikiIdentityFields, [
-        ['parent_id', NS],
-        ['deleted_at', NN],
+        ['parent_id', OptionalString],
+        ['deleted_at', OptionalNumber],
         ['purgeAfter', NumberSchema],
       ]),
     ),
   ],
   ['apiGetWikiTree', array(WikiTreeNodeCodec)],
-  ['apiListWikiRevisions', array(Schema.Struct({ ...WikiRevisionFields, author_name: NS }))],
+  ['apiListWikiRevisions', array(Schema.Struct({ ...WikiRevisionFields, author_name: OptionalString }))],
   ['apiGetWikiRevision', Schema.Struct({ ...WikiRevisionFields, content: StringSchema })],
   [
     'apiGetWikiRevisionDiff',
@@ -201,7 +206,7 @@ export const wikiResults = [
       ['diff', StringSchema],
     ]),
   ],
-  ['apiGetWikiDraft', WikiDraft],
+  ['apiGetWikiDraft', WikiDraftLookup],
   ['apiSaveWikiDraft', Schema.Struct({ ok: BooleanSchema, pageId: StringSchema, updatedAt: NumberSchema })],
   ['apiDiscardWikiDraft', Ok],
   [
@@ -233,14 +238,14 @@ export const wikiResults = [
     array(
       structInOrder([
         ['id', StringSchema],
-        ['pageId', NS],
+        ['pageId', OptionalString],
         ['slug', StringSchema],
         ['title', StringSchema],
         ['action', StringSchema],
-        ['actorId', NS],
-        ['summary', NS],
+        ['actorId', OptionalString],
+        ['summary', OptionalString],
         ['createdAt', NumberSchema],
-        ['readAt', NN],
+        ['readAt', OptionalNumber],
         ['url', StringSchema],
       ]),
     ),

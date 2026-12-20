@@ -22,6 +22,7 @@ const CoreLive = CoreIdentity.make(
 )
 
 export const Core = CoreIdentity.pipe(
+  // oxlint-disable-next-line rules/no-effect-provide -- Pair the private Core resource identity with its runtime entrypoint.
   Effect.provide(CoreLive),
   RemovalPolicy.retain(),
   Effect.tap((core) =>
@@ -31,6 +32,7 @@ export const Core = CoreIdentity.pipe(
     }),
   ),
 )
-
-// oxlint-disable-next-line import/no-default-export -- Alchemy bundles the private Core Worker runtime from the default export.
-export default Core.pipe(Effect.provide(DeploymentLayer))
+export default Core.pipe(
+  // oxlint-disable-next-line rules/no-effect-provide -- Standalone Core entrypoint loading supplies its environment here, not in the stack resource.
+  Effect.provide(DeploymentLayer),
+)

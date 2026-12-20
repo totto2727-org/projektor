@@ -1,17 +1,18 @@
-import { Crypto, Effect, Predicate } from 'effect'
-import { flattenError } from 'zod'
+import { Effect, Predicate, Schema } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
+import { Digest } from 'effect/crypto'
 
-import { encodeHexBytes } from '#contracts/hex.ts'
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { CreateUserTokenSchema } from '#contracts/inputs/user-tokens.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { d1Commands, sqlNullable } from '#db/reylo.ts'
 
 import { commandUuid } from './command-uuid.ts'
-import { ForbiddenError, ValidationError } from './errors.ts'
+import { ForbiddenError } from './errors.ts'
+import insertApiTokenQuery from './sql/insert-api-token.sql'
 
-/*
- * These handlers run pre-workspace-context (login/token minting are user-scoped,
- * not workspace-scoped), so they take a narrower ctx than ServiceCtx.
- */
+const decodeCreateUserToken = Schema.decodeUnknownResult(CreateUserTokenSchema)
+
 export interface UserCtx {
   db: D1Database
   userId: string
@@ -33,19 +34,9 @@ export const getUserWorkspaces = async function getUserWorkspaces(ctx: UserCtx):
 export const createUserToken = Effect.fn('createUserToken')(function* (
   ctx: UserCtx,
   raw: unknown,
-): Effect.fn.Return<{ token: string }, unknown, Crypto.Crypto> {
-  const result = CreateUserTokenSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
+): Effect.fn.Return<{ token: string }, unknown, SecureRandom.SecureRandom | Digest.Digest> {
+  const { name, workspaceId, scopes, expiresAt } = yield* decodeEffectWith(decodeCreateUserToken, raw)
 
-  const { name, workspaceId, scopes, expiresAt } = result.data
-
-  /*
-   * PROJ-17: when minting a workspace-scoped token, the caller must be a member
-   * of that workspace. Omitting workspaceId mints a user-scoped token (NULL in DB),
-   * which is valid across all workspaces the user is a member of.
-   */
   if (Predicate.isNotNullish(workspaceId)) {
     const member = yield* Effect.promise(async () =>
       ctx.db
@@ -54,41 +45,30 @@ export const createUserToken = Effect.fn('createUserToken')(function* (
         .first(),
     )
     if (!member) {
-      throw new ForbiddenError()
+      return yield* Effect.fail(new ForbiddenError())
     }
   }
 
   const rawToken = (yield* commandUuid) + (yield* commandUuid)
-  const cryptoService = yield* Crypto.Crypto
-  const hash = encodeHexBytes(yield* cryptoService.digest('SHA-256', new TextEncoder().encode(rawToken)))
+  const digest = yield* Digest.Digest
+  const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(rawToken))
 
-  const insert = ctx.db
-    .prepare(
-      `INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      yield* commandUuid,
-      // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
-      workspaceId ?? null,
-      ctx.userId,
-      name,
-      hash,
-      JSON.stringify(scopes),
-      // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
-      expiresAt ?? null,
-      currentEpochSeconds(),
-    )
-  yield* Effect.promise(async () => insert.run())
+  const scopeList: (typeof CreateUserTokenSchema.Type)['scopes'][number][] = [...scopes]
+  yield* d1Commands(ctx.db).run(insertApiTokenQuery, {
+    createdAt: currentEpochSeconds(),
+    expiresAt: sqlNullable(expiresAt),
+    id: yield* commandUuid,
+    name,
+    scopes: JSON.stringify(scopeList),
+    tokenHash: hash,
+    userId: ctx.userId,
+    workspaceId: sqlNullable(workspaceId),
+  })
 
   return { token: rawToken }
 }, Effect.uninterruptible)
 
 export const deleteUserToken = async function deleteUserToken(ctx: UserCtx, id: string): Promise<{ ok: boolean }> {
-  /*
-   * PROJ-923: null agent_sessions.token_id explicitly (ON DELETE SET NULL isn't
-   * guaranteed on D1, PROJ-407), in the same batch as the delete.
-   */
   await ctx.db.batch([
     ctx.db
       .prepare(

@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 /*
  * PROJ-858: saving a page resolves its slug links in a fixed number of queries,
@@ -31,13 +31,14 @@ const seedLinkedPages = async function seedLinkedPages(
     slug,
     title,
     deletedAt,
-  }: Readonly<{ id: string; slug: string; title: string; deletedAt?: number }>): D1PreparedStatement =>
-    env.DB.prepare(
+  }: Readonly<{ id: string; slug: string; title: string; deletedAt?: number }>): D1PreparedStatement => {
+    const deletedAtParams = Predicate.isNotNullish(deletedAt) ? [deletedAt] : []
+    return env.DB.prepare(
       `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, parent_id,
 				   created_by_id, updated_by_id, created_at, updated_at, deleted_at)
-				 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, ?)`,
-      // oxlint-disable-next-line unicorn/no-null -- D1 requires SQL NULL for a live page with no deletion timestamp.
-    ).bind(id, workspaceId, slug, title, userId, userId, now, now, deletedAt ?? null)
+				 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, ${deletedAtParams.length ? '?' : 'NULL'})`,
+    ).bind(id, workspaceId, slug, title, userId, userId, now, now, ...deletedAtParams)
+  }
 
   // 80 pages linked by their current slug.
   const direct: string[] = []
@@ -97,7 +98,9 @@ describe('covers PROJ-858: batched slug link resolution on save', () => {
       ]),
     )
     const res = await fetchNativeApi('http://localhost/api/wiki', requestOptions)
+
     expect(res.status).toBe(201)
+
     vi.restoreAllMocks()
 
     /*
@@ -107,6 +110,7 @@ describe('covers PROJ-858: batched slug link resolution on save', () => {
     const wikiReads = sqls
       .filter((sql) => SELECT_PATTERN.test(sql.trim()))
       .filter((sql) => WIKI_LOOKUP_PATTERN.test(sql))
+
     expect(wikiReads.length).toBeLessThanOrEqual(12)
 
     const { id: hubId } = await readNativeJson(res, IdResponse)

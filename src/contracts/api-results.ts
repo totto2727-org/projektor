@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 
 import { agentResults } from './api-agent-results.ts'
 import { issueResults, sprintResults } from './api-issue-results.ts'
-import { BooleanSchema, NN, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
+import { BooleanSchema, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
 import { wikiResults } from './api-wiki-results.ts'
 import { workspaceResults } from './api-workspace-results.ts'
 import { fieldsInOrder } from './ordered-fields.ts'
@@ -17,7 +17,7 @@ const additionalResults = [
       ['token', StringSchema],
       ['name', StringSchema],
       ['scopes', array(StringSchema)],
-      ['expiresAt', NN],
+      ['expiresAt', Schema.optionalKey(NumberSchema)],
     ]),
   ],
   ['apiRevokeToken', Ok],
@@ -91,14 +91,13 @@ const wikiMaintenanceResults = [
       ['processed', NumberSchema],
       [
         'nextCursor',
-        Schema.NullOr(
+        Schema.optionalKey(
           structInOrder([
             ['updatedAt', NumberSchema],
             ['id', StringSchema],
           ]),
         ),
       ],
-      ['pagesProcessed', NumberSchema],
     ]),
   ],
   [

@@ -1,13 +1,16 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema, Iterable } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedIssueFixture, seedProject, toolError } from './helpers.ts'
-import { fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, fetchNativeMcpTool, nativeMcpRequest, requestOptionsWithBody } from './native-fetch.ts'
 import { RpcTextResponse, parseNativeMcpText, readNativeJson, readNativeMcpResultText } from './response-json.ts'
 
 type PlaybookFixture = Awaited<ReturnType<typeof seedIssueFixture>> & Readonly<{ epicNumber: number }>
 type PlaybookAuth = Pick<PlaybookFixture, 'slug' | 'token' | 'workspaceId'>
+
+const Tool = Schema.Struct({ name: Schema.String, inputSchema: Schema.JsonObject })
+const ToolsResponse = Schema.Struct({ result: Schema.Struct({ tools: Schema.Array(Tool) }) })
 
 const seedPlaybookFixture = async function seedPlaybookFixture(): Promise<PlaybookFixture> {
   const fixture = await seedIssueFixture({ issueTitle: 'Ship the widget' })
@@ -37,8 +40,32 @@ const compose = async function compose(
 }
 
 describe('compose_playbook', () => {
+  test('advertises checkpointInterval as an optional positive integer in tools/list', async () => {
+    const { slug, token, workspaceId } = await seedPlaybookFixture()
+    const response = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest('tools/list', undefined, authHeaders(token, slug)),
+    )
+    const { result } = await readNativeJson(response, ToolsResponse)
+    const tool = result.tools.find(({ name }) => name === 'compose_playbook')
+    assert.exists(tool)
+
+    expect(tool.inputSchema).toMatchObject({
+      required: ['name', 'params'],
+      properties: {
+        params: {
+          required: ['epicRef'],
+          properties: { checkpointInterval: { type: 'integer', minimum: 1 } },
+        },
+      },
+    })
+  })
+})
+
+describe('compose_playbook (continued)', () => {
   test('composes with defaults (bounded, opus, cadence 2), well-formed blockquote, and embeds live data', async () => {
     expect.hasAssertions()
+
     const testFixture = await seedPlaybookFixture()
     const { issueId: epicId, epicNumber, projectId, userId, workspaceId } = testFixture
     await seedIssue(workspaceId, projectId, userId, { parentId: epicId, title: 'Child 1' })
@@ -63,9 +90,12 @@ describe('compose_playbook', () => {
     )
 
     expect({ name: body.name, variant: body.variant }).toStrictEqual({ name: 'epic-goal', variant: 'bounded' })
+
     const contextFragments = ['Ship the widget', `PROJ-${epicNumber}`, 'Self-feed (bounded)']
+
     expect(contextFragments.filter((fragment) => !body.directive.includes(fragment))).toStrictEqual([])
     expect(body.directive).not.toContain('Self-feed (full)')
+
     const directiveFragments = [
       'every 2 completed tickets',
       'adversarial opus review',
@@ -77,7 +107,9 @@ describe('compose_playbook', () => {
       '1 open child ticket(s)',
       'WIP limit is 7',
     ]
+
     expect(directiveFragments.filter((fragment) => !body.directive.includes(fragment))).toStrictEqual([])
+
     /*
      * Every quoted line starts with "> " and there's no run-on "clause>clause"
      * artifact from a malformed line-join
@@ -85,6 +117,7 @@ describe('compose_playbook', () => {
     Iterable.forEach(body.directive.split('\n'), (line) => {
       expect(line).toMatch(/^>(?: |$)/u)
     })
+
     expect(body.directive).not.toMatch(/[^\n]>\s*$/mu)
   })
 
@@ -104,7 +137,9 @@ describe('compose_playbook', () => {
     expect(body.variant).toBe('full')
     expect(body.directive).toContain('Self-feed (full)')
     expect(body.directive).not.toContain('Self-feed (bounded)')
+
     const reviewFragments = ['every 5 completed tickets', 'adversarial sonnet review']
+
     expect(reviewFragments.filter((fragment) => !body.directive.includes(fragment))).toStrictEqual([])
   })
 })
@@ -148,6 +183,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
 
     const res = await compose(testFixture, { epicRef: `SECRET-${otherEpic.number}` })
     const err = toolError(await res.json())
+
     expect(err?.code).toBe('not_found')
     expect(err?.message).toContain('not found')
     expect(err?.message).not.toContain('Confidential epic')
@@ -157,13 +193,16 @@ describe('compose_playbook checkpoints and epic resolution', () => {
     const testFixture = await seedPlaybookFixture()
     const res = await compose(testFixture, { epicRef: 'PROJ-999999' })
     const err = toolError(await res.json())
+
     expect(err?.code).toBe('not_found')
     expect(err?.message).toContain('not found')
   })
 
   test('errors on a missing epicRef', async () => {
     const testFixture = await seedPlaybookFixture()
+    // oxlint-disable-next-line rules/no-empty-object -- A valid empty tool argument object exercises missing epicRef validation.
     const res = await compose(testFixture, {})
+
     expect(toolError(await res.json())?.code).toBe('validation')
   })
 
@@ -171,6 +210,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
     const testFixture = await seedPlaybookFixture()
     const { epicNumber } = testFixture
     const res = await compose(testFixture, { epicRef: `PROJ-${epicNumber}`, cadence: -1 })
+
     expect(toolError(await res.json())?.code).toBe('validation')
   })
 
@@ -178,7 +218,11 @@ describe('compose_playbook checkpoints and epic resolution', () => {
     const testFixture = await seedPlaybookFixture()
     const { epicNumber } = testFixture
     const res = await compose(testFixture, { epicRef: `PROJ-${epicNumber}`, checkpointInterval: -1 })
-    expect(toolError(await res.json())?.code).toBe('validation')
+
+    expect(toolError(await res.json())).toMatchObject({
+      code: 'validation',
+      fields: { params: ['must be >= 1'] },
+    })
   })
 
   test('errors on an unknown playbook name, naming valid options', async () => {
@@ -186,6 +230,7 @@ describe('compose_playbook checkpoints and epic resolution', () => {
     const { epicNumber } = testFixture
     const res = await compose(testFixture, { epicRef: `PROJ-${epicNumber}` }, 'does-not-exist')
     const err = toolError(await res.json())
+
     expect(err?.code).toBe('not_found')
     expect(err?.message).toContain('does-not-exist')
     expect(err?.details?.validNames).toContain('epic-goal')
@@ -194,40 +239,60 @@ describe('compose_playbook checkpoints and epic resolution', () => {
 
 // PROJ-633: REST parity for compose_playbook
 describe('handles POST /api/playbooks/:name/compose', () => {
-  test('returns 200 for epic-goal with a valid params body', async () => {
+  test('gets the playbook name only from the URL and applies checkpointInterval from the body', async () => {
     const { epicNumber, slug, token } = await seedPlaybookFixture()
     const res = await fetchNativeApi(
       'http://localhost/api/playbooks/epic-goal/compose',
       requestOptionsWithBody(
         'POST',
         { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-        JSON.stringify({ epicRef: `PROJ-${epicNumber}` }),
+        JSON.stringify({ epicRef: `PROJ-${epicNumber}`, checkpointInterval: 3, name: 'does-not-exist' }),
       ),
     )
+
     expect(res.status).toBe(200)
+
     const body = await readNativeJson(
       res,
       Schema.Struct({ directive: Schema.String, name: Schema.String, variant: Schema.String }),
     )
+
     expect(body.name).toBe('epic-goal')
     expect(body.directive).toContain('Ship the widget')
+    expect(body.directive).toContain('every 3 completed tickets')
   })
 
-  test("returns a 4xx via the service's validation for a bad body", async () => {
+  test('returns 400 when epicRef is missing from the JSON body', async () => {
     const { slug, token } = await seedPlaybookFixture()
     const res = await fetchNativeApi(
       'http://localhost/api/playbooks/epic-goal/compose',
       requestOptionsWithBody(
         'POST',
         { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
+        // oxlint-disable-next-line rules/no-empty-object -- The route requires a valid JSON object; an omitted epicRef must fail payload validation.
         JSON.stringify({}),
       ),
     )
+
     /*
      * Specifically 400, not a 4xx range: an unregistered route would 404 and satisfy
      * a range assertion, so the loose form cannot tell "validation rejected this"
      * from "this endpoint does not exist".
      */
     expect(res.status).toBe(400)
+  })
+
+  test.each([0, 1.5, '3'])('returns 400 for an invalid checkpointInterval %j', async (checkpointInterval) => {
+    const { epicNumber, slug, token } = await seedPlaybookFixture()
+    const response = await fetchNativeApi(
+      'http://localhost/api/playbooks/epic-goal/compose',
+      requestOptionsWithBody(
+        'POST',
+        { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
+        JSON.stringify({ epicRef: `PROJ-${epicNumber}`, checkpointInterval }),
+      ),
+    )
+
+    expect(response.status).toBe(400)
   })
 })

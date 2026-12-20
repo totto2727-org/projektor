@@ -25,13 +25,14 @@
  * This runs in node (reads source off disk) — hence the .node.test.ts suffix.
  */
 
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Iterable, Predicate } from 'effect'
-import * as ts from 'typescript/unstable/ast'
-import { createVirtualFileSystem } from 'typescript/unstable/fs'
-import { API } from 'typescript/unstable/sync'
-import { assert, describe, expect, test } from 'vite-plus/test'
+import * as ts from 'typescript/ast'
+import { createFileSystem } from 'typescript/fs'
+import { API } from 'typescript/sync'
 
 import { ACCESS_GUARD_ALLOWLIST } from './access-guard-allowlist.ts'
+import { effectGenerator } from './effect-function.ts'
 import { readArchitectureSources } from './source-files.ts'
 
 /** Exports of services/access.ts that actually decide access (not pure predicates). */
@@ -111,17 +112,20 @@ const collectFile = (file: string, src: ts.SourceFile, fns: Map<string, FnInfo>)
         params: stmt.parameters.map(paramName),
       })
     } else if (ts.isVariableStatement(stmt)) {
-      Iterable.forEach(stmt.declarationList.declarations, (declaration) => {
-        if (
-          ts.isIdentifier(declaration.name) &&
-          declaration.initializer &&
-          (ts.isArrowFunction(declaration.initializer) || ts.isFunctionExpression(declaration.initializer))
-        ) {
+      Iterable.forEach(stmt.declarationList.declarations, ({ name, initializer }) => {
+        if (ts.isIdentifier(name) && initializer) {
+          const fn =
+            ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)
+              ? initializer
+              : effectGenerator(src, initializer)
+          if (!fn) {
+            return
+          }
           locals.push({
-            name: declaration.name.text,
-            node: declaration.initializer,
+            name: name.text,
+            node: fn,
             exported,
-            params: declaration.initializer.parameters.map(paramName),
+            params: fn.parameters.map(paramName),
           })
         }
       })
@@ -169,10 +173,13 @@ const collect = async function collect(): Promise<Map<string, FnInfo>> {
     compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [] },
     files: Object.keys(sources),
   })
-  const api = new API({ fs: createVirtualFileSystem({ ...sources, [configFile]: filesConfig }) })
+  const api = new API()
   try {
-    const snapshot = api.updateSnapshot({ openProjects: [configFile] })
-    const project = snapshot.getProject(configFile)
+    const snapshot = api.createSnapshot({
+      fileSystem: createFileSystem(Object.entries({ ...sources, [configFile]: filesConfig })),
+      openProjects: [configFile],
+    })
+    const project = snapshot.getProjects().at(0)
     if (!project) {
       assert.fail(`Could not load architecture sources: ${configFile}`)
     }
@@ -246,6 +253,7 @@ describe('covers PROJ-837: project-scoped service operations reach the access gu
       .filter(([key]) => !(key in ACCESS_GUARD_ALLOWLIST))
       .map(([key]) => key)
       .toSorted()
+
     // Call assertProjectAccess/hasProjectAccess (or a helper that does) for each unguarded service.
     // Document genuinely safe exceptions in access-guard-allowlist.ts.
     expect(unguarded).toStrictEqual([])
@@ -254,11 +262,17 @@ describe('covers PROJ-837: project-scoped service operations reach the access gu
   test('allowlist entries are live: each names a real target that is still unguarded', () => {
     const unguardedTargets = new Set(targets.map(([key]) => key).filter((key) => !guarded.has(key)))
     const stale = Object.keys(ACCESS_GUARD_ALLOWLIST).filter((key) => !unguardedTargets.has(key))
+
     expect(stale, 'Remove these allowlist entries — they no longer need an exception').toStrictEqual([])
   })
 
   test('regression: share create/revoke are guarded (PROJ-792)', () => {
     expect(guarded.has('share:createShareToken')).toBe(true)
     expect(guarded.has('share:revokeShareToken')).toBe(true)
+  })
+
+  test('includes the project guard of an Effect command', () => {
+    expect(targets.map(([key]) => key)).toContain('sprints:getSprint')
+    expect(guarded.has('sprints:getSprint')).toBe(true)
   })
 })

@@ -1,3 +1,5 @@
+import { assert } from '@effect/vitest'
+
 import { rateLimiterObjectName } from '#api/middleware/rate-limit.ts'
 import { currentEpochMilliseconds, currentEpochSeconds, MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -44,10 +46,7 @@ export const seedRateLimitCounter = async function seedRateLimitCounter(
     await waitMilliseconds(windowMs - intoWindow + WINDOW_ROLLOVER_MARGIN_MS)
   }
   const ns = env.RATE_LIMITER
-  if (!ns) {
-    // oxlint-disable-next-line rules/require-tagged-error -- A missing test binding is a fixture setup failure, not an application error.
-    throw new Error('RATE_LIMITER binding missing from vite.config.ts')
-  }
+  assert.isDefined(ns, 'RATE_LIMITER binding missing from vite.config.ts')
   const stub = ns.get(ns.idFromName(rateLimiterObjectName(env, key)))
   const nowSecs = currentEpochSeconds()
   await runIndexedInOrder(Math.ceil(count), async () => {

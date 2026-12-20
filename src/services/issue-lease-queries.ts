@@ -1,23 +1,22 @@
-import { and, eq, gt, isNull } from 'drizzle-orm'
-import { String, Predicate } from 'effect'
-import { flattenError } from 'zod'
+import { Effect, Predicate, Schema, String } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ListIssueLeasesSchema } from '#contracts/inputs/issue-leases.ts'
 import { agentSessionHeartbeatCutoff } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { runDynamicD1All } from '#db/reylo.ts'
+import type { SqlPredicate } from '#db/reylo.ts'
 
 import { visibleProjectPredicate } from './commands/access.ts'
-import { ValidationError } from './commands/errors.ts'
-import { resolveVisibleProjectIdParam } from './commands/projects.ts'
+import { resolveVisibleProject } from './commands/projects.ts'
 import type { ServiceCtx } from './commands/types.ts'
+
+const decodeListIssueLeases = Schema.decodeUnknownResult(ListIssueLeasesSchema)
 
 export {
   AGENT_SESSION_HEARTBEAT_TTL_SECONDS as SESSION_TTL_SECONDS,
   agentSessionHeartbeatCutoff as liveCutoff,
 } from '#contracts/time.ts'
-
-export const liveSessionConditions = (cutoff = agentSessionHeartbeatCutoff()) =>
-  [eq(schema.agentSessions.status, 'active'), gt(schema.agentSessions.lastHeartbeatAt, cutoff)] as const
 
 interface ListedIssueLease {
   id: string
@@ -29,94 +28,93 @@ interface ListedIssueLease {
   live: boolean
 }
 
-/**
- * List active leases (released_at IS NULL) in the workspace, optionally scoped
- * to an issue, agent or project. Each row carries a `live` flag (false = the
- * holder stopped heartbeating and the lease is reclaimable) and the linked
- * issue's display ref (issueRef, e.g. "PROJ-857").
- *
- * PROJ-932: defaults to live entries only — an unreleased lease whose agent
- * session has gone stale (ended, or heartbeat past the TTL) is excluded unless
- * `includeStale` is set, restoring the pre-PROJ-932 behaviour of returning
- * every unreleased lease regardless of session health.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} raw The optional issue, agent and project filters and stale-session policy.
- * @returns {Promise<{items: ListedIssueLease[]}>}
- * The visible lease rows in claim order.
- */
-export const listIssueLeases = async function listIssueLeases(
+interface LeaseQueryRow {
+  id: string
+  issueId: string
+  agentSessionId: string
+  agentName: string
+  claimedAt: number
+  sessionStatus: string
+  sessionHeartbeat: number
+  projectKey: string
+  issueNumber: number
+}
+
+const buildListIssueLeasesStatement = (
+  ctx: ServiceCtx,
+  filters: Readonly<{ agentId?: string; cutoff: number; includeStale?: boolean; issueId?: string; projectId?: string }>,
+): SqlPredicate => {
+  const clauses = ['issue_leases.workspace_id = ?', 'issue_leases.released_at IS NULL']
+  const params: unknown[] = [ctx.workspaceId]
+
+  if (Predicate.isNotNullish(filters.issueId) && String.isNonEmpty(filters.issueId)) {
+    clauses.push('issue_leases.issue_id = ?')
+    params.push(filters.issueId)
+  }
+  if (Predicate.isNotNullish(filters.agentId) && String.isNonEmpty(filters.agentId)) {
+    clauses.push('issue_leases.agent_session_id = ?')
+    params.push(filters.agentId)
+  }
+  if (Predicate.isNotNullish(filters.projectId) && String.isNonEmpty(filters.projectId)) {
+    clauses.push('issues.project_id = ?')
+    params.push(filters.projectId)
+  }
+  if (filters.includeStale !== true) {
+    clauses.push("agent_sessions.status = 'active'", 'agent_sessions.last_heartbeat_at > ?')
+    params.push(filters.cutoff)
+  }
+  const vis = visibleProjectPredicate(ctx, 'issues.project_id')
+  if (vis) {
+    clauses.push(`(${vis.sql})`)
+    params.push(...vis.params)
+  }
+  return {
+    params: [ctx.workspaceId, ...params],
+    sql: `SELECT
+      issue_leases.id,
+      issue_leases.issue_id AS issueId,
+      issue_leases.agent_session_id AS agentSessionId,
+      agent_sessions.name AS agentName,
+      issue_leases.claimed_at AS claimedAt,
+      agent_sessions.status AS sessionStatus,
+      agent_sessions.last_heartbeat_at AS sessionHeartbeat,
+      projects.key AS projectKey,
+      issues.number AS issueNumber
+    FROM issue_leases
+    INNER JOIN agent_sessions ON issue_leases.agent_session_id = agent_sessions.id
+    INNER JOIN issues ON issue_leases.issue_id = issues.id AND issues.workspace_id = ?
+    INNER JOIN projects ON issues.project_id = projects.id
+    WHERE ${clauses.join(' AND ')}
+    ORDER BY issue_leases.claimed_at ASC`,
+  }
+}
+
+export const listIssueLeases = Effect.fn('listIssueLeases')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<{ items: ListedIssueLease[] }> {
-  const result = ListIssueLeasesSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const { issueId, agentId, includeStale } = result.data
+): Effect.fn.Return<{ items: ListedIssueLease[] }, unknown, SecureRandom.SecureRandom> {
+  const data = yield* decodeEffectWith(decodeListIssueLeases, raw)
+  const { issueId, agentId, includeStale } = data
   const projectId =
-    Predicate.isNotNullish(result.data.projectId) && String.isNonEmpty(result.data.projectId)
-      ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
+    Predicate.isNotNullish(data.projectId) && String.isNonEmpty(data.projectId)
+      ? yield* resolveVisibleProject(ctx, data.projectId)
       : undefined
-
-  const orm = drizzle(ctx.db, { schema })
   const cutoff = agentSessionHeartbeatCutoff()
-
-  const conditions = [
-    eq(schema.issueLeases.workspaceId, ctx.workspaceId),
-    isNull(schema.issueLeases.releasedAt),
-    ...(Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId) ? [eq(schema.issueLeases.issueId, issueId)] : []),
-    ...(Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)
-      ? [eq(schema.issueLeases.agentSessionId, agentId)]
-      : []),
-    ...(Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)
-      ? [eq(schema.issues.projectId, projectId)]
-      : []),
-    ...(includeStale === true ? [] : liveSessionConditions(cutoff)),
-  ]
-
-  /*
-   * PROJ-316: a non-admin member only sees leases on issues whose project they
-   * can access; owner/admin (predicate undefined) see every lease. Every lease is
-   * joined to its issue below (issue_id is NOT NULL), so the predicate can take the
-   * joined project id column directly instead of a correlated subquery.
-   */
-  const vis = visibleProjectPredicate(ctx, schema.issues.projectId)
-  if (vis) {
-    conditions.push(vis)
-  }
-
-  const rows = await orm
-    .select({
-      id: schema.issueLeases.id,
-      issueId: schema.issueLeases.issueId,
-      agentSessionId: schema.issueLeases.agentSessionId,
-      agentName: schema.agentSessions.name,
-      claimedAt: schema.issueLeases.claimedAt,
-      sessionStatus: schema.agentSessions.status,
-      sessionHeartbeat: schema.agentSessions.lastHeartbeatAt,
-      projectKey: schema.projects.key,
-      issueNumber: schema.issues.number,
-    })
-    .from(schema.issueLeases)
-    .innerJoin(schema.agentSessions, eq(schema.issueLeases.agentSessionId, schema.agentSessions.id))
-    .innerJoin(
-      schema.issues,
-      and(eq(schema.issueLeases.issueId, schema.issues.id), eq(schema.issues.workspaceId, ctx.workspaceId)),
-    )
-    .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-    .where(and(...conditions))
-    .orderBy(schema.issueLeases.claimedAt)
+  const rows = yield* runDynamicD1All<LeaseQueryRow>(
+    ctx.db,
+    'listIssueLeases',
+    buildListIssueLeasesStatement(ctx, { agentId, cutoff, includeStale, issueId, projectId }),
+  )
 
   const items = rows.map((row) => ({
+    agentName: row.agentName,
+    agentSessionId: row.agentSessionId,
+    claimedAt: row.claimedAt,
     id: row.id,
     issueId: row.issueId,
     issueRef: `${row.projectKey}-${row.issueNumber}`,
-    agentSessionId: row.agentSessionId,
-    agentName: row.agentName,
-    claimedAt: row.claimedAt,
     live: row.sessionStatus === 'active' && row.sessionHeartbeat > cutoff,
   }))
 
   return { items }
-}
+})

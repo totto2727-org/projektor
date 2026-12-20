@@ -1,5 +1,5 @@
+import { describe, expect, test, assert } from '@effect/vitest'
 import { Schema, Iterable } from 'effect'
-import { describe, expect, test, assert } from 'vite-plus/test'
 
 import {
   authHeaders,
@@ -10,7 +10,7 @@ import {
   seedMember,
   seedUser,
 } from '#api/test/helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from '#api/test/native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from '#api/test/native-fetch.ts'
 import {
   JsonRecordResponse,
   TitleItemsResponse,
@@ -48,8 +48,11 @@ describe('issues API', () => {
     })
 
     const { page } = await listIssues(`http://localhost/api/issues?statusIds=${s1.id},${s2.id}`)
+
     expect(page.items).toHaveLength(2)
+
     const titles = (page.items as { title: string }[]).map((issue) => issue.title).toSorted()
+
     expect(titles).toStrictEqual(['Done item', 'Todo item'])
   })
 
@@ -72,8 +75,11 @@ describe('issues API', () => {
     })
 
     const { page } = await listIssues('http://localhost/api/issues?priorities=urgent,high')
+
     expect(page.items).toHaveLength(2)
+
     const titles = (page.items as { title: string }[]).map((issue) => issue.title).toSorted()
+
     expect(titles).toStrictEqual(['High issue', 'Urgent issue'])
   })
 
@@ -93,10 +99,12 @@ describe('issues API', () => {
     })
 
     const { page } = await listIssues(`http://localhost/api/issues?project=${project2.id}`)
+
     expect(page.items).toHaveLength(1)
     expect((page.items[0] as { title: string }).title).toBe('Project 2 issue')
   })
 })
+
 describe('issues MCP — typeId', () => {
   test('covers MCP list_issues typeId filter returns only matching issues', async () => {
     const { mcpCall, projectId, workspaceId } = await seedOwnerMcpFixture()
@@ -114,33 +122,38 @@ describe('issues MCP — typeId', () => {
     await mcpCall({ arguments: { projectId, title: 'Untyped issue' }, name: 'create_issue' })
 
     const listResp = await mcpCall({ arguments: { typeId: bugTypeId }, name: 'list_issues' })
+
     expect(listResp.error).toBeUndefined()
+
     const page = parseNativeMcpText(readNativeMcpResultText(listResp.result), TitleItemsResponse)
+
     expect(page.items).toHaveLength(1)
     expect(page.items[0].title).toBe('Bug issue')
   })
 })
+
 describe('issues MCP — list_issues filter parity (PROJ-243)', () => {
   test('advertises all ListIssuesSchema optional filter keys in its inputSchema', async () => {
     expect.hasAssertions()
+
     const { slug, token, workspaceId } = await seedOwnerMcpFixture()
     const res = await fetchNativeApi(
       `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-        JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
-      ),
+      nativeMcpRequest('tools/list', undefined, { ...authHeaders(token, slug), 'Content-Type': 'application/json' }),
     )
-    const inputSchema = Schema.Struct({ properties: JsonRecordResponse })
+    const inputSchema = Schema.Struct({
+      type: Schema.Literal('object'),
+      properties: Schema.optional(JsonRecordResponse),
+    })
     const catalogTool = Schema.Struct({ name: Schema.String, inputSchema })
     const result = Schema.Struct({ tools: Schema.Array(catalogTool) })
     const bodyShape = Schema.Struct({ result })
     const body = await readNativeJson(res, bodyShape)
     const listIssuesTool = body.result.tools.find((tool) => tool.name === 'list_issues')
-    assert.isDefined(listIssuesTool)
-    const advertised = Object.keys(listIssuesTool.inputSchema.properties)
-    Iterable.forEach(Object.keys(ListIssuesSchema.shape), (key) => {
+    const properties = listIssuesTool?.inputSchema.properties
+    assert.isDefined(properties)
+    const advertised = Object.keys(properties)
+    Iterable.forEach(Object.keys(ListIssuesSchema.fields), (key) => {
       expect(advertised).toContain(key)
     })
   })
@@ -158,12 +171,16 @@ describe('issues MCP — list_issues filter parity (PROJ-243)', () => {
     })
 
     const listResp = await mcpCall({ arguments: { noParent: true }, name: 'list_issues' })
+
     expect(listResp.error).toBeUndefined()
+
     const page = parseNativeMcpText(readNativeMcpResultText(listResp.result), TitleItemsResponse)
+
     expect(page.items).toHaveLength(1)
     expect(page.items[0].title).toBe('Parent issue')
   })
 })
+
 describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', () => {
   // PROJ-442
   test('list items omit body by default; includeBody=1 restores it', async () => {
@@ -175,10 +192,12 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
     })
 
     const { page: defaultPage } = await listIssues('http://localhost/api/issues')
+
     expect(defaultPage.items).toHaveLength(1)
     expect('body' in defaultPage.items[0]).toBe(false)
 
     const { page: withBody } = await listIssues('http://localhost/api/issues?includeBody=1')
+
     expect(withBody.items[0].body).toBe('Some body text')
   })
 
@@ -198,6 +217,7 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
     })
 
     const { page } = await listIssues('http://localhost/api/issues?assignee=me')
+
     expect(page.items).toHaveLength(1)
     expect(page.items[0].title).toBe('Assigned to me')
   })
@@ -213,6 +233,7 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
     })
 
     const { page } = await listIssues(`http://localhost/api/issues?assignee=${other.id}`)
+
     expect(page.items).toHaveLength(1)
     expect(page.items[0].title).toBe('Assigned to other')
   })

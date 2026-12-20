@@ -1,14 +1,16 @@
-import { Array, Effect, Predicate, String } from 'effect'
-import { z } from 'zod'
+import { Array, Effect, Predicate, Result, Schema, String } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
-import { BooleanQueryParam } from '#contracts/inputs/common.ts'
+import { BooleanQuerySchema, decodeStrictEffectWith } from '#contracts/inputs/common.ts'
 import { GetIssueSchema, ListIssuesSchema, SearchIssuesInputSchema } from '#contracts/inputs/issues.ts'
 import { DEFAULT_PRIORITIZED_ISSUE_LIMIT, MAX_PRIORITIZED_ISSUE_LIMIT } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { agentSessionHeartbeatCutoff } from '#contracts/time.ts'
 import { issuePath } from '#contracts/urls.ts'
-import { schema, SQLITE_TRUE } from '#db'
+import { SQLITE_TRUE } from '#db'
+import { searchIssues as searchIssueRows } from '#services/issue-search.ts'
+import type { IssueSearchRow } from '#services/issue-search.ts'
 import * as issueQueries from '#services/issues.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate, visibleProjectSqlFragment } from './access.ts'
@@ -26,52 +28,49 @@ const { ISSUE_REF_PATTERN } = issueQueries
 
 type IssueLocation = Pick<issueQueries.IssueRow, 'project_key' | 'number' | 'title'>
 
-const buildIssueUrl = function buildIssueUrl(issue: IssueLocation): string | null {
-  // oxlint-disable-next-line unicorn/no-null -- Issue responses include a nullable URL when the project key is missing.
-  return isNonEmptyText(issue.project_key) ? issuePath(issue.project_key, issue.number, issue.title) : null
+export const withIssueUrl = <Row extends IssueLocation>(item: Row): Row & { url?: string } => {
+  const { project_key, number, title } = item
+  return isNonEmptyText(project_key) ? { ...item, url: issuePath(project_key, number, title) } : item
 }
 
-export const withIssueUrl = <Row extends IssueLocation>(item: Row): Row & { url: string | null } => ({
-  ...item,
-  url: buildIssueUrl(item),
-})
-
 type IssuePageWithUrls<Page extends { items: unknown[] }> = Omit<Page, 'items'> & {
-  items: (Page['items'][number] & { url: string | null })[]
+  items: (Page['items'][number] & { url?: string })[]
 }
 
 type ListedIssuesPage = IssuePageWithUrls<Effect.Success<ReturnType<typeof issueQueries.listIssues>>>
 
 export type BatchIssuesPage = IssuePageWithUrls<Effect.Success<ReturnType<typeof issueQueries.getIssuesBatch>>>
 
+const decodeListIssues = Schema.decodeUnknownResult(ListIssuesSchema, { onExcessProperty: 'error' })
+const decodeGetIssue = Schema.decodeUnknownResult(GetIssueSchema, { onExcessProperty: 'error' })
+const decodeSearchIssues = Schema.decodeUnknownResult(SearchIssuesInputSchema, { onExcessProperty: 'error' })
+const decodeBooleanQuery = Schema.decodeUnknownResult(BooleanQuerySchema)
+
 export const listIssues = Effect.fn('listIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<ListedIssuesPage, unknown> {
-  const result = ListIssuesSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
+): Effect.fn.Return<ListedIssuesPage, unknown, SecureRandom.SecureRandom> {
+  const parsed = yield* decodeStrictEffectWith(decodeListIssues, raw)
   const filters = {
-    ...result.data,
-    projectId: isNonEmptyText(result.data.projectId)
-      ? yield* resolveVisibleProject(ctx, result.data.projectId)
-      : result.data.projectId,
-    parentId: isNonEmptyText(result.data.parentId)
-      ? yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found')
-      : result.data.parentId,
-    assignee: result.data.assignee === 'me' ? ctx.userId : result.data.assignee,
+    ...parsed,
+    projectId: isNonEmptyText(parsed.projectId)
+      ? yield* resolveVisibleProject(ctx, parsed.projectId)
+      : parsed.projectId,
+    parentId: isNonEmptyText(parsed.parentId)
+      ? yield* resolveIssueReference(ctx, parsed.parentId, 'Issue not found')
+      : parsed.parentId,
+    assignee: parsed.assignee === 'me' ? ctx.userId : parsed.assignee,
   }
   const field = isNonEmptyText(filters.cfKey)
     ? yield* issueQueries.findIssueCustomField(ctx.db, ctx.workspaceId, filters.cfKey)
     : undefined
   if (isNonEmptyText(filters.cfKey) && !field) {
-    return yield* Effect.fail(new ValidationError(validationIssues([`Unknown custom field key: ${filters.cfKey}`], {})))
+    return yield* Effect.fail(new ValidationError(validationIssues([`Unknown custom field key: ${filters.cfKey}`])))
   }
   const page = yield* issueQueries.listIssues(ctx.db, ctx.workspaceId, {
     ...filters,
     customField: field ? { id: field.id, op: filters.cfOp, value: filters.cfValue } : undefined,
-    visibility: visibleProjectPredicate(ctx, schema.issues.projectId),
+    visibility: visibleProjectPredicate(ctx, 'issues.project_id'),
   })
   return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
 })
@@ -83,17 +82,17 @@ const { computeChildRollup } = issueQueries
  * user's groups (owner/admin bypass). Throw the issue-not-found error rather than a
  * project one so an invisible issue's existence never leaks.
  */
-const assertIssueProjectVisible = async function assertIssueProjectVisible(
+const assertIssueProjectVisible = Effect.fn('assertIssueProjectVisible')(function* (
   ctx: ServiceCtx,
   projectId: string,
-): Promise<void> {
+): Effect.fn.Return<void, NotFoundError> {
   if (isWorkspaceAdmin(ctx.role)) {
     return
   }
-  if (Predicate.isNullish(await effectiveProjectRole(ctx, projectId))) {
-    throw new NotFoundError('Issue not found')
+  if (Predicate.isNullish(yield* effectiveProjectRole(ctx, projectId))) {
+    yield* Effect.fail(new NotFoundError('Issue not found'))
   }
-}
+})
 
 /*
  * PROJ-863: what the KV cache holds for an issue — only data owned by the issue itself
@@ -127,18 +126,14 @@ const loadIssueExtras = Effect.fn('loadIssueExtras')(function* (ctx: ServiceCtx,
 type IssueDetail = issueQueries.IssueRow &
   CachedIssueExtras & {
     links: Effect.Success<ReturnType<typeof listLinksForIssue>>
-    url: ReturnType<typeof buildIssueUrl>
+    url?: string
   }
 
 export const getIssue = Effect.fn('getIssue')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<IssueDetail, unknown> {
-  const result = GetIssueSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const { id, ref } = result.data
+  const { id, ref } = yield* decodeStrictEffectWith(decodeGetIssue, raw)
 
   if (
     (Predicate.isNullish(id) || String.isEmpty(id)) &&
@@ -146,32 +141,26 @@ export const getIssue = Effect.fn('getIssue')(function* (
     String.isNonEmpty(ref) &&
     !ISSUE_REF_PATTERN.test(ref)
   ) {
-    throw new ValidationError(validationIssues(['ref must be in format KEY-NUMBER'], {}))
+    return yield* Effect.fail(new ValidationError(validationIssues(['ref must be in format KEY-NUMBER'])))
   }
   const issue = yield* issueQueries.getIssue(ctx.db, ctx.workspaceId, { id, ref })
   if (!issue) {
     return yield* Effect.fail(new NotFoundError('Issue not found'))
   }
 
-  yield* Effect.promise(async () => assertIssueProjectVisible(ctx, issue.project_id))
+  yield* assertIssueProjectVisible(ctx, issue.project_id)
   const issueId = issue.id
 
   const { rollup, customFields } = yield* loadIssueExtras(ctx, issueId)
   const links = yield* listLinksForIssue(ctx, { issueId })
 
-  return {
+  return withIssueUrl({
     ...issue,
     rollup,
     links,
     customFields,
-    url: buildIssueUrl(issue),
-  }
+  })
 })
-
-export const getIssueAsPromise = async function getIssueAsPromise(ctx: ServiceCtx, raw: unknown): Promise<IssueDetail> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based playbook composition awaits the authorized issue, its links and cached extras.
-  return Effect.runPromise(getIssue(ctx, raw))
-}
 
 interface PrioritizedFilters {
   limit: number
@@ -182,34 +171,36 @@ interface PrioritizedFilters {
 }
 
 const prioritizedFlag = function prioritizedFlag(value: unknown, fallback: boolean): boolean {
-  const parsed = BooleanQueryParam.safeParse(value)
-  return parsed.success ? parsed.data : fallback
+  const parsed = decodeBooleanQuery(value)
+  return Result.isSuccess(parsed) ? parsed.success : fallback
 }
 
-const prioritizedInputSchema = z.object({
-  limit: z.unknown().optional(),
-  includeBacklog: z.unknown().optional(),
-  excludeClaimed: z.unknown().optional(),
-  includeNotReady: z.unknown().optional(),
-  projectId: z.unknown().optional(),
+const prioritizedInputSchema = Schema.Struct({
+  limit: Schema.optionalKey(Schema.Unknown),
+  includeBacklog: Schema.optionalKey(Schema.Unknown),
+  excludeClaimed: Schema.optionalKey(Schema.Unknown),
+  includeNotReady: Schema.optionalKey(Schema.Unknown),
+  projectId: Schema.optionalKey(Schema.Unknown),
 })
+const decodePrioritizedInput = Schema.decodeUnknownResult(prioritizedInputSchema)
 
 const parsePrioritizedFilters = function parsePrioritizedFilters(raw: unknown): PrioritizedFilters {
-  const input = prioritizedInputSchema.parse(Predicate.isObject(raw) || Predicate.isNullish(raw) ? raw : {})
+  const decoded = Predicate.isObject(raw) ? decodePrioritizedInput(raw) : undefined
+  const input = decoded && Result.isSuccess(decoded) ? decoded.success : undefined
   /*
    * PROJ-920: MCP clients may send "5" / "false" (the arg validator allows what the
    * services coerce), so parse like BooleanQueryParam / z.coerce rather than comparing
    * with === true / !== false, which read the string "false" as true.
    */
-  const rawLimit = Predicate.isString(input.limit) ? globalThis.Number(input.limit) : input.limit
+  const rawLimit = Predicate.isString(input?.limit) ? globalThis.Number(input.limit) : input?.limit
   const limit =
     Predicate.isNumber(rawLimit) && globalThis.Number.isFinite(rawLimit) && rawLimit > EMPTY_PAGE_SIZE
       ? Math.min(Math.floor(rawLimit), MAX_PRIORITIZED_ISSUE_LIMIT)
       : DEFAULT_PRIORITIZED_ISSUE_LIMIT
-  const includeBacklog = prioritizedFlag(input.includeBacklog, true)
-  const excludeClaimed = prioritizedFlag(input.excludeClaimed, false)
-  const includeNotReady = prioritizedFlag(input.includeNotReady, false)
-  const projectId = Predicate.isString(input.projectId) && input.projectId ? input.projectId : undefined
+  const includeBacklog = prioritizedFlag(input?.includeBacklog, true)
+  const excludeClaimed = prioritizedFlag(input?.excludeClaimed, false)
+  const includeNotReady = prioritizedFlag(input?.includeNotReady, false)
+  const projectId = isNonEmptyText(input?.projectId) ? input.projectId : undefined
   return fieldsInOrder([
     ['limit', limit],
     ['includeBacklog', includeBacklog],
@@ -366,12 +357,15 @@ const queryPrioritized = async function queryPrioritized(
   return results
 }
 
-interface ScoredIssue extends PrioritizedIssueFields {
+interface ScoredIssue extends Omit<PrioritizedIssueFields, 'status_id' | 'status_category'> {
+  status_id?: string
+  status_category?: string
   _score: number
   _score_breakdown: { centrality: number; priority: number; story_points: number }
 }
 
-const missingCriteriaSchema = z.array(z.string())
+const missingCriteriaSchema = Schema.fromJsonString(Schema.Array(Schema.String))
+const decodeMissingCriteria = Schema.decodeResult(missingCriteriaSchema)
 
 const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow): ScoredIssue {
   const issue = {
@@ -381,8 +375,8 @@ const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow): Sco
     priority: row.priority,
     project_id: row.project_id,
     number: row.number,
-    status_id: row.status_id,
-    status_category: row.status_category,
+    ...(Predicate.isNotNullish(row.status_id) ? { status_id: row.status_id } : undefined),
+    ...(Predicate.isNotNullish(row.status_category) ? { status_category: row.status_category } : undefined),
     _score: row.score,
     _score_breakdown: {
       centrality: row.centrality,
@@ -397,7 +391,7 @@ const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow): Sco
     ...issue,
     ...fieldsInOrder([
       ['needsGrooming', true as const],
-      ['missingCriteria', missingCriteriaSchema.parse(JSON.parse(row.dor_missing ?? '[]'))],
+      ['missingCriteria', [...Result.getOrThrow(decodeMissingCriteria(row.dor_missing ?? '[]'))]],
     ]),
   }
 }
@@ -415,7 +409,7 @@ type PrioritizedIssues =
 export const getPrioritizedIssues = Effect.fn('getPrioritizedIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<PrioritizedIssues, unknown> {
+): Effect.fn.Return<PrioritizedIssues, unknown, SecureRandom.SecureRandom> {
   const parsed = parsePrioritizedFilters(raw)
   const { limit, includeBacklog, excludeClaimed, includeNotReady } = parsed
   const projectId = isNonEmptyText(parsed.projectId)
@@ -463,17 +457,14 @@ export const getPrioritizedIssues = Effect.fn('getPrioritizedIssues')(function* 
 export const searchIssues = Effect.fn('searchIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<issueQueries.IssueSearchRow[], unknown> {
-  const result = SearchIssuesInputSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const { query, limit } = result.data
-  const projectId = isNonEmptyText(result.data.projectId)
-    ? yield* resolveVisibleProject(ctx, result.data.projectId)
-    : result.data.projectId
+): Effect.fn.Return<IssueSearchRow[], unknown, SecureRandom.SecureRandom> {
+  const parsed = yield* decodeStrictEffectWith(decodeSearchIssues, raw)
+  const { query, limit } = parsed
+  const projectId = isNonEmptyText(parsed.projectId)
+    ? yield* resolveVisibleProject(ctx, parsed.projectId)
+    : parsed.projectId
 
-  return yield* issueQueries.searchIssues(ctx.db, ctx.workspaceId, {
+  return yield* searchIssueRows(ctx.db, ctx.workspaceId, {
     query,
     limit,
     projectId,

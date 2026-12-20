@@ -1,12 +1,13 @@
+import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
 import { String } from 'effect'
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
+import { HTTP_OK } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
-import { seedMember, seedToken, seedUser, seedWorkspace } from './helpers.ts'
+import { seedMember, seedProject, seedToken, seedUser, seedWorkspace } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import {
   HOST,
@@ -19,6 +20,7 @@ import {
   createOAuthBrowser,
 } from './oauth-flow-fixture.ts'
 import type { TokenResponse, OAuthTestContext } from './oauth-flow-fixture.ts'
+import { IdListResponse, McpRpcResponse, parseNativeMcpText, readNativeJson } from './response-json.ts'
 
 type GrantAdminData = Readonly<{
   email: string
@@ -34,21 +36,42 @@ const seedGrantAdmin = async function seedGrantAdmin(): Promise<GrantAdminData> 
   return { email, workspaceId }
 }
 
+const expectListedProject = async (response: Response, projectId: string): Promise<void> => {
+  expect(response.status).toBe(HTTP_OK)
+
+  const { error, result } = await readNativeJson(response, McpRpcResponse)
+
+  expect(error).toBeUndefined()
+  expect(result?.isError).not.toBe(true)
+
+  const text = result?.content?.[0]?.text
+  assert.isDefined(text)
+  const projects = parseNativeMcpText(text, IdListResponse)
+
+  expect(projects.map(({ id }) => id)).toStrictEqual([projectId])
+}
+
 const enforceGrantedScopes = async ({ browser }: OAuthTestContext): Promise<void> => {
   const { email, workspaceId } = await seedGrantAdmin()
+  const project = await seedProject(workspaceId)
   const { tokens } = await connect(browser, { email, scope: 'projektor:read', workspaceId })
 
-  await expect(mcpCall(workspaceId, tokens.access_token, { name: 'list_projects' })).resolves.toHaveProperty(
-    'status',
-    200,
-  )
+  const read = await mcpCall(workspaceId, tokens.access_token, { name: 'list_projects' })
+  await expectListedProject(read, project.id)
 
   const write = await mcpCall(workspaceId, tokens.access_token, {
     name: 'create_project',
     arguments: { key: 'NOPE', name: 'nope' },
   })
+
   expect(write.status).toBe(403)
   expect(write.headers.get('WWW-Authenticate')).toContain('insufficient_scope')
+
+  const { results } = await env.DB.prepare('SELECT id, key FROM projects WHERE workspace_id = ?')
+    .bind(workspaceId)
+    .all()
+
+  expect(results).toStrictEqual([project])
 }
 
 const rotateRefreshToken = async ({ browser }: OAuthTestContext): Promise<void> => {
@@ -63,9 +86,12 @@ const rotateRefreshToken = async ({ browser }: OAuthTestContext): Promise<void> 
     ])
 
   const first = await exchange(refreshGrant(tokens.refresh_token))
+
   expect(first.status).toBe(200)
+
   const body = await first.json<TokenResponse>()
   const second = body.refresh_token
+
   expect(second).not.toBe(tokens.refresh_token)
 
   /*
@@ -75,7 +101,9 @@ const rotateRefreshToken = async ({ browser }: OAuthTestContext): Promise<void> 
    * window is exactly one generation wide and the next assertion depends on it.
    */
   const graced = await exchange(refreshGrant(tokens.refresh_token))
+
   expect(graced.status).toBe(200)
+
   const responseBody = await graced.json<TokenResponse>()
   const third = responseBody.refresh_token
 
@@ -85,8 +113,11 @@ const rotateRefreshToken = async ({ browser }: OAuthTestContext): Promise<void> 
    */
   await exchange(refreshGrant(third))
   const replay = await exchange(refreshGrant(tokens.refresh_token))
+
   expect(replay.status).toBe(400)
+
   const replayBody = await replay.json<{ error: string }>()
+
   expect(replayBody.error).toBe('invalid_grant')
 }
 
@@ -100,6 +131,7 @@ const revokeAtDiscoveryEndpoint = async ({ browser }: OAuthTestContext): Promise
   const { tokens, clientId } = await connect(browser, { email, workspaceId })
 
   const revoked = await exchange({ token: tokens.access_token, client_id: clientId })
+
   expect(revoked.status).toBe(200)
 
   await expect(mcpCall(workspaceId, tokens.access_token, { name: 'list_projects' })).resolves.toHaveProperty(
@@ -124,9 +156,12 @@ const rejectPersonalTokenCreation = async ({ browser }: OAuthTestContext): Promi
       JSON.stringify({ name: 'oauth-escape', scopes: ['*'] }),
     ),
   )
+
   expect(res.status).not.toBe(201)
   expect([401, 403]).toContain(res.status)
+
   const row = await env.DB.prepare('SELECT id FROM api_tokens WHERE name = ?').bind('oauth-escape').first()
+
   expect(row).toBeNull()
 }
 
@@ -147,9 +182,12 @@ const rejectWorkspaceTokenCreation = async ({ browser }: OAuthTestContext): Prom
       JSON.stringify({ name: 'oauth-ws-escape', scopes: ['*'] }),
     ),
   )
+
   expect(res.status).not.toBe(201)
   expect([401, 403]).toContain(res.status)
+
   const row = await env.DB.prepare('SELECT id FROM api_tokens WHERE name = ?').bind('oauth-ws-escape').first()
+
   expect(row).toBeNull()
 }
 
@@ -169,8 +207,11 @@ const rejectWorkspaceTokenRevocation = async ({ browser }: OAuthTestContext): Pr
     },
     method: 'DELETE',
   })
+
   expect([401, 403]).toContain(res.status)
+
   const still = await env.DB.prepare('SELECT id FROM api_tokens WHERE id = ?').bind(target?.id).first()
+
   expect(still).not.toBeNull()
 }
 
@@ -185,11 +226,16 @@ describe('oauth authorization and grant lifecycle', () => {
       browser,
     }) => {
       const { email, workspaceId } = await seedGrantAdmin()
+      const project = await seedProject(workspaceId)
       const response = await registerClient(browser)
+
       expect(response.status).toBe(201)
+
       const client = await response.json<{ client_id: string }>()
+
       expect(client).toMatchObject({ redirect_uris: [ORCA_REDIRECT], token_endpoint_auth_method: 'none' })
       expect(client).not.toHaveProperty('client_secret')
+
       const { tokens } = await connect(browser, {
         email,
         workspaceId,
@@ -197,13 +243,10 @@ describe('oauth authorization and grant lifecycle', () => {
         redirectUri: ORCA_REDIRECT,
       })
 
-      expect({ type: tokens.token_type, segments: tokens.access_token.split(':').length }).toStrictEqual({
-        type: 'bearer',
-        segments: 3,
-      })
+      expect(tokens.token_type).toBe('bearer')
+
       const res = await mcpCall(workspaceId, tokens.access_token, { name: 'list_projects' })
-      const reply = await res.json<{ error?: unknown }>()
-      expect({ status: res.status, hasError: 'error' in reply }).toStrictEqual({ status: 200, hasError: false })
+      await expectListedProject(res, project.id)
     })
 
     test<OAuthTestContext>("refuses the same token against another workspace's MCP endpoint", async ({ browser }) => {
@@ -226,16 +269,19 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test<OAuthTestContext>('grants only the scopes that were asked for', async (context) => {
       expect.hasAssertions()
+
       await enforceGrantedScopes(context)
     })
 
     test<OAuthTestContext>('rotates the refresh token, keeping exactly one generation alive', async (context) => {
       expect.hasAssertions()
+
       await rotateRefreshToken(context)
     })
 
     test<OAuthTestContext>('revokes a token at the endpoint the discovery document advertises', async (context) => {
       expect.hasAssertions()
+
       await revokeAtDiscoveryEndpoint(context)
     })
   })
@@ -243,6 +289,7 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('an OAuth grant cannot mint a personal access token (PROJ-903)', () => {
     test<OAuthTestContext>('handles POST /auth/tokens with an OAuth access token is refused and mints nothing', async (context) => {
       expect.hasAssertions()
+
       await rejectPersonalTokenCreation(context)
     })
   })
@@ -250,11 +297,13 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('an OAuth grant cannot mint or revoke a workspace token (PROJ-917)', () => {
     test<OAuthTestContext>('handles POST /api/workspaces/:slug/tokens with an OAuth access token is refused', async (context) => {
       expect.hasAssertions()
+
       await rejectWorkspaceTokenCreation(context)
     })
 
     test<OAuthTestContext>('handles DELETE /api/workspaces/:slug/tokens/:id with an OAuth access token is refused', async (context) => {
       expect.hasAssertions()
+
       await rejectWorkspaceTokenRevocation(context)
     })
   })

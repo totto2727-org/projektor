@@ -1,5 +1,5 @@
+import { describe, test, expect, assert } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, test, expect, assert } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -15,7 +15,12 @@ import { readNativeJson, IdResponse, IdAndSlugResponse } from './response-json.t
 
 const LinkedWikiPage = Schema.Struct({ id: Schema.String, title: Schema.String, url: Schema.String })
 
-const WikiAttachment = Schema.Struct({ wikiPage: Schema.Unknown })
+const WikiAttachment = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  wikiPage: Schema.optionalKey(LinkedWikiPage),
+})
+const WikiAttachments = Schema.Array(WikiAttachment)
 
 const createWikiPage = async function createWikiPage(headers: Record<string, string>): Promise<string> {
   const res = await fetchNativeApi(
@@ -58,6 +63,7 @@ const purgeExpiredWikiPage = async (wikiPageId: string, adminHeaders: Record<str
     headers: adminHeaders,
     method: 'POST',
   })
+
   expect(purgeRes.status).toBe(200)
 }
 
@@ -82,8 +88,19 @@ const attachmentLinkCreation: [title: string, run: () => Promise<void>][] = [
           }),
         ),
       )
+
       expect(res.status).toBe(201)
-      await expect(readNativeJson(res, ApiResults.apiCreateLinkAttachment)).resolves.toHaveProperty('kind', 'wiki_ref')
+
+      const created = await readNativeJson(res, ApiResults.apiCreateLinkAttachment)
+
+      expect(created.kind).toBe('wiki_ref')
+
+      const stored = await env.DB.prepare('SELECT url, linked_wiki_page_id FROM attachments WHERE id = ?')
+        .bind(created.id)
+        .first<{ url: string | null; linked_wiki_page_id: string | null }>()
+
+      expect(stored?.url).toBeNull()
+      expect(stored?.linked_wiki_page_id).toBe(wikiPageId)
 
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${ENTITY_ID}`, {
         headers: authHeaders(token, slug),
@@ -96,8 +113,8 @@ const attachmentLinkCreation: [title: string, run: () => Promise<void>][] = [
       ).pipe(Schema.mutable)
       const list = await readNativeJson(listRes, listShape)
       const entry = list.find((link) => link.kind === 'wiki_ref')
-      expect(entry?.wikiPage?.title).toBe('Linked page')
-      expect(entry?.wikiPage?.id).toBe(wikiPageId)
+
+      expect(entry?.wikiPage).toMatchObject({ title: 'Linked page', id: wikiPageId })
     },
   ],
 
@@ -116,6 +133,7 @@ const attachmentLinkCreation: [title: string, run: () => Promise<void>][] = [
         }),
       )
       const res = await fetchNativeApi('http://localhost/api/files/links', requestOptions)
+
       expect(res.status).toBe(404)
     },
   ],
@@ -138,8 +156,19 @@ const attachmentLinkCreation: [title: string, run: () => Promise<void>][] = [
           }),
         ),
       )
+
       expect(res.status).toBe(201)
-      await expect(readNativeJson(res, ApiResults.apiCreateLinkAttachment)).resolves.toHaveProperty('kind', 'url')
+
+      const created = await readNativeJson(res, ApiResults.apiCreateLinkAttachment)
+
+      expect(created.kind).toBe('url')
+
+      const stored = await env.DB.prepare('SELECT url, linked_wiki_page_id FROM attachments WHERE id = ?')
+        .bind(created.id)
+        .first<{ url: string | null; linked_wiki_page_id: string | null }>()
+
+      expect(stored?.url).toBe('https://example.com/doc')
+      expect(stored?.linked_wiki_page_id).toBeNull()
 
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${ENTITY_ID}`, {
         headers: authHeaders(token, slug),
@@ -153,8 +182,8 @@ const attachmentLinkCreation: [title: string, run: () => Promise<void>][] = [
       ).pipe(Schema.mutable)
       const list = await readNativeJson(listRes, listShape)
       const entry = list.find((link) => link.kind === 'url')
-      expect(entry?.filename).toBe('Design doc')
-      expect(entry?.url).toBe('https://example.com/doc')
+
+      expect(entry).toMatchObject({ filename: 'Design doc', url: 'https://example.com/doc' })
     },
   ],
 ]
@@ -179,6 +208,7 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
         headers: authHeaders(token, slug),
         method: 'DELETE',
       })
+
       expect(delRes.status).toBe(204)
     },
   ],
@@ -221,6 +251,7 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
           }),
         ),
       )
+
       expect(res.status).toBe(404)
     },
   ],
@@ -261,17 +292,17 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
         headers: adminHeaders,
         method: 'POST',
       })
+
       expect(linkRes.status).toBe(201)
 
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${entityId}`, {
         headers: authHeaders(token, slug),
       })
-      const list = await readNativeJson(
-        listRes,
-        Schema.Array(Schema.Struct({ kind: Schema.String, wikiPage: Schema.Unknown })).pipe(Schema.mutable),
-      )
+      const list = await readNativeJson(listRes, WikiAttachments)
       const entry = list.find((link) => link.kind === 'wiki_ref')
-      expect(entry?.wikiPage).toBeNull()
+      assert.isDefined(entry)
+
+      expect(entry).not.toHaveProperty('wikiPage')
     },
   ],
 
@@ -290,12 +321,14 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
         headers: adminHeaders,
         method: 'POST',
       })
+
       expect(linkRes.status).toBe(201)
 
       const delRes = await fetchNativeApi(`http://localhost/api/wiki/${wikiPageSlug}`, {
         headers: adminHeaders,
         method: 'DELETE',
       })
+
       expect(delRes.status).toBe(200)
 
       /*
@@ -306,20 +339,16 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${entityId}`, {
         headers: adminHeaders,
       })
-      const list = await readNativeJson(
-        listRes,
-        Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, wikiPage: Schema.Unknown })).pipe(
-          Schema.mutable,
-        ),
-      )
+      const list = await readNativeJson(listRes, WikiAttachments)
       const trashedEntry = list.find((link) => link.kind === 'wiki_ref')
       assert.isDefined(trashedEntry)
+
       /*
        * The page still exists (not yet purged) but is trashed — it must behave like the
        * existing "unavailable ref" case (a non-visible/deleted page), not resolve full
        * title/url details for a page the user can no longer see live.
        */
-      expect(trashedEntry.wikiPage).toBeNull()
+      expect(trashedEntry).not.toHaveProperty('wikiPage')
 
       await resetRateLimits()
       const metadata = await mcpToolResult(
@@ -327,7 +356,8 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
         { name: 'get_attachment', arguments: { id: trashedEntry.id } },
         WikiAttachment,
       )
-      expect(metadata.wikiPage).toBeNull()
+
+      expect(metadata).not.toHaveProperty('wikiPage')
 
       await purgeExpiredWikiPage(wikiPageId, adminHeaders)
 
@@ -339,14 +369,17 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
         listAfterPurge,
         Schema.Array(Schema.Struct({ kind: Schema.String })).pipe(Schema.mutable),
       )
+
       expect(listAfter.find((link) => link.kind === 'wiki_ref')).toBeUndefined()
     },
   ],
 ]
+
 describe('files API', () => {
   describe('handles POST /api/files/links (wiki_ref and url attachment kinds)', () => {
     test.for([...attachmentLinkCreation, ...wikiReferenceLifecycle])('%s', async ([, run]) => {
       expect.hasAssertions()
+
       await run()
     })
 
@@ -365,6 +398,7 @@ describe('files API', () => {
           }),
         ),
       )
+
       expect(res.status).toBe(400)
     })
 
@@ -385,6 +419,7 @@ describe('files API', () => {
             }),
           ),
         )
+
         expect(res.status).toBe(201)
       },
     )

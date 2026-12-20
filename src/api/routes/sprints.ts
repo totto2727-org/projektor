@@ -1,7 +1,7 @@
-import { Hono } from 'hono'
+import { Effect, Schema } from 'effect'
+import { HttpServerRequest } from 'effect/http'
 
-import { jsonBody, jsonBodyFields } from '#api/http/body.ts'
-import { serviceErrToResponse } from '#api/http/error-adapter.ts'
+import { firstQueryValues, workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import {
   completeSprint,
   createSprint,
@@ -11,73 +11,62 @@ import {
   moveIssuesToSprint,
   updateSprint,
 } from '#api/services/sprints.ts'
-import { ctxFromHono } from '#api/services/types.ts'
+import { serviceContext } from '#api/services/types.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
-import type { HonoEnv } from '#types'
 
-export const sprintsRouter = new Hono<HonoEnv>()
+export const sprintsRoutes = [
+  workspaceRoute('GET', '/api/sprints', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
+      const { projectId } = firstQueryValues(httpContext)
 
-sprintsRouter.get('/', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const { projectId } = httpContext.req.query()
-  try {
-    return httpContext.json(await listSprints(ctx, { projectId }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* listSprints(ctx, { projectId }))
+    }),
+  ),
+  workspaceRoute('POST', '/api/sprints', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* createSprint(ctx, payload), HTTP_CREATED)
+      }),
+  }),
+  workspaceRoute('GET', '/api/sprints/:id', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-sprintsRouter.post('/', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await createSprint(ctx, await jsonBody(httpContext)), HTTP_CREATED)
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* getSprint(ctx, pathParam(httpContext, 'id')))
+    }),
+  ),
+  workspaceRoute('PATCH', '/api/sprints/:id', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
+        return jsonResponse(yield* updateSprint(ctx, pathParam(httpContext, 'id'), payload))
+      }),
+  }),
+  workspaceRoute('POST', '/api/sprints/:id/complete', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-sprintsRouter.get('/:id', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await getSprint(ctx, httpContext.req.param('id')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* completeSprint(ctx, pathParam(httpContext, 'id')))
+    }),
+  ),
+  workspaceRoute('DELETE', '/api/sprints/:id', (httpContext) =>
+    Effect.gen(function* () {
+      const ctx = serviceContext(httpContext)
 
-sprintsRouter.patch('/:id', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await updateSprint(ctx, httpContext.req.param('id'), await jsonBody(httpContext)))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+      return jsonResponse(yield* deleteSprint(ctx, pathParam(httpContext, 'id')))
+    }),
+  ),
+  workspaceRoute('POST', '/api/sprints/:id/move-issues', {
+    payload: HttpServerRequest.schemaBodyJson(Schema.JsonObject),
+    handle: (httpContext, payload) =>
+      Effect.gen(function* () {
+        const ctx = serviceContext(httpContext)
 
-sprintsRouter.post('/:id/complete', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await completeSprint(ctx, httpContext.req.param('id')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-sprintsRouter.delete('/:id', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    return httpContext.json(await deleteSprint(ctx, httpContext.req.param('id')))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
-
-sprintsRouter.post('/:id/move-issues', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  const body = await jsonBodyFields(httpContext)
-  try {
-    return httpContext.json(await moveIssuesToSprint(ctx, { ...body, sprintId: httpContext.req.param('id') }))
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+        return jsonResponse(yield* moveIssuesToSprint(ctx, { ...payload, sprintId: pathParam(httpContext, 'id') }))
+      }),
+  }),
+]

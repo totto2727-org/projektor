@@ -1,6 +1,6 @@
+import type { MockInstance } from '@effect/vitest'
+import { onTestFinished, describe, expect, test, vi } from '@effect/vitest'
 import { Iterable, Function } from 'effect'
-import type { MockInstance } from 'vite-plus/test'
-import { onTestFinished, describe, expect, test, vi } from 'vite-plus/test'
 
 import {
   createLinkAttachment,
@@ -11,11 +11,11 @@ import {
   uploadStoredAttachment,
 } from '#commands/files.ts'
 import type { ServiceCtx } from '#commands/types.ts'
-import { runTestCrypto } from '#tests/run-crypto.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
-const upload = Function.flow(uploadStoredAttachment, runTestCrypto)
+const upload = Function.flow(uploadStoredAttachment, runTestEffect)
 
 const fixture = function fixture(): ReturnType<typeof createTestDatabase> & {
   ctx: ServiceCtx
@@ -81,6 +81,7 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
       upload(testFixture.ctx, input(testFixture.file), 4),
       upload(testFixture.ctx, input(testFixture.file), 4),
     ])
+
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.find((result) => result.status === 'rejected')).toMatchObject({
       reason: { kind: 'payload_too_large' },
@@ -99,9 +100,12 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
     const testFixture = fixture()
     const buffer = vi.spyOn(testFixture.file, 'arrayBuffer')
     await upload(testFixture.ctx, input(testFixture.file))
+
     expect(buffer).not.toHaveBeenCalled()
+
     const listing = await testFixture.ctx.r2.list()
     const object = await testFixture.ctx.r2.get(listing.objects[0].key)
+
     await expect(object?.arrayBuffer()).resolves.toStrictEqual(new Uint8Array([0, 255, 7, 128]).buffer)
   })
 
@@ -111,6 +115,7 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
     const row = testFixture.sqlite
       .prepare("SELECT * FROM attachments WHERE entity_id = 'i1' AND typeof(id) = 'text'")
       .get()
+
     expect(uploaded).toStrictEqual({
       contentType: 'image/png',
       filename: 'diagram.png',
@@ -121,6 +126,7 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
     expect(testFixture.put).toHaveBeenCalledWith(expect.stringMatching(/^w1\//u), expect.any(ReadableStream), {
       httpMetadata: { contentType: 'image/png' },
     })
+
     const listing = await testFixture.ctx.r2.list()
     const bodies = await Promise.all(
       listing.objects.map(async ({ key }) => {
@@ -128,6 +134,7 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
         return object?.arrayBuffer()
       }),
     )
+
     expect(bodies).toStrictEqual([await testFixture.file.arrayBuffer()])
   })
 
@@ -135,12 +142,15 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
     const testFixture = fixture()
     const uploaded = await upload(testFixture.ctx, input(testFixture.file))
     const stored = await getStoredAttachment(testFixture.ctx, uploaded.id)
+
     expect(stored).toStrictEqual({
       body: await testFixture.file.arrayBuffer(),
       filename: testFixture.file.name,
       contentType: testFixture.file.type,
     })
-    await deleteStoredAttachment(testFixture.ctx, uploaded.id)
+
+    await runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))
+
     expect(testFixture.sqlite.prepare('SELECT id FROM attachments WHERE id = ?').get(uploaded.id)).toBeUndefined()
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 0)
   })
@@ -150,10 +160,13 @@ describe('upload policy and compensation', () => {
   test('keeps the API 50 MiB boundary, MIME and quota checks before writing storage', async () => {
     const testFixture = fixture()
     const unsupported = new File(['x'], 'bad.bin', { type: 'application/octet-stream' })
+
     await expect(upload(testFixture.ctx, input(unsupported))).rejects.toMatchObject({
       kind: 'unsupported_media_type',
     })
+
     const oversized = new File([new Uint8Array(MAX_UPLOAD_SIZE + 1)], 'large.png', { type: 'image/png' })
+
     await expect(upload(testFixture.ctx, input(oversized))).rejects.toMatchObject({
       kind: 'payload_too_large',
     })
@@ -166,6 +179,7 @@ describe('upload policy and compensation', () => {
   test('accepts the exact remaining quota and rejects the next upload', async () => {
     const testFixture = fixture()
     const uploaded = await upload(testFixture.ctx, input(testFixture.file), 4)
+
     expect(uploaded.size).toBe(4)
     await expect(upload(testFixture.ctx, input(testFixture.file), 4)).rejects.toMatchObject({
       kind: 'payload_too_large',
@@ -178,6 +192,7 @@ describe('upload policy and compensation', () => {
     testFixture.sqlite.exec(
       "CREATE TRIGGER fail_attachment BEFORE INSERT ON attachments BEGIN SELECT RAISE(ABORT, 'insert failure'); END",
     )
+
     await expect(upload(testFixture.ctx, input(testFixture.file))).rejects.toThrow('insert failure')
     expect(testFixture.put).toHaveBeenCalledOnce()
     expect(testFixture.remove).toHaveBeenCalledOnce()
@@ -200,6 +215,7 @@ describe('upload policy and compensation', () => {
     const testFixture = fixture()
     testFixture.ctx.role = role
     testFixture.sqlite.exec(grant)
+
     await expect(upload(testFixture.ctx, input(testFixture.file))).rejects.toMatchObject({
       kind: denial,
     })
@@ -218,8 +234,11 @@ describe('attachment access control', () => {
     const uploaded = await upload(testFixture.ctx, input(testFixture.file))
     testFixture.ctx.workspaceId = workspaceId
     testFixture.ctx.role = role
+
     await expect(getStoredAttachment(testFixture.ctx, uploaded.id)).rejects.toMatchObject({ kind: 'not_found' })
-    await expect(deleteStoredAttachment(testFixture.ctx, uploaded.id)).rejects.toMatchObject({ kind: 'not_found' })
+    await expect(runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))).rejects.toMatchObject({
+      kind: 'not_found',
+    })
     expect(testFixture.get).not.toHaveBeenCalled()
     expect(testFixture.remove).not.toHaveBeenCalled()
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 1)
@@ -234,12 +253,17 @@ describe('attachment access control', () => {
     INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('g1','u1','u1',1);
     INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('g1','p1','viewer');
   `)
+
     await expect(getStoredAttachment(testFixture.ctx, uploaded.id)).resolves.not.toBeNull()
-    await expect(deleteStoredAttachment(testFixture.ctx, uploaded.id)).rejects.toMatchObject({ kind: 'forbidden' })
+    await expect(runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))).rejects.toMatchObject({
+      kind: 'forbidden',
+    })
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 1)
+
     testFixture.sqlite.exec("UPDATE group_project_grants SET role = 'member' WHERE group_id = 'g1'")
     testFixture.ctx.role = 'viewer'
-    await deleteStoredAttachment(testFixture.ctx, uploaded.id)
+    await runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))
+
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 0)
   })
 
@@ -247,7 +271,9 @@ describe('attachment access control', () => {
     const testFixture = fixture()
     testFixture.ctx.role = 'member'
     const orphan = await upload(testFixture.ctx, input(testFixture.file, 'missing-owner'))
+
     await expect(getStoredAttachment(testFixture.ctx, orphan.id)).resolves.not.toBeNull()
+
     testFixture.sqlite.exec(`INSERT INTO wiki_pages
     (id,workspace_id,slug,title,created_by_id,updated_by_id,created_at,updated_at)
     VALUES ('page','w1','page','Page','u1','u1',1,1)`)
@@ -256,6 +282,7 @@ describe('attachment access control', () => {
       entityType: 'wiki_page',
       entityId: 'page',
     })
+
     await expect(getStoredAttachment(testFixture.ctx, page.id)).resolves.not.toBeNull()
   })
 
@@ -265,8 +292,10 @@ describe('attachment access control', () => {
     const listing = await testFixture.ctx.r2.list()
     await testFixture.ctx.r2.delete(listing.objects.map(({ key }) => key))
     testFixture.remove.mockClear()
+
     await expect(getStoredAttachment(testFixture.ctx, uploaded.id)).resolves.toBeNull()
-    const link = await runTestCrypto(
+
+    const link = await runTestEffect(
       createLinkAttachment(testFixture.ctx, {
         kind: 'url',
         entityType: 'issue',
@@ -274,7 +303,8 @@ describe('attachment access control', () => {
         url: 'https://example.test',
       }),
     )
-    await deleteStoredAttachment(testFixture.ctx, link.id)
+    await runTestEffect(deleteStoredAttachment(testFixture.ctx, link.id))
+
     expect(testFixture.remove).not.toHaveBeenCalled()
   })
 })
@@ -284,14 +314,17 @@ describe('storage deletion and recovery', () => {
     const testFixture = fixture()
     const uploaded = await upload(testFixture.ctx, input(testFixture.file))
     testFixture.remove.mockRejectedValueOnce(new DOMException('R2 unavailable', 'NetworkError'))
-    await expect(deleteStoredAttachment(testFixture.ctx, uploaded.id)).rejects.toThrow('R2 unavailable')
+
+    await expect(runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))).rejects.toThrow('R2 unavailable')
     expect(
       testFixture.sqlite.prepare('SELECT r2_key,size FROM attachments WHERE id = ?').get(uploaded.id),
     ).toMatchObject({
       size: 4,
     })
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 1)
-    await deleteStoredAttachment(testFixture.ctx, uploaded.id)
+
+    await runTestEffect(deleteStoredAttachment(testFixture.ctx, uploaded.id))
+
     expect(testFixture.sqlite.prepare('SELECT id FROM attachments WHERE id = ?').get(uploaded.id)).toBeUndefined()
     await expect(testFixture.ctx.r2.list()).resolves.toHaveProperty('objects.length', 0)
   })
@@ -305,7 +338,9 @@ describe('storage deletion and recovery', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
     try {
       await expect(upload(testFixture.ctx, input(testFixture.file))).rejects.toThrow('original insert failure')
+
       const workspaceKey: unknown = expect.stringMatching(/^w1\//u)
+
       expect(log).toHaveBeenCalledWith(
         'uploadStoredAttachment: compensation failed',
         expect.objectContaining({ r2Key: workspaceKey }),
@@ -317,9 +352,11 @@ describe('storage deletion and recovery', () => {
 
   test('uses finite positive configured quota or the unchanged default', () => {
     expect.hasAssertions()
+
     Iterable.forEach([undefined, '', '0', '-1', 'invalid', 'Infinity'], (value) => {
       expect(storageQuotaBytes({ STORAGE_QUOTA_BYTES: value })).toBe(1024 * 1024 * 1024)
     })
+
     expect(storageQuotaBytes({ STORAGE_QUOTA_BYTES: '4' })).toBe(4)
   })
 })

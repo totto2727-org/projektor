@@ -1,7 +1,8 @@
+import { expect } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
+import { wikiRevisionAt } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
@@ -32,8 +33,7 @@ export const reportAmbiguousHeadingViaMcp = async (): Promise<void> => {
       ['op', 'replace_section'],
       ['heading', 'Notes'],
       ['text', 'Replaced.'],
-      // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
-      ['baseRevisionId', null],
+      ['baseRevision', { kind: 'no-revision' }],
     ]),
   )
   expect(isMcpError(result)).toBe(false)
@@ -115,6 +115,7 @@ export const avoidExtraBlankLines = async (): Promise<void> => {
   await createPage('patch-blanklines', 'Patch Blank Lines', TWO_SECTIONS)
   await runInOrder(['First.', 'Second.'], async (text): Promise<void> => {
     const baseRevisionId = await readWikiBaseRevision('patch-blanklines', authHeaders(token, slug))
+    const baseRevision = wikiRevisionAt(baseRevisionId)
     const res = await req(
       'http://localhost/api/wiki/patch-blanklines',
       requestOptionsWithBody(
@@ -124,7 +125,7 @@ export const avoidExtraBlankLines = async (): Promise<void> => {
           op: 'insert_after_heading',
           heading: 'Alpha',
           text,
-          baseRevisionId,
+          baseRevision,
         }),
       ),
     )

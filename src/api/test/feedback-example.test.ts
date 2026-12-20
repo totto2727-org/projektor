@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, describe, expect, test, vi } from '@effect/vitest'
 
 import { submitFeedback } from '#api/examples/feedback-widget-submit.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -41,11 +41,13 @@ describe('feedback widget example', () => {
       ratingScale: 'thumbs',
       body: 'Docs example works',
     })
+
     expect(isNonEmptyText(result.id)).toBe(true)
 
     const row = await env.DB.prepare('SELECT body, rating FROM feedback WHERE id = ?')
       .bind(result.id)
       .first<{ body: string; rating: number }>()
+
     expect(row?.body).toBe('Docs example works')
     expect(row?.rating).toBe(1)
   })

@@ -19,8 +19,6 @@ export const project = {
   workspace_slug: workspace.slug,
   open_issue_count: 1,
   backlog_issue_count: 0,
-  // oxlint-disable-next-line unicorn/no-null -- Active project DTOs have no archive timestamp.
-  archived_at: null,
   created_at: 1,
   updated_at: 1,
 }
@@ -31,7 +29,7 @@ export const scope: RequestScope = {
   projects: [project, secondProject],
   selection: { kind: 'workspace', workspace },
 }
-export const issue = function issue(overrides: Partial<Issue> = {}): Issue {
+export const issue = function issue(overrides?: Partial<Issue>): Issue {
   return {
     id: 'issue-a',
     number: 1,
@@ -45,33 +43,16 @@ export const issue = function issue(overrides: Partial<Issue> = {}): Issue {
     status_key: 'todo',
     status_name: 'Todo',
     status_category: 'todo',
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset type_id as null.
-    type_id: null,
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset type_key as null.
-    type_key: null,
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset type_name as null.
-    type_name: null,
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset parent_id as null.
-    parent_id: null,
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset assignee_id as null.
-    assignee_id: null,
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset assignee_name as null.
-    assignee_name: null,
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset sprint_id as null.
-    sprint_id: null,
     created_at: 1,
     updated_at: 1,
     reviewTargets: [],
     customFields: [{ key: 'story_points', label: 'Story points', type: 'number', value: '3' }],
-    workspaceSlug: workspace.slug,
     ...overrides,
   }
 }
 export const statuses = [
-  // oxlint-disable-next-line unicorn/no-null -- The todo status has no configured color in the DTO.
-  { id: 'todo', key: 'todo', name: 'Todo', category: 'todo', color: null },
-  // oxlint-disable-next-line unicorn/no-null -- The done status has no configured color in the DTO.
-  { id: 'done', key: 'done', name: 'Done', category: 'done', color: null },
+  { id: 'todo', key: 'todo', name: 'Todo', category: 'todo' },
+  { id: 'done', key: 'done', name: 'Done', category: 'done' },
 ]
 export const taskTypes = [{ id: 'epic-type', key: 'epic', name: 'Epic' }]
 export const comment = {

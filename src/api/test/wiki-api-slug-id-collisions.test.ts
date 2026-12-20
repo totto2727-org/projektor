@@ -1,5 +1,5 @@
+import { describe, test, expect } from '@effect/vitest'
 import { Predicate } from 'effect'
-import { describe, test, expect } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -44,7 +44,9 @@ describe('wiki slug/id collisions (PROJ-812)', () => {
         ['slug', await runTestEffect(fixtureUuid)],
       ]),
     )
+
     expect(dashed.status).toBe(400)
+
     const uuid = await runTestEffect(fixtureUuid)
     const hex = await create(
       fieldsInOrder([
@@ -52,6 +54,7 @@ describe('wiki slug/id collisions (PROJ-812)', () => {
         ['slug', uuid.replaceAll('-', '')],
       ]),
     )
+
     expect(hex.status).toBe(400)
   })
 
@@ -64,6 +67,7 @@ describe('wiki slug/id collisions (PROJ-812)', () => {
       `http://localhost/api/wiki/${page.id}`,
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ slug: idShapedSlug })),
     )
+
     expect(put.status).toBe(400)
   })
 
@@ -71,6 +75,7 @@ describe('wiki slug/id collisions (PROJ-812)', () => {
     const { create } = await seedAdminWikiSlugFixture()
     const id = await runTestEffect(fixtureUuid)
     const res = await create({ title: id })
+
     expect(res.status).toBe(201)
     await expect(readNativeJson(res, SlugResponse)).resolves.toHaveProperty('slug', `${id}-page`)
   })
@@ -96,24 +101,28 @@ describe('wiki slug/id collisions (PROJ-812)', () => {
       headers: authHeaders(token, slug),
     })
     const page = await readNativeJson(get, IdResponse)
+
     expect({ status: get.status, id: page.id }).toStrictEqual({ status: 200, id: target.id })
 
     const put = await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${target.id}`,
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ title: 'Target Renamed' })),
     )
+
     expect(put.status).toBe(200)
 
     const del = await resetRateLimitAndFetch(`http://localhost/api/wiki/${target.id}`, {
       method: 'DELETE',
       headers: authHeaders(token, slug),
     })
+
     expect(del.status).toBeLessThan(300)
 
     const rows = await env.DB.prepare('SELECT id, title, deleted_at FROM wiki_pages WHERE id IN (?, ?)')
       .bind(target.id, impostorId)
       .all<{ id: string; title: string; deleted_at: number | null }>()
     const byId = Object.fromEntries(rows.results.map((result) => [result.id, result]))
+
     expect({ title: byId[target.id].title, deleted: Predicate.isNumber(byId[target.id].deleted_at) }).toStrictEqual({
       title: 'Target Renamed',
       deleted: true,

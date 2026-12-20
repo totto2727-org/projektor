@@ -42,7 +42,7 @@ export const publicDomainFailure = function publicDomainFailure(error: unknown):
   if (error instanceof NotFoundError || error instanceof ConflictError) {
     return coreFailure(error instanceof NotFoundError ? HTTP_NOT_FOUND : HTTP_CONFLICT, error.message, {
       kind: error.kind,
-      ...(error.details ? { details: jsonDetails(error.details) } : {}),
+      ...(error.details ? { details: jsonDetails(error.details) } : undefined),
     })
   }
   if (error instanceof ForbiddenError) {

@@ -1,5 +1,5 @@
+import { expect, describe, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { expect, describe, test } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
@@ -20,6 +20,7 @@ const formerSlugRevisionsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'POST',
       })
+
       expect(createRes.status).toBe(201)
 
       const editRes = await fetchNativeApi('http://localhost/api/wiki/runbook', {
@@ -27,6 +28,7 @@ const formerSlugRevisionsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'PUT',
       })
+
       expect(editRes.status).toBe(200)
 
       const renameRes = await fetchNativeApi('http://localhost/api/wiki/runbook', {
@@ -34,7 +36,9 @@ const formerSlugRevisionsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
         method: 'PUT',
       })
+
       expect(renameRes.status).toBe(200)
+
       await resetRateLimits()
 
       /*
@@ -44,11 +48,14 @@ const formerSlugRevisionsCases: WikiCase[] = [
       const revRes = await fetchNativeApi('http://localhost/api/wiki/runbook/revisions', {
         headers: authHeaders(token, slug),
       })
+
       expect(revRes.status).toBe(200)
+
       const revisions = await readNativeJson(
         revRes,
         Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })).pipe(Schema.mutable),
       )
+
       expect(revisions.map((revision) => revision.title)).toStrictEqual(['Runbook'])
     },
   ],
@@ -81,8 +88,11 @@ const formerSlugRevisionsCases: WikiCase[] = [
       const detailRes = await fetchNativeApi(`http://localhost/api/wiki/playbook/revisions/${revision.id}`, {
         headers: authHeaders(token, slug),
       })
+
       expect(detailRes.status).toBe(200)
+
       const detail = await readNativeJson(detailRes, Schema.Struct({ content: Schema.String, id: Schema.String }))
+
       expect(detail.id).toBe(revision.id)
       expect(detail.content).toBe('v1')
     },
@@ -132,6 +142,7 @@ const formerSlugRevisionsCases: WikiCase[] = [
         ),
         Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })).pipe(Schema.mutable),
       )
+
       expect(revisions).toHaveLength(1)
       expect(revisions[0].title).toBe('Charter')
 
@@ -149,6 +160,7 @@ const formerSlugRevisionsCases: WikiCase[] = [
         ),
         Schema.Struct({ content: Schema.String, id: Schema.String }),
       )
+
       expect(revision.content).toBe('v1')
     },
   ],
@@ -184,14 +196,18 @@ const formerSlugRevisionsCases: WikiCase[] = [
         headers: authHeaders(owner.token, owner.workspace.slug),
         method: 'DELETE',
       })
+
       expect(deleteRes.status).toBe(200)
+
       const body = await readNativeJson(deleteRes, Schema.Struct({ deletedCount: Schema.Number, ok: Schema.Boolean }))
+
       expect(body.ok).toBe(true)
       expect(body.deletedCount).toBe(1)
 
       const getRes = await fetchNativeApi('http://localhost/api/wiki/archived-notes', {
         headers: authHeaders(owner.token, owner.workspace.slug),
       })
+
       expect(getRes.status).toBe(404)
     },
   ],
@@ -200,6 +216,7 @@ const formerSlugRevisionsCases: WikiCase[] = [
 describe('wiki revisions/delete resolve by old slug after rename (PROJ-509)', () => {
   test.for(formerSlugRevisionsCases)('%s', async ([, run]) => {
     expect.hasAssertions()
+
     await run()
   })
 })

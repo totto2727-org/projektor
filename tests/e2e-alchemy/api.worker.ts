@@ -1,4 +1,3 @@
-import type { ExecutionContext } from '@cloudflare/workers-types'
 import api from 'virtual:production-api-entrypoint'
 
 import { FixtureInitialization } from '#tests/fixture-initialization.ts'
@@ -26,6 +25,4 @@ const fixtureApi = {
   },
   scheduled: api.scheduled,
 }
-
-// oxlint-disable-next-line import/no-default-export -- Workerd loads the test API fetch handler from the default export.
 export default fixtureApi

@@ -1,7 +1,7 @@
+import type { Mock } from '@effect/vitest'
+import { vi } from '@effect/vitest'
 import type { Types } from 'effect'
-import { Effect } from 'effect'
-import type { Mock } from 'vite-plus/test'
-import { vi } from 'vite-plus/test'
+import { Effect, Predicate } from 'effect'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
@@ -56,31 +56,30 @@ const createIssueSeeder =
     const workspaceId = values.workspaceId ?? workspace.id
     const title = values.title ?? 'Original issue'
     const body = values.body ?? '**Original description**'
+    const { assigneeId, parentId, typeId, completedAt } = values
+    const statusId = workspaceId === workspace.id ? (values.statusId ?? 'todo') : undefined
     sqlite
       .prepare(
-        `INSERT INTO issues (id,workspace_id,project_id,number,title,body,status,priority,assignee_id,parent_id,type_id,status_id,status_category,created_by_id,created_at,updated_at,completed_at,labels) VALUES (?,?,?,?,?,?,'todo',?,?,?,?,?,'todo','user-a',?,?,?,'[]')`,
+        `INSERT INTO issues (id,workspace_id,project_id,number,title,body,status,priority,assignee_id,parent_id,type_id,status_id,status_category,created_by_id,created_at,updated_at,completed_at,labels)
+         VALUES (:id,:workspaceId,:projectId,:number,:title,:body,'todo',:priority,:assigneeId,:parentId,:typeId,:statusId,'todo','user-a',:createdAt,:updatedAt,:completedAt,'[]')`,
       )
-      .run(
-        values.id,
+      .run({
+        id: values.id,
         workspaceId,
-        values.projectId ?? project.id,
-        values.number ?? DEFAULT_ISSUE_NUMBER,
+        projectId: values.projectId ?? project.id,
+        number: values.number ?? DEFAULT_ISSUE_NUMBER,
         title,
         body,
-        values.priority ?? 'medium',
-        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means an unassigned issue.
-        values.assigneeId ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means a root issue.
-        values.parentId ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means no issue type.
-        values.typeId ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- The other workspace has no matching status row.
-        workspaceId === workspace.id ? (values.statusId ?? 'todo') : null,
-        values.createdAt ?? DEFAULT_ISSUE_TIMESTAMP,
-        values.updatedAt ?? DEFAULT_ISSUE_TIMESTAMP,
-        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means the issue is not completed.
-        values.completedAt ?? null,
-      )
+        priority: values.priority ?? 'medium',
+        // SQLite treats unbound parameters as SQL NULL.
+        ...(Predicate.isNotNullish(assigneeId) ? { assigneeId } : undefined),
+        ...(Predicate.isNotNullish(parentId) ? { parentId } : undefined),
+        ...(Predicate.isNotNullish(typeId) ? { typeId } : undefined),
+        ...(Predicate.isNotNullish(statusId) ? { statusId } : undefined),
+        createdAt: values.createdAt ?? DEFAULT_ISSUE_TIMESTAMP,
+        updatedAt: values.updatedAt ?? DEFAULT_ISSUE_TIMESTAMP,
+        ...(Predicate.isNotNullish(completedAt) ? { completedAt } : undefined),
+      })
     sqlite
       .prepare('INSERT INTO issues_fts (issue_id,workspace_id,title,body) VALUES (?,?,?,?)')
       .run(values.id, workspaceId, title, body)
@@ -160,6 +159,7 @@ export const issueDataFixture = function issueDataFixture(): Types.Simplify<Issu
       Effect.gen(function* () {
         const native = yield* services()
         yield* native.scope()
+        // oxlint-disable-next-line rules/no-effect-provide -- Bind the request services resolved from the fixture's browser request.
         return yield* operation.pipe(Effect.provideService(RequestServices, native))
       }),
     )

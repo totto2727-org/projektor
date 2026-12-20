@@ -1,10 +1,11 @@
-import { flattenError } from 'zod'
+import { Effect, Predicate, Schema } from 'effect'
+import type { Digest } from 'effect/crypto'
 
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { GetWorkflowSchema } from '#contracts/inputs/workflow.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 
-import { ValidationError } from './errors.ts'
 import { WORKFLOW_SPEC } from './workflow-content.ts'
 
 /*
@@ -21,9 +22,11 @@ const VERSION_HASH_LENGTH = 12
 /**
  * Calculate the stable short version of a workflow payload.
  * @param {string} content The serialized workflow payload.
- * @returns {Promise<string>} The leading hexadecimal digits of its SHA-256 digest.
+ * @returns {Effect.Effect<string, unknown>} The leading hexadecimal digits of its SHA-256 digest.
  */
-export const hashWorkflowContent = async function hashWorkflowContent(content: string): Promise<string> {
+export const hashWorkflowContent = function hashWorkflowContent(
+  content: string,
+): Effect.Effect<string, never, Digest.Digest> {
   return sha256Hex(content, VERSION_HASH_LENGTH / HEX_DIGITS_PER_BYTE)
 }
 
@@ -41,36 +44,37 @@ type WorkflowResult =
   | { unchanged: boolean; version: string; title?: never; description?: never; content?: never }
   | (typeof WORKFLOW_PAYLOAD & { version: string; unchanged?: never })
 
-interface WorkflowVersionCache {
-  version?: Promise<string>
-}
+const WorkflowRequest = Schema.UndefinedOr(GetWorkflowSchema)
+const decodeWorkflowRequest = Schema.decodeUnknownResult(WorkflowRequest)
+const SERIALIZED_WORKFLOW = JSON.stringify(WORKFLOW_PAYLOAD)
 
 // Hashed lazily once per isolate. Not exported directly — callers (including routes/mcp.ts's
 // `initialize` instructions) go through getWorkflow() below, the one service entry point.
-// A rejected hash is not cached, so a transient failure doesn't stick for the isolate.
-const cache: WorkflowVersionCache = {}
+// A failed hash is not cached, so a transient failure doesn't stick for the isolate.
+const workflowVersions = new Map<string, string>()
 
-const computeWorkflowVersion = async function computeWorkflowVersion(): Promise<string> {
-  try {
-    return await hashWorkflowContent(JSON.stringify(WORKFLOW_PAYLOAD))
-  } catch (error) {
-    delete cache.version
-    throw error
+const getWorkflowVersion = Effect.fn('getWorkflowVersion')(function* (): Effect.fn.Return<
+  string,
+  unknown,
+  Digest.Digest
+> {
+  const cached = workflowVersions.get(SERIALIZED_WORKFLOW)
+  if (Predicate.isNotNullish(cached)) {
+    return cached
   }
-}
+  const version = yield* hashWorkflowContent(SERIALIZED_WORKFLOW)
+  workflowVersions.set(SERIALIZED_WORKFLOW, version)
+  return version
+})
 
-export const getWorkflow = async function getWorkflow(raw: unknown = {}): Promise<WorkflowResult> {
-  const result = GetWorkflowSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const { ifVersion } = result.data
-
-  cache.version ??= computeWorkflowVersion()
-  const version = await cache.version
-  if (ifVersion === version) {
+export const getWorkflow = Effect.fn('getWorkflow')(function* (
+  raw?: unknown,
+): Effect.fn.Return<WorkflowResult, unknown, Digest.Digest> {
+  const data = yield* decodeEffectWith(decodeWorkflowRequest, raw)
+  const version = yield* getWorkflowVersion()
+  if (data?.ifVersion === version) {
     return { unchanged: true, version }
   }
 
   return { ...WORKFLOW_PAYLOAD, version }
-}
+})

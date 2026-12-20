@@ -1,57 +1,12 @@
 import { Schema } from 'effect'
 
-import { BooleanSchema, CreatedIssue, Id, NN, NS, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
+import { BooleanSchema, CreatedIssue, Id, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
+import { FeedbackRows, FeedbackSource, FeedbackSources, FeedbackSummaries } from './feedback-results.ts'
 import { extendStructInOrder, structInOrder } from './ordered-schema.ts'
-
-const Feedback = structInOrder([
-  ['id', StringSchema],
-  ['sourceId', StringSchema],
-  ['sourceName', NS],
-  ['rating', NN],
-  ['ratingScale', NS],
-  ['body', NS],
-  ['submitterLabel', NS],
-  ['sourceUrl', NS],
-  ['appVersion', NS],
-  ['status', StringSchema],
-  ['linkedIssueId', NS],
-  ['createdAt', NumberSchema],
-])
-
-const FeedbackSourceFields = {
-  id: StringSchema,
-  name: StringSchema,
-  description: NS,
-  isActive: BooleanSchema,
-  allowedOrigins: Schema.NullOr(array(StringSchema)),
-  tokenPreview: StringSchema,
-  createdAt: NumberSchema,
-  revokedAt: NN,
-}
-
-const FeedbackSource = Schema.Struct(FeedbackSourceFields)
-
-const FeedbackVersionSummary = structInOrder([
-  ['appVersion', NS],
-  ['totalCount', NumberSchema],
-  ['withCommentCount', NumberSchema],
-  ['thumbsUpPct', NN],
-  ['avgFiveStar', NN],
-  ['lastSeenAt', NumberSchema],
-])
-
-const FeedbackSummary = array(
-  Schema.Struct({
-    sourceId: StringSchema,
-    sourceName: NS,
-    totalCount: NumberSchema,
-    versions: array(FeedbackVersionSummary),
-  }),
-)
 
 const Activity = structInOrder([
   ['type', StringSchema],
-  ['actor', NS],
+  ['actor', Schema.optionalKey(StringSchema)],
   ['entity_type', StringSchema],
   ['entity_id', StringSchema],
   ['entity_ref', StringSchema],
@@ -59,20 +14,12 @@ const Activity = structInOrder([
   ['created_at', NumberSchema],
 ])
 
-export const Brand = structInOrder([
-  ['displayName', NS],
-  ['accent', NS],
-  ['onAccent', NS],
-  ['fontFamily', NS],
-  ['fontUrl', NS],
-  ['logoUrl', NS],
-])
-
+const OptionalMetric = Schema.optionalKey(NumberSchema)
 const Distribution = structInOrder([
   ['count', NumberSchema],
-  ['avg', NN],
-  ['p50', NN],
-  ['p90', NN],
+  ['avg', OptionalMetric],
+  ['p50', OptionalMetric],
+  ['p90', OptionalMetric],
 ])
 
 const HeatmapEntryFields = { path: StringSchema, segment: StringSchema, isLeaf: BooleanSchema }
@@ -107,26 +54,26 @@ const Project = structInOrder([
   ['workspaceId', StringSchema],
   ['name', StringSchema],
   ['key', StringSchema],
-  ['description', NS],
+  ['description', Schema.optionalKey(StringSchema)],
   ['createdAt', NumberSchema],
   ['updatedAt', NumberSchema],
-  ['agentWipLimit', NN],
-  ['slug', NS],
-  ['archivedAt', NN],
+  ['agentWipLimit', Schema.optionalKey(NumberSchema)],
+  ['slug', Schema.optionalKey(StringSchema)],
+  ['archivedAt', Schema.optionalKey(NumberSchema)],
 ])
 
 const ProjectSummary = structInOrder([
   ['id', StringSchema],
   ['name', StringSchema],
   ['key', StringSchema],
-  ['slug', NS],
-  ['description', NS],
+  ['slug', Schema.optionalKey(StringSchema)],
+  ['description', Schema.optionalKey(StringSchema)],
   ['workspace_id', StringSchema],
   ['workspace_name', StringSchema],
   ['workspace_slug', StringSchema],
   ['open_issue_count', NumberSchema],
   ['backlog_issue_count', NumberSchema],
-  ['archived_at', NN],
+  ['archived_at', Schema.optionalKey(NumberSchema)],
   ['created_at', NumberSchema],
   ['updated_at', NumberSchema],
 ])
@@ -136,8 +83,8 @@ export const TaskType = structInOrder([
   ['workspace_id', StringSchema],
   ['key', StringSchema],
   ['name', StringSchema],
-  ['color', NS],
-  ['icon', NS],
+  ['color', Schema.optionalKey(StringSchema)],
+  ['icon', Schema.optionalKey(StringSchema)],
   ['position', NumberSchema],
   ['is_default', NumberSchema],
 ])
@@ -147,7 +94,7 @@ export const TaskStatus = structInOrder([
   ['workspace_id', StringSchema],
   ['key', StringSchema],
   ['name', StringSchema],
-  ['color', NS],
+  ['color', Schema.optionalKey(StringSchema)],
   ['position', NumberSchema],
   ['is_default', NumberSchema],
   ['is_review_step', NumberSchema],
@@ -177,13 +124,13 @@ const FlowMetrics = structInOrder([
         ['bucketStart', StringSchema],
         ['total', NumberSchema],
         ['bugCount', NumberSchema],
-        ['bugSharePercent', NN],
+        ['bugSharePercent', OptionalMetric],
       ]),
     ),
   ],
   ['bugTypeTracked', BooleanSchema],
   ['reviewLatency', Distribution],
-  ['reviewLatencyOverTime', array(Schema.Struct({ bucketStart: StringSchema, p50: NN }))],
+  ['reviewLatencyOverTime', array(Schema.Struct({ bucketStart: StringSchema, p50: OptionalMetric }))],
   ['humanInterventions', Distribution],
   ['autonomyRatio', Distribution],
   [
@@ -233,7 +180,7 @@ const FlowMetrics = structInOrder([
 ])
 
 export const workspaceResults = [
-  ['apiListFeedback', array(Feedback)],
+  ['apiListFeedback', FeedbackRows],
   ['apiUpdateFeedbackStatus', Ok],
   ['apiConvertFeedbackToIssue', CreatedIssue],
   ['apiBulkMarkReviewed', Schema.Struct({ updated: NumberSchema })],
@@ -245,10 +192,10 @@ export const workspaceResults = [
       ['convertedCount', NumberSchema],
     ]),
   ],
-  ['apiGetFeedbackSummary', FeedbackSummary],
+  ['apiGetFeedbackSummary', FeedbackSummaries],
   ['apiCreateFeedbackSource', Schema.Struct({ id: StringSchema, token: StringSchema })],
-  ['apiListFeedbackSources', array(FeedbackSource)],
-  ['apiGetFeedbackSource', Schema.Struct({ ...FeedbackSourceFields, projectId: StringSchema })],
+  ['apiListFeedbackSources', FeedbackSources],
+  ['apiGetFeedbackSource', Schema.Struct({ ...FeedbackSource.fields, projectId: StringSchema })],
   ['apiUpdateFeedbackSource', Ok],
   ['apiRotateFeedbackSourceToken', Schema.Struct({ token: StringSchema })],
   ['apiRevokeFeedbackSource', Ok],

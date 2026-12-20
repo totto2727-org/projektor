@@ -1,12 +1,18 @@
-import { Array, Iterable, Predicate, Number } from 'effect'
+import { Array, Effect, Iterable, Number, Option, Predicate, Schema } from 'effect'
 import { Zip, ZipDeflate } from 'fflate'
 import { stringify as stringifyYaml } from 'yaml'
-import { flattenError } from 'zod'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
+import { decodeEffectWith } from '#contracts/inputs/common.ts'
 import { ExportWikiInputSchema } from '#contracts/inputs/wiki.ts'
-import { childPageLookup, collectAttachments, pagesByIds, pagesInSpace, findExportRoot } from '#services/wiki-export.ts'
-import type { ExportedPage } from '#services/wiki-export.ts'
+import {
+  collectAttachments,
+  findExportRoot,
+  listExportChildPages,
+  pagesByIds,
+  pagesInSpace,
+} from '#services/wiki-export.ts'
+import type { ExportedAttachment, ExportedPage } from '#services/wiki-export.ts'
 
 import { assertProjectAccess } from './access.ts'
 import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
@@ -25,27 +31,34 @@ const EMPTY_EXPORT_BYTES = 0
 const MAX_EXPORT_ATTACHMENT_MEBIBYTES = 100
 const MAX_EXPORT_ATTACHMENT_BYTES = MAX_EXPORT_ATTACHMENT_MEBIBYTES * BYTES_PER_MEBIBYTE
 
-const assertPageCountAllowed = function assertPageCountAllowed(pageCount: number): void {
-  if (pageCount > MAX_EXPORT_PAGES) {
-    throw new ValidationError(
-      validationIssues([`Export exceeds the ${MAX_EXPORT_PAGES}-page limit (${pageCount} pages)`], {}),
-    )
-  }
+const assertPageCountAllowed = function assertPageCountAllowed(
+  pageCount: number,
+): Effect.Effect<void, ValidationError> {
+  return pageCount > MAX_EXPORT_PAGES
+    ? Effect.fail(
+        new ValidationError(
+          validationIssues([`Export exceeds the ${MAX_EXPORT_PAGES}-page limit (${pageCount} pages)`]),
+        ),
+      )
+    : Effect.void
 }
 
 const assertExportSizeAllowed = function assertExportSizeAllowed(
   pageCount: number,
   totalAttachmentBytes: number,
-): void {
-  assertPageCountAllowed(pageCount)
-  if (totalAttachmentBytes > MAX_EXPORT_ATTACHMENT_BYTES) {
-    throw new ValidationError(
-      validationIssues(
-        [`Export attachments exceed the ${MAX_EXPORT_ATTACHMENT_BYTES}-byte limit (${totalAttachmentBytes} bytes)`],
-        {},
-      ),
-    )
-  }
+): Effect.Effect<void, ValidationError> {
+  return Effect.gen(function* () {
+    yield* assertPageCountAllowed(pageCount)
+    if (totalAttachmentBytes > MAX_EXPORT_ATTACHMENT_BYTES) {
+      yield* Effect.fail(
+        new ValidationError(
+          validationIssues([
+            `Export attachments exceed the ${MAX_EXPORT_ATTACHMENT_BYTES}-byte limit (${totalAttachmentBytes} bytes)`,
+          ]),
+        ),
+      )
+    }
+  })
 }
 
 /*
@@ -53,15 +66,12 @@ const assertExportSizeAllowed = function assertExportSizeAllowed(
  * page (projectId null) is visible to every member; a project-scoped page needs an
  * admin bypass or a group grant on that project.
  */
-const requireSpaceVisible = async function requireSpaceVisible(
-  ctx: ServiceCtx,
-  projectId?: string | null,
-): Promise<void> {
+const requireSpaceVisible = Effect.fn('requireSpaceVisible')(function* (ctx: ServiceCtx, projectId?: string | null) {
   if (Predicate.isNullish(projectId)) {
     return
   }
-  await assertProjectAccess(ctx, projectId, { mode: 'read', notFoundMessage: 'Project not found' })
-}
+  yield* assertProjectAccess(ctx, projectId, { mode: 'read', notFoundMessage: 'Project not found' })
+})
 
 /*
  * Mirrors wiki.ts's collectDescendantIds BFS over parent_id, chunked to stay under
@@ -74,29 +84,28 @@ const requireSpaceVisible = async function requireSpaceVisible(
  * blindly: any row whose projectId doesn't match the root's is dropped rather than
  * exported, so a future regression of that invariant fails closed, not open.
  */
-const collectDescendantIds = async function collectDescendantIds(
+const collectDescendantIds = function collectDescendantIds(
   ctx: ServiceCtx,
   rootId: string,
   rootProjectId: string | null,
-): Promise<string[]> {
-  const childrenOfPages = childPageLookup(ctx)
-  const descendants: string[] = []
-  // oxlint-disable-next-line rules/no-let -- Each breadth-first read supplies the next frontier in discovery order.
-  let frontier = [rootId]
-  while (Array.isArrayNonEmpty(frontier)) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Each frontier supplies the next IDs and must pass the 500-page limit including the root.
-    const children = await childrenOfPages(frontier)
-    const inScope = children.filter((child) => child.projectId === rootProjectId)
-    frontier = inScope.map((child) => child.id)
-    descendants.push(...frontier)
-    /*
-     * Bail out as soon as the walk itself proves the subtree is oversized, rather than
-     * continuing to accumulate ids and only rejecting after pagesByIds fetches every body.
-     * +1 accounts for the root page, which isn't in `descendants`.
-     */
-    assertPageCountAllowed(Number.increment(descendants.length))
-  }
-  return descendants
+): Effect.Effect<string[], unknown> {
+  return Effect.gen(function* () {
+    const descendants: string[] = []
+    const visit = (frontier: string[]): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        if (Array.isArrayEmpty(frontier)) {
+          return
+        }
+        const children = yield* listExportChildPages(ctx, frontier)
+        const inScope = children.filter((child) => child.projectId === rootProjectId)
+        const next = inScope.map((child) => child.id)
+        descendants.push(...next)
+        yield* assertPageCountAllowed(Number.increment(descendants.length))
+        yield* visit(next)
+      })
+    yield* visit([rootId])
+    return descendants
+  })
 }
 
 /*
@@ -135,18 +144,13 @@ const reserveUniqueName = function reserveUniqueName(
   candidate: string,
   altFor: (suffix: number) => string,
 ): string {
-  // oxlint-disable-next-line rules/no-let -- The collision counter advances until an unused archive name is reserved.
-  let suffix = reservedNames.get(candidate)
-  if (Predicate.isNullish(suffix)) {
+  const nextSuffix = reservedNames.get(candidate)
+  if (Predicate.isNullish(nextSuffix)) {
     reservedNames.set(candidate, INITIAL_COLLISION_SUFFIX)
     return candidate
   }
-  // oxlint-disable-next-line rules/no-let -- The candidate follows the advancing suffix while existing names are checked.
-  let alt = altFor(suffix)
-  while (Predicate.isNotNullish(reservedNames.get(alt))) {
-    suffix = Number.increment(suffix)
-    alt = altFor(suffix)
-  }
+  const alternatives = Iterable.map(Iterable.range(nextSuffix), (suffix) => ({ suffix, alt: altFor(suffix) }))
+  const { suffix, alt } = Option.getOrThrow(Iterable.findFirst(alternatives, (entry) => !reservedNames.has(entry.alt)))
   reservedNames.set(candidate, Number.increment(suffix))
   reservedNames.set(alt, INITIAL_COLLISION_SUFFIX)
   return alt
@@ -159,11 +163,11 @@ const reserveUniqueName = function reserveUniqueName(
  * one attachment's bytes are held at a time, and the total attachment budget is checked
  * up front (assertExportSizeAllowed) before any R2 fetch happens.
  */
-const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[]): Promise<ReadableStream<Uint8Array>> {
-  const attachments = await collectAttachments(ctx, pages)
-  const totalAttachmentBytes = attachments.reduce((sum, attachment) => sum + attachment.size, EMPTY_EXPORT_BYTES)
-  assertExportSizeAllowed(pages.length, totalAttachmentBytes)
-
+const buildZip = function buildZip(
+  ctx: ServiceCtx,
+  pages: ExportedPage[],
+  attachments: ExportedAttachment[],
+): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const zip = new Zip((err, chunk, final) => {
@@ -190,9 +194,7 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
           entry.push(new TextEncoder().encode(ensureFrontmatter(page)), true)
         })
 
-        // oxlint-disable-next-line rules/no-for-loops -- Visit attachments in archive order so matching filenames receive stable suffixes.
-        for (const att of attachments) {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- Check for an R2 object before reserving its ZIP name so an orphan consumes no suffix.
+        await globalThis.Array.fromAsync(attachments, async (att) => {
           const obj = await ctx.r2.get(att.r2Key)
           // Orphaned rows have no object to export.
           if (obj) {
@@ -205,11 +207,10 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
             )
             const entry = new ZipDeflate(name)
             zip.add(entry)
-            // oxlint-disable-next-line eslint/no-await-in-loop -- Finish this ZIP entry before fetching the next object so a read failure stops later requests.
             const bytes = new Uint8Array(await obj.arrayBuffer())
             entry.push(bytes, true)
           }
-        }
+        })
 
         zip.end()
       } catch (error) {
@@ -219,36 +220,46 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
   })
 }
 
-export const exportWiki = async function exportWiki(
+const buildValidatedZip = Effect.fn('buildValidatedZip')(function* (
+  ctx: ServiceCtx,
+  pages: ExportedPage[],
+  attachments: ExportedAttachment[],
+) {
+  const totalAttachmentBytes = attachments.reduce((sum, attachment) => sum + attachment.size, EMPTY_EXPORT_BYTES)
+  yield* assertExportSizeAllowed(pages.length, totalAttachmentBytes)
+  return buildZip(ctx, pages, attachments)
+})
+
+const decodeExportWiki = Schema.decodeUnknownResult(ExportWikiInputSchema)
+
+export const exportWiki = Effect.fn('exportWiki')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ filename: string; stream: ReadableStream<Uint8Array> }> {
-  const parsed = ExportWikiInputSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { data } = parsed
+): Effect.fn.Return<{ filename: string; stream: ReadableStream<Uint8Array> }, unknown> {
+  const data = yield* decodeEffectWith(decodeExportWiki, input)
 
   if (data.scope === 'space') {
-    await requireSpaceVisible(ctx, data.projectId)
+    yield* requireSpaceVisible(ctx, data.projectId)
 
-    const pages = await pagesInSpace(ctx, data.projectId, Number.increment(MAX_EXPORT_PAGES))
-    assertPageCountAllowed(pages.length)
+    const pages = yield* pagesInSpace(ctx, data.projectId, Number.increment(MAX_EXPORT_PAGES))
+    yield* assertPageCountAllowed(pages.length)
 
-    const stream = await buildZip(ctx, pages)
+    const attachments = yield* collectAttachments(ctx, pages)
+    const stream = yield* buildValidatedZip(ctx, pages, attachments)
     const projectId = data.projectId ?? ''
     const filename = projectId ? `wiki-export-${projectId}.zip` : 'wiki-export-workspace.zip'
     return { filename, stream }
   }
 
-  const root = await findExportRoot(ctx, data.pageId)
+  const root = yield* findExportRoot(ctx, data.pageId)
   if (!root) {
-    throw new NotFoundError('Wiki page not found')
+    return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
-  await requireSpaceVisible(ctx, root.projectId)
-  const descendantIds = await collectDescendantIds(ctx, root.id, root.projectId)
-  const pages = await pagesByIds(ctx, [root.id, ...descendantIds])
+  yield* requireSpaceVisible(ctx, root.projectId)
+  const descendantIds = yield* collectDescendantIds(ctx, root.id, root.projectId)
+  const pages = yield* pagesByIds(ctx, [root.id, ...descendantIds])
 
-  const stream = await buildZip(ctx, pages)
+  const attachments = yield* collectAttachments(ctx, pages)
+  const stream = yield* buildValidatedZip(ctx, pages, attachments)
   return { filename: `wiki-export-${root.slug}.zip`, stream }
-}
+})

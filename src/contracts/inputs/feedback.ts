@@ -1,15 +1,14 @@
-import { Predicate, Option } from 'effect'
-import { z } from 'zod'
+import { Predicate, Schema } from 'effect'
 
 import {
-  MAX_BULK_FEEDBACK_COUNT,
-  MAX_SOURCE_NAME_LENGTH,
-  MAX_SOURCE_DESCRIPTION_LENGTH,
-  MAX_ALLOWED_ORIGIN_LENGTH,
   MAX_ALLOWED_ORIGIN_COUNT,
+  MAX_ALLOWED_ORIGIN_LENGTH,
+  MAX_BULK_FEEDBACK_COUNT,
+  MAX_SOURCE_DESCRIPTION_LENGTH,
+  MAX_SOURCE_NAME_LENGTH,
 } from '#contracts/feedback-limits.ts'
 
-import { objectInOrder } from './common.ts'
+import { fieldIssue, structInOrder } from './common.ts'
 
 const MAX_BODY_LENGTH = 10_000
 const MAX_SUBMITTER_LABEL_LENGTH = 200
@@ -21,105 +20,132 @@ const THUMBS_UP = 1
 const MIN_STAR_RATING = 1
 const MAX_STAR_RATING = 5
 
-const RatingScaleEnum = z.enum(['thumbs', 'five_star'])
-const FeedbackStatusEnum = z.enum(['new', 'reviewed', 'actioned'])
+const RatingScaleSchema = Schema.Literals(['thumbs', 'five_star'])
+const FeedbackStatusSchema = Schema.Literals(['new', 'reviewed', 'actioned'])
+const FeedbackBody = Schema.NonEmptyString.check(Schema.isMaxLength(MAX_BODY_LENGTH))
+const SubmitterLabel = Schema.String.check(Schema.isMaxLength(MAX_SUBMITTER_LABEL_LENGTH))
+const SourceUrl = Schema.String.check(Schema.isMaxLength(MAX_SOURCE_URL_LENGTH))
+const AppVersion = Schema.String.check(Schema.isMaxLength(MAX_APP_VERSION_LENGTH))
 
-export const SubmitFeedbackSchema = objectInOrder([
-  ['rating', z.number().int().optional()],
-  ['ratingScale', RatingScaleEnum.optional()],
-  ['body', z.string().nonempty().max(MAX_BODY_LENGTH).optional()],
-  ['submitterLabel', z.string().max(MAX_SUBMITTER_LABEL_LENGTH).optional()],
-  ['sourceUrl', z.string().max(MAX_SOURCE_URL_LENGTH).optional()],
-  ['appVersion', z.string().max(MAX_APP_VERSION_LENGTH).optional()],
-])
-  .refine((input) => Predicate.isNotNullish(input.rating) || Predicate.isNotNullish(input.body), {
-    message: 'At least one of rating or body must be provided',
-  })
-  .refine((input) => Predicate.isNullish(input.rating) === Predicate.isNullish(input.ratingScale), {
-    message: 'ratingScale is required when rating is present, and forbidden otherwise',
-  })
-  .refine(
-    (input) => {
-      if (Predicate.isNullish(input.rating) || Predicate.isNullish(input.ratingScale)) {
-        return true
-      }
-      if (input.ratingScale === 'thumbs') {
-        return input.rating === THUMBS_DOWN || input.rating === THUMBS_UP
-      }
-      return input.rating >= MIN_STAR_RATING && input.rating <= MAX_STAR_RATING
-    },
-    { message: 'rating must be -1 or 1 for thumbs, or an integer 1-5 for five_star' },
-  )
+const RequiredProjectId = Schema.String.check(Schema.isNonEmpty({ message: 'projectId is required' }))
+const RequiredSourceId = Schema.String.check(Schema.isNonEmpty({ message: 'sourceId is required' }))
+const SourceName = Schema.NonEmptyString.check(Schema.isMaxLength(MAX_SOURCE_NAME_LENGTH))
+const SourceDescription = Schema.String.check(Schema.isMaxLength(MAX_SOURCE_DESCRIPTION_LENGTH))
+const AllowedOrigin = Schema.String.check(Schema.isMaxLength(MAX_ALLOWED_ORIGIN_LENGTH))
+const AllowedOrigins = Schema.Array(AllowedOrigin)
+  .check(Schema.isMaxLength(MAX_ALLOWED_ORIGIN_COUNT))
+  .annotate({ description: 'Allowed CORS origins for browser submission; omit for no restriction' })
+const BulkFeedbackIds = Schema.NonEmptyArray(Schema.NonEmptyString)
+  .check(Schema.isMaxLength(MAX_BULK_FEEDBACK_COUNT))
+  .annotate({ message: 'At least one feedbackId is required' })
 
-export const CreateFeedbackSourceSchema = objectInOrder([
-  ['projectId', z.string().nonempty('projectId is required')],
-  ['name', z.string().nonempty().max(MAX_SOURCE_NAME_LENGTH)],
-  ['description', z.string().max(MAX_SOURCE_DESCRIPTION_LENGTH).optional()],
-  ['allowedOrigins', z.array(z.string().max(MAX_ALLOWED_ORIGIN_LENGTH)).max(MAX_ALLOWED_ORIGIN_COUNT).optional()],
+const SubmitFeedbackBase = structInOrder([
+  ['rating', Schema.optionalKey(Schema.Int)],
+  ['ratingScale', Schema.optionalKey(RatingScaleSchema)],
+  ['body', Schema.optionalKey(FeedbackBody)],
+  ['submitterLabel', Schema.optionalKey(SubmitterLabel)],
+  ['sourceUrl', Schema.optionalKey(SourceUrl)],
+  ['appVersion', Schema.optionalKey(AppVersion)],
 ])
 
-export const ListFeedbackSourcesSchema = z.object({
-  projectId: z.string().nonempty('projectId is required'),
+const checkRatingRange = function checkRatingRange(input: typeof SubmitFeedbackBase.Type): string | undefined {
+  if (Predicate.isNullish(input.rating) || Predicate.isNullish(input.ratingScale)) {
+    return undefined
+  }
+  const valid =
+    input.ratingScale === 'thumbs'
+      ? input.rating === THUMBS_DOWN || input.rating === THUMBS_UP
+      : input.rating >= MIN_STAR_RATING && input.rating <= MAX_STAR_RATING
+  return valid ? undefined : 'rating must be -1 or 1 for thumbs, or an integer 1-5 for five_star'
+}
+
+export const SubmitFeedbackSchema = SubmitFeedbackBase.check(
+  Schema.makeFilter((input) =>
+    Predicate.isNotNullish(input.rating) || Predicate.isNotNullish(input.body)
+      ? undefined
+      : 'At least one of rating or body must be provided',
+  ),
+  Schema.makeFilter((input) =>
+    Predicate.isNullish(input.rating) === Predicate.isNullish(input.ratingScale)
+      ? undefined
+      : 'ratingScale is required when rating is present, and forbidden otherwise',
+  ),
+  Schema.makeFilter(checkRatingRange),
+)
+
+export const CreateFeedbackSourceSchema = structInOrder([
+  ['projectId', RequiredProjectId.annotate({ description: 'UUID of the project this source belongs to' })],
+  ['name', SourceName],
+  ['description', Schema.optionalKey(SourceDescription)],
+  ['allowedOrigins', Schema.optionalKey(AllowedOrigins)],
+])
+
+export const ListFeedbackSourcesSchema = Schema.Struct({
+  projectId: RequiredProjectId,
 })
 
-export const GetFeedbackSourceSchema = z.object({
-  sourceId: z.string().nonempty('sourceId is required'),
+export const GetFeedbackSourceSchema = Schema.Struct({
+  sourceId: RequiredSourceId,
 })
 
-export const UpdateFeedbackSourceSchema = objectInOrder([
-  ['sourceId', z.string()],
+const UpdateFeedbackSourceBase = structInOrder([
+  ['sourceId', Schema.String],
   /*
    * Optional: REST routes always pass the URL path's projectId (scoping the
    * lookup to that project); MCP tools omit it and stay workspace-scoped.
    */
-  ['projectId', z.string().nonempty().optional()],
-  ['name', z.string().nonempty().max(MAX_SOURCE_NAME_LENGTH).optional()],
-  ['description', z.string().max(MAX_SOURCE_DESCRIPTION_LENGTH).nullable().optional()],
-  ['isActive', z.boolean().optional()],
-]).refine(
-  (input) =>
-    Predicate.isNotNullish(input.name) ||
-    Option.isSome(Option.fromUndefinedOr(input.description)) ||
-    Predicate.isNotNullish(input.isActive),
-  {
-    message: 'At least one of name, description, or isActive must be provided',
-  },
+  ['projectId', Schema.optionalKey(Schema.NonEmptyString)],
+  ['name', Schema.optionalKey(SourceName)],
+  ['description', Schema.optionalKey(SourceDescription)],
+  ['clearDescription', Schema.optionalKey(Schema.Literal(true))],
+  ['isActive', Schema.optionalKey(Schema.Boolean)],
+])
+
+export const UpdateFeedbackSourceSchema = UpdateFeedbackSourceBase.check(
+  Schema.makeFilter(({ name, description, clearDescription, isActive }) =>
+    clearDescription === true || [name, description, isActive].some((value) => Predicate.isNotNullish(value))
+      ? undefined
+      : 'Nothing to update',
+  ),
+  Schema.makeFilter(({ clearDescription, description }) =>
+    clearDescription && Predicate.isNotNullish(description)
+      ? fieldIssue('clearDescription', 'Description cannot be set and cleared in the same update')
+      : undefined,
+  ),
 )
 
-export const RotateFeedbackSourceSchema = objectInOrder([
-  ['sourceId', z.string()],
-  ['projectId', z.string().nonempty().optional()],
-])
-export const RevokeFeedbackSourceSchema = objectInOrder([
-  ['sourceId', z.string()],
-  ['projectId', z.string().nonempty().optional()],
+export const RotateFeedbackSourceSchema = structInOrder([
+  ['sourceId', Schema.String],
+  ['projectId', Schema.optionalKey(Schema.NonEmptyString)],
 ])
 
-export const ListFeedbackSchema = objectInOrder([
-  ['projectId', z.string().nonempty('projectId is required')],
-  ['status', FeedbackStatusEnum.optional()],
-  ['sourceId', z.string().optional()],
+export const RevokeFeedbackSourceSchema = structInOrder([
+  ['sourceId', Schema.String],
+  ['projectId', Schema.optionalKey(Schema.NonEmptyString)],
 ])
 
-export const UpdateFeedbackSchema = objectInOrder([
+export const ListFeedbackSchema = structInOrder([
+  ['projectId', RequiredProjectId],
+  ['status', Schema.optionalKey(FeedbackStatusSchema)],
+  ['sourceId', Schema.optionalKey(Schema.String)],
+])
+
+export const UpdateFeedbackSchema = structInOrder([
   /*
    * Optional: REST routes always pass the URL path's projectId (scoping the
    * lookup to that project); MCP tools omit it and resolve it from the feedback row.
    */
-  ['projectId', z.string().nonempty().optional()],
-  ['feedbackId', z.string()],
-  ['status', FeedbackStatusEnum],
+  ['projectId', Schema.optionalKey(Schema.NonEmptyString)],
+  ['feedbackId', Schema.String],
+  ['status', FeedbackStatusSchema],
 ])
 
-export const ConvertFeedbackSchema = objectInOrder([
-  ['projectId', z.string().nonempty().optional()],
-  ['feedbackId', z.string()],
+export const ConvertFeedbackSchema = structInOrder([
+  ['projectId', Schema.optionalKey(Schema.NonEmptyString)],
+  ['feedbackId', Schema.String],
 ])
 
-export const BulkFeedbackIdsSchema = objectInOrder([
-  ['projectId', z.string().nonempty('projectId is required')],
-  [
-    'feedbackIds',
-    z.array(z.string().nonempty()).nonempty('At least one feedbackId is required').max(MAX_BULK_FEEDBACK_COUNT),
-  ],
+export const BulkFeedbackIdsSchema = structInOrder([
+  ['projectId', RequiredProjectId],
+  ['feedbackIds', BulkFeedbackIds],
 ])

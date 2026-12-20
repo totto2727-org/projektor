@@ -1,9 +1,14 @@
-// oxlint-disable-next-line rules/no-node-imports -- Read the original token stylesheet once during test collection so all cases inspect the same source text.
-import { readFile } from 'node:fs/promises'
+import { describe, expect, test } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
 
-import { describe, expect, test } from 'vite-plus/test'
+import { runNodeTestEffect } from '#tests/run-node-effect.ts'
 
-const tokensCss = await readFile(new URL('tokens.css', import.meta.url), 'utf8')
+const readTokens = Effect.gen(function* () {
+  const paths = yield* Path.Path
+  const files = yield* FileSystem.FileSystem
+  return yield* files.readFileString(paths.join(import.meta.dirname, 'tokens.css'))
+})
+const tokensCss = await runNodeTestEffect(readTokens)
 
 const BRAND_DERIVED_PROPERTIES = [
   'priority-medium-text',
@@ -32,19 +37,16 @@ describe('tokens.css — brand-derived tokens stay derived from --accent (PROJ-7
     expect(tokensCss).not.toContain('rgba(79, 70, 229')
   })
 
-  test.each(BRAND_DERIVED_PROPERTIES)(
-    "--light-%s and --dark-%s reference their theme's --accent, not a literal color",
-    (name) => {
-      const lightMatch = /--light-(?<property>[a-z0-9-]+):\s*(?<value>[^;]+);/gu
-      const darkMatch = /--dark-(?<property>[a-z0-9-]+):\s*(?<value>[^;]+);/gu
+  test.each(BRAND_DERIVED_PROPERTIES)('property %s derives its light and dark values from the theme accent', (name) => {
+    const lightMatch = /--light-(?<property>[a-z0-9-]+):\s*(?<value>[^;]+);/gu
+    const darkMatch = /--dark-(?<property>[a-z0-9-]+):\s*(?<value>[^;]+);/gu
 
-      const lightValue = findValue(lightMatch, name)
-      const darkValue = findValue(darkMatch, name)
+    const lightValue = findValue(lightMatch, name)
+    const darkValue = findValue(darkMatch, name)
 
-      expect(lightValue, `--light-${name} should be declared`).toBeDefined()
-      expect(darkValue, `--dark-${name} should be declared`).toBeDefined()
-      expect(lightValue).toContain('var(--light-accent)')
-      expect(darkValue).toContain('var(--dark-accent)')
-    },
-  )
+    expect(lightValue, `--light-${name} should be declared`).toBeDefined()
+    expect(darkValue, `--dark-${name} should be declared`).toBeDefined()
+    expect(lightValue).toContain('var(--light-accent)')
+    expect(darkValue).toContain('var(--dark-accent)')
+  })
 })

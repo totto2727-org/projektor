@@ -41,13 +41,12 @@ export const resolveIssueReference = Effect.fn('resolveIssueReference')(function
  * @param {ServiceCtx} ctx Current workspace and caller credentials.
  * @param {string} param Issue ID or project reference.
  * @param {string} [notFoundMessage] Message for a reference with no issue in the workspace.
- * @returns {Promise<string>} The original ID or the resolved reference ID.
+ * @returns {ReturnType<typeof resolveIssueReference>} An effect that returns the original ID or the resolved reference ID.
  */
-export const resolveIssueIdParam = async function resolveIssueIdParam(
+export const resolveIssueIdParam = function resolveIssueIdParam(
   ctx: ServiceCtx,
   param: string,
   notFoundMessage = 'Issue not found',
-): Promise<string> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise commands use this entry point for workspace-scoped reference lookup.
-  return Effect.runPromise(resolveIssueReference(ctx, param, notFoundMessage))
+): ReturnType<typeof resolveIssueReference> {
+  return resolveIssueReference(ctx, param, notFoundMessage)
 }

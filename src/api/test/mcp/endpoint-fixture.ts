@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 
 import { authHeaders, seedFixture, seedGroupGrant, seedProject } from '#api/test/helpers.ts'
 import type { JsonRpcError, JsonRpcResult } from '#api/test/helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from '#api/test/native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from '#api/test/native-fetch.ts'
 import { RecordItemsResponse, RpcTextResponse, readNativeJson } from '#api/test/response-json.ts'
 
 type TestData = Readonly<{
@@ -27,13 +27,10 @@ export const seedTestData = async function seedTestData(): Promise<TestData> {
 
 export const mcpFetch = async function mcpFetch(
   { workspaceId, headers }: Pick<TestData, 'workspaceId' | 'headers'>,
-  { method, params }: Readonly<{ method: string; params: unknown }>,
+  { method, params }: Readonly<{ method: string; params?: unknown }>,
   query = '',
 ): Promise<Response> {
-  return fetchNativeApi(
-    `http://localhost/mcp/${workspaceId}${query}`,
-    requestOptionsWithBody('POST', headers, JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })),
-  )
+  return fetchNativeApi(`http://localhost/mcp/${workspaceId}${query}`, nativeMcpRequest(method, params, headers))
 }
 
 export const mcpCall = async function mcpCall(
@@ -64,9 +61,8 @@ const scoreBreakdown = Schema.Struct({
 })
 const rankedIssueDetails = Schema.Struct({ ...rankedIssue.fields, _score_breakdown: scoreBreakdown })
 export const rankedDetails = Schema.Struct({ issues: Schema.Array(rankedIssueDetails) })
-const IssuePageCursor = Schema.Union([Schema.Number, Schema.Null])
 export const IssuePageResponse = Schema.Struct({
   ...RecordItemsResponse.fields,
   next: Schema.optional(Schema.String),
-  nextCursor: Schema.optional(IssuePageCursor),
+  nextCursor: Schema.optional(Schema.String),
 })

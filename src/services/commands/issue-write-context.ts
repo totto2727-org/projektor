@@ -1,14 +1,10 @@
-import { and, eq } from 'drizzle-orm'
-import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import type { Crypto } from 'effect'
-import { Effect, Iterable, Predicate } from 'effect'
-import type { z } from 'zod'
+import { Array, Effect, Iterable, Option, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
 import type { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { schema } from '#db'
-import type { drizzle } from '#db'
+import { SQL_NULL, buildUpdateSet, prepareDynamicD1Statement } from '#db/reylo.ts'
 
 import { canWriteProject, effectiveProjectRole, isWorkspaceAdmin } from './access.ts'
 import { commandUuid } from './command-uuid.ts'
@@ -20,83 +16,67 @@ import type { ServiceCtx } from './types.ts'
 const REVIEW_BOUNCE_INCREMENT = 1
 export const NO_CHILD_ISSUES = 0
 
-export const issueInWorkspace = function issueInWorkspace(ctx: ServiceCtx, id: string): ReturnType<typeof and> {
-  return and(eq(schema.issues.id, id), eq(schema.issues.workspaceId, ctx.workspaceId))
-}
-
 export const now = function now(): number {
   return currentEpochSeconds()
 }
 
-/*
- * PROJ-870: build (without executing) an activity-log INSERT identical in shape to
- * recordActivity's, so it can be folded into the caller's own ctx.db.batch() instead of
- * being a separate awaited round trip. recordActivity itself is left unchanged for its
- * other (non-batched) callers (wiki_page, project, group).
- */
 export const buildActivityInsertStatement = Effect.fn('buildActivityInsertStatement')(function* (
   ctx: ServiceCtx,
-  orm: ReturnType<typeof drizzle>,
-  opts: Readonly<{
-    entityType: 'issue'
-    entityId: string
-    action: 'created' | 'updated'
-    diff?: Record<string, unknown>
-    requireExistingIssue?: boolean
-  }>,
-): Effect.fn.Return<D1PreparedStatement, unknown, Crypto.Crypto> {
-  if (opts.requireExistingIssue === true) {
+  opts: Readonly<{ entityId: string }> &
+    (
+      | Readonly<{ action: 'created'; requireExistingIssue: boolean }>
+      | Readonly<{ action: 'updated'; diff: Record<string, unknown> }>
+    ),
+): Effect.fn.Return<D1PreparedStatement, unknown, SecureRandom.SecureRandom> {
+  if (opts.action === 'created' && opts.requireExistingIssue) {
     return ctx.db
-      .prepare(`INSERT INTO activity (id,workspace_id,entity_type,entity_id,actor_id,action,diff,created_at)
-      SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM issues WHERE id=? AND workspace_id=?)`)
+      .prepare(`INSERT INTO activity (id,workspace_id,entity_type,entity_id,actor_id,action,created_at)
+      SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM issues WHERE id=? AND workspace_id=?)`)
       .bind(
         yield* commandUuid,
         ctx.workspaceId,
-        opts.entityType,
+        'issue',
         opts.entityId,
         ctx.userId,
         opts.action,
-        // oxlint-disable-next-line unicorn/no-null -- The conditional activity INSERT requires a D1 binding for its optional diff.
-        opts.diff ? JSON.stringify(opts.diff) : null,
         now(),
         opts.entityId,
         ctx.workspaceId,
       )
   }
-  const query = orm
-    .insert(schema.activity)
-    .values(
-      fieldsInOrder([
-        ['id', yield* commandUuid],
-        ['workspaceId', ctx.workspaceId],
-        ['entityType', opts.entityType],
-        ['entityId', opts.entityId],
-        ['actorId', ctx.userId],
-        ['action', opts.action],
-        ['diff', opts.diff],
-        ['createdAt', now()],
-      ]),
+  return ctx.db
+    .prepare(
+      'INSERT INTO activity (id, workspace_id, entity_type, entity_id, actor_id, action, diff, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .toSQL()
-  return ctx.db.prepare(query.sql).bind(...query.params)
+    .bind(
+      yield* commandUuid,
+      ctx.workspaceId,
+      'issue',
+      opts.entityId,
+      ctx.userId,
+      opts.action,
+      opts.action === 'updated' ? JSON.stringify(opts.diff) : SQL_NULL,
+      now(),
+    )
 })
 
-export const requireIssueProjectWrite = async function requireIssueProjectWrite(
+export const requireIssueProjectWrite = Effect.fn('requireIssueProjectWrite')(function* (
   ctx: ServiceCtx,
   projectId: string,
   notFoundMessage: string,
-): Promise<void> {
+): Effect.fn.Return<void, ForbiddenError | NotFoundError> {
   if (isWorkspaceAdmin(ctx.role)) {
     return
   }
-  const role = await effectiveProjectRole(ctx, projectId)
+  const role = yield* effectiveProjectRole(ctx, projectId)
   if (Predicate.isNullish(role)) {
-    throw new NotFoundError(notFoundMessage)
+    yield* Effect.fail(new NotFoundError(notFoundMessage))
+    return
   }
   if (!canWriteProject(role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
-}
+})
 
 export const isDoneState = function isDoneState(
   category: string | null | undefined,
@@ -105,14 +85,6 @@ export const isDoneState = function isDoneState(
   return category === 'done' || key === 'done'
 }
 
-/*
- * PROJ-921: an issue becomes "ready" when it leaves backlog for an open status —
- * todo/ready, or straight into in_progress (PROJ-252: a fast-tracked issue was ready the
- * moment it was picked up, so its lead time equals its cycle time). Going straight from
- * backlog to done or cancelled in one update is NOT a ready transition: that issue never
- * waited to be worked, and used to get ready_at = done_at, a 0s lead time that dragged
- * the median to zero. Issues created in an open non-backlog status are ready from creation.
- */
 export const isOpenPastBacklog = function isOpenPastBacklog(key: string, category: string | null | undefined): boolean {
   if (key === 'backlog' || key === 'cancelled' || category === 'cancelled') {
     return false
@@ -120,7 +92,7 @@ export const isOpenPastBacklog = function isOpenPastBacklog(key: string, categor
   return !isDoneState(category, key)
 }
 
-export type UpdateIssueData = z.infer<typeof UpdateIssueSchema>
+export type UpdateIssueData = typeof UpdateIssueSchema.Type
 
 export type CompletionReport = Readonly<NonNullable<UpdateIssueData['completionReport']>>
 
@@ -138,20 +110,78 @@ export interface ExistingIssue {
   completionReportAt: number | null
   inReviewAt: number | null
   reviewBounceCount: number
-  // PROJ-749: whether the issue's current status is a designated review step.
   statusIsReviewStep: boolean
 }
 
-export type SetValues = SQLiteUpdateSetSource<typeof schema.issues>
+export interface SetValues {
+  title?: string
+  body?: string
+  dorReady?: number
+  dorMissing?: string
+  priority?: UpdateIssueData['priority']
+  assigneeId?: string | null
+  labels?: string[]
+  parentId?: string | null
+  typeId?: string | null
+  status?: string
+  statusId?: string | null
+  statusCategory?: string
+  needsAudit?: boolean
+  completedAt?: number | null
+  readyAt?: number
+  claimedAt?: number
+  doneAt?: number
+  inReviewAt?: number
+  reviewBounceCount?: number
+  completionReportAt?: number
+  updatedAt: number
+}
 
-export const buildSimpleFields = function buildSimpleFields(data: UpdateIssueData): SetValues {
-  const setValues: SetValues = {}
+export const buildIssueUpdateStatement = function buildIssueUpdateStatement(
+  ctx: ServiceCtx,
+  id: string,
+  setValues: SetValues,
+): D1PreparedStatement {
+  const setClause = buildUpdateSet([
+    ['title', setValues.title],
+    ['body', setValues.body],
+    ['dor_ready', setValues.dorReady],
+    ['dor_missing', setValues.dorMissing],
+    ['priority', setValues.priority],
+    ['assignee_id', setValues.assigneeId],
+    ['labels', Predicate.isNotNullish(setValues.labels) ? JSON.stringify(setValues.labels) : undefined],
+    ['parent_id', setValues.parentId],
+    ['type_id', setValues.typeId],
+    ['status', setValues.status],
+    ['status_id', setValues.statusId],
+    ['status_category', setValues.statusCategory],
+    ['needs_audit', Predicate.isNotNullish(setValues.needsAudit) ? Number(setValues.needsAudit) : undefined],
+    ['completed_at', setValues.completedAt],
+    ['ready_at', setValues.readyAt],
+    ['claimed_at', setValues.claimedAt],
+    ['done_at', setValues.doneAt],
+    ['in_review_at', setValues.inReviewAt],
+    ['review_bounce_count', setValues.reviewBounceCount],
+    ['completion_report_at', setValues.completionReportAt],
+    ['updated_at', setValues.updatedAt],
+  ])
+  if (!setClause) {
+    return ctx.db
+      .prepare('UPDATE issues SET updated_at = ? WHERE id = ? AND workspace_id = ?')
+      .bind(setValues.updatedAt, id, ctx.workspaceId)
+  }
+  return prepareDynamicD1Statement(ctx.db, {
+    params: [...setClause.params, id, ctx.workspaceId],
+    sql: `UPDATE issues SET ${setClause.sql} WHERE id = ? AND workspace_id = ?`,
+  })
+}
+
+export const applySimpleFields = function applySimpleFields(setValues: SetValues, data: UpdateIssueData): void {
   if (Predicate.isNotNullish(data.title)) {
     setValues.title = data.title
   }
   if (Predicate.isNotNullish(data.body)) {
     setValues.body = data.body
-    // PROJ-859: keep the stored definition-of-ready result in step with the body.
     const [dorReady, dorMissing] = dorColumns(data.body)
     setValues.dorReady = dorReady
     setValues.dorMissing = dorMissing
@@ -159,52 +189,35 @@ export const buildSimpleFields = function buildSimpleFields(data: UpdateIssueDat
   if (Predicate.isNotNullish(data.priority)) {
     setValues.priority = data.priority
   }
-  if ('assigneeId' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- Drizzle needs SQL NULL to clear this issue column during an update.
-    setValues.assigneeId = data.assigneeId ?? null
+  if (data.clear?.includes('assigneeId') === true) {
+    setValues.assigneeId = SQL_NULL
+  } else if (Predicate.isNotNullish(data.assigneeId)) {
+    setValues.assigneeId = data.assigneeId
   }
   if (Predicate.isNotNullish(data.labels)) {
-    setValues.labels = data.labels
+    setValues.labels = [...data.labels]
   }
-  if ('parentId' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- Drizzle needs SQL NULL to clear this issue column during an update.
-    setValues.parentId = data.parentId ?? null
+  if (data.clear?.includes('parentId') === true) {
+    setValues.parentId = SQL_NULL
+  } else if (Predicate.isNotNullish(data.parentId)) {
+    setValues.parentId = data.parentId
   }
-  return setValues
 }
 
-/*
- * PROJ-212: stamp completed_at when an issue first enters a done-category
- * status, clear it when it leaves. We keep the original completion time if
- * the issue was already done and is merely re-saved. Done is detected from
- * either the configured status category or the legacy `status` enum, so it
- * works whether or not the workspace uses custom task statuses.
- */
-export const buildCompletedAtTransition = function buildCompletedAtTransition(
+export const applyCompletedAtTransition = function applyCompletedAtTransition(
+  setValues: SetValues,
   existing: ExistingIssue,
-  resolvedStatusKey: string,
-  newStatusCategory: string | undefined,
-): SetValues {
-  const wasDone = existing.statusCategory === 'done' || existing.status === 'done'
-  const isDone = newStatusCategory === 'done' || resolvedStatusKey === 'done'
+  status: Awaited<ReturnType<typeof resolveStatus>>,
+): void {
+  const wasDone = isDoneState(existing.statusCategory, existing.status)
+  const isDone = isDoneState(status.category, status.key)
   if (isDone && !wasDone) {
-    return { completedAt: now() }
+    setValues.completedAt = now()
+  } else if (!isDone && wasDone) {
+    setValues.completedAt = SQL_NULL
   }
-  if (!isDone && wasDone) {
-    // oxlint-disable-next-line unicorn/no-null -- Drizzle needs SQL NULL to clear this issue column during an update.
-    return { completedAt: null }
-  }
-  return {}
 }
 
-/*
- * PROJ-252 flow metrics: stamp ready_at/claimed_at/done_at the first time an issue
- * enters the corresponding state, using the same category-or-legacy-key detection as
- * applyCompletedAtTransition. Unlike completed_at these are write-once — never cleared
- * on re-entry — so lead/cycle time still reflects rework after a reopen. "Ready" isn't
- * its own status_category (backlog and todo share category 'todo'), so it's detected
- * from the legacy `status` key instead: any status other than 'backlog'.
- */
 const isClaimedState = function isClaimedState(
   category: string | null | undefined,
   key: string | null | undefined,
@@ -220,12 +233,11 @@ export const isCancelledState = function isCancelledState(
   return category === 'cancelled' || key === 'cancelled'
 }
 
-export const buildFlowTimestampTransitions = function buildFlowTimestampTransitions(
+export const applyFlowTimestampTransitions = function applyFlowTimestampTransitions(
+  setValues: SetValues,
   existing: ExistingIssue,
   status: Awaited<ReturnType<typeof resolveStatus>>,
-): SetValues {
-  const setValues: SetValues = {}
-
+): void {
   if (!Predicate.isNotNullish(existing.readyAt) && isOpenPastBacklog(status.key, status.category)) {
     setValues.readyAt = now()
   }
@@ -241,26 +253,10 @@ export const buildFlowTimestampTransitions = function buildFlowTimestampTransiti
   if (isDone && !wasDone && !Predicate.isNotNullish(existing.doneAt)) {
     setValues.doneAt = now()
   }
-
-  return setValues
 }
 
-/*
- * PROJ-328 (collaboration-shape metrics): stamp in_review_at the first time an issue
- * enters a review status (write-once, same rule as applyFlowTimestampTransitions), and
- * count a bounce every time it leaves review back to non-review, non-done — the "a human
- * sent it back for more work" signal for the human-interventions metric. "Entering
- * review" is detected the same way the review gate (PROJ-292) detects it: isReviewStatusKey,
- * not status_category (there is no dedicated in_review category).
- *
- * PROJ-334: also reports whether this specific transition is a "gate rejection" —
- * in_review -> in_progress, narrower than reviewBounceCount above (which also counts
- * review -> cancelled as a bounce). The factory-health tile wants the literal rework
- * signal the ticket names ("in_review -> in_progress bounces"), not "left review for any
- * reason", so review -> cancelled (the issue was killed, not sent back for more work)
- * must not count here even though it still increments the aggregate.
- */
-export const buildReviewTransitions = function buildReviewTransitions(
+export const applyReviewTransitions = function applyReviewTransitions(
+  setValues: SetValues,
   existing: ExistingIssue,
   transition: Readonly<{
     resolvedStatusKey: string
@@ -269,9 +265,8 @@ export const buildReviewTransitions = function buildReviewTransitions(
     enteringInReview: boolean
     enteringDone: boolean
   }>,
-): { setValues: SetValues; isGateRejection: boolean } {
+): boolean {
   const { resolvedStatusKey, newStatusCategory, newIsReviewStep, enteringInReview, enteringDone } = transition
-  const setValues: SetValues = {}
   if (enteringInReview && !Predicate.isNotNullish(existing.inReviewAt)) {
     setValues.inReviewAt = now()
   }
@@ -282,12 +277,7 @@ export const buildReviewTransitions = function buildReviewTransitions(
     setValues.reviewBounceCount = existing.reviewBounceCount + REVIEW_BOUNCE_INCREMENT
   }
 
-  const isGateRejection =
-    leavingReviewNotDone && (newStatusCategory === 'in_progress' || resolvedStatusKey === 'in_progress')
-  return fieldsInOrder([
-    ['setValues', setValues],
-    ['isGateRejection', isGateRejection],
-  ])
+  return leavingReviewNotDone && (newStatusCategory === 'in_progress' || resolvedStatusKey === 'in_progress')
 }
 
 export const assertCompletionReportPresent = function assertCompletionReportPresent(data: UpdateIssueData): void {
@@ -300,17 +290,6 @@ export const assertCompletionReportPresent = function assertCompletionReportPres
   }
 }
 
-/*
- * Pure classification of what this status change is entering, shared by the gate
- * (what to enforce) and the completion-report stamp (PROJ-293 — stamp/post only on a
- * real transition, not on any update that happens to carry a completionReport).
- *
- * PROJ-749 (supersedes PROJ-292's /review/i key match): a review step is the status's
- * explicit task_statuses.is_review_step flag. Matching the key let any status merely
- * *named* like a review ("contract_review", "legal_review") acquire the completion-report
- * gate and pollute review flow metrics. Migration 0061 backfilled the flag from the old
- * rule, so existing custom review statuses ("code_review", "peer_review") keep the gate.
- */
 export const classifyStatusTransition = function classifyStatusTransition(
   existing: ExistingIssue,
   status: Awaited<ReturnType<typeof resolveStatus>>,
@@ -326,38 +305,35 @@ export const classifyStatusTransition = function classifyStatusTransition(
   ])
 }
 
-/*
- * PROJ-869: body can be arbitrarily large and is already persisted on the issue row
- * itself and re-indexed into issues_fts on every update — storing it again in `diff`
- * (kept for the activity retention window) is the dominant source of the `activity`
- * table's growth. Record just that body changed, not the text itself; every other field
- * here is a small scalar, so those keep recording the actual (new) value.
- */
-export const buildIssueActivityDiff = function buildIssueActivityDiff(data: UpdateIssueData): Record<string, unknown> {
-  const diff: Record<string, unknown> = {}
+export const buildIssueActivityDiff = function buildIssueActivityDiff(
+  data: UpdateIssueData,
+): Option.Option<Record<string, unknown>> {
+  const entries: [string, unknown][] = []
   if (Predicate.isNotNullish(data.title)) {
-    diff.title = data.title
+    entries.push(['title', data.title])
   }
   if (Predicate.isNotNullish(data.body)) {
-    diff.bodyChanged = true
+    entries.push(['bodyChanged', true])
   }
   if (Predicate.isNotNullish(data.status)) {
-    diff.status = data.status
+    entries.push(['status', data.status])
   }
   if (Predicate.isNotNullish(data.priority)) {
-    diff.priority = data.priority
+    entries.push(['priority', data.priority])
   }
   if (Predicate.isNotNullish(data.labels)) {
-    diff.labels = data.labels
+    entries.push(['labels', data.labels])
   }
   Iterable.forEach(['statusId', 'assigneeId', 'parentId', 'typeId'] as const, (key) => {
-    if (key in data) {
-      // oxlint-disable-next-line unicorn/no-null -- The stored activity diff distinguishes cleared references from omitted fields.
-      diff[key] = data[key] ?? null
+    if (Predicate.isNotNullish(data[key])) {
+      entries.push([key, data[key]])
     }
   })
-  if (Predicate.isNotNullish(data.customFields)) {
-    diff.customFields = data.customFields
+  if (Predicate.isNotNullish(data.customFields) && Array.isArrayNonEmpty(Object.keys(data.customFields))) {
+    entries.push(['customFields', data.customFields])
   }
-  return diff
+  if (Predicate.isNotNullish(data.clear)) {
+    entries.push(['clear', data.clear])
+  }
+  return Array.isArrayNonEmpty(entries) ? Option.some(Object.fromEntries(entries)) : Option.none()
 }

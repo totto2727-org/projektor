@@ -1,4 +1,4 @@
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test } from '@effect/vitest'
 
 import m0061 from '#migrations/0061_task_status_review_step.sql?raw'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -59,12 +59,16 @@ describe('covers PROJ-749: review steps are explicit, not inferred from the stat
 
     // No completion report needed: it isn't a review step.
     const result = await patch({ slug, token }, issue.id, { statusId: contract.id })
+
     expect(result.status).toBe(200)
+
     // Leaving it for in_progress is not a review bounce / gate rejection.
     const resolvedValue = await patch({ slug, token }, issue.id, { status: 'in_progress' })
+
     expect(resolvedValue.status).toBe(200)
 
     const { in_review_at, ...counts } = await reviewState(issue.id)
+
     expect(in_review_at).toBeNull()
     expect(counts).toStrictEqual({
       gateRejections: 0,
@@ -91,6 +95,7 @@ describe('covers PROJ-749: review steps are explicit, not inferred from the stat
     await expect(patch({ slug, token }, issue.id, { status: 'in_progress' })).resolves.toHaveProperty('status', 200)
 
     const state = await reviewState(issue.id)
+
     expect(state.in_review_at).not.toBeNull()
     expect(state).toMatchObject({ review_bounce_count: 1, gateRejections: 1 })
   })
@@ -108,7 +113,9 @@ describe('covers PROJ-749: review steps are explicit, not inferred from the stat
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(created.status).toBe(201)
+
     const { id } = await readNativeJson(created, IdResponse)
     const flag = async (): Promise<undefined | number> => {
       const status = await env.DB.prepare('SELECT is_review_step AS f FROM task_statuses WHERE id = ?')
@@ -116,6 +123,7 @@ describe('covers PROJ-749: review steps are explicit, not inferred from the stat
         .first<{ f: number }>()
       return status?.f
     }
+
     await expect(flag()).resolves.toBe(1)
 
     const updated = await fetchNativeApi(`http://localhost/api/task-statuses/${id}`, {
@@ -123,6 +131,7 @@ describe('covers PROJ-749: review steps are explicit, not inferred from the stat
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+
     expect(updated.status).toBe(200)
     await expect(flag()).resolves.toBe(0)
   })
@@ -156,6 +165,7 @@ describe("covers PROJ-749: migration 0061 backfill preserves today's behaviour",
     )
       .bind(ws)
       .all<{ key: string; f: number }>()
+
     expect(Object.fromEntries(rows.results.map((result) => [result.key, result.f]))).toStrictEqual({
       code_review: 1,
       contract_review: 1,

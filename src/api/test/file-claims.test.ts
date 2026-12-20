@@ -1,5 +1,5 @@
-import { Schema, Predicate } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { beforeEach, describe, expect, test } from '@effect/vitest'
+import { Schema } from 'effect'
 
 import { ApiResults } from '#contracts/api-results.ts'
 
@@ -26,15 +26,21 @@ import {
   readNativeJson,
 } from './response-json.ts'
 
+const hasHolderOrRelease = (claim: object): boolean =>
+  'agentId' in claim || 'releasedAt' in claim || 'releaseReason' in claim
+
 const expectListedThroughMcp = async function expectListedThroughMcp(
   auth: FileClaimMcpAuth,
   issueId: string,
 ): Promise<void> {
   // Verify via MCP — workspaceMiddleware requires X-Workspace-Slug
   const mcpRes = await mcpCall({ arguments: { issueId }, name: 'list_file_claims' }, auth)
+
   expect(mcpRes.status).toBe(200)
+
   const mcpBody = await readNativeJson(mcpRes, RpcTextResponse)
   const mcpData = parseNativeMcpText(mcpBody.result.content[0].text, ClaimPathsResponse)
+
   expect(mcpData.items.some((item) => item.path === 'src/foo.ts')).toBe(true)
 }
 const expectMcpConflict = async function expectMcpConflict(
@@ -47,10 +53,15 @@ const expectMcpConflict = async function expectMcpConflict(
     { arguments: { issueId: contenderId, paths: ['src/held.ts'] }, name: 'claim_files' },
     auth,
   )
+
   expect(mcpRes.status).toBe(200)
+
   const mcpBody = await readNativeJson(mcpRes, Schema.Struct({ error: Schema.optional(Schema.Unknown) }))
+
   expect(mcpBody.error).toBeUndefined()
+
   const conflict = toolError(mcpBody)
+
   expect({ code: conflict?.code, namesHolder: conflict?.message.includes(issueId) }).toStrictEqual({
     code: 'conflict',
     namesHolder: true,
@@ -67,28 +78,42 @@ describe('file Claims API', () => {
   }) => {
     const paths = ['src/foo.ts', 'src/bar.ts']
     const res = await claimFiles({ issueId, paths }, { slug, token })
+
     expect(res.status).toBe(201)
+
     const bodyShape = Schema.Struct({
-      created: Schema.Array(Schema.Struct({ id: Schema.String, path: Schema.String, releasedAt: Schema.Null })).pipe(
-        Schema.mutable,
-      ),
+      created: Schema.Array(Schema.Struct({ id: Schema.String, path: Schema.String })).pipe(Schema.mutable),
       overridden: Schema.Array(Schema.Unknown).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect({
-      allActive: body.created.every((claim) => Predicate.isNullish(claim.releasedAt)),
+      hasHolderOrRelease: body.created.some((claim) => hasHolderOrRelease(claim)),
       overridden: body.overridden,
       paths: body.created.map((claim) => claim.path).toSorted(),
-    }).toStrictEqual({ allActive: true, overridden: [], paths: ['src/bar.ts', 'src/foo.ts'] })
+    }).toStrictEqual({ hasHolderOrRelease: false, overridden: [], paths: ['src/bar.ts', 'src/foo.ts'] })
 
     const listRes = await listFileClaims({ issueId }, { slug, token })
+
     expect(listRes.status).toBe(200)
+
     const listBody = await readNativeJson(listRes, ClaimPathsResponse)
     const listedPaths = new Set(listBody.items.map((item) => item.path))
-    expect(paths.filter((path) => !listedPaths.has(path))).toStrictEqual([])
+
+    expect({
+      missingPaths: paths.filter((path) => !listedPaths.has(path)),
+      hasHolderOrRelease: listBody.items.some((claim) => hasHolderOrRelease(claim)),
+    }).toStrictEqual({ missingPaths: [], hasHolderOrRelease: false })
 
     await expectListedThroughMcp({ slug, token, workspaceId }, issueId)
   })
+})
+
+describe('file Claims API (continued)', () => {
+  beforeEach<FileClaimTestContext>(setupClaimFixture)
+
+  // B1: claim_files creates active claims; list_file_claims({issueId}) returns them
+  // REST: 3 requests (claim, list, MCP list) — within RATE_LIMIT_API_MAX=5
 
   // B2: conflict on held path (force false) -> 409; batch does NOT partially claim
   // 4 requests (claim, conflict-claim, list other, MCP conflict) — within limit
@@ -103,13 +128,17 @@ describe('file Claims API', () => {
 
     // Try to claim [held, new] — should fail entirely
     const res = await claimFiles({ issueId: issue2.id, paths: ['src/held.ts', 'src/other.ts'] }, { slug, token })
+
     expect(res.status).toBe(409)
+
     const body = await readNativeJson(res, ErrorMessageResponse)
+
     expect(body.error).toContain(issueId)
 
     // Assert "src/other.ts" was NOT claimed (batch all-or-nothing)
     const listRes = await listFileClaims({ path: 'src/other.ts' }, { slug, token })
     const listBody = await readNativeJson(listRes, ClaimPathsResponse)
+
     expect(listBody.items).toHaveLength(0)
 
     await expectMcpConflict({ slug, token, workspaceId }, issueId, issue2.id)
@@ -126,11 +155,16 @@ describe('file Claims API', () => {
     // Second issue steals it
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Issue 2' })
     const forceRes = await claimFiles({ issueId: issue2.id, paths: ['src/steal.ts'], force: true }, { slug, token })
+
     expect(forceRes.status).toBe(201)
+
     const forceBody = await readNativeJson(forceRes, ApiResults.apiClaimFiles)
-    // oxlint-disable-next-line unicorn/no-null -- An active claim has an explicit null release timestamp.
-    expect(forceBody.created).toMatchObject([{ issueId: issue2.id, releasedAt: null }])
-    expect(forceBody.overridden).toMatchObject([{ issueId }])
+
+    expect(forceBody).toMatchObject({
+      created: [{ issueId: issue2.id }],
+      overridden: [{ issueId, releaseReason: 'overridden' }],
+    })
+    expect(forceBody.created[0]).not.toHaveProperty('releasedAt')
     expect(forceBody.overridden[0].releasedAt).toBeGreaterThan(0)
 
     // Verify new holder via list
@@ -139,6 +173,7 @@ describe('file Claims API', () => {
       items: Schema.Array(Schema.Struct({ issueId: Schema.String })).pipe(Schema.mutable),
     })
     const listBody = await readNativeJson(listRes, listBodyShape)
+
     expect(listBody.items.map((item) => item.issueId)).toStrictEqual([issue2.id])
   })
 })
@@ -154,19 +189,30 @@ describe('file claim release and ownership', () => {
     await claimFiles({ issueId, paths: ['src/release-me.ts'] }, { slug, token })
 
     const releaseRes = await releaseFiles({ paths: ['src/release-me.ts'], issueId }, { slug, token })
+
     expect(releaseRes.status).toBe(200)
+
     const releaseBodyShape = Schema.Struct({
       count: Schema.Number,
       released: Schema.Array(Schema.Struct({ releasedAt: Schema.Number })).pipe(Schema.mutable),
     })
     const releaseBody = await readNativeJson(releaseRes, releaseBodyShape)
+
     expect(releaseBody.count).toBe(1)
     expect(releaseBody.released[0].releasedAt).toBeGreaterThan(0)
 
     // Should now be re-claimable
     const reclaimRes = await claimFiles({ issueId, paths: ['src/release-me.ts'] }, { slug, token })
+
     expect(reclaimRes.status).toBe(201)
   })
+})
+
+describe('file claim release and ownership (continued)', () => {
+  beforeEach<FileClaimTestContext>(setupClaimFixture)
+
+  // B4a: release_files sets released_at; path becomes re-claimable
+  // 3 requests (claim, release, re-claim) — within limit
 
   // B4b: ending an agent session auto-releases that agent's claims; path becomes re-claimable
   // 5 requests (register-agent, claim, end-agent, list, re-claim) — at limit of 5
@@ -179,7 +225,9 @@ describe('file claim release and ownership', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(agentRes.status).toBe(201)
+
     const agent = await readNativeJson(agentRes, IdResponse)
 
     // Claim a file as that agent
@@ -187,6 +235,7 @@ describe('file claim release and ownership', () => {
       { issueId, agentId: agent.id, paths: ['src/agent-file.ts'] },
       { slug, token },
     )
+
     expect(agentClaimRes.status).toBe(201)
 
     // End the agent session — should auto-release claims
@@ -194,16 +243,19 @@ describe('file claim release and ownership', () => {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(endRes.status).toBe(200)
 
     // Claim should now be gone
     const listRes = await listFileClaims({ path: 'src/agent-file.ts' }, { slug, token })
     const listBody = await readNativeJson(listRes, ItemsResponse)
+
     expect(listBody.items).toHaveLength(0)
 
     // Path is re-claimable
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'After agent end' })
     const reclaimRes = await claimFiles({ issueId: issue2.id, paths: ['src/agent-file.ts'] }, { slug, token })
+
     expect(reclaimRes.status).toBe(201)
   })
 
@@ -220,18 +272,22 @@ describe('file claim release and ownership', () => {
       items: Schema.Array(Schema.Struct({ issueId: Schema.String, path: Schema.String })).pipe(Schema.mutable),
     })
     const listBody = await readNativeJson(listRes, listBodyShape)
+
     expect(listBody.items).toHaveLength(1)
     expect(listBody.items[0].issueId).toBe(issueId)
     expect(listBody.items[0].path).toBe('src/shared.ts')
 
     // Tenant isolation: workspace Y should not see workspace X's claims
     const other = await seedFixture()
-    const otherListRes = await listFileClaims({}, { slug: other.workspace.slug, token: other.token })
+    const otherListRes = await listFileClaims(undefined, { slug: other.workspace.slug, token: other.token })
+
     expect(otherListRes.status).toBe(200)
+
     const otherBodyShape = Schema.Struct({
       items: Schema.Array(Schema.Struct({ issueId: Schema.String })).pipe(Schema.mutable),
     })
     const otherBody = await readNativeJson(otherListRes, otherBodyShape)
+
     expect(otherBody.items.some((item) => item.issueId === issueId)).toBe(false)
   })
 })
@@ -248,13 +304,17 @@ describe('file claim conflicts and notifications', () => {
 
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Rejected issue' })
     const res = await claimFiles({ issueId: issue2.id, paths: ['src/conflict-log.ts'] }, { slug, token })
+
     expect(res.status).toBe(409)
 
     const rows = await env.DB.prepare('SELECT * FROM claim_conflicts WHERE workspace_id = ? AND path = ?')
       .bind(workspaceId, 'src/conflict-log.ts')
       .all()
+
     expect(rows.results).toHaveLength(1)
+
     const [row] = rows.results
+
     expect(row.forced).toBe(0)
     expect(row.rejected_issue_id).toBe(issue2.id)
     expect(row.holding_issue_id).toBe(issueId)
@@ -274,6 +334,7 @@ describe('file claim conflicts and notifications', () => {
       },
       { slug, token },
     )
+
     expect(res.status).toBe(409)
 
     const rows = await env.DB.prepare(
@@ -282,6 +343,7 @@ describe('file claim conflicts and notifications', () => {
       .bind(workspaceId, issue2.id)
       .all<{ path: string }>()
     const paths = rows.results.map((result) => result.path).toSorted()
+
     expect(paths).toStrictEqual(['src/multi-a.ts', 'src/multi-b.ts'])
   })
 
@@ -293,13 +355,17 @@ describe('file claim conflicts and notifications', () => {
 
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Forcing issue' })
     const res = await claimFiles({ issueId: issue2.id, paths: ['src/force-log.ts'], force: true }, { slug, token })
+
     expect(res.status).toBe(201)
 
     const rows = await env.DB.prepare('SELECT * FROM claim_conflicts WHERE workspace_id = ? AND path = ?')
       .bind(workspaceId, 'src/force-log.ts')
       .all()
+
     expect(rows.results).toHaveLength(1)
+
     const [row] = rows.results
+
     expect(row.forced).toBe(1)
     expect(row.rejected_issue_id).toBe(issue2.id)
     expect(row.holding_issue_id).toBe(issueId)
@@ -310,11 +376,13 @@ describe('file claim conflicts and notifications', () => {
     issueFixture: { issueId, slug, token, workspaceId },
   }) => {
     const res = await claimFiles({ issueId, paths: ['src/no-conflict.ts'] }, { slug, token })
+
     expect(res.status).toBe(201)
 
     const rows = await env.DB.prepare('SELECT * FROM claim_conflicts WHERE workspace_id = ? AND path = ?')
       .bind(workspaceId, 'src/no-conflict.ts')
       .all()
+
     expect(rows.results).toHaveLength(0)
   })
 })
@@ -335,12 +403,15 @@ describe('file claim notifications', () => {
       title: 'Rejected, no message',
     })
     const res = await claimFiles({ issueId: issue2.id, paths: ['src/no-message-on-reject.ts'] }, { slug, token })
+
     expect(res.status).toBe(409)
 
     const holderMessages = await listMessagesForScope(`issue:${issueId}`, { slug, token })
+
     expect(holderMessages.items).toHaveLength(0)
 
     const rejectedMessages = await listMessagesForScope(`issue:${issue2.id}`, { slug, token })
+
     expect(rejectedMessages.items).toHaveLength(0)
   })
 
@@ -354,6 +425,7 @@ describe('file claim notifications', () => {
       { issueId: issue2.id, paths: ['src/message-on-force.ts'], force: true },
       { slug, token },
     )
+
     expect(forceRes.status).toBe(201)
 
     const messages = await listMessagesForScope(`issue:${issue2.id}`, { slug, token })
@@ -379,6 +451,7 @@ describe('file claim notifications', () => {
       { issueId: issue2.id, paths: ['src/multi-a.ts', 'src/multi-b.ts', 'src/multi-c.ts'], force: true },
       { slug, token },
     )
+
     expect(forceRes.status).toBe(201)
 
     const messages = await listMessagesForScope(`issue:${issue2.id}`, { slug, token })

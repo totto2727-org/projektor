@@ -6,7 +6,7 @@ const MIN_UPLOAD_SIZE = 1
 const MAX_SERVER_FUNCTION_UPLOAD_MEBIBYTES = 10
 export const MAX_SERVER_FUNCTION_UPLOAD_BYTES = MAX_SERVER_FUNCTION_UPLOAD_MEBIBYTES * BYTES_PER_MEBIBYTE
 
-/** Backend file policy. Effront's total request-body limit still applies first. */
+/** File policy applied after the HTTP route bounds the multipart request body. */
 export const UploadFileSchema = Schema.File.check(Schema.isMinSize(MIN_UPLOAD_SIZE), Schema.isMaxSize(MAX_UPLOAD_SIZE))
 export const UploadAttachmentInputSchema = Schema.Struct({
   workspaceSlug: Schema.NonEmptyString,

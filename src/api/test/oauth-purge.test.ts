@@ -1,6 +1,7 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
+import { describe, expect, test } from '@effect/vitest'
 import { Data, Iterable, Predicate } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import type { Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { providerOptions } from '#contracts/oauth-provider.ts'
@@ -24,50 +25,55 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
   const scans: { prefix: string; cursor?: string }[] = []
   const faults: { readKey?: string; put: boolean } = { put: false }
   const namespace = {
-    // oxlint-disable-next-line typescript/require-await -- read faults must reject the KV promise.
     async get(key: string, options?: string | { type?: string }) {
-      if (key === faults.readKey) {
-        throw new KvFault({ message: 'Injected KV read failure' })
-      }
-      const value = values.get(key)
-      if (Predicate.isNullish(value)) {
-        // oxlint-disable-next-line unicorn/no-null -- KVNamespace.get resolves to null for a missing key.
-        return null
-      }
-      const type = Predicate.isString(options) ? options : options?.type
-      return type === 'json' ? parseStoredJson(value) : value
+      const result = await Promise.try(() => {
+        if (key === faults.readKey) {
+          throw new KvFault({ message: 'Injected KV read failure' })
+        }
+        const value = values.get(key)
+        if (Predicate.isNullish(value)) {
+          // oxlint-disable-next-line unicorn/no-null -- KVNamespace.get resolves to null for a missing key.
+          return null
+        }
+        const type = Predicate.isString(options) ? options : options?.type
+        return type === 'json' ? parseStoredJson(value) : value
+      })
+      return result
     },
-    // oxlint-disable-next-line typescript/require-await -- checkpoint faults must reject the KV promise.
     async put(key: string, value: string) {
-      if (faults.put) {
-        throw new KvFault({ message: 'Injected KV checkpoint failure' })
-      }
-      values.set(key, value)
+      await Promise.try(() => {
+        if (faults.put) {
+          throw new KvFault({ message: 'Injected KV checkpoint failure' })
+        }
+        values.set(key, value)
+      })
     },
-    // oxlint-disable-next-line typescript/require-await -- native KV returns a promise after deleting the key.
     async delete(key: string) {
-      values.delete(key)
+      await Promise.try(() => {
+        values.delete(key)
+      })
     },
-    // oxlint-disable-next-line typescript/require-await -- the SDK consumes a promised KV cursor page.
     async list(options?: KVNamespaceListOptions) {
-      const prefix = options?.prefix ?? ''
-      scans.push({ prefix, cursor: options?.cursor ?? undefined })
-      const cursor = options?.cursor ?? ''
-      const names = [...values.keys()]
-        .filter((key) => key.startsWith(prefix) && (!isNonEmptyText(cursor) || key > cursor))
-        .toSorted()
-      const selected = names.slice(0, options?.limit ?? 1000)
-      const complete = selected.length === names.length
-      return {
-        keys: selected.map((name) => ({ name })),
-        list_complete: complete,
-        cursor: complete ? '' : selected.at(-1),
-        // oxlint-disable-next-line unicorn/no-null -- KV listing has no cache status for this in-memory namespace.
-        cacheStatus: null,
-      }
+      const page = await Promise.try(() => {
+        const prefix = options?.prefix ?? ''
+        scans.push({ prefix, cursor: options?.cursor ?? undefined })
+        const cursor = options?.cursor ?? ''
+        const names = [...values.keys()]
+          .filter((key) => key.startsWith(prefix) && (!isNonEmptyText(cursor) || key > cursor))
+          .toSorted()
+        const selected = names.slice(0, options?.limit ?? 1000)
+        const complete = selected.length === names.length
+        return {
+          keys: selected.map((name) => ({ name })),
+          list_complete: complete,
+          cursor: complete ? '' : selected.at(-1),
+          // oxlint-disable-next-line unicorn/no-null -- KV listing has no cache status for this in-memory namespace.
+          cacheStatus: null,
+        }
+      })
+      return page
     },
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The provider requires KVNamespace including streams and bulk reads; purge uses only these four text/JSON operations.
   const providerNamespace = namespace as unknown as KVNamespace
   return {
     values,
@@ -88,7 +94,7 @@ interface PurgeFixture {
   put: (key: string, value: unknown) => Map<string, string>
   grant: (id: string, userId?: string, extra?: Record<string, unknown>) => Map<string, string>
   state: () => ReturnType<typeof parseStoredJson>
-  run: () => ReturnType<typeof purgeOAuthPage>
+  run: () => Promise<Effect.Success<ReturnType<typeof purgeOAuthPage>>>
 }
 const fixture = function fixture(): PurgeFixture {
   const storage = memoryNamespace()
@@ -99,7 +105,7 @@ const fixture = function fixture(): PurgeFixture {
   const purgeEnv = { OAUTH_KV: storage.namespace, KV: checkpoints.namespace }
   const put = (key: string, value: unknown): Map<string, string> => storage.values.set(key, JSON.stringify(value))
   put('client:client', { clientId: 'client' })
-  const grant = (id: string, userId = 'u', extra: Record<string, unknown> = {}): Map<string, string> =>
+  const grant = (id: string, userId = 'u', extra?: Record<string, unknown>): Map<string, string> =>
     put(`grant:${userId}:${id}`, { id, userId, clientId: 'client', ...extra })
   const state = (): ReturnType<typeof parseStoredJson> =>
     parseStoredJson(checkpoints.values.get(OAUTH_PURGE_STATE_KEY) ?? 'null')
@@ -109,7 +115,7 @@ const fixture = function fixture(): PurgeFixture {
     put,
     grant,
     state,
-    run: purgeOAuthPage.bind(undefined, purgeEnv, provider),
+    run: async () => runTestEffect(purgeOAuthPage(purgeEnv, provider)),
   }
 }
 
@@ -127,12 +133,17 @@ const seedPaginatedTokens = function seedPaginatedTokens(testFixture: PurgeFixtu
 
 const drainGrantPages = async function drainGrantPages(testFixture: PurgeFixture): Promise<void> {
   const first = await testFixture.run()
+
   expect(first).toMatchObject({ done: false, grantsChecked: 200, phase: 'grants' })
   expect(testFixture.state()).toStrictEqual({ cursor: 'grant:u:199', phase: 'grants' })
+
   const result = await testFixture.run()
+
   expect(result.grantsChecked).toBe(200)
   await expect(testFixture.run()).resolves.toMatchObject({ grantsPurged: 2, nextPhase: 'tokens', phase: 'grants' })
+
   const obsoleteKeys = ['grant:z:expired', 'grant:z:orphan', 'token:z:expired:access']
+
   expect(obsoleteKeys.filter((key) => testFixture.storage.values.has(key))).toStrictEqual([])
 }
 
@@ -145,15 +156,19 @@ const seedNativeGrantPages = async function seedNativeGrantPages(
     const id = String(index).padStart(3, '0')
     const key = `grant:${userId}:${id}`
     keys.push(key)
-    await env.OAUTH_KV.put(key, JSON.stringify({ id, userId, clientId, ...(index === 201 ? { expiresAt: 1 } : {}) }))
+    await env.OAUTH_KV.put(
+      key,
+      JSON.stringify({ id, userId, clientId, ...(index === 201 ? { expiresAt: 1 } : undefined) }),
+    )
   })
 }
 
 const seedRetryGrantPage = function seedRetryGrantPage(testFixture: PurgeFixture): void {
   Iterable.forEach(Iterable.range(0, 204), (index) => {
-    testFixture.grant(String(index).padStart(3, '0'), 'u', index === 201 ? { expiresAt: 1 } : {})
+    testFixture.grant(String(index).padStart(3, '0'), 'u', index === 201 ? { expiresAt: 1 } : undefined)
   })
 }
+
 describe('official OAuth cleanup durable pagination — native cursors and phase progression', () => {
   test('resumes an opaque native KV cursor and reaches a late expired grant', async () => {
     const clientId = `purge-${await runTestEffect(fixtureUuid)}`
@@ -166,17 +181,28 @@ describe('official OAuth cleanup durable pagination — native cursors and phase
       await env.KV.delete(OAUTH_PURGE_STATE_KEY)
       await env.OAUTH_KV.put(keys[0], JSON.stringify({ clientId }))
       await seedNativeGrantPages(clientId, userId, keys)
-      await expect(purgeOAuthPage(env, provider)).resolves.toMatchObject({ grantsChecked: 200, phase: 'grants' })
+
+      await expect(runTestEffect(purgeOAuthPage(env, provider))).resolves.toMatchObject({
+        grantsChecked: 200,
+        phase: 'grants',
+      })
+
       const checkpoint = await env.KV.get(OAUTH_PURGE_STATE_KEY, 'json')
       const opaqueCursor: unknown = expect.any(String)
+
       expect(checkpoint).toMatchObject({ cursor: opaqueCursor, phase: 'grants' })
-      await expect(purgeOAuthPage(env, provider)).resolves.toMatchObject({ grantsPurged: 1, nextPhase: 'tokens' })
+      await expect(runTestEffect(purgeOAuthPage(env, provider))).resolves.toMatchObject({
+        grantsPurged: 1,
+        nextPhase: 'tokens',
+      })
+
       const expired = await env.OAUTH_KV.get(`grant:${userId}:201`)
       const live = await env.OAUTH_KV.get(`grant:${userId}:000`)
       const storedGrant: unknown = expect.any(String)
+
       // oxlint-disable-next-line unicorn/no-null -- Native KV must return null for the revoked grant and retain the live grant JSON string.
       expect({ expired, live }).toStrictEqual({ expired: null, live: storedGrant })
-      await expect(purgeOAuthPage(env, provider)).resolves.toMatchObject({ done: true, phase: 'tokens' })
+      await expect(runTestEffect(purgeOAuthPage(env, provider))).resolves.toMatchObject({ done: true, phase: 'tokens' })
     } finally {
       await runInOrder(keys, async (key): Promise<void> => {
         await env.OAUTH_KV.delete(key)
@@ -190,6 +216,7 @@ describe('official OAuth cleanup durable pagination — native cursors and phase
     seedPaginatedTokens(testFixture)
     await drainGrantPages(testFixture)
     const grantScans = testFixture.storage.scans.filter((scan) => scan.prefix === 'grant:').length
+
     await expect(testFixture.run()).resolves.toMatchObject({ done: false, phase: 'tokens', tokensChecked: 200 })
     await expect(testFixture.run()).resolves.toMatchObject({ done: false, phase: 'tokens', tokensChecked: 200 })
     await expect(testFixture.run()).resolves.toMatchObject({ done: true, phase: 'tokens', tokensPurged: 1 })
@@ -210,13 +237,16 @@ describe('official OAuth cleanup durable pagination — fault recovery and revoc
     await testFixture.run()
     const before = testFixture.state()
     testFixture.storage.failGet('grant:u:202')
+
     await expect(testFixture.run()).rejects.toThrow('Injected KV read failure')
     expect(testFixture.state()).toStrictEqual(before)
     expect({
       revoked: testFixture.storage.values.has('grant:u:201'),
       pending: testFixture.storage.values.has('grant:z:expired'),
     }).toStrictEqual({ revoked: false, pending: true })
+
     testFixture.storage.failGet()
+
     await expect(testFixture.run()).resolves.toMatchObject({ grantsPurged: 1, nextPhase: 'tokens' })
     expect(testFixture.storage.values.has('grant:z:expired')).toBe(false)
   })
@@ -225,10 +255,13 @@ describe('official OAuth cleanup durable pagination — fault recovery and revoc
     const testFixture = fixture()
     testFixture.grant('expired', 'z', { expiresAt: 1 })
     testFixture.checkpoints.failPut(true)
+
     await expect(testFixture.run()).rejects.toThrow('Injected KV checkpoint failure')
     expect(testFixture.state()).toBeNull()
     expect(testFixture.storage.values.has('grant:z:expired')).toBe(false)
+
     testFixture.checkpoints.failPut(false)
+
     await expect(testFixture.run()).resolves.toMatchObject({ grantsPurged: 0, nextPhase: 'tokens' })
   })
 
@@ -238,6 +271,7 @@ describe('official OAuth cleanup durable pagination — fault recovery and revoc
     Iterable.forEach(Iterable.range(0, 850 - 1), (index): void => {
       testFixture.put(`token:z:expired:${index}`, { userId: 'z', grantId: 'expired' })
     })
+
     await expect(testFixture.run()).rejects.toThrow('OAuth purge KV call budget exhausted')
     expect(testFixture.state()).toBeNull()
     expect(testFixture.storage.values.has('grant:z:expired')).toBe(true)

@@ -1,13 +1,14 @@
+import { assert, describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { currentEpochSeconds } from '#contracts/time.ts'
 
 import { mintSource, seedFeedbackRow } from './feedback-source-fixture.ts'
 import { env } from './fixture-api.ts'
 import { authHeaders, seedProject, seedProjectFixture, seedWorkspaceRoles } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
-import { IdResponse, TokenResponse, readNativeJson } from './response-json.ts'
+import { IdResponse, readNativeJson } from './response-json.ts'
 
 const seedTwoProjectsSameWorkspace = async function seedTwoProjectsSameWorkspace(): Promise<{
   roles: Awaited<ReturnType<typeof seedWorkspaceRoles>>
@@ -50,11 +51,13 @@ describe('feedback migration', () => {
     const src = await env.DB.prepare(
       "SELECT name FROM sqlite_master WHERE type='table' AND name='feedback_sources'",
     ).first<{ name: string }>()
+
     expect(src?.name).toBe('feedback_sources')
 
     const fb = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='feedback'").first<{
       name: string
     }>()
+
     expect(fb?.name).toBe('feedback')
   })
 })
@@ -73,41 +76,92 @@ describe('feedback sources REST — source creation and listings', () => {
         ]),
       ),
     )
+
     expect(res.status).toBe(201)
+
     const body = await readNativeJson(res, Schema.Struct({ id: Schema.String, token: Schema.String }))
+
     expect(isNonEmptyText(body.id)).toBe(true)
     expect(isNonEmptyText(body.token)).toBe(true)
   })
+})
 
+describe('feedback sources REST — source creation and listings (continued)', () => {
   test('rejects source creation by a member (403)', async () => {
     const testFixture = await seedProjectFixture({ role: 'member' })
     const res = await fetchNativeApi(
       `http://localhost/api/projects/${testFixture.projectId}/feedback-sources`,
       requestOptionsWithBody('POST', authHeaders(testFixture.token, testFixture.slug), JSON.stringify({ name: 'X' })),
     )
+
     expect(res.status).toBe(403)
   })
 
-  test('lists sources with a truncated token preview, never the raw token', async () => {
+  test.each([
+    {
+      configuration: 'omitted',
+      description: Schema.optionalKey(Schema.String),
+      allowedOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
+    },
+    {
+      configuration: 'explicitly empty',
+      fields: { description: '', allowedOrigins: [] },
+      description: Schema.Literal(''),
+      allowedOrigins: Schema.Tuple([]),
+    },
+  ])('lists sources with $configuration configuration and never exposes the raw token', async (entry) => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
+    const url = `http://localhost/api/projects/${testFixture.projectId}/feedback-sources`
+    const headers = authHeaders(testFixture.token, testFixture.slug)
+    const start = currentEpochSeconds()
     const created = await fetchNativeApi(
-      `http://localhost/api/projects/${testFixture.projectId}/feedback-sources`,
-      requestOptionsWithBody('POST', authHeaders(testFixture.token, testFixture.slug), JSON.stringify({ name: 'NPS' })),
-    )
-    const { token } = await readNativeJson(created, TokenResponse)
-
-    const res = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback-sources`, {
-      headers: authHeaders(testFixture.token, testFixture.slug),
-    })
-    expect(res.status).toBe(200)
-    const list = await readNativeJson(
-      res,
-      Schema.Array(Schema.Struct({ isActive: Schema.Boolean, name: Schema.String, tokenPreview: Schema.String })).pipe(
-        Schema.mutable,
+      url,
+      requestOptionsWithBody(
+        'POST',
+        headers,
+        JSON.stringify({
+          name: 'NPS',
+          ...entry.fields,
+        }),
       ),
     )
-    expect(list).toHaveLength(1)
-    expect(list[0]).toMatchObject({ isActive: true, name: 'NPS' })
+
+    expect(created.status).toBe(201)
+
+    const { id, token } = await readNativeJson(created, Schema.Struct({ id: Schema.String, token: Schema.String }))
+    const createdAt = Schema.Int.check(Schema.isBetween({ minimum: start, maximum: currentEpochSeconds() }))
+    const revokedAt = Schema.optionalKey(Schema.Number)
+
+    const res = await fetchNativeApi(url, { headers })
+
+    expect(res.status).toBe(200)
+
+    const list = await readNativeJson(
+      res,
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          name: Schema.String,
+          description: entry.description,
+          allowedOrigins: entry.allowedOrigins,
+          isActive: Schema.Boolean,
+          tokenPreview: Schema.String,
+          createdAt,
+          revokedAt,
+        }),
+      ).pipe(Schema.mutable),
+    )
+
+    expect(list).toStrictEqual([
+      {
+        id,
+        isActive: true,
+        name: 'NPS',
+        ...entry.fields,
+        tokenPreview: list[0].tokenPreview,
+        createdAt: list[0].createdAt,
+      },
+    ])
     expect(list[0].tokenPreview.length).toBeLessThan(token.length)
     expect(JSON.stringify(list)).not.toContain(token)
   })
@@ -130,10 +184,13 @@ describe('feedback sources REST — source updates and revocation', () => {
         JSON.stringify({ isActive: false, name: 'New' }),
       ),
     )
+
     expect(res.status).toBe(200)
+
     const row = await env.DB.prepare('SELECT name, is_active FROM feedback_sources WHERE id = ?')
       .bind(id)
       .first<{ name: string; is_active: number }>()
+
     expect(row?.name).toBe('New')
     expect(row?.is_active).toBe(0)
   })
@@ -155,16 +212,20 @@ describe('feedback sources REST — source updates and revocation', () => {
       headers: authHeaders(roles.member.token, roles.workspace.slug),
       method: 'DELETE',
     })
+
     expect(memberRes.status).toBe(403)
 
     const ownerRes = await fetchNativeApi(`http://localhost/api/projects/${proj.id}/feedback-sources/${id}`, {
       headers: authHeaders(roles.owner.token, roles.workspace.slug),
       method: 'DELETE',
     })
+
     expect(ownerRes.status).toBe(200)
+
     const row = await env.DB.prepare('SELECT revoked_at FROM feedback_sources WHERE id = ?')
       .bind(id)
       .first<{ revoked_at: number | null }>()
+
     expect(row?.revoked_at).not.toBeNull()
   })
 })
@@ -191,8 +252,11 @@ describe('covers PROJ-390: path params win over body-supplied ids', () => {
         }),
       ),
     )
+
     expect(res.status).toBe(200)
+
     const row = await env.DB.prepare('SELECT status FROM feedback WHERE id = ?').bind(fbId).first<{ status: string }>()
+
     expect(row?.status).toBe('reviewed')
   })
 
@@ -206,11 +270,14 @@ describe('covers PROJ-390: path params win over body-supplied ids', () => {
         JSON.stringify({ name: 'X', projectId: '00000000-0000-0000-0000-000000000000' }),
       ),
     )
+
     expect(res.status).toBe(201)
+
     const { id } = await readNativeJson(res, IdResponse)
     const row = await env.DB.prepare('SELECT project_id FROM feedback_sources WHERE id = ?')
       .bind(id)
       .first<{ project_id: string }>()
+
     expect(row?.project_id).toBe(testFixture.projectId)
   })
 
@@ -235,10 +302,13 @@ describe('covers PROJ-390: path params win over body-supplied ids', () => {
         }),
       ),
     )
+
     expect(res.status).toBe(200)
+
     const row = await env.DB.prepare('SELECT name FROM feedback_sources WHERE id = ?')
       .bind(id)
       .first<{ name: string }>()
+
     expect(row?.name).toBe('Renamed')
   })
 })
@@ -254,6 +324,7 @@ describe('covers PROJ-390: cross-project feedback source mutation is rejected', 
         JSON.stringify({ name: 'Hijacked' }),
       ),
     )
+
     expect(res.status).toBe(404)
   })
 
@@ -263,6 +334,7 @@ describe('covers PROJ-390: cross-project feedback source mutation is rejected', 
       headers: authHeaders(roles.owner.token, roles.workspace.slug),
       method: 'POST',
     })
+
     expect(res.status).toBe(404)
   })
 
@@ -272,6 +344,7 @@ describe('covers PROJ-390: cross-project feedback source mutation is rejected', 
       headers: authHeaders(roles.owner.token, roles.workspace.slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(404)
   })
 })
@@ -288,6 +361,7 @@ describe('covers PROJ-390: mutating a revoked feedback source', () => {
         JSON.stringify({ name: 'Resurrected' }),
       ),
     )
+
     expect(res.status).toBe(409)
   })
 
@@ -301,6 +375,7 @@ describe('covers PROJ-390: mutating a revoked feedback source', () => {
         method: 'POST',
       },
     )
+
     expect(res.status).toBe(409)
   })
 
@@ -311,6 +386,7 @@ describe('covers PROJ-390: mutating a revoked feedback source', () => {
       headers: authHeaders(testFixture.token, testFixture.slug),
       method: 'DELETE',
     })
+
     expect(res.status).toBe(200)
   })
 })

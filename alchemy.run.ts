@@ -1,11 +1,14 @@
+import * as Cloudflare from '@alchemy.run/cloudflare'
 import { ALCHEMY_DEV, localState, Stack } from 'alchemy'
-import * as Cloudflare from 'alchemy/Cloudflare'
 import { Effect, Layer } from 'effect'
 
 import { WorkerResources } from './alchemy.ts'
 import { DeploymentLayer } from './worker-environment.ts'
 
-export const workers = WorkerResources.pipe(Effect.provide(DeploymentLayer))
+export const workers = WorkerResources.pipe(
+  // oxlint-disable-next-line rules/no-effect-provide -- Select the deployment environment once for the Alchemy stack.
+  Effect.provide(DeploymentLayer),
+)
 
 /*
  * Development stays entirely local. Production state survives ephemeral CI runners
@@ -17,8 +20,6 @@ export const DeploymentState = Layer.unwrap(
     Effect.map((dev) => (dev ? localState() : Cloudflare.state())),
   ),
 )
-
-// oxlint-disable-next-line import/no-default-export -- Alchemy loads the deployment stack from the default export.
 export default Stack(
   'projektor',
   { state: DeploymentState, providers: Cloudflare.providers() },

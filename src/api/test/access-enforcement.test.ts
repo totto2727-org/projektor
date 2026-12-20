@@ -1,7 +1,8 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { visibleProjectIds } from '#commands/access.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedGroupGrant, seedIssue, seedProject, seedWorkspaceRoles } from './helpers.ts'
@@ -41,10 +42,12 @@ describe('covers PROJ-311 group-based project access', () => {
     await seedProject(roles.workspace.id, 'HID')
 
     const projects = await listProjects(roles.member.token, slug)
+
     expect(projects.status).toBe(200)
     expect(projects.body).toHaveLength(0)
 
     const issues = await listIssues(roles.member.token, slug)
+
     expect(issues.items).toHaveLength(0)
   })
 
@@ -55,6 +58,7 @@ describe('covers PROJ-311 group-based project access', () => {
     await seedProject(roles.workspace.id, 'P2')
 
     const owned = await listProjects(roles.owner.token, slug)
+
     expect(owned.body.map((project) => project.key).toSorted()).toStrictEqual(['P1', 'P2'])
   })
 
@@ -66,6 +70,7 @@ describe('covers PROJ-311 group-based project access', () => {
     await seedGroupGrant(roles.workspace.id, roles.member.user.id, granted.id, 'member')
 
     const projects = await listProjects(roles.member.token, slug)
+
     expect(projects.body.map((project) => project.key)).toStrictEqual(['SEEN'])
   })
 
@@ -78,11 +83,13 @@ describe('covers PROJ-311 group-based project access', () => {
     const projRes = await fetchNativeApi(`http://localhost/api/projects/${project.id}`, {
       headers: authHeaders(roles.member.token, slug),
     })
+
     expect(projRes.status).toBe(404)
 
     const issueRes = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(roles.member.token, slug),
     })
+
     expect(issueRes.status).toBe(404)
   })
 
@@ -93,6 +100,7 @@ describe('covers PROJ-311 group-based project access', () => {
     const { groupId } = await seedGroupGrant(roles.workspace.id, roles.member.user.id, project.id, 'member')
 
     const resolvedValue = await listProjects(roles.member.token, slug)
+
     expect(resolvedValue.body.map((selectedProject) => selectedProject.key)).toStrictEqual(['TOGGLE'])
 
     /*
@@ -103,9 +111,11 @@ describe('covers PROJ-311 group-based project access', () => {
       `http://localhost/api/workspaces/${slug}/groups/${groupId}/members/${roles.member.user.id}`,
       { headers: authHeaders(roles.owner.token, slug), method: 'DELETE' },
     )
+
     expect(del.status).toBe(200)
 
     const result = await listProjects(roles.member.token, slug)
+
     expect(result.body).toHaveLength(0)
   })
 })
@@ -130,6 +140,7 @@ describe('project grant roles and write access', () => {
         JSON.stringify({ projectId: project.id, title: 'Written by member grant' }),
       ),
     )
+
     expect(res.status).toBe(201)
   })
 
@@ -141,6 +152,7 @@ describe('project grant roles and write access', () => {
 
     // Visible in the list...
     const result = await listProjects(roles.member.token, slug)
+
     expect(result.body.map((selectedProject) => selectedProject.key)).toStrictEqual(['RO'])
 
     // ...but a write is a 403, not a 404 (existence is not hidden once granted).
@@ -152,6 +164,7 @@ describe('project grant roles and write access', () => {
         JSON.stringify({ projectId: project.id, title: 'Should be refused' }),
       ),
     )
+
     expect(res.status).toBe(403)
   })
 
@@ -169,12 +182,15 @@ describe('project grant roles and write access', () => {
         JSON.stringify({ projectId: project.id, title: 'Member task' }),
       ),
     )
+
     expect(createRes.status).toBe(201)
+
     const { id } = await readNativeJson(createRes, IdResponse)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(roles.member.token, slug),
     })
+
     expect(getRes.status).toBe(200)
   })
 })
@@ -194,11 +210,13 @@ describe('visibleProjectIds helper', () => {
       role: 'owner' as const,
     }
 
-    const ids = await visibleProjectIds(ownerCtx)
+    const ids = await runTestEffect(visibleProjectIds(ownerCtx))
+
     expect(ids.toSorted()).toStrictEqual([p1.id, p2.id].toSorted())
 
     const adminCtx = { ...ownerCtx, userId: roles.owner.user.id, role: 'admin' as const }
-    const result = await visibleProjectIds(adminCtx)
+    const result = await runTestEffect(visibleProjectIds(adminCtx))
+
     expect(result.toSorted()).toStrictEqual([p1.id, p2.id].toSorted())
   })
 
@@ -217,7 +235,8 @@ describe('visibleProjectIds helper', () => {
       role: 'member' as const,
     }
 
-    const ids = await visibleProjectIds(ctx)
+    const ids = await runTestEffect(visibleProjectIds(ctx))
+
     expect(ids).toStrictEqual([granted.id])
   })
 
@@ -234,7 +253,8 @@ describe('visibleProjectIds helper', () => {
       role: 'member' as const,
     }
 
-    const ids = await visibleProjectIds(ctx)
+    const ids = await runTestEffect(visibleProjectIds(ctx))
+
     expect(ids).toStrictEqual([])
   })
 })

@@ -1,30 +1,46 @@
+import { Effect, Schema } from 'effect'
+
 import * as wikiDraftsService from '#api/services/wiki-drafts.ts'
 import * as wikiService from '#api/services/wiki.ts'
+import { EMPTY_OBJECT_INPUT_SCHEMA, EntityIdSchema, decodeEffectWith } from '#contracts/inputs/common.ts'
+import { ListWikiTrashInputSchema, SaveWikiDraftInputSchema } from '#contracts/inputs/wiki.ts'
 
 import { DESTRUCTIVE, PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 
-const DEFAULT_WIKI_TRASH_LIMIT = 50
-const DEFAULT_WIKI_TRASH_OFFSET = 0
+const WikiSlugInput = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug' }),
+})
+const SaveWikiDraftMcpSchema = Schema.Struct({
+  slug: EntityIdSchema.annotate({ description: 'Page ID or slug' }),
+  title: SaveWikiDraftInputSchema.fields.title,
+  content: SaveWikiDraftInputSchema.fields.content,
+  baseRevisionId: SaveWikiDraftInputSchema.fields.baseRevisionId,
+})
+const TrashedPageIdInput = Schema.Struct({
+  id: EntityIdSchema.annotate({ description: 'Trashed page ID' }),
+})
+
+const decodeWikiSlug = Schema.decodeUnknownResult(WikiSlugInput)
+const decodeTrashedPageId = Schema.decodeUnknownResult(TrashedPageIdInput)
 
 export const wikiLifecycleTools: MCPTool[] = [
   {
     annotations: READ,
     description:
       "Get the calling user's saved server-side draft for a wiki page by id or slug " +
-      '(server-side, so a draft survives a device switch). Returns null if there is no ' +
-      'draft. `baseRevisionId` is the ' +
-      "page's latest revision id as of when the draft was started — pass it straight " +
-      "through to update_wiki_page/patch_wiki_page's own baseRevisionId when publishing, " +
-      'so a stale draft hits the normal conflict response instead of silently clobbering ' +
-      "someone else's newer edit.",
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiDraftsService.getWikiDraft(ctx, slug)
+      'Returns `{kind:"found", draft}` or `{kind:"missing"}`. The draft records the ' +
+      "page's revision ID when the draft was started. When publishing, pass the draft's " +
+      '`baseRevisionId` to update_wiki_page or patch_wiki_page as `baseRevision: {kind:"matches", revisionId}`. ' +
+      'If the draft omits `baseRevisionId`, pass `baseRevision: {kind:"no-revision"}`. ' +
+      'Updates reject a stale base. Section patches check only the target section for conflicts.',
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiDraftsService.getWikiDraft(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiSlugInput).schema,
     name: 'get_wiki_draft',
   },
   {
@@ -35,21 +51,14 @@ export const wikiLifecycleTools: MCPTool[] = [
       'creating a new one. Not a revision and not visible to other users. Callers should ' +
       'debounce their own call frequency (e.g. ~1s after the last edit) — this tool does ' +
       'no server-side throttling.',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; draft fields remain unknown for the downstream draft schema.
-      const { slug, ...rest } = input as { slug: string; [key: string]: unknown }
-      return wikiDraftsService.saveWikiDraft(ctx, slug, rest)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        const { slug: _slug, ...rest } = input
+        return yield* wikiDraftsService.saveWikiDraft(ctx, slug, rest)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug', 'title', 'content'], {
-      slug: describedInputProperty('string', 'Page ID or slug'),
-      title: { type: 'string' },
-      content: { type: 'string' },
-      baseRevisionId: {
-        type: 'string',
-        nullable: true,
-        description: "The page's latest revision id when this draft was started; null if the page had no revisions yet",
-      },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(SaveWikiDraftMcpSchema).schema,
     name: 'save_wiki_draft',
   },
   {
@@ -58,12 +67,13 @@ export const wikiLifecycleTools: MCPTool[] = [
       "Delete the calling user's draft for a wiki page by id or slug (a no-op if there " +
       'is none). Call this after a successful publish, or whenever the user explicitly ' +
       'discards unsaved changes.',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiDraftsService.discardWikiDraft(ctx, slug)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { slug } = yield* decodeEffectWith(decodeWikiSlug, input)
+        return yield* wikiDraftsService.discardWikiDraft(ctx, slug)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
+    inputSchema: Schema.toJsonSchemaDocument(WikiSlugInput).schema,
     name: 'discard_wiki_draft',
   },
   {
@@ -74,14 +84,10 @@ export const wikiLifecycleTools: MCPTool[] = [
       'only appears for callers who could see that project. Each result includes ' +
       '`purgeAfter` (unix seconds) — the page is permanently removed by purge_wiki_trash ' +
       'once that time passes (30 days after deletion).',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return wikiService.listWikiTrash(ctx, input)
     },
-    inputSchema: objectInputSchema({
-      projectId: describedInputProperty('string', 'Restrict to trashed pages belonging to this project ID'),
-      limit: { type: 'number', default: DEFAULT_WIKI_TRASH_LIMIT },
-      offset: { type: 'number', default: DEFAULT_WIKI_TRASH_OFFSET },
-    }),
+    inputSchema: Schema.toJsonSchemaDocument(ListWikiTrashInputSchema).schema,
     name: 'list_wiki_trash',
   },
   {
@@ -97,12 +103,13 @@ export const wikiLifecycleTools: MCPTool[] = [
       'conflict names the colliding slug; rename that page first, then retry. The ' +
       "restored page's parent may itself still be trashed; if so the page appears as a " +
       'root until the parent is also restored.',
-    async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string trashed-page id; direct calls still forward their supplied value.
-      const { id } = input as { id: string }
-      return wikiService.undeleteWikiPage(ctx, id)
+    handler(input, ctx) {
+      return Effect.gen(function* () {
+        const { id } = yield* decodeEffectWith(decodeTrashedPageId, input)
+        return yield* wikiService.undeleteWikiPage(ctx, id)
+      })
     },
-    inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Trashed page ID') }),
+    inputSchema: Schema.toJsonSchemaDocument(TrashedPageIdInput).schema,
     name: 'undelete_wiki_page',
   },
   {
@@ -114,10 +121,10 @@ export const wikiLifecycleTools: MCPTool[] = [
       'any live child left pointing at a purged page. Irreversible. Owner/admin only. Also ' +
       'runs automatically once daily via a Workers Cron Trigger — call this manually only ' +
       'to force an off-cycle purge.',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return wikiService.purgeExpiredWikiPages(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: EMPTY_OBJECT_INPUT_SCHEMA,
     name: 'purge_wiki_trash',
   },
 ]

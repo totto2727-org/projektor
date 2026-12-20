@@ -1,14 +1,17 @@
-import { z } from 'zod'
+import { Schema } from 'effect'
 
-import { objectInOrder } from './common.ts'
+const MIN_TICKET_INTERVAL = 1
+const TicketInterval = Schema.Int.check(Schema.isGreaterThanOrEqualTo(MIN_TICKET_INTERVAL, { message: 'must be >= 1' }))
 
-export const ComposePlaybookSchema = z.object({
-  name: z.string(),
-  params: objectInOrder([
-    ['epicRef', z.string()],
-    ['variant', z.enum(['bounded', 'full']).optional()],
-    ['reviewModel', z.string().optional()],
-    ['cadence', z.number().int().positive().optional()],
-    ['checkpointInterval', z.number().int().positive().optional()],
-  ]),
+export const ComposePlaybookParams = Schema.Struct({
+  epicRef: Schema.String.annotate({ description: 'Epic ref, e.g. "PROJ-596"' }),
+  variant: Schema.optionalKey(Schema.Literals(['bounded', 'full'])),
+  reviewModel: Schema.optionalKey(Schema.String),
+  cadence: Schema.optionalKey(TicketInterval),
+  checkpointInterval: Schema.optionalKey(TicketInterval),
+})
+
+export const ComposePlaybookSchema = Schema.Struct({
+  name: Schema.String.annotate({ description: 'Playbook name, e.g. "epic-goal"' }),
+  params: ComposePlaybookParams,
 })

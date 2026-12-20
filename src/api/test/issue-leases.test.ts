@@ -1,10 +1,10 @@
+import { describe, expect, test } from '@effect/vitest'
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
 
 import { authHeaders, seedFixture, seedIssue, seedProjectFixture } from './helpers.ts'
 import { registerAgent, claim, release, prepareStaleHeartbeat } from './issue-lease-api-fixture.ts'
 import type { LeaseProjectFixture } from './issue-lease-api-fixture.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody, nativeMcpRequest } from './native-fetch.ts'
 import {
   parseNativeMcpText,
   IdListResponse,
@@ -20,20 +20,16 @@ const callPrioritized = async function callPrioritized(
 ): Promise<{ issues: { id: string }[] }> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      { arguments: args, name: 'get_prioritized_issues' },
       { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: args, name: 'get_prioritized_issues' },
-      }),
     ),
   )
   const rpc = await readNativeJson(res, RpcTextResponse)
   return parseNativeMcpText(readNativeMcpResultText(rpc.result), Schema.Struct({ issues: IdListResponse }))
 }
+
 describe('acquiring and releasing leases', () => {
   test('claims an unleased issue', async () => {
     const leaseFixture = await seedProjectFixture()
@@ -42,10 +38,15 @@ describe('acquiring and releasing leases', () => {
     const agent = await registerAgent(leaseFixture, 'a1')
 
     const res = await claim(leaseFixture, issue.id, agent)
+
     expect(res.status).toBe(201)
+
     const lease = await readNativeJson(res, Schema.Struct({ agentSessionId: Schema.String, issueId: Schema.String }))
+
     expect(lease.issueId).toBe(issue.id)
     expect(lease.agentSessionId).toBe(agent)
+    expect(lease).not.toHaveProperty('releasedAt')
+    expect(lease).not.toHaveProperty('releaseReason')
   })
 
   test('rejects a second claim while the first holder is live', async () => {
@@ -56,8 +57,11 @@ describe('acquiring and releasing leases', () => {
     const a2 = await registerAgent(leaseFixture, 'a2')
 
     const result = await claim(leaseFixture, issue.id, a1)
+
     expect(result.status).toBe(201)
+
     const res = await claim(leaseFixture, issue.id, a2)
+
     // ConflictError
     expect(res.status).toBe(409)
   })
@@ -70,13 +74,18 @@ describe('acquiring and releasing leases', () => {
     const a2 = await registerAgent(leaseFixture, 'a2')
 
     const resolvedValue = await claim(leaseFixture, issue.id, a1)
+
     expect(resolvedValue.status).toBe(201)
+
     // Session a1 goes dark — its session is now stale, so its lease is reclaimable.
     await prepareStaleHeartbeat(a1).run()
 
     const res = await claim(leaseFixture, issue.id, a2)
+
     expect(res.status).toBe(201)
+
     const lease = await readNativeJson(res, Schema.Struct({ agentSessionId: Schema.String }))
+
     expect(lease.agentSessionId).toBe(a2)
   })
 
@@ -88,8 +97,43 @@ describe('acquiring and releasing leases', () => {
     await prepareStaleHeartbeat(a1).run()
 
     const res = await claim(leaseFixture, issue.id, a1)
+
     // ValidationError — heartbeat first
     expect(res.status).toBe(400)
+  })
+})
+
+describe('lease release', () => {
+  test('a malformed release leaves the existing lease active', async () => {
+    const leaseFixture = await seedProjectFixture()
+    const { workspaceId, projectId, userId, token, slug } = leaseFixture
+    const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Retain the lease' })
+    const agent = await registerAgent(leaseFixture, 'a1')
+    const headers = authHeaders(token, slug)
+    const leaseUrl = `http://localhost/api/issues/${issue.id}`
+
+    await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
+
+    const malformedRelease = await fetchNativeApi(`${leaseUrl}/release`, {
+      body: 'null',
+      headers,
+      method: 'POST',
+    })
+
+    expect(malformedRelease.status).toBe(400)
+
+    const res = await fetchNativeApi(`${leaseUrl}/leases`, { headers })
+
+    expect(res.status).toBe(200)
+
+    const shape = Schema.Struct({
+      items: Schema.Array(Schema.Struct({ agentSessionId: Schema.String, live: Schema.Boolean })),
+    })
+    const { items } = await readNativeJson(res, shape)
+
+    expect(items.map(({ agentSessionId, live }) => ({ agentSessionId, live }))).toStrictEqual([
+      { agentSessionId: agent, live: true },
+    ])
   })
 
   test('release frees the issue for another agent', async () => {
@@ -113,16 +157,19 @@ describe('acquiring and releasing leases', () => {
     const a2 = await registerAgent(leaseFixture, 'a2')
 
     await expect(claim(leaseFixture, issue.id, a1)).resolves.toHaveProperty('status', 201)
+
     const endRes = await fetchNativeApi(`http://localhost/api/agents/${a1}/end`, {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+
     expect(endRes.status).toBe(200)
 
     // The lease for a1 was released on end → a2 can claim.
     await expect(claim(leaseFixture, issue.id, a2)).resolves.toHaveProperty('status', 201)
   })
 })
+
 describe('lease lookup and workspace access', () => {
   test('handles GET /:id/leases lists the active lease with a live flag', async () => {
     const leaseFixture = await seedProjectFixture()
@@ -134,11 +181,14 @@ describe('lease lookup and workspace access', () => {
     const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}/leases`, {
       headers: authHeaders(token, slug),
     })
+
     expect(res.status).toBe(200)
+
     const bodyShape = Schema.Struct({
       items: Schema.Array(Schema.Struct({ agentSessionId: Schema.String, live: Schema.Boolean })).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
+
     expect(body.items).toHaveLength(1)
     expect(body.items[0].agentSessionId).toBe(a1)
     expect(body.items[0].live).toBe(true)
@@ -166,10 +216,12 @@ describe('lease lookup and workspace access', () => {
         JSON.stringify({ agentId: otherAgent.id }),
       ),
     )
+
     // Issue not found in the intruder's workspace
     expect(res.status).toBe(404)
   })
 })
+
 describe('get_prioritized_issues excludeClaimed (PROJ-184)', () => {
   test('excludes live-leased issues only when excludeClaimed is true', async () => {
     const leaseFixture = await seedProjectFixture()
@@ -190,6 +242,7 @@ describe('get_prioritized_issues excludeClaimed (PROJ-184)', () => {
     })
 
     const withoutFlag = await callPrioritized(leaseFixture, { limit: 50, includeNotReady: true })
+
     expect(withoutFlag.issues.map((selectedIssue) => selectedIssue.id).toSorted()).toStrictEqual(
       [issue.id, currentIssue.id].toSorted(),
     )
@@ -200,6 +253,7 @@ describe('get_prioritized_issues excludeClaimed (PROJ-184)', () => {
       includeNotReady: true,
     })
     const ids = withFlag.issues.map((selectedIssue) => selectedIssue.id)
+
     expect(ids).toContain(currentIssue.id)
     expect(ids).not.toContain(issue.id)
   })
