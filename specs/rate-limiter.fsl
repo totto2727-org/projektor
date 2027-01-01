@@ -1,0 +1,160 @@
+// Formal specification of Projektor fixed-window rate limiting and Durable Object counter state.
+// Mirrors:
+// - src/api/lib/rate-limiter-do.ts (RateLimiter.increment, in-memory eviction)
+// - src/api/middleware/rate-limit.ts (rateLimitMiddleware, fail-open outage policy, Retry-After header)
+// - src/services/request-rate-limit.ts (checkRateLimit, OAuth grant vs opaque token vs IP keying, limits)
+
+@requirement("REQ-RL-000", "Fixed-window rate limiter state transitions, keying limits, Retry-After contract, eviction, and fail-open behavior")
+spec RateLimiter {
+  enum KeyKind { OAuthGrant, OpaqueToken, ClientIp }
+  enum WindowSlot { Unstarted, SlotA, SlotB }
+  enum WindowOffset { OffsetStart, OffsetMid, OffsetLast }
+  enum Outcome { Idle, Allowed, Throttled429, FailedOpen }
+
+  state {
+    key_kind: KeyKind,
+    window_secs: Int,
+    limit: Int,
+    window_start: WindowSlot,
+    count: Int,
+    retry_after: Int,
+    backend_available: Bool,
+    outcome: Outcome
+  }
+
+  init {
+    key_kind = ClientIp
+    window_secs = 60
+    // Scaled small-model limit preserving the 2:1 Bearer-to-IP policy ratio (production defaults: 600 vs 300).
+    limit = 2
+    window_start = Unstarted
+    count = 0
+    retry_after = 0
+    backend_available = true
+    outcome = Idle
+  }
+
+  @requirement("REQ-RL-001", "Select subject key category and its per-window limit (Bearer gets 2x IP budget: 600 vs 300 in production)")
+  action configure_subject(kind: KeyKind) {
+    requires outcome == Idle
+    requires window_start == Unstarted
+    key_kind = kind
+    if kind == ClientIp {
+      limit = 2
+    } else {
+      // Both OAuthGrant (rotation-invariant grant:<userId>:<grantId>) and OpaqueToken use RATE_LIMIT_API_MAX.
+      limit = 4
+    }
+    ensures key_kind == kind
+  }
+
+  @requirement("REQ-RL-002", "Count a request within the active fixed window, returning 429 with positive Retry-After when over limit")
+  action hit_same_window(offset: WindowOffset, limiter_ok: Bool) {
+    requires window_start != Unstarted
+    backend_available = limiter_ok
+
+    if not limiter_ok {
+      // Timeout or DO/Core outage fails open without returning 429.
+      retry_after = 0
+      outcome = FailedOpen
+    } else {
+      count = count + 1
+      if count + 1 > limit {
+        if offset == OffsetStart {
+          retry_after = 60
+        } else {
+          if offset == OffsetMid {
+            retry_after = 30
+          } else {
+            retry_after = 1
+          }
+        }
+        outcome = Throttled429
+      } else {
+        retry_after = 0
+        outcome = Allowed
+      }
+    }
+    ensures outcome != Idle
+  }
+
+  @requirement("REQ-RL-003", "Roll over into a new fixed window slot, resetting count to 1")
+  action hit_new_window(new_slot: WindowSlot, limiter_ok: Bool) {
+    requires new_slot != Unstarted
+    requires new_slot != window_start
+    backend_available = limiter_ok
+
+    if not limiter_ok {
+      retry_after = 0
+      outcome = FailedOpen
+    } else {
+      window_start = new_slot
+      count = 1
+      retry_after = 0
+      outcome = Allowed
+    }
+    ensures outcome != Idle
+  }
+
+  @requirement("REQ-RL-004", "Durable Object eviction clears in-memory window state in the fail-open direction")
+  action evict_durable_object() {
+    requires window_start != Unstarted
+    window_start = Unstarted
+    count = 0
+    retry_after = 0
+    outcome = Idle
+    ensures window_start == Unstarted
+    ensures count == 0
+  }
+
+  @requirement("REQ-RL-INV-001", "Counter is always non-negative and zero whenever unstarted or evicted")
+  invariant CountNonNegativeAndZeroWhenUnstarted {
+    count >= 0 and (window_start == Unstarted => count == 0)
+  }
+
+  @requirement("REQ-RL-INV-002", "A 429 response only occurs when the counter strictly exceeds the subject limit")
+  invariant ThrottledImpliesOverLimit {
+    (outcome == Throttled429) => (count > limit)
+  }
+
+  @requirement("REQ-RL-INV-003", "Every 429 response carries a positive Retry-After bounded by window_secs")
+  invariant RetryAfterBoundedPositive {
+    (outcome == Throttled429) => (retry_after >= 1 and retry_after <= window_secs)
+  }
+
+  @requirement("REQ-RL-INV-004", "Allowed and failed-open responses never emit a non-zero Retry-After")
+  invariant NonThrottledHasNoRetryAfter {
+    (outcome != Throttled429) => (retry_after == 0)
+  }
+
+  @requirement("REQ-RL-INV-005", "Limiter timeout or backend outage always fails open and never throttles")
+  invariant OutageFailsOpen {
+    (not backend_available and outcome != Idle) => (outcome == FailedOpen)
+  }
+
+  @requirement("REQ-RL-INV-006", "Bearer subjects receive double the IP per-window limit")
+  invariant SubjectLimitsMatchPolicy {
+    (key_kind == ClientIp => limit == 2) and
+    ((key_kind == OAuthGrant or key_kind == OpaqueToken) => limit == 4)
+  }
+
+  @requirement("REQ-RL-002", "Allowed request in a new window is reachable")
+  reachable ReachAllowedFirstHit {
+    outcome == Allowed and count == 1 and window_start != Unstarted
+  }
+
+  @requirement("REQ-RL-002", "Exceeding the per-window limit returns 429 with positive Retry-After")
+  reachable ReachThrottled429 {
+    outcome == Throttled429 and count > limit and retry_after >= 1
+  }
+
+  @requirement("REQ-RL-003", "Limiter outage failing open is reachable")
+  reachable ReachFailOpen {
+    outcome == FailedOpen and not backend_available
+  }
+
+  @requirement("REQ-RL-004", "DO eviction resets counter back to unstarted state")
+  reachable ReachEvicted {
+    outcome == Idle and window_start == Unstarted and count == 0
+  }
+}

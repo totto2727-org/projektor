@@ -1,0 +1,244 @@
+// Formal specification of Projektor issue status lifecycle, review gates, flow timestamps,
+// and My Issues visibility/ordering.
+// Mirrors:
+// - src/services/commands/issue-update.ts (assertReviewGate, computeNeedsAudit, applyStatusFields)
+// - src/services/commands/issue-write-context.ts (buildCompletedAtTransition, buildFlowTimestampTransitions, buildReviewTransitions)
+// - src/web/features/issues/components/my-issues.tsx (OPEN_CATEGORIES, STATUS_ORDER, PRIORITY_ORDER)
+
+@requirement("REQ-ISS-000", "Issue status lifecycle, agent completion-report gates, flow timestamps, review bounces, and My Issues ordering")
+spec IssueLifecycle {
+  enum IssueStatus { Backlog, Todo, InProgress, InReview, Done, Cancelled }
+  enum Priority { Urgent, High, Medium, Low, NoPriority }
+
+  state {
+    status: IssueStatus,
+    priority: Priority,
+    has_live_lease: Bool,
+    ever_had_lease: Bool,
+    has_completion_report: Bool,
+    ready_stamped: Bool,
+    claimed_stamped: Bool,
+    in_review_stamped: Bool,
+    done_stamped: Bool,
+    completed_at_set: Bool,
+    needs_audit: Bool,
+    review_bounce_count: Int,
+    gate_rejection_count: Int,
+    my_issues_visible: Bool,
+    status_rank: Int,
+    priority_rank: Int
+  }
+
+  init {
+    status = Backlog
+    priority = NoPriority
+    has_live_lease = false
+    ever_had_lease = false
+    has_completion_report = false
+    ready_stamped = false
+    claimed_stamped = false
+    in_review_stamped = false
+    done_stamped = false
+    completed_at_set = false
+    needs_audit = false
+    review_bounce_count = 0
+    gate_rejection_count = 0
+    my_issues_visible = true
+    status_rank = 3
+    priority_rank = 4
+  }
+
+  @requirement("REQ-ISS-001", "Acquiring an agent lease marks the issue as currently leased and ever agent-worked")
+  action start_agent_lease() {
+    requires status != Done
+    requires status != Cancelled
+    has_live_lease = true
+    ever_had_lease = true
+    ensures has_live_lease
+    ensures ever_had_lease
+  }
+
+  @requirement("REQ-ISS-002", "Ending an agent lease clears live lease state while preserving ever_had_lease history")
+  action end_agent_lease() {
+    requires has_live_lease
+    has_live_lease = false
+    ensures not has_live_lease
+    ensures ever_had_lease
+  }
+
+  @requirement("REQ-ISS-003", "Status updates enforce completion-report gates, stamp flow metrics, track bounces/rejections, and update My Issues visibility")
+  action update_status(
+    target: IssueStatus,
+    with_report: Bool,
+    live_agent_session: Bool,
+    verifiable_evidence: Bool
+  ) {
+    // Review gate (PROJ-254/375):
+    // Entering InReview while an agent holds a live lease requires a completion report on this update.
+    requires not (target == InReview and status != InReview and has_live_lease and not with_report)
+    // Entering Done on an ever-agent-worked issue requires an existing or newly supplied completion report.
+    requires not (target == Done and status != Done and ever_had_lease and not has_completion_report and not with_report)
+
+    // Write-once flow timestamps (PROJ-252/921):
+    // Ready is stamped on first open status past Backlog (Todo, InProgress, InReview).
+    if not ready_stamped and (target == Todo or target == InProgress or target == InReview) {
+      ready_stamped = true
+    }
+
+    // Claimed is stamped once on first transition into InProgress or InReview.
+    if not claimed_stamped and (target == InProgress or target == InReview) and (status != InProgress and status != InReview) {
+      claimed_stamped = true
+    }
+
+    // In-review timestamp is write-once on first entry into InReview.
+    if target == InReview and status != InReview and not in_review_stamped {
+      in_review_stamped = true
+    }
+
+    // Done timestamp is write-once; completed_at is set on entering Done and cleared on leaving Done.
+    if target == Done and status != Done {
+      done_stamped = true
+      completed_at_set = true
+      if live_agent_session {
+        needs_audit = not with_report or not verifiable_evidence
+      } else {
+        needs_audit = false
+      }
+    } else {
+      if target != Done and status == Done {
+        completed_at_set = false
+      }
+    }
+
+    // Review bounce & gate rejection (PROJ-328/334):
+    // Leaving InReview to any non-review, non-done status increments review_bounce_count.
+    // Leaving InReview specifically to InProgress also records a gate rejection.
+    if status == InReview and target != InReview and target != Done {
+      review_bounce_count = review_bounce_count + 1
+      if target == InProgress {
+        gate_rejection_count = gate_rejection_count + 1
+      }
+    }
+
+    // Completion report is stamped on a real transition into InReview or Done.
+    if with_report and ((target == InReview and status != InReview) or (target == Done and status != Done)) {
+      has_completion_report = true
+    }
+
+    // Closing an issue releases any active agent lease.
+    if target == Done or target == Cancelled {
+      has_live_lease = false
+      my_issues_visible = false
+      status_rank = 4
+    } else {
+      my_issues_visible = true
+      if target == InReview {
+        status_rank = 0
+      } else {
+        if target == InProgress {
+          status_rank = 1
+        } else {
+          if target == Todo {
+            status_rank = 2
+          } else {
+            status_rank = 3
+          }
+        }
+      }
+    }
+
+    status = target
+    ensures status == target
+  }
+
+  @requirement("REQ-ISS-004", "Priority updates maintain the canonical My Issues urgency rank")
+  action update_priority(next_priority: Priority) {
+    priority = next_priority
+    if next_priority == Urgent {
+      priority_rank = 0
+    } else {
+      if next_priority == High {
+        priority_rank = 1
+      } else {
+        if next_priority == Medium {
+          priority_rank = 2
+        } else {
+          if next_priority == Low {
+            priority_rank = 3
+          } else {
+            priority_rank = 4
+          }
+        }
+      }
+    }
+    ensures priority == next_priority
+  }
+
+  @requirement("REQ-ISS-INV-001", "completed_at is set if and only if the issue is currently Done")
+  invariant CompletedAtMatchesDone {
+    completed_at_set == (status == Done)
+  }
+
+  @requirement("REQ-ISS-INV-002", "A Done issue always has its write-once done_at timestamp stamped")
+  invariant DoneImpliesDoneStamped {
+    (status == Done) => done_stamped
+  }
+
+  @requirement("REQ-ISS-INV-003", "An InReview issue always has its write-once in_review_at timestamp stamped")
+  invariant InReviewImpliesReviewStamped {
+    (status == InReview) => in_review_stamped
+  }
+
+  @requirement("REQ-ISS-INV-004", "An ever-agent-worked issue cannot be Done without a recorded completion report")
+  invariant AgentWorkedDoneHasReport {
+    (status == Done and ever_had_lease) => has_completion_report
+  }
+
+  @requirement("REQ-ISS-INV-005", "Gate rejections (InReview -> InProgress) never exceed total review bounces")
+  invariant GateRejectionsBoundedByBounces {
+    gate_rejection_count >= 0 and gate_rejection_count <= review_bounce_count
+  }
+
+  @requirement("REQ-ISS-INV-006", "My Issues excludes Done and Cancelled issues and includes all open statuses")
+  invariant MyIssuesExcludesClosed {
+    my_issues_visible == (status != Done and status != Cancelled)
+  }
+
+  @requirement("REQ-ISS-INV-007", "My Issues orders statuses InReview(0) < InProgress(1) < Todo(2) < Backlog(3)")
+  invariant MyIssuesStatusRankOrder {
+    (status == InReview => status_rank == 0) and
+    (status == InProgress => status_rank == 1) and
+    (status == Todo => status_rank == 2) and
+    (status == Backlog => status_rank == 3) and
+    ((status == Done or status == Cancelled) => status_rank == 4)
+  }
+
+  @requirement("REQ-ISS-INV-008", "My Issues orders priorities Urgent(0) < High(1) < Medium(2) < Low(3) < NoPriority(4)")
+  invariant PriorityRankOrder {
+    (priority == Urgent => priority_rank == 0) and
+    (priority == High => priority_rank == 1) and
+    (priority == Medium => priority_rank == 2) and
+    (priority == Low => priority_rank == 3) and
+    (priority == NoPriority => priority_rank == 4)
+  }
+
+  @requirement("REQ-ISS-003", "Agent-worked issue can enter InReview with a completion report and close to Done")
+  reachable ReachAgentWorkedDone {
+    status == Done and ever_had_lease and has_completion_report and done_stamped and completed_at_set and not my_issues_visible
+  }
+
+  @requirement("REQ-ISS-003", "Bouncing from InReview to InProgress records both a review bounce and a gate rejection")
+  reachable ReachGateRejection {
+    status == InProgress and in_review_stamped and review_bounce_count == 1 and gate_rejection_count == 1
+  }
+
+  @requirement("REQ-ISS-003", "Cancelling from InReview increments review_bounce_count without recording a gate rejection")
+  reachable ReachCancelBounceWithoutGateRejection {
+    status == Cancelled and review_bounce_count == 1 and gate_rejection_count == 0
+  }
+
+  @requirement("REQ-ISS-003", "Reopening a Done issue clears completed_at while preserving write-once done_at")
+  reachable ReachReopenedAfterDone {
+    status == InProgress and done_stamped and not completed_at_set and my_issues_visible
+  }
+}

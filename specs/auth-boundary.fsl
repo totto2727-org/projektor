@@ -1,0 +1,320 @@
+// Formal specification of Projektor API/MCP authentication, credential precedence,
+// workspace confinement, scope enforcement, auth-failure throttling, and RFC 9728 challenges.
+// Mirrors:
+// - src/api/auth/bearer.ts (readBearerToken)
+// - src/api/auth/challenge.ts (unauthorizedChallenge, insufficientScopeChallenge)
+// - src/api/middleware/auth.ts (authMiddleware, authFailureResponse, requireInteractiveHuman)
+// - src/contracts/auth-scopes.ts (tokenAllows, capabilityForMethod, capabilityForMcpTool, capabilityForOAuthScope)
+// - src/core/authorization.ts (resolveCorePrincipal, resolveCoreServiceCtx, requireCoreCapability)
+
+@requirement("REQ-AUTH-000", "API/MCP authentication precedence, workspace confinement, scope checks, interactive human gate, and RFC 9728 challenges")
+spec AuthBoundary {
+  enum Phase { Idle, Handled }
+  enum Surface { ApiRest, Mcp }
+  enum RequiredCap { CapRead, CapWrite }
+  enum CredKind { VerifiedOAuth, AccessJwt, OpaqueBearer, DevBypass, PublicReadOnly, NoCred }
+  enum TokenScope { ScopeWildcard, ScopeWrite, ScopeRead, ScopeUnknown }
+  enum WsMatch { SameWorkspace, OtherWorkspace, Unconfined }
+  enum Membership { MemberValid, WorkspaceMissing, NotMember }
+  enum ChallengeHeader { NoChallenge, UnauthorizedChallenge, InsufficientScopeChallenge }
+  enum Outcome { Pending, Allowed, Unauthorized401, Forbidden403, NotFound404, TooManyRequests429 }
+
+  state {
+    phase: Phase,
+    surface: Surface,
+    required_cap: RequiredCap,
+    cred_kind: CredKind,
+    cred_valid: Bool,
+    token_scope: TokenScope,
+    ws_match: WsMatch,
+    membership: Membership,
+    interactive_required: Bool,
+    challenge_header: ChallengeHeader,
+    outcome: Outcome
+  }
+
+  init {
+    phase = Idle
+    surface = ApiRest
+    required_cap = CapRead
+    cred_kind = NoCred
+    cred_valid = false
+    token_scope = ScopeUnknown
+    ws_match = Unconfined
+    membership = MemberValid
+    interactive_required = false
+    challenge_header = NoChallenge
+    outcome = Pending
+  }
+
+  @requirement("REQ-AUTH-001", "Verified OAuth grant enforces workspace confinement, OAuth wire scope, membership, and rejects interactive-human-only operations")
+  action handle_oauth_grant(
+    req_surface: Surface,
+    cap: RequiredCap,
+    scope: TokenScope,
+    ws: WsMatch,
+    member: Membership,
+    need_human: Bool
+  ) {
+    requires phase == Idle
+    requires ws != Unconfined
+    phase = Handled
+    surface = req_surface
+    required_cap = cap
+    cred_kind = VerifiedOAuth
+    cred_valid = true
+    token_scope = scope
+    ws_match = ws
+    membership = member
+    interactive_required = need_human
+
+    if ws == OtherWorkspace {
+      outcome = Forbidden403
+      challenge_header = NoChallenge
+    } else {
+      if scope == ScopeUnknown or (cap == CapWrite and scope == ScopeRead) {
+        outcome = Forbidden403
+        if req_surface == Mcp {
+          challenge_header = InsufficientScopeChallenge
+        } else {
+          challenge_header = NoChallenge
+        }
+      } else {
+        if member == WorkspaceMissing {
+          outcome = NotFound404
+          challenge_header = NoChallenge
+        } else {
+          if member == NotMember or need_human {
+            outcome = Forbidden403
+            challenge_header = NoChallenge
+          } else {
+            outcome = Allowed
+            challenge_header = NoChallenge
+          }
+        }
+      }
+    }
+    ensures phase == Handled
+  }
+
+  @requirement("REQ-AUTH-002", "Opaque bearer token checks validity, auth-failure rate limit, workspace confinement, scope, and membership")
+  action handle_opaque_bearer(
+    req_surface: Surface,
+    cap: RequiredCap,
+    valid: Bool,
+    scope: TokenScope,
+    ws: WsMatch,
+    fail_limited: Bool
+  ) {
+    requires phase == Idle
+    phase = Handled
+    surface = req_surface
+    required_cap = cap
+    cred_kind = OpaqueBearer
+    cred_valid = valid
+    token_scope = scope
+    ws_match = ws
+    membership = MemberValid
+    interactive_required = false
+
+    if not valid {
+      if fail_limited {
+        outcome = TooManyRequests429
+        challenge_header = NoChallenge
+      } else {
+        outcome = Unauthorized401
+        if req_surface == Mcp {
+          challenge_header = UnauthorizedChallenge
+        } else {
+          challenge_header = NoChallenge
+        }
+      }
+    } else {
+      if ws == OtherWorkspace {
+        outcome = Forbidden403
+        challenge_header = NoChallenge
+      } else {
+        if scope == ScopeUnknown or (cap == CapWrite and scope == ScopeRead) {
+          outcome = Forbidden403
+          if req_surface == Mcp {
+            challenge_header = InsufficientScopeChallenge
+          } else {
+            challenge_header = NoChallenge
+          }
+        } else {
+          outcome = Allowed
+          challenge_header = NoChallenge
+        }
+      }
+    }
+    ensures phase == Handled
+  }
+
+  @requirement("REQ-AUTH-003", "Browser sessions (Access JWT or non-MCP dev bypass) satisfy interactive-human gates when membership is valid")
+  action handle_browser_session(
+    req_surface: Surface,
+    is_dev_bypass: Bool,
+    valid: Bool,
+    member: Membership,
+    need_human: Bool
+  ) {
+    requires phase == Idle
+    phase = Handled
+    surface = req_surface
+    required_cap = CapWrite
+    if is_dev_bypass {
+      cred_kind = DevBypass
+    } else {
+      cred_kind = AccessJwt
+    }
+    cred_valid = valid
+    token_scope = ScopeWildcard
+    ws_match = Unconfined
+    membership = member
+    interactive_required = need_human
+
+    // Dev bypass is never accepted on /mcp/:workspaceId.
+    if not valid or (is_dev_bypass and req_surface == Mcp) {
+      outcome = Unauthorized401
+      if req_surface == Mcp {
+        challenge_header = UnauthorizedChallenge
+      } else {
+        challenge_header = NoChallenge
+      }
+    } else {
+      if member == WorkspaceMissing {
+        outcome = NotFound404
+        challenge_header = NoChallenge
+      } else {
+        if member == NotMember {
+          outcome = Forbidden403
+          challenge_header = NoChallenge
+        } else {
+          outcome = Allowed
+          challenge_header = NoChallenge
+        }
+      }
+    }
+    ensures phase == Handled
+  }
+
+  @requirement("REQ-AUTH-004", "Public read-only principals can only read and never pass interactive-human gates; unauthenticated requests fail with 401")
+  action handle_public_or_unauthenticated(
+    req_surface: Surface,
+    cap: RequiredCap,
+    public_mode: Bool,
+    need_human: Bool
+  ) {
+    requires phase == Idle
+    phase = Handled
+    surface = req_surface
+    required_cap = cap
+    if public_mode {
+      cred_kind = PublicReadOnly
+      cred_valid = true
+    } else {
+      cred_kind = NoCred
+      cred_valid = false
+    }
+    token_scope = ScopeRead
+    ws_match = Unconfined
+    membership = MemberValid
+    interactive_required = need_human
+
+    if not public_mode {
+      outcome = Unauthorized401
+      if req_surface == Mcp {
+        challenge_header = UnauthorizedChallenge
+      } else {
+        challenge_header = NoChallenge
+      }
+    } else {
+      if cap == CapWrite or need_human {
+        outcome = Forbidden403
+        challenge_header = NoChallenge
+      } else {
+        outcome = Allowed
+        challenge_header = NoChallenge
+      }
+    }
+    ensures phase == Handled
+  }
+
+  @requirement("REQ-AUTH-005", "Reset per-request auth boundary state")
+  action finish_request() {
+    requires phase == Handled
+    phase = Idle
+    outcome = Pending
+    challenge_header = NoChallenge
+    ensures phase == Idle
+  }
+
+  @requirement("REQ-AUTH-INV-001", "REST /api/* responses never emit a WWW-Authenticate challenge header")
+  invariant ApiNeverEmitsWwwAuthenticate {
+    (phase == Handled and surface == ApiRest) => (challenge_header == NoChallenge)
+  }
+
+  @requirement("REQ-AUTH-INV-002", "Every 401 on /mcp/* emits the RFC 9728 unauthorized Bearer challenge")
+  invariant Mcp401AlwaysEmitsUnauthorizedChallenge {
+    (phase == Handled and surface == Mcp and outcome == Unauthorized401) => (
+      challenge_header == UnauthorizedChallenge
+    )
+  }
+
+  @requirement("REQ-AUTH-INV-003", "A token or OAuth grant confined to another workspace is never allowed")
+  invariant CrossWorkspaceTokenNeverAllowed {
+    (phase == Handled and (cred_kind == VerifiedOAuth or cred_kind == OpaqueBearer) and ws_match == OtherWorkspace) => (
+      outcome != Allowed
+    )
+  }
+
+  @requirement("REQ-AUTH-INV-004", "Public read-only principals are never allowed to perform write operations")
+  invariant PublicReadOnlyNeverWrites {
+    (phase == Handled and cred_kind == PublicReadOnly and required_cap == CapWrite) => (
+      outcome != Allowed
+    )
+  }
+
+  @requirement("REQ-AUTH-INV-005", "Unrecognized token scopes fail closed and never grant access")
+  invariant UnknownScopeFailsClosed {
+    (phase == Handled and (cred_kind == VerifiedOAuth or cred_kind == OpaqueBearer) and token_scope == ScopeUnknown) => (
+      outcome != Allowed
+    )
+  }
+
+  @requirement("REQ-AUTH-INV-006", "Development auth bypass is never accepted on /mcp/:workspaceId")
+  invariant DevBypassBlockedOnMcp {
+    (phase == Handled and surface == Mcp and cred_kind == DevBypass) => (
+      outcome == Unauthorized401 and challenge_header == UnauthorizedChallenge
+    )
+  }
+
+  @requirement("REQ-AUTH-INV-007", "Interactive-human-only operations only allow AccessJwt or DevBypass browser sessions")
+  invariant OnlyInteractiveBrowserPassesHumanGate {
+    (phase == Handled and interactive_required and outcome == Allowed) => (
+      cred_kind == AccessJwt or cred_kind == DevBypass
+    )
+  }
+
+  @requirement("REQ-AUTH-INV-008", "Allowed requests always have a valid credential and active workspace membership")
+  invariant AllowedRequiresValidMembership {
+    (phase == Handled and outcome == Allowed) => (
+      cred_valid and membership == MemberValid and cred_kind != NoCred
+    )
+  }
+
+  @requirement("REQ-AUTH-001", "Verified OAuth grant with write scope can access its confined workspace on MCP")
+  reachable ReachOAuthMcpAllowed {
+    phase == Handled and surface == Mcp and cred_kind == VerifiedOAuth and ws_match == SameWorkspace and outcome == Allowed
+  }
+
+  @requirement("REQ-AUTH-001", "Insufficient scope on MCP returns 403 with insufficient_scope challenge")
+  reachable ReachMcpInsufficientScope {
+    phase == Handled and surface == Mcp and outcome == Forbidden403 and challenge_header == InsufficientScopeChallenge
+  }
+
+  @requirement("REQ-AUTH-002", "Repeated invalid bearer attempts upgrade 401 to 429 without challenge")
+  reachable ReachBearerAuthFailThrottled {
+    phase == Handled and cred_kind == OpaqueBearer and outcome == TooManyRequests429 and challenge_header == NoChallenge
+  }
+}
